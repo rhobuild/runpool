@@ -11,6 +11,7 @@ package githubactions
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"github.com/actions/scaleset"
@@ -52,12 +53,19 @@ type ClientConfig struct {
 	// Subsystem names the part of Runpool that calls, for GitHub, which
 	// is also told the version and the commit of the program.
 	Subsystem string
+	// Transport carries the requests. Nil is the one of the upstream
+	// client, which reaches the network by the proxy of the environment.
+	Transport http.RoundTripper
 }
 
 // Client wraps one upstream client for one GitHub target.
 type Client struct {
-	c *scaleset.Client
+	c    *scaleset.Client
+	http *http.Client
 }
+
+// Close ends the connections that wait for a next request.
+func (c *Client) Close() { c.http.CloseIdleConnections() }
 
 // caller is what GitHub is told of who calls it.
 func caller(program version.Info, subsystem string) scaleset.SystemInfo {
@@ -72,6 +80,9 @@ func caller(program version.Info, subsystem string) scaleset.SystemInfo {
 func NewClient(cfg ClientConfig) (*Client, error) {
 	info := caller(version.Read(), cfg.Subsystem)
 	httpClient := scaleset.NewHTTPClient(scaleset.HTTPClientConfig{})
+	if cfg.Transport != nil {
+		httpClient.Transport = cfg.Transport
+	}
 	httpClient.Transport = shortRefusals{next: httpClient.Transport}
 	useClient := scaleset.WithHTTPClient(httpClient)
 	var c *scaleset.Client
@@ -102,7 +113,7 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("client of GitHub for %s: %w", cfg.ConfigURL, err)
 	}
-	return &Client{c: c}, nil
+	return &Client{c: c, http: httpClient}, nil
 }
 
 // ScaleSet is one upstream scale set this instance created or adopted.

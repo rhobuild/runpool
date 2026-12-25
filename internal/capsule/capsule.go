@@ -217,14 +217,14 @@ func (m *Launcher) create(ctx context.Context, rec ResourceRecorder, kind engine
 	return objectID, nil
 }
 
-// capsuleDaemon is the daemon as a capsule needs it, declared here
-// rather than by the adapter: what this package may know is the twelve
+// Daemon is the daemon as a capsule needs it, declared here rather than
+// by the adapter: what this package may know is the twelve
 // operations a capsule is built from, and a seam is what lets the
 // refusals be asked for. A live daemon cannot be told to be absent, to
 // be unreachable, or to refuse a container that is already running, and
 // those are the answers that decide whether an attempt is settled or
 // held for a person.
-type capsuleDaemon interface {
+type Daemon interface {
 	CreateNetwork(context.Context, engine.NetworkSpec) (string, error)
 	CreateVolume(ctx context.Context, name string, labels map[string]string) (string, error)
 	CreateContainer(context.Context, engine.ContainerSpec) (string, error)
@@ -244,7 +244,7 @@ type capsuleDaemon interface {
 // launch needs arrives in its Spec, and everything it creates is
 // recorded through the caller's ResourceRecorder.
 type Launcher struct {
-	dock capsuleDaemon
+	dock Daemon
 	// gatewayImage is what every egress gateway runs, whatever a tier
 	// configured for its jobs. It belongs to the launcher rather than to
 	// a Spec because it is not a per-launch decision: the gateway is the
@@ -255,7 +255,7 @@ type Launcher struct {
 	gatewayImage string
 }
 
-func NewLauncher(d capsuleDaemon, gatewayImage string) *Launcher {
+func NewLauncher(d Daemon, gatewayImage string) *Launcher {
 	return &Launcher{dock: d, gatewayImage: gatewayImage}
 }
 

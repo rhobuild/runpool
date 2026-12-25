@@ -60,12 +60,13 @@ services:
       retries: 3
       start_period: 30s
     # Must exceed the controller's ShutdownBudget, which is the whole of
-    # what a stop needs: stopping the loops, draining the capsules, and
-    # closing the message sessions. Sizing against the drain alone leaves
-    # a period that ends mid-shutdown, and the platform kills the
-    # container with sessions still open — which the next start waits out
-    # as a conflict, one per binding. Anything still running when the
-    # process goes is adopted on the next start.
+    # what a stop needs: stopping the loops, draining the capsules, ending
+    # the waits of those left running, and closing the message sessions.
+    # Sizing against the drain alone leaves a period that ends
+    # mid-shutdown, and the platform kills the container with sessions
+    # still open — which the next start waits out as a conflict, one per
+    # binding. Anything still running when the process goes is adopted on
+    # the next start.
     stop_grace_period: 150s
 
 volumes:

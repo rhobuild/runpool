@@ -17,6 +17,14 @@ const refusedPageLimit = 512
 // reads from it which refusal it is.
 type shortRefusals struct{ next http.RoundTripper }
 
+// CloseIdleConnections passes the call on. http.Client looks for a method
+// of this name in its transport, and does nothing when there is none.
+func (s shortRefusals) CloseIdleConnections() {
+	if next, ok := s.next.(interface{ CloseIdleConnections() }); ok {
+		next.CloseIdleConnections()
+	}
+}
+
 func (s shortRefusals) RoundTrip(req *http.Request) (*http.Response, error) {
 	resp, err := s.next.RoundTrip(req)
 	if err != nil || resp.StatusCode < http.StatusBadRequest ||

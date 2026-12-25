@@ -281,22 +281,6 @@ func (r *reconciler) resolveInterrupted(ctx context.Context, b *binding, lease s
 	}
 }
 
-// recoveryContext detaches unwinding from whatever bounded the step that
-// failed.
-//
-// A step's context expiring is the failure the step's bound exists to
-// produce, so it is the likeliest reason to be unwinding at all — and a
-// recovery handed the context that just expired releases nothing. The
-// capsule, its network and its volume stay behind, and the lease keeps
-// the admission credit they were admitted on, which is capacity the host
-// never gets back short of a restart.
-//
-// It keeps a bound of its own, because an unwind that hangs is a
-// goroutine the drain waits out at shutdown.
-func recoveryContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.WithoutCancel(ctx), recoveryBudget)
-}
-
 func (r *reconciler) adopt(b *binding, lease store.Lease, runnerContainer string) {
 	// Claimed here rather than inside the goroutine, so no pass can see the
 	// lease as ownerless in the gap before it is scheduled.
@@ -310,17 +294,22 @@ func (r *reconciler) adopt(b *binding, lease store.Lease, runnerContainer string
 		// that stopped reporting is exactly what the ceiling bounds, and
 		// restarting the clock on every controller restart would let it
 		// hold its credit indefinitely.
-		ctx, cancel := context.WithTimeout(context.Background(),
+		ctx, cancel := context.WithTimeout(r.ownership.life,
 			remainingCeiling(b.tier, lease.CreatedAt))
 		defer cancel()
 		// Through the same seam the ordinary launch awaits its runner:
 		// an adopted capsule is a capsule, and one of the two paths
 		// reaching around it is how they come to behave differently.
 		exit, err := r.executor.waiter.WaitExit(ctx, runnerContainer)
-		done, endRecovery := recoveryContext(ctx)
+		// Unwinding has a budget of its own. The ceiling is the likeliest
+		// reason to be unwinding, and a recovery on the context that just
+		// expired releases nothing: the capsule and its credit stay.
+		done, endRecovery := context.WithTimeout(r.ownership.life, recoveryBudget)
 		defer endRecovery()
 		if err != nil {
-			r.log.Error("adopted capsule wait failed", "lease", lease.ID, "error", err)
+			if !r.ownership.isAbandoning() {
+				r.log.Error("adopted capsule wait failed", "lease", lease.ID, "error", err)
+			}
 			if err := r.executor.recoverCapsuleFailure(done, b, lease.ID, assignment.NoObservation); err != nil {
 				r.log.Error("adopted capsule could not be resolved; reconciliation will retry",
 					"lease", lease.ID, "error", err)

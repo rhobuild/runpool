@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/assignment"
@@ -892,42 +893,21 @@ func TestAnObservationIsAlwaysBounded(t *testing.T) {
 	}
 }
 
-// TestRecoveryOutlivesTheContextThatBoundedTheWait: unwinding a lease
-// does not inherit the deadline whose expiry is the reason to unwind.
-//
-// The tier's ceiling bounds the wait for a capsule that has stopped
-// reporting. That is the failure it exists to produce, so it is the
-// likeliest reason to be recovering at all — and a recovery handed the
-// context that just expired removes nothing. The capsule, its network
-// and its volume stay, and the lease keeps the admission credit they
-// were admitted on, which is capacity no later pass recovers.
-func TestRecoveryOutlivesTheContextThatBoundedTheWait(t *testing.T) {
-	ceiling, expire := context.WithCancel(context.Background())
-	unwind, done := recoveryContext(ceiling)
-	defer done()
-
-	expire()
-
-	if err := unwind.Err(); err != nil {
-		t.Fatalf("the recovery context ended with the wait's: %v; nothing it unwinds would be released", err)
-	}
-	if _, ok := unwind.Deadline(); !ok {
-		t.Error("the recovery context has no deadline; an unwind against a wedged daemon would hold the pass forever")
-	}
-}
-
 // ctxRemover records the context its removals run under. That context is
 // the only place the bound on unwinding is observable from outside.
 type ctxRemover struct {
-	seen        bool
-	hasDeadline bool
-	deadline    time.Time
+	calls int
+	left  time.Duration // until the deadline of the last call; 0 for none
+	err   error
 }
 
 func (r *ctxRemover) note(ctx context.Context) error {
-	r.seen = true
-	r.deadline, r.hasDeadline = ctx.Deadline()
-	return nil
+	r.calls++
+	if deadline, ok := ctx.Deadline(); ok {
+		r.left = time.Until(deadline)
+	}
+	r.err = ctx.Err()
+	return r.err
 }
 func (r *ctxRemover) RemoveOwnedContainer(ctx context.Context, _ string, _ assignment.InstanceID, _ assignment.LeaseID) error {
 	return r.note(ctx)
@@ -939,61 +919,59 @@ func (r *ctxRemover) RemoveOwnedVolume(ctx context.Context, _ string, _ assignme
 	return r.note(ctx)
 }
 
-// TestAnAdoptedLeaseUnwindsOnItsOwnBudget: a wait that fails on an
-// adopted capsule unwinds it, and does so under a bound.
+// TestAnAdoptedLeaseUnwindsOnItsOwnBudget: unwinding a lease does not
+// inherit the deadline whose expiry is the reason to unwind.
 //
-// What this does not prove, said plainly because the obvious reading is
-// wrong: it does not show that the unwind is detached from the context
-// that bounded the wait. recoverCapsuleFailure derives its own
-// recoveryBudget from whatever it is given, so the deadline seen here is
-// two minutes either way. The detachment only shows once the ceiling has
-// actually expired, and remainingCeiling floors at a minute of grace, so
-// no unit test can produce that without changing a production timing.
-// recoveryContext carries its own test for that half.
-//
-// What it does hold: the adopted path still unwinds, it removes the
-// objects the capsule owned, and it runs under a deadline rather than
-// none.
+// The tier's ceiling bounds the wait for a capsule that has stopped
+// reporting. That is the failure it exists to produce, so it is the
+// likeliest reason to be recovering at all — and a recovery handed the
+// context that just expired removes nothing. The capsule, its network
+// and its volume stay, and the lease keeps the admission credit they
+// were admitted on, which is capacity no later pass recovers.
 func TestAnAdoptedLeaseUnwindsOnItsOwnBudget(t *testing.T) {
-	h := newHarness(t, 1)
-	rec := &ctxRemover{}
-	h.useRemover(rec)
-	h.srv.executor.capsule = &fakeCapsule{}
-	h.srv.executor.waiter = &fakeWaiter{waitErr: errors.New("the capsule stopped reporting")}
-	h.bind.gh = &fakeRegistry{}
-	if err := h.deliver(demand("job-adopted", "app", 42)); err != nil {
-		t.Fatal(err)
-	}
-	lease, _ := leaseFor(t, h, "job-adopted")
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, 1)
+		rec := &ctxRemover{}
+		h.useRemover(rec)
+		h.srv.executor.capsule = &fakeCapsule{}
+		h.srv.executor.waiter = silent{}
+		h.bind.gh = &fakeRegistry{}
+		if err := h.deliver(demand("job-adopted", "app", 42)); err != nil {
+			t.Fatal(err)
+		}
+		lease, _ := leaseFor(t, h, "job-adopted")
 
-	// A capsule left behind by a previous process owns objects, which is
-	// what makes the unwind have anything to do.
-	recorder := h.srv.executor.leases.Recorder(t.Context(), lease.ID)
-	intent, err := recorder.Plan("container", "capsule", "adopted-runner")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := recorder.Creating(intent); err != nil {
-		t.Fatal(err)
-	}
-	if err := recorder.Confirm(intent, "adopted-runner"); err != nil {
-		t.Fatal(err)
-	}
+		// A capsule left behind by a previous process owns objects, which
+		// is what makes the unwind have anything to do.
+		recorder := h.srv.executor.leases.Recorder(t.Context(), lease.ID)
+		intent, err := recorder.Plan("container", "capsule", "adopted-runner")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := recorder.Creating(intent); err != nil {
+			t.Fatal(err)
+		}
+		if err := recorder.Confirm(intent, "adopted-runner"); err != nil {
+			t.Fatal(err)
+		}
 
-	h.srv.reconciler.adopt(h.bind, lease, "adopted-runner")
-	<-h.srv.ownership.wait()
+		start := time.Now()
+		h.srv.reconciler.adopt(h.bind, lease, "adopted-runner")
+		<-h.srv.ownership.wait()
 
-	if !rec.seen {
-		t.Fatal("the adopted lease was unwound without removing anything; this test asserted nothing")
-	}
-	if !rec.hasDeadline {
-		t.Fatal("the unwind ran on a context with no deadline")
-	}
-	if left := time.Until(rec.deadline); left <= 0 || left > recoveryBudget {
-		t.Errorf("the unwind had %v left; want its own budget of at most %v. "+
-			"Anything longer is the tier's ceiling, which is the deadline that just failed",
-			left, recoveryBudget)
-	}
+		if took, want := time.Since(start), h.bind.tier.Ceiling()+moment; took != want {
+			t.Fatalf("the wait ended after %v; want %v: the ceiling, and what the wait needs to end", took, want)
+		}
+		if rec.calls == 0 {
+			t.Fatal("the adopted lease was unwound without removing anything; this test asserted nothing")
+		}
+		if rec.err != nil {
+			t.Errorf("the unwind ran on a context that had ended: %v", rec.err)
+		}
+		if rec.left <= 0 || rec.left > recoveryBudget {
+			t.Errorf("the unwind had %v left; want a budget of its own, of at most %v", rec.left, recoveryBudget)
+		}
+	})
 }
 
 // TestEveryObservationHasAStartFailureReport: a failed start reports

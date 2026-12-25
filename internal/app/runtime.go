@@ -103,9 +103,9 @@ func (e *leaseExecutor) runCapsule(b *binding, lease store.Lease) {
 	// networks and volumes, so releasing its capacity would admit work
 	// the host cannot actually run.
 	defer e.releaseCreditIfDone(b, lease.ID)
-	// The lease's own context outlives every step: cleanup and the
-	// failure paths need one that is not the step's.
-	ctx, cancel := context.WithCancel(context.Background())
+	// The lease's own context outlives every step, for cleanup and the
+	// failure paths. It ends when the drain gives the lease up.
+	ctx, cancel := context.WithCancel(e.ownership.life)
 	defer cancel()
 	log := e.log.With("binding", b.key, "lease", lease.ID)
 
@@ -337,14 +337,16 @@ func (e *leaseExecutor) runCapsule(b *binding, lease store.Lease) {
 		}
 	}
 	if err != nil {
-		// The ceiling and a broken wait unwind the same way, and only one
-		// of them is a decision this instance made. Saying which is the
-		// difference between an operator raising a tier's ceiling and one
-		// hunting a capsule that never failed.
-		if errors.Is(waitCtx.Err(), context.DeadlineExceeded) {
+		// The ceiling and a broken wait unwind the same way. Saying which is
+		// the difference between an operator raising a tier's ceiling and
+		// one hunting a capsule that never failed. A drain that ended the
+		// wait is no failure, and the recovery below says it.
+		switch {
+		case e.ownership.isAbandoning():
+		case errors.Is(waitCtx.Err(), context.DeadlineExceeded):
 			log.Error("capsule exceeded the tier's job ceiling; it is being destroyed",
 				"tier", b.tier.ID, "ceiling", b.tier.Ceiling())
-		} else {
+		default:
 			log.Error("waiting on runner failed", "error", err)
 		}
 		e.recoverCapsuleFailure(ctx, b, lease.ID, startObs)
@@ -455,13 +457,11 @@ func (e *leaseExecutor) recoverCapsuleFailure(ctx context.Context, b *binding, l
 	}
 	log := e.log.With("binding", bindingKey, "lease", leaseID)
 
-	// After the drain window, recovery belongs to the successor. The
-	// failures that arrive here now are the shutdown itself — the client
-	// and store closing under a live wait — and acting on them would
-	// rewrite a running lease to cleaning, handing the next start a
-	// failure to dismantle instead of a capsule to adopt. A recovery
-	// already past this point runs to completion: its transitions are
-	// durable, and the successor resumes whatever it left.
+	// After the drain window, recovery belongs to the successor. What fails
+	// now is the wait that the shutdown ended, and acting on it would hand
+	// the next start a failure to dismantle instead of a capsule to adopt.
+	// A recovery already past this point ends at its next step: its
+	// transitions are durable, and the successor resumes whatever it left.
 	if e.ownership.isAbandoning() {
 		// The lease is left as it is, but what this pass measured is not:
 		// nothing re-takes it, and the successor arrives with an evidence

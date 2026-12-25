@@ -12,7 +12,7 @@ import (
 // panics rather than returning a zero value, so a test that reaches
 // further than it declared says so instead of passing on a lie.
 type fakeDaemon struct {
-	capsuleDaemon
+	Daemon
 	status func(id string) (engine.ContainerState, error)
 	exec   func(id string, cmd []string) (int, string, error)
 	// logs is what the container said. Unset is a daemon whose logs

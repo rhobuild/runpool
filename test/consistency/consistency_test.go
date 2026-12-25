@@ -37,7 +37,7 @@ func repoPath(parts ...string) string {
 // TestStopGracePeriodHoldsTheWholeShutdown: shutdown waits out the serve
 // loops, spends the drain window in full whenever work is in flight, and
 // then closes every message session under one shared budget — so the
-// deployment's stop grace period must exceed all three. Comparing
+// deployment's stop grace period must exceed them all. Comparing
 // against a subset of the terms is how a bound comes to describe less
 // than the process actually does. When it does not, the platform's
 // SIGKILL lands first, the deferred closes never run, and every restart
@@ -68,9 +68,9 @@ func TestStopGracePeriodHoldsTheWholeShutdown(t *testing.T) {
 	}
 	if grace <= app.ShutdownBudget {
 		t.Fatalf("stop_grace_period %s does not hold the %s shutdown "+
-			"(%s waiting for the loops + %s drain + %s session close); "+
+			"(%s waiting for the loops + %s drain + %s ending the leases + %s session close); "+
 			"the platform kills the controller before it closes its sessions",
-			grace, app.ShutdownBudget, app.LoopStopBudget, app.DrainTimeout, app.SessionCloseBudget)
+			grace, app.ShutdownBudget, app.LoopStopBudget, app.DrainTimeout, app.LeaseStopBudget, app.SessionCloseBudget)
 	}
 }
 

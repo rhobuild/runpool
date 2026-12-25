@@ -1,25 +1,31 @@
 package app
 
 import (
+	"context"
 	"sync"
-	"sync/atomic"
 
 	"github.com/rhobuild/runpool/v2/internal/assignment"
 )
 
 // leaseOwnership coordinates the controller goroutines that currently drive
 // leases. Claiming prevents the periodic reconciler and the launch path from
-// owning the same lease; active tracks drain completion; abandoning tells
-// failure recovery that a successor now owns unfinished work.
+// owning the same lease; active tracks drain completion; abandoning ends
+// every wait of these goroutines, and tells failure recovery that a
+// successor now owns unfinished work.
 type leaseOwnership struct {
 	mu      sync.Mutex
 	claimed map[assignment.LeaseID]struct{}
 	active  sync.WaitGroup
-	abandon atomic.Bool
+	// life is the parent of each lease goroutine's context. It outlives
+	// the one that serve was given, because a job does, and it ends when
+	// the leases are abandoned.
+	life context.Context
+	end  context.CancelFunc
 }
 
 func newLeaseOwnership() *leaseOwnership {
-	return &leaseOwnership{claimed: make(map[assignment.LeaseID]struct{})}
+	life, end := context.WithCancel(context.Background())
+	return &leaseOwnership{claimed: make(map[assignment.LeaseID]struct{}), life: life, end: end}
 }
 
 func (o *leaseOwnership) claim(leaseID assignment.LeaseID) bool {
@@ -51,8 +57,6 @@ func (o *leaseOwnership) wait() <-chan struct{} {
 	return done
 }
 
-func (o *leaseOwnership) abandonUnfinished() { o.abandon.Store(true) }
+func (o *leaseOwnership) abandonUnfinished() { o.end() }
 
-func (o *leaseOwnership) resumeRecovery() { o.abandon.Store(false) }
-
-func (o *leaseOwnership) isAbandoning() bool { return o.abandon.Load() }
+func (o *leaseOwnership) isAbandoning() bool { return o.life.Err() != nil }
