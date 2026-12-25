@@ -44,7 +44,7 @@ var checks = []check{
 
 func usage() string {
 	var b strings.Builder
-	b.WriteString("usage: go tool check [lint|test|NAME]... \n       go tool check test [-run PATTERN] [PACKAGE]...\n\n")
+	b.WriteString("usage: go tool check [lint|test|NAME]...\n       go tool check test [-run PATTERN] [PACKAGE]...\n\n")
 	for _, c := range checks {
 		group := c.group
 		if group == "" {
