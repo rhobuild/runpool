@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Rhobuild
+
+package simulator
+
+import (
+	"bytes"
+	"net/http"
+	"strconv"
+	"time"
+)
+
+// Fault is how a call goes wrong. The client repeats by itself a call that was
+// cut or got a 5xx, so one failure that the product has to see is a 501.
+type Fault struct {
+	// times is how many calls it reaches, or zero for all until it is
+	// mended.
+	times int
+	// does makes the call do its work before it goes wrong.
+	does   bool
+	status int
+	form   form
+}
+
+// form is how much of an answer arrives.
+type form int
+
+const (
+	whole form = iota
+	// none arrives, and the call stays open until the client leaves.
+	none
+	// endless arrives in pieces for as long as the client reads.
+	endless
+	// half arrives, and the connection ends.
+	half
+)
+
+// Times refuses the next n calls with a status, and nothing is done.
+func Times(n, status int) Fault { return Fault{times: n, status: status} }
+
+// Always refuses each call with a status until it is mended.
+func Always(status int) Fault { return Fault{status: status} }
+
+// Done does what the next n calls ask, and answers a status that says it did
+// not.
+func Done(n, status int) Fault { return Fault{times: n, does: true, status: status} }
+
+// Never gives no answer.
+func Never() Fault { return Fault{form: none} }
+
+// Endless gives an answer that does not end.
+func Endless() Fault { return Fault{status: http.StatusOK, form: endless} }
+
+// Cut does what the next n calls ask, and ends the connection half way through
+// the answer.
+func Cut(n int) Fault { return Fault{times: n, does: true, form: half} }
+
+type broken struct {
+	Fault
+	left int
+}
+
+// Break gives a fault to a kind of call. What it returns mends it.
+func (g *GitHub) Break(route Route, fault Fault) (mend func()) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	b := &broken{Fault: fault, left: fault.times}
+	g.faults[route] = b
+	return func() {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		if g.faults[route] == b {
+			delete(g.faults, route)
+		}
+	}
+}
+
+// faultOf is the fault that reaches a call now, and spends it.
+func (g *GitHub) faultOf(route Route) *Fault {
+	for _, at := range []Route{route, Everything} {
+		b := g.faults[at]
+		if b == nil {
+			continue
+		}
+		if b.times > 0 {
+			if b.left--; b.left == 0 {
+				delete(g.faults, at)
+			}
+		}
+		return &b.Fault
+	}
+	return nil
+}
+
+// play is the answer of a call, with its fault if it has one.
+func (f *Fault) play(do func() answer) answer {
+	if f == nil {
+		return do()
+	}
+	var a answer
+	if f.does {
+		a = do()
+	}
+	if f.status != 0 {
+		a = refuse(f.status, "", "the test asked for this answer")
+	}
+	a.form = f.form
+	return a
+}
+
+// write sends an answer in its form. One that is not whole ends by breaking the
+// connection: a handler that returned would give what it wrote a proper end.
+func (a answer) write(w http.ResponseWriter, r *http.Request) {
+	switch a.form {
+	case whole:
+		if len(a.body) > 0 {
+			w.Header().Set("Content-Type", "application/json")
+		}
+		w.WriteHeader(a.status)
+		w.Write(a.body) //nolint:errcheck // the client has left, and nobody else is told
+		return
+	case none:
+		<-r.Context().Done()
+	case endless:
+		w.WriteHeader(a.status)
+		drip(w, r)
+	case half:
+		if len(a.body) > 0 {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Content-Length", strconv.Itoa(len(a.body)))
+			w.WriteHeader(a.status)
+			send(w, a.body[:len(a.body)/2]) //nolint:errcheck // the connection breaks next, whatever had arrived
+		}
+	}
+	panic(http.ErrAbortHandler)
+}
+
+// drip sends one piece after another until the client leaves. The pause between
+// them is what lets the simulated clock move, and with it the limit that the
+// client set.
+func drip(w http.ResponseWriter, r *http.Request) {
+	pause := time.NewTicker(time.Second)
+	defer pause.Stop()
+	piece := bytes.Repeat([]byte(" "), 1024)
+	for send(w, piece) == nil {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-pause.C:
+		}
+	}
+}
+
+// send writes a piece of an answer, and lets it leave now.
+func send(w http.ResponseWriter, piece []byte) error {
+	if _, err := w.Write(piece); err != nil {
+		return err
+	}
+	return http.NewResponseController(w).Flush()
+}

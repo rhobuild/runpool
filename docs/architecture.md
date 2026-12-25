@@ -37,17 +37,19 @@ internal/engine/docker           the Moby adapter
 runs inside the gateway container, and `internal/app` does not import it. The
 controller's part is computing the policy and handing it over.
 
-The tree above is what hangs off the two binaries, and four things under
-`internal/` hang off neither: `internal/command/gen` and
-`internal/store/schema/gen`, which write generated files,
-`internal/qualification`, which assembles and checks the record a release is
-authorized against, and `internal/ci`, which a workflow runs and which shares
-nothing with the product. They run through `go run`, but for
-`internal/ci/retry`, which is a tool of `go.mod` so that its code and the
-signals that it gets are kept, and the first three live beside the packages
-whose types they drive. An architecture test keeps
-`internal/qualification` out of the product: a gate that links into what it
-gates is a gate measuring itself.
+The tree above is what hangs off the two binaries, and five things under
+`internal/` hang off neither. Four run through `go run`:
+`internal/command/gen` and `internal/store/schema/gen`, which write generated
+files, `internal/qualification`, which assembles and checks the record a
+release is authorized against, and `internal/ci`, which a workflow runs and
+which shares nothing with the product. Of the last, `internal/ci/retry` is a
+tool of `go.mod` instead, so that its code and the signals that it gets are
+kept. The first three live beside the packages whose types they drive. The
+fifth is `internal/githubactions/simulator`, which answers over HTTP as GitHub
+does and which tests alone import.
+Architecture tests keep `internal/qualification` and the simulator out of the
+product: a gate that links into what it gates is a gate measuring itself, and
+a server that accepts a known token has no place in a release.
 
 The arrow never points from lifecycle or state domains to a provider. An
 architecture test enforces it: core packages may not depend on
