@@ -50,7 +50,9 @@ Nobody waits for the result of a scheduled run, and GitHub writes only to the
 last person who changed the cron line. So `scheduled-runs` keeps one issue for
 each workflow that fails on its schedule: the first failure opens it, each
 later one adds a comment, and it closes when the workflow passes on `main`, on
-its schedule or not. Whoever watches the repository hears of it.
+its schedule or not. Whoever watches the repository hears of it, which is why
+[the settings](repository-settings.md#actions-and-environments) ask for a
+maintainer who does.
 
 It is a workflow of its own because it may write issues. No job that runs the
 code under test has that permission, and `test/consistency` holds both that and

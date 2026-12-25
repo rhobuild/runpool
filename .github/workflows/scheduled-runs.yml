@@ -22,9 +22,12 @@ permissions:
   contents: read
 
 concurrency:
-  # One workflow, one report at a time: two would open two issues.
+  # One workflow, one report at a time: two would open two issues. Each one
+  # waits for its turn, because GitHub keeps one in the queue by default and
+  # cancels it for the next, and a cancelled report is a failure nobody hears of.
   group: scheduled-runs-${{ github.event.workflow_run.name }}
   cancel-in-progress: false
+  queue: max
 
 env:
   # Held equal to go.mod by the consistency suite.

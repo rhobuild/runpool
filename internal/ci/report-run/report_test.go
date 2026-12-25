@@ -1,11 +1,14 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -19,7 +22,7 @@ type repository struct {
 	runs   map[string]string // the body that GitHub sends for a run
 	jobs   map[string]string
 	issues []*stored
-	refuse string // a path that answers 403
+	refuse string // the one request that answers 403, as "GET /issues"
 }
 
 type stored struct {
@@ -34,7 +37,7 @@ func (r *repository) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 		return
 	}
 	path := strings.TrimPrefix(q.URL.Path, "/repos/rhobuild/runpool")
-	if r.refuse != "" && strings.HasPrefix(path, r.refuse) && q.Method != http.MethodGet {
+	if r.refuse == q.Method+" "+path {
 		http.Error(w, `{"message":"Resource not accessible by integration"}`, http.StatusForbidden)
 		return
 	}
@@ -75,14 +78,16 @@ func scan(path, format string, number *int) bool {
 	return n == 1 && err == nil && fmt.Sprintf(format, *number) == path
 }
 
-// list filters and pages as GitHub does, the newest first.
+// list filters and pages as GitHub does, the newest first. With no state
+// asked for, GitHub gives the open ones.
 func (r *repository) list(w http.ResponseWriter, q *http.Request) {
 	var size, page int
 	fmt.Sscan(q.URL.Query().Get("per_page"), &size)
 	fmt.Sscan(q.URL.Query().Get("page"), &page)
+	state := cmp.Or(q.URL.Query().Get("state"), "open")
 	matched := []map[string]any{}
 	for i, one := range slices.Backward(r.issues) {
-		if !one.open || one.author != q.URL.Query().Get("creator") {
+		if state != "all" && one.open != (state == "open") || one.author != q.URL.Query().Get("creator") {
 			continue
 		}
 		shown := map[string]any{"number": i + 1, "title": one.title}
@@ -261,29 +266,90 @@ func TestTheIssueIsFoundBeyondTheFirstPage(t *testing.T) {
 	}
 }
 
+// TestARunWithNoFailedJobSaysSo: GitHub can end a run before any job starts,
+// and an issue that names nothing reads as a fault of the report.
+func TestARunWithNoFailedJobSaysSo(t *testing.T) {
+	r := &repository{}
+	r.finished("10", "w", "schedule", "main", "startup_failure")
+	r.jobs["10"] = `{"jobs":[]}`
+	mustReport(t, at(t, r), 10)
+	if text := r.issues[0].texts[0]; !strings.Contains(text, "No job reports a failure") {
+		t.Errorf("the issue does not say that no job failed:\n%s", text)
+	}
+}
+
 // TestARefusalIsAFailure: a report that GitHub refused and that ends well
 // is the silence that this command exists to end.
 func TestARefusalIsAFailure(t *testing.T) {
-	r := &repository{refuse: "/issues"}
-	r.finished("11", "w", "schedule", "main", "failure")
-	r.finished("12", "w", "schedule", "main", "success")
-	r.runs["13"] = `{"id":13,"name":"w","event":"schedule","head_branch":"main","status":"in_progress","conclusion":null}`
-	gh := at(t, r)
-	for id, want := range map[int64]string{
-		11: "Resource not accessible by integration",
-		13: "in_progress",
-		14: "404",
+	const failure, success = "failure", "success"
+	for _, tc := range []struct {
+		refuse, conclusion string
+		before             bool // an issue is open already
+	}{
+		{"GET /actions/runs/11", failure, false},
+		{"GET /issues", failure, true},
+		{"GET /actions/runs/11/jobs", failure, false},
+		{"POST /issues", failure, false},
+		{"POST /issues/1/comments", failure, true},
+		{"POST /issues/1/comments", success, true},
+		{"PATCH /issues/1", success, true},
 	} {
-		if _, err := report(context.Background(), gh, id); err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("report of run %d = %v, want an error that says %q", id, err, want)
-		}
+		t.Run(tc.refuse+" after a "+tc.conclusion, func(t *testing.T) {
+			r := &repository{refuse: tc.refuse}
+			if tc.before {
+				r.issues = []*stored{{title: "w fails on its schedule", author: author, open: true, texts: []string{"it failed"}}}
+			}
+			r.finished("11", "w", "schedule", "main", tc.conclusion)
+			_, err := report(context.Background(), at(t, r), 11)
+			if err == nil || !strings.Contains(err.Error(), "Resource not accessible by integration") {
+				t.Errorf("report = %v, want an error with GitHub's own words", err)
+			}
+			if got := len(r.opened()) == 1; got != tc.before {
+				t.Errorf("an issue is open after the refusal = %v, want %v as before", got, tc.before)
+			}
+		})
 	}
+}
 
-	r.issues = []*stored{{title: "w fails on its schedule", author: author, open: true}}
-	if _, err := report(context.Background(), gh, 12); err == nil {
-		t.Error("a refused comment was taken for a closed issue")
+func TestAnUnfinishedRunIsRefused(t *testing.T) {
+	r := &repository{runs: map[string]string{
+		"13": `{"id":13,"name":"w","event":"schedule","head_branch":"main","status":"in_progress","conclusion":null}`,
+	}}
+	if _, err := report(context.Background(), at(t, r), 13); err == nil || !strings.Contains(err.Error(), "in_progress") {
+		t.Errorf("report = %v, want an error that says in_progress", err)
 	}
-	if len(r.opened()) != 1 {
-		t.Error("the issue closed with nothing that says why")
+}
+
+// asCommand makes the test binary run as the command itself.
+const asCommand = "REPORT_RUN_AS_COMMAND"
+
+func TestMain(m *testing.M) {
+	if os.Getenv(asCommand) != "" {
+		main()
+		return
+	}
+	os.Exit(m.Run())
+}
+
+// TestTheCommandEndsAsItsReport: the workflow sees the exit code and nothing
+// else.
+func TestTheCommandEndsAsItsReport(t *testing.T) {
+	for _, tc := range []struct {
+		refuse, says string
+		ends         int
+	}{
+		{"", "opened #1", 0},
+		{"POST /issues", "Resource not accessible by integration", 1},
+	} {
+		r := &repository{refuse: tc.refuse}
+		r.finished("14", "w", "schedule", "main", "failure")
+		server := httptest.NewServer(r)
+		t.Cleanup(server.Close)
+		command := exec.Command(os.Args[0], "-repository", "rhobuild/runpool", "-run", "14")
+		command.Env = append(os.Environ(), asCommand+"=1", "GITHUB_API_URL="+server.URL, "GITHUB_TOKEN="+token)
+		out, _ := command.CombinedOutput()
+		if got := command.ProcessState.ExitCode(); got != tc.ends || !strings.Contains(string(out), tc.says) {
+			t.Errorf("with %q refused the command ended with %d and wrote %q, want %d and %q", tc.refuse, got, out, tc.ends, tc.says)
+		}
 	}
 }

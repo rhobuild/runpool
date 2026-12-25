@@ -21,6 +21,7 @@ type workflow struct {
 			Workflows []string
 		} `yaml:"workflow_run"`
 	}
+	Concurrency struct{ Group, Queue string }
 	Permissions permissions
 	Jobs        map[string]struct{ Permissions permissions }
 }
@@ -80,6 +81,15 @@ func TestAFailingScheduleIsReported(t *testing.T) {
 	followed := slices.Sorted(slices.Values(read[reporter].On.WorkflowRun.Workflows))
 	if !slices.Equal(scheduled, followed) {
 		t.Errorf("%s follows %v; the workflows with a schedule are %v", reporter, followed, scheduled)
+	}
+}
+
+// TestNoReportIsDropped: two reports at once open two issues, and GitHub
+// cancels the one that waits when another arrives, unless the queue keeps all.
+func TestNoReportIsDropped(t *testing.T) {
+	got := workflows(t)[reporter].Concurrency
+	if want := "scheduled-runs-${{ github.event.workflow_run.name }}"; got.Group != want || got.Queue != "max" {
+		t.Errorf("%s waits in the group %q with the queue %q, want %q and max", reporter, got.Group, got.Queue, want)
 	}
 }
 
