@@ -79,6 +79,9 @@ func (r *repository) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 // RoundTrip hands a request to ServeHTTP with no connection between them, so
 // what these tests say never depends on the free ports of the computer.
 func (r *repository) RoundTrip(q *http.Request) (*http.Response, error) {
+	if err := q.Context().Err(); err != nil {
+		return nil, err // as a connection does once its time has ended
+	}
 	if got := q.URL.Scheme + "://" + q.URL.Host; got != address {
 		return nil, fmt.Errorf("a request to %s, and the API is at %s", got, address)
 	}

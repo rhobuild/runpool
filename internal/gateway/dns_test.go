@@ -187,24 +187,37 @@ func TestUDPAnswerTooLargeForADatagramIsDropped(t *testing.T) {
 	}
 }
 
-// throughRelay gives the client's end of one TCP exchange with a resolver.
-// The relay's end closes when the relay leaves it, as serveTCP does, and the
-// client has a deadline: with a resolver that cannot be reached a test fails
-// at once, where a pipe left open would hold its write for ever.
+// pipes is a listener of connections made beforehand, which needs no port.
+type pipes chan net.Conn
+
+func (p pipes) Accept() (net.Conn, error) {
+	if conn, more := <-p; more {
+		return conn, nil
+	}
+	return nil, net.ErrClosed
+}
+func (p pipes) Close() error   { return nil }
+func (p pipes) Addr() net.Addr { return nil }
+
+// throughRelay gives the client's end of one connection that serveTCP serves
+// with this resolver. The client has a deadline, so a relay that neither reads
+// nor closes its end fails the test, where a write would wait for ever.
 func throughRelay(t *testing.T, resolver string) net.Conn {
 	t.Helper()
 	client, server := net.Pipe()
-	t.Cleanup(func() { client.Close() })
+	t.Cleanup(func() { client.Close(); server.Close() })
 	if err := client.SetDeadline(time.Now().Add(DNSTimeout)); err != nil {
 		t.Fatal(err)
 	}
-	relay := &DNSRelay{Log: discardLogger(), Upstream: resolver}
-	go func() { defer server.Close(); relay.serveTCPConn(server) }()
+	accepted := make(pipes, 1)
+	accepted <- server
+	close(accepted)
+	go (&DNSRelay{Log: discardLogger(), Upstream: resolver}).serveTCP(accepted)
 	return client
 }
 
-// TestAResolverThatCannotBeReachedEndsTheExchange: the client learns it at
-// once. It holds throughRelay too, for a computer that has no free port left.
+// TestAResolverThatCannotBeReachedEndsTheExchange: the relay closes the
+// connection, so the client learns it at once and not at its own deadline.
 func TestAResolverThatCannotBeReachedEndsTheExchange(t *testing.T) {
 	client := throughRelay(t, "127.0.0.1:0") // Nothing can listen on port 0.
 	if err := writeDNSMessage(client, header(0x1234, 1, 0, 30)); !errors.Is(err, io.ErrClosedPipe) {
