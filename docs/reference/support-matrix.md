@@ -90,7 +90,7 @@ does not invalidate earlier release evidence.
 **What is built and what is qualified are two lists, and neither promises
 the other.**
 
-*Built* is [`build/images.lock.json`](../../build/images.lock.json):
+*Built* is what [`release.yml`](../../.github/workflows/release.yml) builds:
 `linux/amd64` and `linux/arm64`, which is what the pinned base images
 publish. The controller is a static Go binary and the capsule's Dockerfile
 builds for both.

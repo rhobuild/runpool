@@ -1,18 +1,14 @@
 # The outer capsule image: one container holding the runner, dockerd and
 # every inner container a job launches, so one cgroup carries the whole
-# job. The base is the pinned actions runner — the runner's externals
-# tree and .NET dependencies are the fragile half — and the engine
-# arrives as static binaries copied from the pinned dind image, the same
-# bytes the two-container capsule ran.
+# job. The base is GitHub's runner image, which brings the runner and the
+# whole static engine that GitHub released it with.
 #
-# Both sources are digest-pinned to the entries in build/images.lock.json;
-# a moving tag here would put unreviewed bytes inside a privileged
-# container.
-FROM docker:29.7.2-dind@sha256:3ef33f2e220b79ed3ef3b99d81746f06f306cd6340e2cb7331d17ae996e74cb6 AS engine
-
+# This line is the only place that names either version. The digest is
+# what the build takes: a tag can move, and would put unreviewed bytes
+# inside a privileged container.
 FROM ghcr.io/actions/actions-runner:2.337.0@sha256:e5496277be5d09bc968b3d64911b74e219ac4a3f2edce956a3ecf9271bea1ef4
 
-# Root both to install the engine below and to keep it at runtime: the
+# Root both to install the packages below and to keep it at runtime: the
 # supervisor is PID 1 and needs root to boot the inner dockerd. It drops
 # the runner to uid 1001 itself, which the image's last USER cannot say.
 #
@@ -21,14 +17,6 @@ FROM ghcr.io/actions/actions-runner:2.337.0@sha256:e5496277be5d09bc968b3d64911b7
 # hadolint ignore=DL3002
 USER 0
 
-# The engine, containerd and their runtime dependencies, verbatim from
-# the pinned dind image. iptables comes from the base distribution: the
-# static bundle's xtables links against Alpine paths.
-COPY --from=engine /usr/local/bin/dockerd /usr/local/bin/docker \
-     /usr/local/bin/containerd /usr/local/bin/containerd-shim-runc-v2 \
-     /usr/local/bin/runc /usr/local/bin/ctr \
-     /usr/local/bin/docker-init /usr/local/bin/docker-proxy \
-     /usr/local/bin/
 # iptables serves both the inner dockerd and this image's gateway mode;
 # iproute2 serves the route initializer and the host discovery probe.
 RUN apt-get update \

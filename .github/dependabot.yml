@@ -49,6 +49,3 @@ updates:
     schedule:
       interval: weekly
       day: monday
-    groups:
-      capsule-images:
-        patterns: ["*"]

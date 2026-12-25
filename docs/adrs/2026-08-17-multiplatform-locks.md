@@ -1,6 +1,7 @@
 # A lock records the platforms that were qualified, not the only one that works
 
-**Status:** implemented
+**Status:** amended
+**Amended by:** [The capsule is built from one image](2026-12-25-the-capsule-is-built-from-one-image.md), which takes `images.lock.json` out
 **Date:** 2026-08-17
 
 `build/platform.lock.json` carries a single `policy.arch`, so one lock

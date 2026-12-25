@@ -37,10 +37,8 @@ which matters because the file is itself the proof of the gate.
 
 A host with no entry fails as *not qualified on this platform*, naming
 the ones that are — a different answer from a host that was measured and
-differed. What a release builds for is stated separately in
-[`build/images.lock.json`](../../build/images.lock.json), and neither
-list promises the other: see the
-[support matrix](../reference/support-matrix.md).
+differed. What a release builds for is another list, and neither promises
+the other: see the [support matrix](../reference/support-matrix.md).
 
 What the reader still refuses is a platform no release builds for, and a
 reference frozen after the candidate exists. The first would record
@@ -57,7 +55,7 @@ Taken from what the suites actually request, not from a guess:
 | Controller end-to-end | 2 CPU and 4 GiB for the tier, 1 CPU and 2 GiB reserved |
 
 Four vCPU and 8 GiB of memory clear both with headroom. Disk needs room for the
-runner image, the dind payload, an inner daemon's data root and the images a
+runner image, an inner daemon's data root and the images a
 workload builds: 40 GB is comfortable.
 
 **Swap must exist.** The scheduling and swap envelope gate proves that

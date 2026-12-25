@@ -8,28 +8,21 @@ import (
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/rhobuild/runpool/v2/internal/platform"
 )
 
-// TestTheReleaseBuildsEveryPlatformTheLockDeclares: the lock says what a
-// release builds for, and the release workflow is what builds it.
+// TestTheReleaseBuildsEveryBuildablePlatform: the program says which
+// platforms a release is built for, and the release workflow is what builds
+// it.
 //
-// Nothing else relates the two. `build/images.lock.json` declares the
-// platforms, `internal/app` embeds that declaration, and a Go test holds
-// it equal to the platforms the pinned base images publish — but the
-// workflow that produces the artifacts reads none of it. A lock
-// declaring two platforms beside a release that pushes one is a claim
-// with nothing behind it, and the first reader to notice is an operator
-// pulling an image for an architecture that was never published.
-func TestTheReleaseBuildsEveryPlatformTheLockDeclares(t *testing.T) {
-	var lock struct {
-		Platforms []string `json:"platforms"`
-	}
-	if err := readRepoJSON(t, "build/images.lock.json", &lock); err != nil {
-		t.Fatal(err)
-	}
-	if len(lock.Platforms) == 0 {
-		t.Fatal("the image lock declares no platform, so this proves nothing")
-	}
+// Nothing else relates the two. A program that names two platforms beside a
+// release that pushes one is a claim with nothing behind it, and the first
+// reader to notice is an operator pulling an image for an architecture that
+// was never published.
+func TestTheReleaseBuildsEveryBuildablePlatform(t *testing.T) {
+	declared := platform.BuildablePlatforms()
+	slices.Sort(declared)
 
 	body, err := os.ReadFile(repoPath(".github", "workflows", "release.yml"))
 	if err != nil {
@@ -39,9 +32,6 @@ func TestTheReleaseBuildsEveryPlatformTheLockDeclares(t *testing.T) {
 	if err := yaml.Unmarshal(body, &workflow); err != nil {
 		t.Fatal(err)
 	}
-	declared := slices.Clone(lock.Platforms)
-	slices.Sort(declared)
-
 	// Per matrix, not a union across the workflow: a union stays whole
 	// while one job loses a leg — the capsule matrix down to one
 	// architecture still contributed both values through the controller's
@@ -56,7 +46,7 @@ func TestTheReleaseBuildsEveryPlatformTheLockDeclares(t *testing.T) {
 		slices.Sort(built)
 		built = slices.Compact(built)
 		if !slices.Equal(built, declared) {
-			t.Errorf("platform matrix %d builds for %s; the lock declares %s. A platform in one "+
+			t.Errorf("platform matrix %d builds for %s; internal/platform declares %s. A platform in one "+
 				"list and not the other is one a release claims and does not produce, or one it "+
 				"produces and does not offer.",
 				i+1, strings.Join(built, ", "), strings.Join(declared, ", "))

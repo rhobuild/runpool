@@ -40,7 +40,6 @@ on:
       # exist for -- and it touched none of the paths above.
       - "go.mod"
       - "go.sum"
-      - "build/images.lock.json"
       - ".github/workflows/integration-docker.yml"
   push:
     branches: [main]

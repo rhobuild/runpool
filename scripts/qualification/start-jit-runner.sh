@@ -14,8 +14,8 @@ set -euo pipefail
 # That is the same boundary the capsule supervisor keeps, for the same reason:
 # a bundle in host state or in a log outlives the runner it authorises.
 #
-# The runner image is the digest pinned in build/images.lock.json, so the
-# contracts exercise the bytes the capsule is built from.
+# The runner image is the one that the capsule is built from, read from the
+# Dockerfile that names it, so the contracts exercise the same bytes.
 #
 # Usage: start-jit-runner.sh <runner-name>   # JIT bundle on stdin
 cd "$(dirname "$0")/../.."
@@ -37,7 +37,7 @@ case $name in
 esac
 container="runpool-contract-${name}"
 
-image=$(go run ./internal/qualification/cmd/image-lock -ref runner)
+image=$(sed -n 's/^FROM //p' build/capsule/Dockerfile)
 
 # The container waits for the bundle instead of receiving it as an argument or
 # an environment value, both of which would be readable from the host for as

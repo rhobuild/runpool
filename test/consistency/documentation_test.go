@@ -12,8 +12,9 @@ import (
 )
 
 var (
-	relativeLink = regexp.MustCompile(`\]\(([^)]+)\)`)
-	pathShaped   = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
+	relativeLink   = regexp.MustCompile(`\]\(([^)]+)\)`)
+	pathShaped     = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
+	versionHeading = regexp.MustCompile(`(?m)^## v`)
 )
 
 // TestEveryPathTheDocumentationNamesResolves: a rename is only safe if
@@ -33,6 +34,11 @@ var (
 // and staleness there is worse rather than exempt. What keeps that from
 // flagging prose is the definition of a path claim below, not the
 // document's syntax.
+//
+// History is not a claim about this tree: the changelog's section of an
+// earlier version, or a record that another one amends, names what was here
+// then. Its links are still held, since a link has to open: one to a file
+// that left names the tag that has it.
 //
 // It is deliberately offline: external URLs are not fetched, which would
 // make the gate flaky and slow. Only the in-repo references a
@@ -58,6 +64,7 @@ func TestEveryPathTheDocumentationNamesResolves(t *testing.T) {
 			t.Fatal(err)
 		}
 		dir := filepath.Dir(file)
+		history := historyFrom(file, string(body))
 		for number, line := range strings.Split(string(body), "\n") {
 			for _, match := range relativeLink.FindAllStringSubmatch(line, -1) {
 				target := linkTarget(match[1])
@@ -68,6 +75,9 @@ func TestEveryPathTheDocumentationNamesResolves(t *testing.T) {
 				if _, err := os.Stat(repoPath(filepath.Join(dir, target))); err != nil {
 					t.Error(unresolved(file, number, match[1], "link"))
 				}
+			}
+			if number >= history {
+				continue
 			}
 			for _, token := range strings.Fields(line) {
 				target := pathClaim(token, topLevel)
@@ -83,6 +93,44 @@ func TestEveryPathTheDocumentationNamesResolves(t *testing.T) {
 	}
 	if claims == 0 {
 		t.Fatal("the documentation names no in-repo path, so this proves nothing")
+	}
+}
+
+// historyFrom is the line, counted from zero, where a document begins to tell
+// what was true before and no longer has to be. For most it is past the end.
+func historyFrom(file, body string) int {
+	if file == "CHANGELOG.md" {
+		if versions := versionHeading.FindAllStringIndex(body, 2); len(versions) == 2 {
+			return strings.Count(body[:versions[1][0]], "\n")
+		}
+	}
+	if status := adrStatusLine.FindStringSubmatch(body); status != nil && filepath.Dir(file) == "docs/adrs" {
+		if status[1] == "amended" || status[1] == "superseded" {
+			return 0
+		}
+	}
+	return strings.Count(body, "\n") + 1
+}
+
+// TestOnlyHistoryMayNameWhatLeft: the paths of the newest version and of a
+// decision that stands are held, or the exemption would take in the text that
+// a rename breaks.
+func TestOnlyHistoryMayNameWhatLeft(t *testing.T) {
+	const changelog = "# Changelog\n\n## v2.0.0 — 2027-01-02\n\nNew.\n\n## v1.3.0 — 2026-09-02\n\nOld.\n"
+	for name, c := range map[string]struct {
+		file, body string
+		want       int
+	}{
+		"the changelog, from its second version": {"CHANGELOG.md", changelog, 6},
+		"a changelog with one version":           {"CHANGELOG.md", "# Changelog\n\n## v2.0.0\n", 4},
+		"another page with the same headings":    {"docs/runbook.md", changelog, 10},
+		"a decision that stands":                 {"docs/adrs/a.md", "# A\n\n**Status:** implemented\n", 4},
+		"one that was amended":                   {"docs/adrs/a.md", "# A\n\n**Status:** amended\n", 0},
+		"one that was superseded":                {"docs/adrs/a.md", "# A\n\n**Status:** superseded\n", 0},
+	} {
+		if got := historyFrom(c.file, c.body); got != c.want {
+			t.Errorf("%s: history begins at line %d; want %d", name, got, c.want)
+		}
 	}
 }
 

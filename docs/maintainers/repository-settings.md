@@ -104,8 +104,8 @@ it.
   directory, so
   [`scripts/qualification/start-jit-runner.sh`](../../scripts/qualification/start-jit-runner.sh)
   is reached as `../../../scripts/qualification/start-jit-runner.sh`. It starts
-  one runner from the digest pinned in the image lock and keeps the JIT bundle
-  off the host.
+  one runner from the image that the capsule is built from and keeps the JIT
+  bundle off the host.
   The workflow mints separate, short-lived repository and organization tokens;
   do not store a personal access token.
 

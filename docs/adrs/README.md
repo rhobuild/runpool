@@ -35,7 +35,7 @@ status two readers summarise differently.
 | 2026-08-17 | [Capsule image substitution](2026-08-17-capsule-image-substitution.md) — a tier may name its capsule, and the capsule declares its protocol | implemented |
 | 2026-08-17 | [GitHub App credentials](2026-08-17-github-app-credentials.md) — a deployment authenticates as an App, not only as a person | amended |
 | 2026-08-17 | [Job timeout](2026-08-17-job-timeout.md) — the lease ceiling is a backstop above the provider's own maximum | implemented |
-| 2026-08-17 | [Multiplatform locks](2026-08-17-multiplatform-locks.md) — a lock records the platforms qualified, not the only one that works | implemented |
+| 2026-08-17 | [Multiplatform locks](2026-08-17-multiplatform-locks.md) — a lock records the platforms qualified, not the only one that works | amended |
 | 2026-08-17 | [Target hosts and scopes](2026-08-17-target-hosts-and-scopes.md) — any host the protocol serves, at any scope it defines | implemented |
 | 2026-08-23 | [The engine port has a name](2026-08-23-the-engine-port-has-a-name.md) — the container engine is a port, and the Moby client is one adapter behind it | implemented |
 | 2026-08-20 | [The session wait has no deadline](2026-08-20-the-session-wait-has-no-deadline.md) — why giving up costs more than waiting, and what the report says instead | implemented |
@@ -48,3 +48,4 @@ status two readers summarise differently.
 | 2026-09-01 | [Credential file readability is deployment policy](2026-09-01-credential-file-readability-is-deployment-policy.md) — a four-rung ladder from `owner-only` to `ignore-mode-and-owner`, warned above the default | implemented |
 | 2026-12-24 | [A raise of the capacity delivers what waited](2026-12-24-a-raise-delivers-what-waited.md) — a job that queued at zero only waits, and zero stays blind | implemented |
 | 2026-12-25 | [The tag is the version](2026-12-25-the-tag-is-the-version.md) — Go writes it into the programs, which are compiled once and before the images | implemented |
+| 2026-12-25 | [The capsule is built from one image](2026-12-25-the-capsule-is-built-from-one-image.md) — GitHub's runner image brings the engine, and the Dockerfile alone names it | implemented |

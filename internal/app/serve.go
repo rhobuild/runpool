@@ -148,13 +148,6 @@ func Serve(ctx context.Context, cfg *config.Config, opts Options) error {
 	if err != nil {
 		return err
 	}
-	// The build inputs stay verified even though the controller no
-	// longer runs them directly: the capsule image is built from exactly
-	// these digests, and refusing to start on a broken lock is what
-	// keeps that reviewable.
-	if _, _, err := buildInputImages(); err != nil {
-		return err
-	}
 	log.Info("capsule image", "image", capsuleImg)
 
 	lock, err := store.TryAcquire(opts.StateDir)

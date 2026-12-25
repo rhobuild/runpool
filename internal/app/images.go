@@ -4,7 +4,6 @@ import (
 	"fmt"
 
 	"github.com/rhobuild/runpool/v2/internal/config"
-	"github.com/rhobuild/runpool/v2/internal/imagelock"
 )
 
 // defaultCapsuleImage is what a development build runs when nothing
@@ -20,10 +19,6 @@ const defaultCapsuleImage = "runpool-capsule:dev"
 // A release binary carries the exact digest that passed release qualification;
 // an environment value cannot replace it. Development builds may use an
 // explicit local image through RUNPOOL_CAPSULE_IMAGE.
-//
-// The runner and dind lock entries remain the build inputs of that
-// image — build/capsule/Dockerfile copies its halves from exactly those
-// digests — so the lock still reviews everything privileged that runs.
 func CapsuleImage(environ func(string) string, buildDefault string) (string, error) {
 	if buildDefault == "" {
 		buildDefault = defaultCapsuleImage
@@ -42,21 +37,4 @@ func CapsuleImage(environ func(string) string, buildDefault string) (string, err
 		return override, nil
 	}
 	return buildDefault, nil
-}
-
-// buildInputImages returns the digest-qualified runner and dind
-// references the capsule image is built from. A malformed or incomplete
-// lock is fatal: building from unverified bytes that later run
-// privileged is worse than not building.
-func buildInputImages() (runner, dind string, err error) {
-	lock, err := imagelock.Reviewed()
-	if err != nil {
-		return "", "", err
-	}
-	runner, err = lock.Pinned("runner")
-	if err != nil {
-		return "", "", err
-	}
-	dind, err = lock.Pinned("dind")
-	return runner, dind, err
 }

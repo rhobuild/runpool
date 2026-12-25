@@ -146,12 +146,6 @@ jobs:
         run: |
           dist/linux/amd64/runpool config validate --file internal/config/testdata/example.yaml
           dist/linux/amd64/runpool config validate --file deploy/compose/config.example.yaml
-      - name: Verify the locked image digests have not drifted
-        # Only the registry half: that each locked tag still resolves to the
-        # digest recorded beside it, and still publishes every platform the
-        # lock declares. That the Dockerfiles build from those digests is
-        # hermetic, so internal/imagelock carries it as a test.
-        run: go run ./internal/qualification/cmd/image-lock
 
   lint:
     name: workflows, scripts and containers
@@ -196,8 +190,8 @@ jobs:
           recursive: true
           dockerfile: build/*/Dockerfile
           # DL3008 (pin apt versions) is answered by the digest-pinned
-          # base image plus the image lock; pinning apt versions on top
-          # of that pins us to a distribution's mirror lifetime.
+          # base image; pinning apt versions on top of that pins us to a
+          # distribution's mirror lifetime.
           ignore: DL3008
       - name: Verify the reference deployment
         run: |
