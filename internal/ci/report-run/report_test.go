@@ -14,7 +14,10 @@ import (
 	"testing"
 )
 
-const token = "a-token-of-the-test"
+const (
+	token   = "a-token-of-the-test"
+	address = "https://github.test" // of the API, and no computer has it
+)
 
 // repository answers as GitHub does for one repository: it holds the runs
 // that a test gives it and the issues that anybody opens.
@@ -73,6 +76,20 @@ func (r *repository) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 	}
 }
 
+// RoundTrip hands a request to ServeHTTP with no connection between them, so
+// what these tests say never depends on the free ports of the computer.
+func (r *repository) RoundTrip(q *http.Request) (*http.Response, error) {
+	if err := q.Context().Err(); err != nil {
+		return nil, err // as a connection does once its time has ended
+	}
+	if got := q.URL.Scheme + "://" + q.URL.Host; got != address {
+		return nil, fmt.Errorf("a request to %s, and the API is at %s", got, address)
+	}
+	answer := httptest.NewRecorder()
+	r.ServeHTTP(answer, q)
+	return answer.Result(), nil
+}
+
 func scan(path, format string, number *int) bool {
 	n, err := fmt.Sscanf(path, format, number)
 	return n == 1 && err == nil && fmt.Sprintf(format, *number) == path
@@ -121,11 +138,8 @@ func (r *repository) opened() (numbers []int) {
 	return numbers
 }
 
-func at(t *testing.T, r *repository) github {
-	t.Helper()
-	server := httptest.NewServer(r)
-	t.Cleanup(server.Close)
-	return github{client: server.Client(), repository: server.URL + "/repos/rhobuild/runpool", token: token}
+func at(r *repository) github {
+	return github{client: &http.Client{Transport: r}, repository: address + "/repos/rhobuild/runpool", token: token}
 }
 
 func mustReport(t *testing.T, gh github, id int64) string {
@@ -146,7 +160,7 @@ func TestAWorkflowHasOneIssueWhileItFails(t *testing.T) {
 	r.finished("3", "integration", "schedule", "main", "failure")
 	r.finished("4", "contracts", "schedule", "main", "success")
 	r.finished("5", "contracts", "schedule", "main", "failure")
-	gh := at(t, r)
+	gh := at(r)
 
 	mustReport(t, gh, 1)
 	if got := r.opened(); !slices.Equal(got, []int{1}) {
@@ -215,7 +229,7 @@ func TestWhichRunsCount(t *testing.T) {
 					r.issues = []*stored{{title: "w fails on its schedule", author: author, open: true, texts: []string{"it failed"}}}
 				}
 				r.finished("7", "w", tc.event, tc.branch, tc.conclusion)
-				mustReport(t, at(t, r), 7)
+				mustReport(t, at(r), 7)
 
 				want := tc.opens || before && !tc.closes
 				if got := len(r.opened()) == 1; got != want {
@@ -239,7 +253,7 @@ func TestSomebodyElsesIssueIsLeftAlone(t *testing.T) {
 	}}
 	r.finished("8", "w", "schedule", "main", "failure")
 	r.finished("9", "w", "schedule", "main", "success")
-	gh := at(t, r)
+	gh := at(r)
 	mustReport(t, gh, 8)
 	mustReport(t, gh, 9)
 	if got := r.opened(); !slices.Equal(got, []int{1, 2}) {
@@ -260,7 +274,7 @@ func TestTheIssueIsFoundBeyondTheFirstPage(t *testing.T) {
 		r.issues = append(r.issues, &stored{title: fmt.Sprint("another ", i), author: author, open: true})
 	}
 	r.finished("10", "w", "schedule", "main", "failure")
-	mustReport(t, at(t, r), 10)
+	mustReport(t, at(r), 10)
 	if len(r.issues) != 2*pageSize+1 || len(r.issues[0].texts) != 2 {
 		t.Errorf("%d issues, and the workflow's own has %q; want no new one and a comment", len(r.issues), r.issues[0].texts)
 	}
@@ -272,7 +286,7 @@ func TestARunWithNoFailedJobSaysSo(t *testing.T) {
 	r := &repository{}
 	r.finished("10", "w", "schedule", "main", "startup_failure")
 	r.jobs["10"] = `{"jobs":[]}`
-	mustReport(t, at(t, r), 10)
+	mustReport(t, at(r), 10)
 	if text := r.issues[0].texts[0]; !strings.Contains(text, "No job reports a failure") {
 		t.Errorf("the issue does not say that no job failed:\n%s", text)
 	}
@@ -300,7 +314,7 @@ func TestARefusalIsAFailure(t *testing.T) {
 				r.issues = []*stored{{title: "w fails on its schedule", author: author, open: true, texts: []string{"it failed"}}}
 			}
 			r.finished("11", "w", "schedule", "main", tc.conclusion)
-			_, err := report(context.Background(), at(t, r), 11)
+			_, err := report(context.Background(), at(r), 11)
 			if err == nil || !strings.Contains(err.Error(), "Resource not accessible by integration") {
 				t.Errorf("report = %v, want an error with GitHub's own words", err)
 			}
@@ -315,16 +329,20 @@ func TestAnUnfinishedRunIsRefused(t *testing.T) {
 	r := &repository{runs: map[string]string{
 		"13": `{"id":13,"name":"w","event":"schedule","head_branch":"main","status":"in_progress","conclusion":null}`,
 	}}
-	if _, err := report(context.Background(), at(t, r), 13); err == nil || !strings.Contains(err.Error(), "in_progress") {
+	if _, err := report(context.Background(), at(r), 13); err == nil || !strings.Contains(err.Error(), "in_progress") {
 		t.Errorf("report = %v, want an error that says in_progress", err)
 	}
 }
 
-// asCommand makes the test binary run as the command itself.
+// asCommand makes the test binary run as the command itself, in front of a
+// repository with one failed run. Its value is the request to refuse, or none.
 const asCommand = "REPORT_RUN_AS_COMMAND"
 
 func TestMain(m *testing.M) {
-	if os.Getenv(asCommand) != "" {
+	if refuse := os.Getenv(asCommand); refuse != "" {
+		r := &repository{refuse: refuse}
+		r.finished("14", "w", "schedule", "main", "failure")
+		http.DefaultTransport = r
 		main()
 		return
 	}
@@ -338,15 +356,11 @@ func TestTheCommandEndsAsItsReport(t *testing.T) {
 		refuse, says string
 		ends         int
 	}{
-		{"", "opened #1", 0},
+		{"none", "opened #1", 0},
 		{"POST /issues", "Resource not accessible by integration", 1},
 	} {
-		r := &repository{refuse: tc.refuse}
-		r.finished("14", "w", "schedule", "main", "failure")
-		server := httptest.NewServer(r)
-		t.Cleanup(server.Close)
 		command := exec.Command(os.Args[0], "-repository", "rhobuild/runpool", "-run", "14")
-		command.Env = append(os.Environ(), asCommand+"=1", "GITHUB_API_URL="+server.URL, "GITHUB_TOKEN="+token)
+		command.Env = append(os.Environ(), asCommand+"="+tc.refuse, "GITHUB_API_URL="+address, "GITHUB_TOKEN="+token)
 		out, _ := command.CombinedOutput()
 		if got := command.ProcessState.ExitCode(); got != tc.ends || !strings.Contains(string(out), tc.says) {
 			t.Errorf("with %q refused the command ended with %d and wrote %q, want %d and %q", tc.refuse, got, out, tc.ends, tc.says)

@@ -3,8 +3,8 @@ package gateway
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"io"
-	"log/slog"
 	"net"
 	"testing"
 	"time"
@@ -187,6 +187,44 @@ func TestUDPAnswerTooLargeForADatagramIsDropped(t *testing.T) {
 	}
 }
 
+// pipes is a listener of connections made beforehand, which needs no port.
+type pipes chan net.Conn
+
+func (p pipes) Accept() (net.Conn, error) {
+	if conn, more := <-p; more {
+		return conn, nil
+	}
+	return nil, net.ErrClosed
+}
+func (p pipes) Close() error   { return nil }
+func (p pipes) Addr() net.Addr { return nil }
+
+// throughRelay gives the client's end of one connection that serveTCP serves
+// with this resolver. The client has a deadline, so a relay that neither reads
+// nor closes its end fails the test, where a write would wait for ever.
+func throughRelay(t *testing.T, resolver string) net.Conn {
+	t.Helper()
+	client, server := net.Pipe()
+	t.Cleanup(func() { client.Close(); server.Close() })
+	if err := client.SetDeadline(time.Now().Add(DNSTimeout)); err != nil {
+		t.Fatal(err)
+	}
+	accepted := make(pipes, 1)
+	accepted <- server
+	close(accepted)
+	go (&DNSRelay{Log: discardLogger(), Upstream: resolver}).serveTCP(accepted)
+	return client
+}
+
+// TestAResolverThatCannotBeReachedEndsTheExchange: the relay closes the
+// connection, so the client learns it at once and not at its own deadline.
+func TestAResolverThatCannotBeReachedEndsTheExchange(t *testing.T) {
+	client := throughRelay(t, "127.0.0.1:0") // Nothing can listen on port 0.
+	if err := writeDNSMessage(client, header(0x1234, 1, 0, 30)); !errors.Is(err, io.ErrClosedPipe) {
+		t.Errorf("writing the query = %v, want the relay's end closed", err)
+	}
+}
+
 // TestTCPCarriesWhatADatagramCannot drives one whole relayed exchange
 // over TCP with an answer four times the UDP bound. Capping TCP at the
 // datagram size left large but ordinary answers unreachable by any
@@ -213,12 +251,7 @@ func TestTCPCarriesWhatADatagramCannot(t *testing.T) {
 		_ = writeDNSMessage(conn, header(binary.BigEndian.Uint16(query[:2]), 1, 1, answerSize-MinDNSMessage))
 	}()
 
-	d := &DNSRelay{Log: discardLogger(), Upstream: ln.Addr().String()}
-	client, relay := net.Pipe()
-	defer client.Close()
-	go func() { defer relay.Close(); d.serveTCPConn(relay) }()
-
-	_ = client.SetDeadline(time.Now().Add(5 * time.Second))
+	client := throughRelay(t, ln.Addr().String())
 	if err := writeDNSMessage(client, header(0x4321, 1, 0, 40)); err != nil {
 		t.Fatal(err)
 	}
@@ -294,20 +327,15 @@ func TestAnAnswerWithAnotherTransactionIDIsNeverForwarded(t *testing.T) {
 			_ = writeDNSMessage(up, answer)
 		}()
 
-		relay := &DNSRelay{Upstream: ln.Addr().String(), Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-		client, server := net.Pipe()
-		t.Cleanup(func() { client.Close(); server.Close() })
-		go relay.serveTCPConn(server)
-
+		client := throughRelay(t, ln.Addr().String())
 		if err := writeDNSMessage(client, header(0x5678, 1, 0, 30)); err != nil {
 			t.Fatal(err)
 		}
 		// The relay drops the connection rather than forwarding the
 		// mismatched answer: the read ends without a message.
-		client.SetReadDeadline(time.Now().Add(time.Second))
-		if answer, err := readDNSMessage(client); err == nil {
-			t.Fatalf("a mismatched answer was forwarded: id %#x for query 0x5678",
-				binary.BigEndian.Uint16(answer[:2]))
+		if answer, err := readDNSMessage(client); !errors.Is(err, io.EOF) {
+			t.Fatalf("read %d bytes and %v after a mismatched answer, want the connection dropped",
+				len(answer), err)
 		}
 	})
 }
