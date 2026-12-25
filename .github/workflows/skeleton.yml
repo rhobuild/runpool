@@ -1,0 +1,65 @@
+# Tries the shape of version 2 on machines that GitHub hosts and throws away.
+# A person starts it by hand. `test/skeleton/` holds what it runs and says how
+# its result is read, and both leave together.
+name: skeleton
+
+on:
+  workflow_dispatch:
+
+defaults:
+  run:
+    # GitHub's default shell omits pipefail.
+    shell: bash
+
+permissions:
+  contents: read
+
+jobs:
+  skeleton:
+    name: the skeleton on ${{ matrix.machine }}
+    runs-on: ${{ matrix.machine }}
+    strategy:
+      # What one machine says does not depend on what another says.
+      fail-fast: false
+      matrix:
+        machine: [ubuntu-24.04, ubuntu-24.04-arm, ubuntu-26.04, ubuntu-26.04-arm]
+    timeout-minutes: 90
+    steps:
+      - name: Check out the tree
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Fetch modules
+        run: go tool retry go mod download
+      # The program is built and not started with `go run`, which gives 1 for
+      # every code but 0.
+      - name: Build the program of the trial
+        run: go build -trimpath -o "$RUNNER_TEMP/skeleton" ./test/skeleton/cmd/skeleton
+      - name: Install the engine
+        run: sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT "$RUNNER_TEMP/skeleton" install
+      - name: Build the static iptables
+        run: '"$RUNNER_TEMP/skeleton" iptables -output "$RUNNER_TEMP/tools"'
+      - name: Gather what the image is made from
+        run: '"$RUNNER_TEMP/skeleton" image -tools "$RUNNER_TEMP/tools" -output "$RUNNER_TEMP/image"'
+      - name: Run the trial
+        env:
+          MACHINE: ${{ matrix.machine }}
+        run: sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT "$RUNNER_TEMP/skeleton" run -machine "$MACHINE" -image "$RUNNER_TEMP/image" -output "$RUNNER_TEMP/result"
+      # It judges what is there, whatever became of the steps before it.
+      - name: Judge the result
+        if: always()
+        run: '"$RUNNER_TEMP/skeleton" read -from "$RUNNER_TEMP/result" -summary "$GITHUB_STEP_SUMMARY"'
+      - name: Keep the result
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: skeleton-${{ matrix.machine }}
+          path: ${{ runner.temp }}/result
+          if-no-files-found: error
+          retention-days: 90
