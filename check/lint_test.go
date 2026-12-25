@@ -7,14 +7,19 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 )
 
-// TestMain lets this program stand for the tools that a check starts: with the
-// variable set it says and ends as the variable tells it.
+// TestMain lets this program stand for the command, and for the tools that a
+// check starts: with the variable set it says and ends as the variable tells it.
 func TestMain(m *testing.M) {
+	if call, ok := os.LookupEnv("CHECK_TEST_CALL"); ok {
+		os.Args = append(os.Args[:1], strings.Fields(call)...)
+		main()
+	}
 	if said, ok := os.LookupEnv("CHECK_TEST_SAYS"); ok {
 		fmt.Println(said)
 		if os.Getenv("CHECK_TEST_ENDS") == "1" {
@@ -140,6 +145,54 @@ func TestWhatIsGeneratedIsComparedBothWays(t *testing.T) {
 	}
 }
 
+// GitHub runs a workflow with either suffix.
+func TestTheWorkflowsHaveTwoSuffixes(t *testing.T) {
+	planted := plant(t, map[string]string{
+		".github/workflows/a.yml": "", ".github/workflows/b.yaml": "", ".github/actionlint.yaml": "",
+		"deploy/workflows/c.yml": "", "deploy/compose/compose.yaml": "",
+	})
+	same(t, planted.workflows(), "test/e2e/controller/testdata/workload.yml",
+		".github/workflows/a.yml", ".github/workflows/b.yaml", "deploy/workflows/c.yml")
+}
+
+// The check runs the generator itself, so that it writes out of the tree. The
+// command that it gives to a person goes by this line.
+func TestTheReferenceHasItsDirective(t *testing.T) {
+	source, err := os.ReadFile("../internal/command/generate.go")
+	if err != nil || !strings.Contains(string(source), "\n//go:generate go run ./gen\n") {
+		t.Errorf("go generate ./internal/command/... does not run ./internal/command/gen: %v", err)
+	}
+}
+
+func TestVetTellsWhatIsWrongAndWhatNoBuildReads(t *testing.T) {
+	planted := plant(t, map[string]string{
+		"go.mod":    "module example.test/a\n\ngo 1.25\n",
+		"a.go":      "package a\n\nimport \"fmt\"\n\nfunc F() { fmt.Printf(\"%d\", \"x\") }\n",
+		"b/dead.go": "//go:build nowhere\n\npackage b\n",
+	})
+	v := judgeVet(t.Context(), planted, asked{})
+	same(t, shown(v.problems), `a.go:5: fmt.Printf format %d has arg "x" of wrong type string`, "b/dead.go: no build of this tree reads it")
+}
+
+func TestModulesThatAreWrong(t *testing.T) {
+	const b = "module example.test/b\n\ngo 1.25\n"
+	head := "module example.test/m\n\ngo 1.25\n\nrequire (\n"
+	untidy := plant(t, map[string]string{"b/go.mod": b,
+		"go.mod": head + "\texample.test/b v1.0.0\n)\n\nreplace example.test/b => ./b\n"})
+	same(t, shown(judgeModules(t.Context(), untidy, asked{}).problems), "go.mod:5: it is not tidy: run go mod tidy")
+
+	malformed := plant(t, map[string]string{"go.mod": "module example.test/m\n\ngo 1.25\n", "tools/go.mod": b + "nonsense\n"})
+	same(t, shown(malformed.download(t.Context(), []string{".", "tools"}).problems), "tools/go.mod:4: unknown directive: nonsense")
+
+	// The sum of go.mod is read before anything else of the module is asked for.
+	proxy := plant(t, map[string]string{"example.test/b/@v/v1.0.0.mod": b, "example.test/b/@v/v1.0.0.info": `{"Version":"v1.0.0"}`})
+	t.Setenv("GOPROXY", "file://"+filepath.ToSlash(proxy.root))
+	t.Setenv("GOMODCACHE", t.TempDir())
+	wrong := plant(t, map[string]string{"go.mod": head + "\texample.test/b v1.0.0\n)\n",
+		"go.sum": "example.test/b v1.0.0/go.mod h1:" + strings.Repeat("A", 43) + "=\n"})
+	same(t, shown(wrong.download(t.Context(), []string{"."}).problems), "go.sum: a module is not the one of its sum")
+}
+
 // go mod download would write v1.2.0 of the module b in this go.mod.
 func TestADownloadChangesNothingOfTheTree(t *testing.T) {
 	files := map[string]string{
@@ -163,15 +216,18 @@ func TestWhatTidyWouldChange(t *testing.T) {
 +++ tidy/go.mod
 @@ -9,7 +9,6 @@
  	example.test/a v1.0.0
+-	example.test/b v1.0.0
 @@ -20,7 +19,6 @@
+-	example.test/c v1.0.0
 
 diff current/go.sum tidy/go.sum
 --- current/go.sum
 +++ tidy/go.sum
 @@ -93,7 +93,6 @@
++example.test/a v1.0.0 h1:x
 `
-	same(t, shown(untidy(".", diff)), "go.mod:9: it is not tidy: run go mod tidy", "go.sum:93: it is not tidy: run go mod tidy")
-	same(t, shown(untidy("tools", diff)), "tools/go.mod:9: it is not tidy: run go -C tools mod tidy",
+	same(t, shown(untidy(".", diff)), "go.mod:10: it is not tidy: run go mod tidy", "go.sum:93: it is not tidy: run go mod tidy")
+	same(t, shown(untidy("tools", diff)), "tools/go.mod:10: it is not tidy: run go -C tools mod tidy",
 		"tools/go.sum:93: it is not tidy: run go -C tools mod tidy")
 	same(t, shown(untidy(".", "")))
 }
@@ -185,7 +241,7 @@ func TestAFaultCountsWhenTheTreeCallsIt(t *testing.T) {
  {"module":"example.test","package":"example.test/cmd","function":"main","position":{"filename":"cmd/main.go","line":9}}]}}
 {"finding":{"osv":"GO-1","trace":[{"module":"m.test/a","version":"v1.1.0","function":"Other"}]}}
 {"finding":{"osv":"GO-2","trace":[{"module":"m.test/b","version":"v0.1.0","package":"m.test/b"}]}}
-{"finding":{"osv":"GO-3","trace":[{"module":"stdlib","version":"v1.27.5","package":"net/http","function":"Serve"}]}}
+{"finding":{"osv":"GO-3","trace":[{"module":"stdlib","version":"v1.27.5","package":"net/http","function":"Serve","position":{"filename":"/elsewhere/server.go","line":7}}]}}
 `
 	found, err := planted.findings(said)
 	if err != nil {

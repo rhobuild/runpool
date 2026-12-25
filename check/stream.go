@@ -4,6 +4,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -115,13 +116,10 @@ func (s *stream) hung(one *test) bool {
 // judge reads the stream against the tests that the files hold: all of them, or
 // those of a pattern. In a call that was cut, a test that had not ended is no
 // fault of the tree, and the caller names it.
-func (s *stream) judge(t *tree, suites map[string]suite, all, cut bool) verdict {
+func (s *stream) judge(t *tree, suites map[string]suite, pattern string, cut bool) verdict {
 	v := verdict{unit: "tests"}
 	for _, one := range s.order {
 		in := suites[one.pack]
-		if in.folder == "" {
-			in.folder = "."
-		}
 		if one.name == "" {
 			if one.state == "fail" && one.build != "" {
 				v.add(s.broken(t, one, in)...)
@@ -135,7 +133,8 @@ func (s *stream) judge(t *tree, suites map[string]suite, all, cut bool) verdict 
 		case one.state == "fail":
 			v.add(s.failures(t, one, in)...)
 		case s.hung(one) && !cut:
-			v.add(s.at(t, one, in, s.last(one, "the program of its package ended while it ran")))
+			what := crash(slices.Concat(one.said, s.of(one.pack, "").said))
+			v.add(s.at(t, one, in, cmp.Or(what, "the program of its package ended while it ran")))
 		case one.state == "skip":
 			if waiting[in.folder] == "" {
 				v.left = append(v.left, fmt.Sprintf("%s was skipped: %s", s.named(one, in), reason(one)))
@@ -145,11 +144,30 @@ func (s *stream) judge(t *tree, suites map[string]suite, all, cut bool) verdict 
 			v.read++
 		}
 	}
-	if all && !cut {
+	if !s.reached(pattern) {
+		v.read = 0
+	}
+	if pattern == "" && !cut {
 		v.left = append(v.left, s.unread(suites)...)
 	}
 	v.waits = s.waits(suites)
 	return v
+}
+
+// reached says that a test ran at the depth of the pattern. go test runs TestA
+// for TestA/b, and passes also when TestA has no b.
+func (s *stream) reached(pattern string) bool {
+	depth := strings.Count(pattern, "/")
+	for one := range strings.SplitSeq(pattern, "|") { // each side of it has a depth of its own
+		depth = min(depth, strings.Count(one, "/"))
+	}
+	return slices.ContainsFunc(s.order, func(one *test) bool { return strings.Count(one.name, "/") >= depth })
+}
+
+// lacksCompiler says that a package did not build for want of what is C in Go
+// itself, which is no fault of the tree.
+func (s *stream) lacksCompiler() bool {
+	return slices.ContainsFunc(s.order, func(one *test) bool { return one.build == "runtime/cgo" })
 }
 
 // broken gives what the compiler said of a package.
@@ -171,34 +189,44 @@ func (s *stream) blamed(pack string) bool {
 	})
 }
 
-// failures gives each error of a test, at the line that told it. One that has
-// none of its own, and no test below it that failed, is told where it is written.
+// failures gives each error of a test, at the line that told it, and a panic or
+// a race beside them. What else the test said goes with the last of them. One
+// that has none of its own, and no test below it that failed, is told where it
+// is written.
 func (s *stream) failures(t *tree, one *test, in suite) (found []problem) {
-	name := one.name + ": "
+	var others []string
+	placed := false // the error that is being read has a place of the tree
 	for _, e := range one.said {
-		switch e.OutputType {
-		case "error":
-			for _, p := range t.places(strings.TrimSpace(e.Output)) {
-				p.what = name + p.what
-				found = append(found, p)
+		line := strings.TrimRight(e.Output, "\n")
+		if e.OutputType == "error" {
+			at := t.places(strings.TrimSpace(line))
+			for i := range at {
+				at[i].what = one.name + ": " + at[i].what
 			}
-		case "error-continue":
-			if len(found) > 0 {
-				last := &found[len(found)-1]
-				last.detail = append(last.detail, strings.TrimRight(e.Output, "\n"))
-			}
+			found, placed = append(found, at...), len(at) > 0
+		}
+		switch {
+		case e.OutputType == "error" && placed || e.OutputType == "frame":
+		case e.OutputType == "error-continue" && placed:
+			found[len(found)-1].detail = append(found[len(found)-1].detail, line)
+		default:
+			others = append(others, line)
 		}
 	}
-	if len(found) == 0 && !slices.ContainsFunc(s.below(one), func(child *test) bool { return child.state == "fail" }) {
-		found = []problem{s.at(t, one, in, s.last(one, "it failed"))}
+	if what := crash(one.said); what != "" {
+		return append(found, s.at(t, one, in, what))
+	}
+	if len(found) > 0 {
+		found[len(found)-1].detail = append(found[len(found)-1].detail, others...)
+	} else if !slices.ContainsFunc(s.below(one), func(child *test) bool { return child.state == "fail" }) {
+		found = []problem{s.at(t, one, in, "it failed")}
 	}
 	return found
 }
 
-// last gives the panic that a test or its package printed, or the race, or else
-// the words.
-func (s *stream) last(one *test, words string) string {
-	for _, e := range slices.Concat(one.said, s.of(one.pack, "").said) {
+// crash gives the panic or the race that a test or a package printed.
+func crash(said []event) string {
+	for _, e := range said {
 		if strings.HasPrefix(e.Output, "WARNING: DATA RACE") {
 			return "a data race"
 		}
@@ -206,12 +234,12 @@ func (s *stream) last(one *test, words string) string {
 			return m[1]
 		}
 	}
-	return words
+	return ""
 }
 
 var (
 	panicked = regexp.MustCompile(`^((?:panic|fatal error): .+)`)
-	frame    = regexp.MustCompile(`^\s+(\S.*\.go):(\d+)`)
+	frame    = regexp.MustCompile(`^\s+(\S.*\.go):(\d+)(?: \+0x[0-9a-f]+)?\s*$`) // a log has words after its place
 )
 
 // at places what a test says at the first frame of this tree that it prints,

@@ -62,8 +62,11 @@ func judgeBuild(ctx context.Context, t *tree, _ asked) verdict {
 
 // workflows are the files that GitHub runs, or that a reader copies.
 func (t *tree) workflows() []string {
-	return slices.Concat(t.with(".github/workflows", ".yml"), t.with("deploy/workflows", ".yml"),
-		[]string{"test/e2e/controller/testdata/workload.yml"})
+	names := []string{"test/e2e/controller/testdata/workload.yml"}
+	for _, folder := range []string{".github/workflows", "deploy/workflows"} {
+		names = slices.Concat(names, t.with(folder, ".yml"), t.with(folder, ".yaml"))
+	}
+	return names
 }
 
 // shellcheck gives its path. The image of GitHub for Linux has it, so there it

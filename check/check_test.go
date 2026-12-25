@@ -7,11 +7,13 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 )
 
 // plant writes a tree of files, by their names.
@@ -139,9 +141,51 @@ func TestARunThatJudgesNothingSaysSo(t *testing.T) {
 	}
 }
 
+// What hung is named only while each limit is under the next: the one of a
+// package, the one of the call and the one of the job.
+func TestEachLimitIsUnderTheNext(t *testing.T) {
+	if of, err := time.ParseDuration(testLimit); err != nil || of >= limit {
+		t.Errorf("a package has %s and the call %s: %v", testLimit, limit, err)
+	}
+	ci, err := os.ReadFile("../.github/workflows/ci.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobs := 0
+	for _, job := range strings.Split(string(ci), "timeout-minutes: ")[1:] {
+		if !strings.Contains(job, "run: go tool check") {
+			continue
+		}
+		jobs++
+		minutes, _, _ := strings.Cut(job, "\n")
+		if of, err := time.ParseDuration(minutes + "m"); err != nil || limit >= of {
+			t.Errorf("the call has %s and its job %s minutes: %v", limit, minutes, err)
+		}
+	}
+	if jobs == 0 {
+		t.Error("no job gives this command, so this proves nothing")
+	}
+}
+
+// A module that is wrong is told before any check begins, and by its own name.
+func TestAWrongModuleEndsTheCall(t *testing.T) {
+	planted := plant(t, map[string]string{"go.mod": "module example.test/a\n\ngo 1.25\n", "a.go": "package a\n", "tools/go.mod": "nonsense\n"})
+	if out, err := exec.Command("git", "init", "-q", planted.root).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	t.Chdir(planted.root)
+	for name, want := range map[string]code{"format": holds, "staticcheck": broken} {
+		var out strings.Builder
+		if got := run(t.Context(), []string{name}, &out); got != want || strings.Contains(out.String(), "download") != (want == broken) {
+			t.Errorf("%s ends with %d and says\n%s", name, got, out.String())
+		}
+	}
+}
+
 func TestAReportTellsEachProblemOnce(t *testing.T) {
 	var out strings.Builder
 	r := newReport(&out, false)
+	r.add("modules", verdict{read: 1, unit: "modules", problems: []problem{{path: "a.go", line: 3, what: "not of a compiler"}}}, 0)
 	r.add("vet", verdict{read: 2, unit: "files", problems: []problem{
 		{path: "a.go", line: 3, what: "wrong", compile: true}, {path: "b.go", what: "dead", detail: []string{"::error::no order"}}}}, 0)
 	r.add("build", verdict{read: 1, unit: "platforms", problems: []problem{{path: "a.go", line: 3, what: "wrong too", compile: true}}}, 0)
@@ -151,7 +195,9 @@ func TestAReportTellsEachProblemOnce(t *testing.T) {
 	if got := r.close(); got != broken {
 		t.Errorf("ended with %d", got)
 	}
-	want := `FAIL  vet             2 files, 0.0 s
+	want := `FAIL  modules         1 modules, 0.0 s
+      a.go:3: not of a compiler
+FAIL  vet             2 files, 0.0 s
       a.go:3: wrong
       b.go: dead
       | ::error::no order
@@ -165,7 +211,7 @@ STOP  test            5 tests, 0.0 s
       it could not judge: no
       | answer
       left to another call: 2 tests
-check: 1, it does not hold: build, format, vet; it could not judge: test; it judged nothing or a part: sql
+check: 1, it does not hold: build, format, modules, vet; it could not judge: test; it judged nothing or a part: sql
 `
 	if out.String() != want {
 		t.Errorf("got\n%s", out.String())
@@ -182,7 +228,7 @@ func TestACallThatLeavesEverythingJudgesNothing(t *testing.T) {
 		last   string
 	}{
 		{nil, partial, "check: 3, all that it asked for is left to another call"},
-		{[]verdict{{read: 1, unit: "files"}}, holds, "check: 0, the tree holds"},
+		{[]verdict{{read: 1, unit: "files"}}, holds, "check: 0, the tree holds, but for what is left to another call"},
 	} {
 		var out strings.Builder
 		r := newReport(&out, false)

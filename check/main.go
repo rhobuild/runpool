@@ -33,7 +33,9 @@ import (
 const limit = 7 * time.Minute
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	// A terminal that closes tells this command alone, since each program of a
+	// check has a group of its own.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	code := run(ctx, os.Args[1:], os.Stdout)
 	stop()
 	os.Exit(int(code))

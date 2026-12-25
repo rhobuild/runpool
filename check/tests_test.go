@@ -65,6 +65,10 @@ func TestACallForSomeTests(t *testing.T) {
 	}{
 		{"one that holds", "TestGood", []string{"example.test/a/good"}, holds, 1},
 		{"one that is not there", "TestGone", []string{"example.test/a/good"}, partial, 0},
+		{"a subtest that is there", "TestBad/in", []string{"example.test/a/bad"}, broken, 1},
+		{"a subtest that is not there", "TestGood/gone", []string{"example.test/a/good"}, partial, 0},
+		{"a test beside a subtest that is not there", "TestGood/gone|TestGood", []string{"example.test/a/good"}, holds, 1},
+		{"folders with no package", "", []string{"example.test/a/gone/..."}, partial, 0},
 		{"a folder whose tests wait", "", []string{"example.test/a/test/contract/docker"}, holds, 0},
 		{"a package that is not there", "", []string{"example.test/a/gone"}, stopped, 0},
 	} {
@@ -97,8 +101,10 @@ func TestACallThatIsCutNamesWhatRan(t *testing.T) {
 	t.Parallel()
 	planted := plant(t, map[string]string{
 		"go.mod": "module example.test/a\n\ngo 1.25\n",
-		"a_test.go": "package a\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\n" +
-			"func TestHangs(t *testing.T) { _ = os.WriteFile(\"began\", nil, 0o600); select {} }\n",
+		// What it prints is more than a pipe holds, so go test has read by then
+		// that the test began.
+		"a_test.go": "package a\n\nimport (\n\t\"os\"\n\t\"strings\"\n\t\"testing\"\n)\n\n" +
+			"func TestHangs(t *testing.T) { _, _ = os.Stdout.WriteString(strings.Repeat(\"x\", 1<<20)); _ = os.WriteFile(\"began\", nil, 0o600); select {} }\n",
 	})
 	ctx, cancel := context.WithCancelCause(t.Context())
 	defer cancel(nil)
@@ -113,6 +119,6 @@ func TestACallThatIsCutNamesWhatRan(t *testing.T) {
 	v := judgeTests(ctx, planted, asked{})
 	if v.code() != stopped || !strings.Contains(v.err.Error(), "a person stopped it") ||
 		!strings.Contains(v.err.Error(), "had not ended: example.test/a TestHangs") {
-		t.Errorf("ended with %d: %+v", v.code(), v)
+		t.Errorf("ended with %d: %v", v.code(), v.err)
 	}
 }

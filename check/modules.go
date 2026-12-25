@@ -46,7 +46,8 @@ func again(ctx context.Context, one func(context.Context) error) error {
 
 // download brings the modules before any check begins, so that no check waits
 // for the network, and none takes a module that is missing for a fault of the
-// code. A sum that does not match is a fault, and no second try changes it.
+// code. A sum that does not match is a fault, and so is a line that go cannot
+// read: no second try changes them.
 // go mod download also writes in go.mod and go.sum what it thinks that they
 // lack, so it gets a copy of the two: a check changes nothing of the tree.
 func (t *tree) download(ctx context.Context, modules []string) verdict {
@@ -60,11 +61,13 @@ func (t *tree) download(ctx context.Context, modules []string) verdict {
 		}
 		defer remove()
 		var o output
+		var wrong []problem
 		err = again(ctx, func(ctx context.Context) error {
 			var err error
-			o, err = t.start(ctx, t.path(module), []string{"GOWORK=off", "GOFLAGS="}, "go", "mod", "download",
+			o, err = t.start(ctx, t.path(module), []string{"GOWORK=off", "GOFLAGS=-mod=readonly"}, "go", "mod", "download",
 				"-modfile="+filepath.Join(copied, module, "go.mod"))
-			if err == nil && o.code != 0 && !strings.Contains(o.stderr, "SECURITY ERROR") {
+			wrong = t.places(strings.ReplaceAll(o.stderr, copied+string(filepath.Separator), ""))
+			if err == nil && o.code != 0 && len(wrong) == 0 && !strings.Contains(o.stderr, "SECURITY ERROR") {
 				err = errors.New(o.said())
 			}
 			return err
@@ -73,6 +76,8 @@ func (t *tree) download(ctx context.Context, modules []string) verdict {
 		case err != nil:
 			v.err = err
 			return v
+		case o.code != 0 && len(wrong) > 0:
+			v.add(wrong...)
 		case o.code != 0:
 			v.problems = append(v.problems, problem{path: file(module, "go.sum"), what: "a module is not the one of its sum",
 				detail: strings.Split(o.said(), "\n")})
@@ -119,8 +124,10 @@ func judgeModules(ctx context.Context, t *tree, ask asked) verdict {
 	return v
 }
 
-// untidy reads what go mod tidy would change, one problem for each file.
+// untidy reads what go mod tidy would change, one problem for each file, at the
+// first line that would change. A diff begins some lines before it.
 func untidy(module, diff string) (found []problem) {
+	at := 0 // the line of the file that the next one of the diff is
 	for line := range strings.Lines(strings.TrimSpace(diff)) {
 		line = strings.TrimRight(line, "\n")
 		if m := header.FindStringSubmatch(line); m != nil {
@@ -128,14 +135,18 @@ func untidy(module, diff string) (found []problem) {
 			if module != "." {
 				command = "go -C " + module + " mod tidy"
 			}
-			found = append(found, problem{path: file(module, m[1]), what: "it is not tidy: run " + command})
+			found, at = append(found, problem{path: file(module, m[1]), what: "it is not tidy: run " + command}), 0
 		}
 		if len(found) == 0 {
 			continue
 		}
 		last := &found[len(found)-1]
-		if m := hunk.FindStringSubmatch(line); m != nil && last.line == 0 {
-			last.line, _ = strconv.Atoi(m[1]) // the pattern takes digits alone
+		if m := hunk.FindStringSubmatch(line); m != nil {
+			at, _ = strconv.Atoi(m[1]) // the pattern takes digits alone
+		} else if strings.HasPrefix(line, " ") {
+			at++
+		} else if at > 0 && last.line == 0 {
+			last.line = at
 		}
 		last.detail = append(last.detail, line)
 	}

@@ -65,6 +65,9 @@ func judgeTests(ctx context.Context, t *tree, ask asked) verdict {
 		v.err = err
 		return v
 	}
+	if len(suites) == 0 {
+		return v // go test with no package takes the one of the folder
+	}
 	whole := ask.pattern == "" && len(ask.packages) == 0
 	args := []string{"test", "-json", "-fullpath", "-vet=off", "-race", "-gcflags=modernc.org/...=-race=false",
 		"-shuffle=on", "-count=1", "-timeout=" + testLimit}
@@ -77,19 +80,19 @@ func judgeTests(ctx context.Context, t *tree, ask asked) verdict {
 	args = slices.AppendSeq(args, maps.Keys(suites))
 	o, err := t.start(ctx, t.root, slices.Concat(offline, []string{"DOCKER_HOST=unix:///nowhere/docker.sock"}), "go", args...)
 	s, readError := readStream(o.stdout)
-	v = s.judge(t, suites, ask.pattern == "", err != nil)
+	v = s.judge(t, suites, ask.pattern, err != nil)
 	v.err = errors.Join(err, readError)
 	switch {
 	case v.err != nil:
 		if names := s.running(); len(names) > 0 {
 			v.err = fmt.Errorf("%w, and these had not ended: %s", v.err, strings.Join(names, ", "))
 		}
+	case strings.Contains(o.stderr, "-race requires cgo") || s.lacksCompiler():
+		v.problems, v.left = nil, nil // no test began
+		v.err = fmt.Errorf("the race detector needs a C compiler, such as the package gcc: %s", strings.TrimSpace(o.stderr+s.builds["runtime/cgo"]))
 	case o.code != 0 && len(v.problems) == 0:
 		v.left = nil // it did not begin, and the error says why
 		v.err = fmt.Errorf("go test ended with %d: %s", o.code, o.said())
-		if strings.Contains(o.stderr, "-race requires cgo") || strings.Contains(o.stderr, "C compiler") {
-			v.err = fmt.Errorf("the race detector needs a C compiler, such as the package gcc: %w", v.err)
-		}
 	case whole && len(v.problems) == 0:
 		v.problems, v.err = t.covered(ctx)
 	}

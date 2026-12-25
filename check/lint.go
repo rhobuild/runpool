@@ -149,8 +149,7 @@ func (t *tree) lint(ctx context.Context, env []string, name string, args ...stri
 	switch {
 	case err != nil:
 		v.err = err
-	case o.code != 0 && (len(v.problems) == 0 || strings.Contains(o.stderr, "module lookup disabled")):
-		v.problems = nil
+	case o.code != 0 && len(v.problems) == 0:
 		v.err = fmt.Errorf("%s ended with %d: %s", path.Base(filepath.ToSlash(name)), o.code, o.said())
 	case o.code == 0 && len(v.problems) == 0 && o.said() != "":
 		v.left = []string{o.said()}

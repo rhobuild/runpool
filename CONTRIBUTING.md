@@ -10,6 +10,7 @@ reproducible, and supported by evidence proportionate to their risk.
   `go.mod`, the one place that names it, and the `go` command of any release
   since 1.21 fetches it when the one you have is older;
 - Git;
+- on Linux, a C compiler such as `gcc`, which Go's race detector asks for there;
 - Linux with rootful Docker Engine and Buildx for live container contracts;
 - `shellcheck` for shell changes. On Linux the check asks for it. Elsewhere it
   says that the scripts are left to GitHub.
@@ -35,7 +36,8 @@ go tool check vulnerabilities
 another, and each failure is told once, with its file and line. The call ends
 with 0 when the tree holds, with 1 when it does not, with 2 when it could not
 judge, and with 3 when it judged nothing or only a part, as with a pattern
-that matches no test.
+that matches no test. What is left to another call, such as the tests that need
+Docker, is named and changes no code.
 
 The command is `check/`, a program of this tree that links the standard library
 alone. A rule that every change has to pass is a check there, or a test, and
@@ -73,7 +75,7 @@ Measured numbers, kept honest by re-measuring when they are touched: an
 earlier form of this table said ~100% where the tree held 57%, and a
 table nothing checks drifts into advertising. They are review
 expectations, not a gate: `go tool check test` enforces one repo-wide
-floor, 55%, against a tree that measures ~60% -- a floor twenty-five
+floor, 55%, against a tree that measures ~65% -- a floor twenty-five
 points under the tree lets a quarter of the covered statements go dark
 before anything trips. A
 per-package gate would fail on the mechanics packages below, which are

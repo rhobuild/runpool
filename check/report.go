@@ -16,7 +16,7 @@ const (
 	// annotations is how many errors GitHub shows for one step. It drops the
 	// rest and does not say so.
 	annotations = 10
-	// lines is how many lines of detail one problem shows.
+	// lines is how many of the last ones an error quotes of a program.
 	lines = 60
 )
 
@@ -28,7 +28,8 @@ type report struct {
 	code   code
 	read   int               // what all the checks read together
 	by     map[code][]string // the checks that ended with each code
-	told   map[string]string // the check that told what is wrong at a place
+	told   map[string]string // the check that told what a compiler says of a place
+	waits  bool              // a part is left to another call
 	notes  []string          // the annotations, which go last
 	more   int               // the problems that have none
 }
@@ -61,6 +62,7 @@ func (r *report) add(name string, v verdict, took time.Duration) {
 	if v.read == 0 && c == partial {
 		r.line("      it found nothing to judge")
 	}
+	r.waits = r.waits || len(v.waits) > 0
 	for _, waits := range v.waits {
 		r.line("      left to another call: %s", waits)
 	}
@@ -71,17 +73,15 @@ func (r *report) problem(name string, p problem) {
 	if p.line > 0 {
 		place = fmt.Sprintf("%s:%d", p.path, p.line)
 	}
-	if by := r.told[place]; p.compile && by != "" && by != name {
-		r.line("      %s: what %s told", place, by)
-		return
+	if p.compile {
+		if by := r.told[place]; by != "" && by != name {
+			r.line("      %s: what %s told", place, by)
+			return
+		}
+		r.told[place] = name
 	}
-	r.told[place] = name
 	r.line("      %s: %s", place, p.what)
-	shown := p.detail
-	if len(shown) > lines {
-		shown = append(slices.Clone(shown[:lines]), fmt.Sprintf("... and %d lines more", len(p.detail)-lines))
-	}
-	for _, line := range shown {
+	for _, line := range p.detail { // all of it: a test that hung may do it once, and nothing else keeps this
 		r.line("      | %s", line) // the bar keeps GitHub from reading an order in it
 	}
 	if len(r.notes) == annotations {
@@ -108,7 +108,11 @@ func (r *report) close() code {
 		return partial
 	}
 	if r.code == holds {
-		r.line("check: 0, the tree holds")
+		what := "the tree holds"
+		if r.waits {
+			what += ", but for what is left to another call"
+		}
+		r.line("check: 0, %s", what)
 		return r.code
 	}
 	var why []string
