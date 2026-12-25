@@ -131,6 +131,10 @@ outcome reads as unexamined.
   if the path that observes a capsule which has run reads its log.
   `docs/security/threat-model.md` records the exposure that remains: an
   operator's own image writing into the operator's own log.
+- **Corrected** — 2026-12-24. The assessment was wrong: the invariant held in
+  the launcher and not in the controller, which logged the last lines of a
+  runner that had failed. It logs the exit code alone now, and
+  `TestAFailedRunnerIsLoggedWithoutItsOutput` fails if the output returns.
 
 ### RP-SEC-004 — an assignment refusal names a private repository
 

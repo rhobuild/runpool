@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Every job gets its own Docker daemon inside its own capsule, so
-      # this needs no service, no socket mount and no privileged runner.
+      # this needs no service and no socket mount.
       - name: The job has a Docker daemon of its own
         run: |
           docker version

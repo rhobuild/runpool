@@ -23,9 +23,11 @@ backported to an earlier version.
 
 ## What is in scope
 
-Anything that breaks a defence the project claims. Those claims, and the
-evidence behind each, are in [the threat model](docs/security/threat-model.md).
-The most valuable reports concern:
+Anything that breaks a defence the project claims, by a fault of Runpool or
+by a job that uses the network and the Docker daemon it is given. Those
+claims, and the evidence behind each, are in
+[the threat model](docs/security/threat-model.md). The most valuable reports
+concern:
 
 - making Runpool act on a Docker resource it does not own;
 - one repository's job reaching another repository's cache lane;
@@ -44,12 +46,15 @@ These are documented properties of the design, not vulnerabilities:
 
 - **The controller holds the host Docker socket**, which confers
   host-root authority. Controller compromise is host compromise.
-- **Job capsules run a privileged Docker daemon.** A kernel escape from
-  inside a capsule reaches the host. Runpool isolates with namespaces
-  and policy, not hardware.
-- **`shared-daemon` shares that compromise domain with platform and
-  application services.** Its reserve and ownership controls protect normal
-  coexistence, not a controller, daemon or kernel compromise.
+- **A job has the authority of root on its host.** Its capsule is a
+  privileged container, so it needs no fault in the kernel, in Docker or in
+  Runpool to act on the host, and from there on the controller and its
+  credential. Run only workflows you would trust with root on that machine,
+  and give Runpool a machine of its own.
+- **`shared-daemon` puts platform and application services within the same
+  reach.** Its reserve and ownership controls protect normal coexistence,
+  and not from a job that uses that authority or from a compromised
+  controller.
 - **Workflows from fork pull requests on public repositories are
   unsupported**, per GitHub's guidance for self-hosted runners.
 - **The `unsafe-open-egress` profile filters nothing**, by definition

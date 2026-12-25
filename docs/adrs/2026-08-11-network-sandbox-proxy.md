@@ -100,7 +100,7 @@ router:
 - the runner, job, and inner daemon inherit
   `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY`; and
 - the route initializer disappears. The gateway receives `NET_ADMIN` only for
-  its own fail-closed ruleset; the capsule receives no network capability.
+  its own fail-closed ruleset, and nothing has to be installed in the capsule.
 
 This is stronger than the routed topology in one respect and weaker in
 another, and both must be stated plainly:
@@ -108,7 +108,9 @@ another, and both must be stated plainly:
 - **Stronger:** egress is denied by the host kernel, not by rules
   Runpool installs. A gateway that crashes, a policy that fails to load,
   a workflow that manipulates routes inside privileged dind — none of
-  them produce egress. Fail-closed is structural.
+  them produce egress. Fail-closed is structural for all three. It is no
+  boundary against a job that uses its authority over the host, which the
+  [threat model](../security/threat-model.md) says every job has.
 - **Weaker:** it is not transparent. Only protocols that traverse an
   HTTP proxy work; a workflow that ignores the proxy variables has no
   egress at all rather than unfiltered egress. Arbitrary TCP is unsupported.

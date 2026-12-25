@@ -115,24 +115,6 @@ func (f *fakeRegistry) GenerateJITConfig(context.Context, int, string, string) (
 
 func (f *fakeRegistry) RemoveRunner(context.Context, int) error { return f.removeErr }
 
-type fakeWaiter struct {
-	exit    int64
-	waitErr error
-	// deadline captures the wait context's bound, which is where the
-	// tier's ceiling — or what a lease has left of it — must arrive.
-	deadline time.Time
-}
-
-func (f *fakeWaiter) WaitExit(ctx context.Context, _ string) (int64, error) {
-	if d, ok := ctx.Deadline(); ok {
-		f.deadline = d
-	}
-	return f.exit, f.waitErr
-}
-func (f *fakeWaiter) TailLogs(context.Context, string, int) (string, error) {
-	return "", nil
-}
-
 // runFaulted claims one attempt and drives runCapsule synchronously
 // against the given fakes.
 func runFaulted(t *testing.T, h *harness, caps *fakeCapsule, reg *fakeRegistry, wait *fakeWaiter, workload assignment.SourceWorkloadKey) (store.Lease, string) {

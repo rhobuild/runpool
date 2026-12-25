@@ -4,12 +4,11 @@
 //
 // It does not route. The capsule's bridge is internal in Engine 28's
 // isolated gateway mode, which makes the host kernel drop every packet
-// the capsule addresses outside that subnet — a deny no privileged
-// capsule can lift, because the rule is not in its namespace. What
-// stays reachable is the gateway itself, so egress happens by
-// relaying: the gateway resolves names for the capsule and opens
-// connections on its behalf, checking every resolved address against
-// the policy before it dials.
+// the capsule addresses outside that subnet — a deny that no change a
+// capsule makes in its own namespace lifts. What stays reachable is the
+// gateway itself, so egress happens by relaying: the gateway resolves
+// names for the capsule and opens connections on its behalf, checking
+// every resolved address against the policy before it dials.
 //
 // Everything here is bounded on purpose. The work this process does is
 // driven by a workload, so unbounded connections, goroutines or buffers

@@ -63,13 +63,15 @@ boundary for CI workloads approved by the operator.
 Where that boundary ends:
 
 - the controller holds the Docker socket, which is host-root authority;
-- capsules run a privileged inner Docker daemon;
+- capsules are privileged, so **a job has the authority of root on its host**
+  and needs no fault to use it: run only workflows you would trust with that,
+  on a machine of its own;
 - GitHub's required `--jitconfig` interface makes the one-run JIT bundle
   observable to the assigned workload, although it is kept out of controller
   persistence, Docker metadata, logs, and later capsules;
-- `shared-daemon` deliberately shares the Engine's compromise domain with the
-  platform and its services; `dedicated-daemon` reduces that blast radius but
-  is not a VM boundary;
+- `shared-daemon` puts the platform and its services within that same reach;
+  `dedicated-daemon`, on a machine of its own, leaves only the CI there, and
+  contains a job no better;
 - public fork pull requests are outside the supported model.
 
 Under `public-internet-only`, direct egress is denied. Proxy-aware HTTP

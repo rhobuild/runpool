@@ -22,9 +22,9 @@ import (
 //
 //   - Nothing routes out. The capsule's bridge is internal in isolated
 //     gateway mode, so the host kernel drops every packet the capsule
-//     addresses beyond that bridge — public addresses included. A
-//     privileged capsule cannot lift that rule, because the rule is not
-//     in its namespace.
+//     addresses beyond that bridge — public addresses included. The
+//     rule is in the host's namespace and not in the capsule's. This
+//     asks with the routes the capsule was given and changes none.
 //   - What does work is the relay, and only within its policy: the
 //     gateway resolves and connects on the capsule's behalf, refusing
 //     any address the policy denies, so private ranges, the host, the

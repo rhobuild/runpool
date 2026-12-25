@@ -88,8 +88,8 @@ ownership: ownership is the opaque instance id in the state directory.
 capacity Runpool does not schedule. `freeDisk` also feeds disk-pressure
 admission. Shared mode requires CPU, memory, and free disk to be greater than
 zero because Runpool cannot infer the peak needs of colocated services. Swap
-may remain `0B`. These controls reduce resource contention; they do not isolate
-controller, daemon, or kernel compromise.
+may remain `0B`. These controls reduce resource contention. They do not protect
+colocated services from a job, which has the authority of root on the host.
 
 ### scheduling
 
