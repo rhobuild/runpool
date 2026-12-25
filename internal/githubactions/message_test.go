@@ -24,8 +24,8 @@ func TestTranslate(t *testing.T) {
 	msg := &scaleset.RunnerScaleSetMessage{
 		MessageID: 7,
 		Statistics: &scaleset.RunnerScaleSetStatistic{
-			TotalAssignedJobs: 2,
-			TotalRunningJobs:  1,
+			TotalAvailableJobs: 1,
+			TotalAssignedJobs:  2,
 		},
 		JobAvailableMessages: []*scaleset.JobAvailable{
 			{JobMessageBase: base("acme", "offered", 31)},
@@ -46,7 +46,7 @@ func TestTranslate(t *testing.T) {
 	if out.ID != 7 {
 		t.Errorf("id = %d", out.ID)
 	}
-	if out.Statistics == nil || out.Statistics.Assigned != 2 || out.Statistics.Running != 1 {
+	if out.Statistics == nil || *out.Statistics != (Statistics{Available: 1, Assigned: 2}) {
 		t.Errorf("statistics = %+v", out.Statistics)
 	}
 	// Availables are not assigned until acquired: they come back apart.

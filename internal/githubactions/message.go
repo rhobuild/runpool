@@ -6,32 +6,20 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/assignment"
 )
 
-// Statistics is the remote demand snapshot. Assigned is the scaling
-// source of truth per the upstream autoscaling contract; everything
-// else is context.
+// Statistics is the part of the remote demand snapshot that decides
+// something here. Assigned is the scaling source of truth per the
+// upstream autoscaling contract. Available counts offers that nobody has
+// taken, and owes no work.
 type Statistics struct {
-	Available         int
-	Acquired          int
-	Assigned          int
-	Running           int
-	RegisteredRunners int
-	BusyRunners       int
-	IdleRunners       int
+	Available int
+	Assigned  int
 }
 
 func fromStatistics(s *scaleset.RunnerScaleSetStatistic) *Statistics {
 	if s == nil {
 		return nil
 	}
-	return &Statistics{
-		Available:         s.TotalAvailableJobs,
-		Acquired:          s.TotalAcquiredJobs,
-		Assigned:          s.TotalAssignedJobs,
-		Running:           s.TotalRunningJobs,
-		RegisteredRunners: s.TotalRegisteredRunners,
-		BusyRunners:       s.TotalBusyRunners,
-		IdleRunners:       s.TotalIdleRunners,
-	}
+	return &Statistics{Available: s.TotalAvailableJobs, Assigned: s.TotalAssignedJobs}
 }
 
 // Message is one translated broker message, already in the domain's

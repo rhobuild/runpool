@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -399,7 +400,7 @@ func TestAReopenConflictWaitsAtItsOwnInterval(t *testing.T) {
 	h.bind.newSession = func(context.Context) (providerSession, error) {
 		attempts++
 		if attempts < 3 {
-			return nil, errors.New(`the session "abc" already exists, status="409 Conflict"`)
+			return nil, fmt.Errorf("open message session: %w", githubactions.ErrSessionConflict)
 		}
 		return replacement, nil
 	}
@@ -470,7 +471,7 @@ func TestASessionThatWillNotClearReportsSomethingElse(t *testing.T) {
 			if attempts.Add(1) >= n {
 				once.Do(func() { close(reached) })
 			}
-			return nil, errors.New(`the session "abc" already exists, status="409 Conflict"`)
+			return nil, fmt.Errorf("open message session: %w", githubactions.ErrSessionConflict)
 		}
 
 		ctx, cancel := context.WithCancel(t.Context())

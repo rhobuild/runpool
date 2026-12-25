@@ -2,6 +2,7 @@ package githubcontract
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -15,9 +16,9 @@ import (
 // holds it until it expires by inactivity. The successor already owns
 // the local state lock, so the only correct response is to wait the old
 // session out — and it can only choose that response if it can tell this
-// refusal from every other failure. The predicate matches the status the
-// upstream client renders and the sentence GitHub writes beside it;
-// this is what keeps saying that at least one of them still arrives.
+// refusal from every other failure. It does so by the status of the
+// answer, which the upstream client gives as an error of its own; this
+// is what keeps saying that GitHub still answers with that status.
 //
 // Recognising the refusal is the whole of it. Whether the wait succeeds
 // is the deployment's business, not the protocol's.
@@ -54,7 +55,7 @@ func TestASecondSessionIsRefusedRecognisably(t *testing.T) {
 	}
 
 	t.Logf("second session refused: %v", err)
-	if !githubactions.IsSessionConflict(err) {
+	if !errors.Is(err, githubactions.ErrSessionConflict) {
 		t.Fatalf("the refusal is not recognised as a session conflict: %v\n"+
 			"a restart after a crash would fail on the first try instead of waiting the "+
 			"dead session out, leaving the capsules of the previous run stranded", err)

@@ -80,7 +80,7 @@ func (s *bindingSupervisor) loop(ctx context.Context, b *binding) {
 				// conflict's own interval and does not report an error
 				// indistinguishable from a revoked credential.
 				wait := s.backoff()
-				if githubactions.IsSessionConflict(err) {
+				if errors.Is(err, githubactions.ErrSessionConflict) {
 					wait = sessionConflictBackoff
 					if s.conflictBackoff != 0 {
 						wait = s.conflictBackoff
