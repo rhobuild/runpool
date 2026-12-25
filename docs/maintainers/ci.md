@@ -137,10 +137,9 @@ session is its own step rather than a clause inside a cleanup check.
 
 **A script is named for its subject, under a directory named for its verb or
 its domain**: `scripts/verify/coverage.sh`, `scripts/contracts/docker.sh`. Two
-levels, always — `test/consistency` globs `scripts/*/*.sh`, and a script at the
-top level leaves that check without anything saying so. An imperative name is
-reserved for a script another program invokes as a command, which is why
-`scripts/qualification/start-jit-runner.sh` keeps its verb.
+levels, always. `test/consistency` reads each script that git knows, wherever it
+is. An imperative name is reserved for a script another program invokes as a
+command, which is why `scripts/qualification/start-jit-runner.sh` keeps its verb.
 
 **A pair of scripts splits by machine.** The driver you run from your own
 machine lives under `scripts/`; the half it ships to the host under test lives
