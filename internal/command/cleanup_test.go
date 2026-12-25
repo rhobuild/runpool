@@ -190,19 +190,25 @@ func TestUninstallKeepsTheRecordsWhenDockerIsDown(t *testing.T) {
 	if stdout != "" {
 		t.Errorf("it described a removal that did not begin:\n%s", stdout)
 	}
-	// The lock is free again and the instance is the same one.
+	// The lock is free again, and the state holds what it held. The binding
+	// is what shows it: a purge leaves the identifier.
 	st, done, err := openForMaintenance(true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer done()
-	if got := string(st.InstanceID()); got != instance {
-		t.Errorf("the instance is now %s; it was %s", got, instance)
+	snap, err := st.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap.InstanceID != instance || len(snap.Bindings) != 1 {
+		t.Errorf("the state holds the instance %s and %d bindings; want %s and the one it recorded",
+			snap.InstanceID, len(snap.Bindings), instance)
 	}
 }
 
-// stateOfAnInstance makes the state directory of a new instance and gives
-// its identifier.
+// stateOfAnInstance makes the state directory of an instance that has
+// recorded a binding, and gives its identifier.
 func stateOfAnInstance(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -212,6 +218,13 @@ func stateOfAnInstance(t *testing.T) string {
 		t.Fatal(err)
 	}
 	defer st.Close()
+	if err := st.Tx(t.Context(), func(tx *store.Tx) error {
+		_, err := tx.EnsureBinding("app", "github_actions",
+			"v1|repository|https://github.com/acme/app||runpool-standard")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 	return string(st.InstanceID())
 }
 
