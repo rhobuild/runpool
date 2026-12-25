@@ -14,7 +14,7 @@ that is what decides whether it can run on a pull request at all.
 | `ci` | `dependency changes` | No dependency change brings a known-vulnerable or unreviewed module | Hosted, pull requests only |
 | `ci` | `the Go tree, its tests and its generated files` | `go tool check test`: the shuffled suite with the race detector and its coverage floor | Hosted |
 | `ci` | `workflows, scripts and containers` | `go tool check lint`: formatting, vet, static analysis, tidy modules, the generated persistence layer and CLI reference, the programs built for each platform, the configuration examples, the workflows and the shell scripts | Hosted |
-| `ci` | `the Go tree on macOS` | `go tool check`, as a contributor runs it there | Hosted, macOS |
+| `ci` | `the Go tree on macOS (test)`, `the Go tree on macOS (lint)` | `go tool check`, as a contributor runs it there, one part on each machine | Hosted, macOS |
 | `ci` | `known vulnerabilities` | `go tool check vulnerabilities`: no package in the build has a known vulnerability | Hosted |
 | `ci` | `controller image` | The Dockerfiles lint, the reference deployment resolves, and the controller image builds, carries no shell, and runs the program that was built before it | Hosted; needs a daemon |
 | `ci` | `hermetic evidence` | Every hermetic boundary passed and is represented in the qualification evidence schema | Hosted; uploaded for release qualification |
@@ -59,6 +59,12 @@ GitHub shows ten for a step, and the tenth says how many more the log has.
 The time has three limits, each under the next, so that what hung is named
 before the machine is taken away: four minutes for the tests of a package,
 seven for the call and ten for the job.
+
+The seven minutes have to hold with no cache and on a slow machine. With `lint`
+and `test` in one call, two machines of macOS took 223 seconds and more than 420
+for the same tree, and the second was slower from its first step. So on macOS, as
+on Linux, each of the two has a machine. A limit is not raised for a call that has
+too much in it.
 
 The command tries a download three times, and tries nothing else again.
 
@@ -109,8 +115,8 @@ suite, which is why neither has a step of its own.
 
 ## Required checks
 
-Seven job names are required status checks on `main`. The one on macOS is not
-among them, and `hermetic evidence` asks for it:
+Seven job names are required status checks on `main`. The two on macOS are not
+among them, and `hermetic evidence` asks for both:
 
 ```text
 the Go tree, its tests and its generated files
