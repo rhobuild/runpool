@@ -1,6 +1,8 @@
 package command
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -136,32 +138,98 @@ func TestQueuedAttemptsAreVisibleBeforeAPurge(t *testing.T) {
 	}
 }
 
-// TestUninstallRefusesBeforeItDescribes: a wrong confirmation is
-// refused before anything is described in the present tense. The
-// refusal-first order matters because the description reads "removing"
-// once a confirmation is present — a command that prints the removal
-// line and then refuses has told the operator something happened that
-// did not.
-func TestUninstallRefusesBeforeItDescribes(t *testing.T) {
+// TestUninstallRefusesAWrongConfirmationFirst: the state alone says which
+// instance this is, so a wrong identifier is refused with the same words
+// whether Docker answers or not, and Docker is asked nothing. Nothing is
+// described either: the description reads "removing" once a confirmation is
+// present, and a command that prints that line and then refuses has told
+// the operator something happened that did not.
+func TestUninstallRefusesAWrongConfirmationFirst(t *testing.T) {
+	stateOfAnInstance(t)
+	asked := 0
+	daemon := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked++ }))
+	defer daemon.Close()
+
+	var refusals []string
+	for name, host := range map[string]string{
+		"with Docker":    "tcp://" + daemon.Listener.Addr().String(),
+		"without Docker": noDaemon,
+	} {
+		t.Setenv("DOCKER_HOST", host)
+		code, stdout, stderr := run(t, "uninstall", "--confirm", "not-this-instance")
+		if code == exitOK {
+			t.Errorf("%s, a wrong confirmation succeeded", name)
+		}
+		if !strings.Contains(stderr, "does not name this instance") {
+			t.Errorf("%s, the refusal does not say what was wrong: %q", name, stderr)
+		}
+		if stdout != "" {
+			t.Errorf("%s, the refusal printed a description first:\n%s", name, stdout)
+		}
+		refusals = append(refusals, stderr)
+	}
+	if refusals[0] != refusals[1] {
+		t.Errorf("the refusal depends on Docker:\n%s\n%s", refusals[0], refusals[1])
+	}
+	if asked != 0 {
+		t.Errorf("Docker was asked %d times before the refusal", asked)
+	}
+}
+
+// TestUninstallKeepsTheRecordsWhenDockerIsDown: with the right identifier
+// and no daemon there is nothing it can remove, and the records are what a
+// later run needs.
+func TestUninstallKeepsTheRecordsWhenDockerIsDown(t *testing.T) {
+	instance := stateOfAnInstance(t)
+	t.Setenv("DOCKER_HOST", noDaemon)
+
+	code, stdout, stderr := run(t, "uninstall", "--confirm", instance)
+	if code == exitOK || !strings.Contains(stderr, "docker daemon unreachable") {
+		t.Errorf("uninstall = %d, %q; want a refusal that names the daemon", code, stderr)
+	}
+	if stdout != "" {
+		t.Errorf("it described a removal that did not begin:\n%s", stdout)
+	}
+	// The lock is free again, and the state holds what it held. The binding
+	// is what shows it: a purge leaves the identifier.
+	st, done, err := openForMaintenance(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done()
+	snap, err := st.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap.InstanceID != instance || len(snap.Bindings) != 1 {
+		t.Errorf("the state holds the instance %s and %d bindings; want %s and the one it recorded",
+			snap.InstanceID, len(snap.Bindings), instance)
+	}
+}
+
+// stateOfAnInstance makes the state directory of an instance that has
+// recorded a binding, and gives its identifier.
+func stateOfAnInstance(t *testing.T) string {
+	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("RUNPOOL_STATE_DIR", dir)
 	st, err := store.Open(dir, store.DefaultRetryBudget)
 	if err != nil {
 		t.Fatal(err)
 	}
-	st.Close()
-
-	code, stdout, stderr := run(t, "uninstall", "--confirm", "not-this-instance")
-	if code == exitOK {
-		t.Fatal("a wrong confirmation succeeded")
+	defer st.Close()
+	if err := st.Tx(t.Context(), func(tx *store.Tx) error {
+		_, err := tx.EnsureBinding("app", "github_actions",
+			"v1|repository|https://github.com/acme/app||runpool-standard")
+		return err
+	}); err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(stderr, "does not name this instance") {
-		t.Errorf("the refusal does not say what was wrong: %q", stderr)
-	}
-	if stdout != "" {
-		t.Errorf("the refusal printed a description first:\n%s", stdout)
-	}
+	return string(st.InstanceID())
 }
+
+// noDaemon is the address of a daemon that is not there.
+const noDaemon = "unix:///nowhere/docker.sock"
 
 // TestUninstallRefusesAScaleSetThatIsNoLongerTheOneItRecorded: names are
 // reusable and ids are not. A scale set deleted and recreated under the
