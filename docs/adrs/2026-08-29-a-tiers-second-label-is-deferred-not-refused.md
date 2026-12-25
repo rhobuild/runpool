@@ -1,7 +1,8 @@
 # A tier's second label is deferred, not refused
 
-**Status:** accepted
+**Status:** superseded
 **Date:** 2026-08-29
+**Superseded by:** [A job asks for a machine by an exact name or by labels](2026-12-25-a-job-asks-by-an-exact-name-or-by-labels.md)
 
 A tier is reached by exactly one label: the name of its scale set.
 Runpool sets no others, and `tiers[].labels` does not exist.
