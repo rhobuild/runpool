@@ -30,7 +30,7 @@ env:
   # The exact toolchain, so no step silently switches compilers: go.mod
   # names the version and this refuses any automatic substitution. A
   # reproducible build pins the compiler, not just the dependencies.
-  GOTOOLCHAIN: go1.26.7
+  GOTOOLCHAIN: go1.27.5
 
 jobs:
   dependency-review:
@@ -84,9 +84,9 @@ jobs:
         run: |
           test "$(go list ./... | wc -l)" -gt 0 || { echo "no packages to analyze"; exit 1; }
           err=$(go tool staticcheck ./... 2>&1 1>/dev/null) || { echo "$err"; exit 1; }
-          if printf '%s' "$err" | grep -q 'matched no packages'; then
-            echo "staticcheck analyzed no packages:"; echo "$err"; exit 1
-          fi
+          case "$err" in
+            *"matched no packages"*) echo "staticcheck analyzed no packages:"; echo "$err"; exit 1 ;;
+          esac
           go tool staticcheck ./...
       - name: Test with the race detector and measure coverage
         # One run, carrying every property both steps had. Shuffled, so a
