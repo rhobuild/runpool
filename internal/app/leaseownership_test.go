@@ -32,12 +32,11 @@ func TestLeaseOwnershipCoordinatesClaimsDrainAndAbandonment(t *testing.T) {
 		t.Fatal("drain did not complete after the final lease goroutine finished")
 	}
 
+	if ownership.isAbandoning() {
+		t.Fatal("the leases were abandoned before anything said so")
+	}
 	ownership.abandonUnfinished()
 	if !ownership.isAbandoning() {
 		t.Fatal("abandonment was not visible to recovery")
-	}
-	ownership.resumeRecovery()
-	if ownership.isAbandoning() {
-		t.Fatal("recovery remained abandoned after reset")
 	}
 }

@@ -4,8 +4,10 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/githubactions"
@@ -99,7 +101,7 @@ func (c *countingRemover) RemoveOwnedVolume(context.Context, string, assignment.
 
 // Once the drain window has elapsed the successor's adoption owns
 // recovery, and the failures still arriving in this process are the
-// shutdown itself — the client and store closing under live waits.
+// shutdown itself, which ended the waits.
 // Recovery acting on them would rewrite a running lease to cleaning and
 // hand the next start a failure to dismantle instead of a capsule to
 // adopt, so with the abandonment marked it must leave the lease exactly
@@ -108,6 +110,10 @@ func TestDrainExpiryAbandonsRecovery(t *testing.T) {
 	h := newHarness(t, 1)
 	remover := &countingRemover{}
 	h.useRemover(remover)
+	// Nothing resumes an abandoned controller, so the recovery that acts
+	// is the one of the next start, on the same store.
+	next := newHarnessOnStore(t, h.store, 1)
+	next.useRemover(remover)
 	if err := h.deliver(demand("job-abandoned", "app", 41)); err != nil {
 		t.Fatal(err)
 	}
@@ -136,8 +142,7 @@ func TestDrainExpiryAbandonsRecovery(t *testing.T) {
 
 	// The mutation half: the same call without the abandonment is the
 	// destructive path, so the assertions above are proven able to fail.
-	h.srv.ownership.resumeRecovery()
-	if err := h.srv.executor.recoverCapsuleFailure(t.Context(), h.bind, lease.ID, assignment.NoObservation); err != nil {
+	if err := next.srv.executor.recoverCapsuleFailure(t.Context(), next.bind, lease.ID, assignment.NoObservation); err != nil {
 		t.Fatalf("live recovery failed: %v", err)
 	}
 	if got := reloadLease(t, h, lease.ID).State; got == before {
@@ -152,23 +157,133 @@ func TestDrainExpiryAbandonsRecovery(t *testing.T) {
 // clean drain hands the sessions a quiet shutdown, and recovery keeps
 // acting until the window is genuinely spent.
 func TestDrainWindowExpiryMarksAbandonment(t *testing.T) {
-	h := newHarness(t, 1)
-	h.srv.drainWindow = 30 * time.Millisecond
-	h.srv.ownership.addActive() // a capsule goroutine that will not finish in time
-	defer h.srv.ownership.activeDone()
-	if err := h.srv.drain(); err != nil {
-		t.Fatal(err)
-	}
-	if !h.srv.ownership.isAbandoning() {
-		t.Fatal("the drain window elapsed and abandonment was not marked")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, 1)
+		h.srv.ownership.addActive() // a capsule goroutine that never finishes
+		defer h.srv.ownership.activeDone()
+		start := time.Now()
+		if err := h.srv.drain(); err != nil {
+			t.Fatal(err)
+		}
+		if !h.srv.ownership.isAbandoning() {
+			t.Fatal("the drain window elapsed and abandonment was not marked")
+		}
+		if took := time.Since(start); took != DrainTimeout+LeaseStopBudget {
+			t.Errorf("a goroutine that never ends held the drain for %v; want %v", took, DrainTimeout+LeaseStopBudget)
+		}
+		if room := ShutdownBudget - LoopStopBudget - SessionCloseBudget; room < DrainTimeout+LeaseStopBudget {
+			t.Errorf("the shutdown budget leaves %v for the leases; they can take %v", room, DrainTimeout+LeaseStopBudget)
+		}
 
-	clean := newHarness(t, 1)
-	clean.srv.drainWindow = time.Second
-	if err := clean.srv.drain(); err != nil {
-		t.Fatal(err)
-	}
-	if clean.srv.ownership.isAbandoning() {
-		t.Fatal("a clean drain marked abandonment")
+		clean := newHarness(t, 1)
+		if err := clean.srv.drain(); err != nil {
+			t.Fatal(err)
+		}
+		if clean.srv.ownership.isAbandoning() {
+			t.Fatal("a clean drain marked abandonment")
+		}
+	})
+}
+
+// silent is a party that never answers. The call ends a moment after its
+// caller gives up.
+type silent struct{ *fakeRegistry }
+
+const moment = time.Second
+
+func (silent) WaitExit(ctx context.Context, _ string) (int64, error) {
+	<-ctx.Done()
+	time.Sleep(moment)
+	return 0, ctx.Err()
+}
+
+func (silent) GenerateJITConfig(ctx context.Context, _ int, _, _ string) (githubactions.JITConfig, error) {
+	<-ctx.Done()
+	time.Sleep(moment)
+	return githubactions.JITConfig{}, ctx.Err()
+}
+
+// stuck is a daemon that does not finish a removal.
+type stuck struct{ countingRemover }
+
+func (*stuck) RemoveOwnedContainer(ctx context.Context, _ string, _ assignment.InstanceID, _ assignment.LeaseID) error {
+	<-ctx.Done()
+	time.Sleep(moment)
+	return ctx.Err()
+}
+
+// TestAbandonmentEndsWhatTheDrainLeft: serve closes its store and its
+// clients when it returns, so no goroutine of a lease may still be using
+// them. One waits on the daemon for as long as a job lasts, and one can
+// wait on GitHub for a quarter of an hour. Ending them is no failure of
+// the job: the lease stays as it is, for the next start to adopt. A removal
+// that it cuts leaves the lease in quarantine, which the next start resolves.
+func TestAbandonmentEndsWhatTheDrainLeft(t *testing.T) {
+	for name, tc := range map[string]struct {
+		gh     provider
+		waiter runtimeWaiter
+		adopt  bool
+		stuck  bool
+		state  store.LeaseState
+		quiet  bool
+	}{
+		"while GitHub is asked for a runner": {gh: silent{}, waiter: silent{}, state: store.LeaseProvisioning},
+		"while the job runs":                 {gh: &fakeRegistry{}, waiter: silent{}, state: store.LeaseWorkloadRunning, quiet: true},
+		"while an adopted job runs":          {gh: &fakeRegistry{}, waiter: silent{}, adopt: true, state: store.LeaseReserved, quiet: true},
+		"while a capsule is removed":         {gh: &fakeRegistry{}, waiter: &fakeWaiter{}, stuck: true, state: store.LeaseQuarantined},
+		"while an adopted one is removed":    {gh: &fakeRegistry{}, waiter: &fakeWaiter{}, adopt: true, stuck: true, state: store.LeaseQuarantined},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newHarness(t, 1)
+				remover := &countingRemover{}
+				h.useRemover(remover)
+				if tc.stuck {
+					h.useRemover(&stuck{})
+				}
+				var written strings.Builder
+				log := slog.New(slog.NewTextHandler(&written, nil))
+				h.srv.executor.log, h.srv.reconciler.log = log, log
+				h.srv.executor.capsule, h.srv.executor.waiter, h.bind.gh = &fakeCapsule{}, tc.waiter, tc.gh
+				if err := h.deliver(demand("job-live", "app", 42)); err != nil {
+					t.Fatal(err)
+				}
+				lease, _ := leaseFor(t, h, "job-live")
+				if tc.adopt {
+					h.inStore(func(tx *store.Tx) error {
+						id, err := tx.PlanResource(lease.ID, store.ResourceContainer, store.ResourceRoleCapsule, "adopted-runner")
+						if err != nil {
+							return err
+						}
+						return tx.MarkResourcePresent(id, "adopted-runner")
+					})
+					h.srv.reconciler.adopt(h.bind, lease, "adopted-runner")
+				} else {
+					h.srv.ownership.addActive()
+					go func() {
+						defer h.srv.ownership.activeDone()
+						h.srv.executor.runCapsule(h.bind, lease)
+					}()
+				}
+				synctest.Wait()
+
+				start := time.Now()
+				if err := h.srv.drain(); err != nil {
+					t.Fatal(err)
+				}
+				if took, want := time.Since(start), DrainTimeout+moment; took != want {
+					t.Errorf("the drain took %v; want %v: the window, and what each wait needs to end", took, want)
+				}
+				if got := reloadLease(t, h, lease.ID).State; got != tc.state {
+					t.Errorf("the lease is %s; want it left %s", got, tc.state)
+				}
+				if n := remover.calls.Load(); n != 0 {
+					t.Errorf("%d objects were removed; want none", n)
+				}
+				if tc.quiet && strings.Contains(written.String(), "level=ERROR") {
+					t.Errorf("the end of the drain is told as an error:\n%s", &written)
+				}
+			})
+		})
 	}
 }

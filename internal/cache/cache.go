@@ -45,11 +45,11 @@ type LaneMount struct {
 	Generation string
 }
 
-// laneVolumes is what the manager needs from Docker: make a lane's
+// Volumes is what the manager needs from Docker: make a lane's
 // volume exist under proven ownership, prove ownership before deletion,
 // remove it — fail-closed on anyone else's volume throughout — and
 // measure what this instance's volumes weigh, for the GC planner.
-type laneVolumes interface {
+type Volumes interface {
 	EnsureOwnedVolume(ctx context.Context, name string, labels map[string]string) error
 	OwnedIDByName(ctx context.Context, kind engine.ObjectKind, name string,
 		instanceID assignment.InstanceID, leaseID assignment.LeaseID) (string, error)
@@ -59,13 +59,13 @@ type laneVolumes interface {
 
 type LaneManager struct {
 	store      *store.Store
-	volumes    laneVolumes
+	volumes    Volumes
 	instanceID assignment.InstanceID
 }
 
 // New returns a cache manager. It touches no filesystem: lanes are
 // daemon-side volumes, and the store carries their exclusivity.
-func New(st *store.Store, volumes laneVolumes, instanceID assignment.InstanceID) *LaneManager {
+func New(st *store.Store, volumes Volumes, instanceID assignment.InstanceID) *LaneManager {
 	return &LaneManager{store: st, volumes: volumes, instanceID: instanceID}
 }
 
