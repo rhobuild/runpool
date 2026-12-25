@@ -18,11 +18,12 @@ that is what decides whether it can run on a pull request at all.
 | `ci` | `controller image` | The controller image builds, its runtime layer carries no shell, and it runs | Hosted; needs a daemon |
 | `ci` | `hermetic evidence` | Every hermetic boundary passed and is represented in the qualification evidence schema | Hosted; uploaded for release qualification |
 | `codeql` | `security analysis` | Static security analysis of the built tree | Hosted |
-| `integration-docker` | `moby adapter, cache lanes and disk` | The Docker adapter, cache lanes and disk pressure against a real daemon | Hosted daemon; path-filtered, plus nightly |
+| `integration-docker` | `moby adapter, cache lanes and disk` | The Docker adapter, cache lanes and disk pressure against a real daemon | Hosted daemon; path-filtered on pull requests, on every push to `main`, and weekly |
 | `integration-docker` | `outer capsule, JIT and the egress sandbox` | A real capsule, its credential channel and the egress sandbox, leaving no managed object behind | Hosted daemon |
 | `integration-docker` | `lifecycle drills` | Install, backup, restore, upgrade and uninstall, end to end | Hosted daemon |
 | `integration-docker` | `sqlite durability` | Durability on a named volume, including the disk-full case, across kills | Hosted daemon |
 | `contracts-github-actions` | `runner scale set API` | The provider adapter against the real scale-set API | Hosted; weekly and non-qualifying runs from `main` use `upstream-observation`, while qualification and branch validation use the reviewed `upstream-contracts` |
+| `scheduled-runs` | `issue of a failing schedule` | Nothing about the tree: it says in an issue that a scheduled run failed, as [Scheduled runs](#scheduled-runs) tells | Hosted; after each run of a scheduled workflow on `main` |
 | `controller-e2e` | `real assignment, SIGKILL, cache and cleanup (portable)` | The exact controller and capsule candidates running real assignments, including crash adoption, on infrastructure that does not depend on the reference host | Hosted, protected `release-qualification` |
 | `controller-e2e` | `real assignment, SIGKILL, cache and cleanup (reference)` | The same workload on the exact release platform | Self-hosted, protected `release-qualification` |
 | `qualify-release` | `validate release inputs` | The ref is a protected tag, the images are digest-qualified, and the standalone candidate is the tag it claims | Hosted |
@@ -42,6 +43,19 @@ contract. A branch that needs the live contracts before merge uses
 `qualify=true` and waits for the `upstream-contracts` reviewer; a
 non-qualifying dispatch from any other branch fails closed at the observation
 environment's branch policy.
+
+### Scheduled runs
+
+Nobody waits for the result of a scheduled run, and GitHub writes only to the
+last person who changed the cron line. So `scheduled-runs` keeps one issue for
+each workflow that fails on its schedule: the first failure opens it, each
+later one adds a comment, and it closes when the workflow passes on `main`, on
+its schedule or not. Whoever watches the repository hears of it.
+
+It is a workflow of its own because it may write issues. No job that runs the
+code under test has that permission, and `test/consistency` holds both that and
+the list of the workflows it follows: one that gains a schedule and is not on
+the list fails the suite.
 
 `qualify-release` also calls `ci`, `contracts-github-actions` and
 `controller-e2e` rather than restating them: two definitions of one gate drift,

@@ -1,0 +1,57 @@
+# Keeps one issue open for each workflow that fails on its schedule, since
+# nobody waits for a scheduled run. docs/maintainers/ci.md says how.
+#
+# It runs from main and reads the finished run by its identifier, so nothing
+# that a pull request writes reaches the job that may write issues.
+name: scheduled-runs
+
+on:
+  workflow_run:
+    # Every workflow with a schedule. The consistency suite holds the list.
+    workflows: [codeql, contracts-github-actions, integration-docker]
+    types: [completed]
+    branches: [main]
+
+defaults:
+  run:
+    # GitHub's default shell omits pipefail, so a step that pipes into tee
+    # reports tee's exit status and a failing suite reads as a pass.
+    shell: bash
+
+permissions:
+  contents: read
+
+concurrency:
+  # One workflow, one report at a time: two would open two issues.
+  group: scheduled-runs-${{ github.event.workflow_run.name }}
+  cancel-in-progress: false
+
+env:
+  # Held equal to go.mod by the consistency suite.
+  GOTOOLCHAIN: go1.27.5
+
+jobs:
+  report:
+    name: issue of a failing schedule
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - name: Check out the tree
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          # The program needs the standard library alone.
+          cache: false
+      - name: Report the run
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+        run: go run ./internal/ci/report-run -repository "$GITHUB_REPOSITORY" -run "$RUN"
