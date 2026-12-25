@@ -23,7 +23,8 @@ var (
 // Docker engine of a capsule is the one that GitHub released with the runner.
 //
 // scripts/qualification/start-jit-runner.sh reads this line too, to start the
-// runner that the capsule is built from.
+// runner that the capsule is built from, and so do the workflows, to pull the
+// base before a build.
 func TestEachImageIsBuiltFromOnePinnedBase(t *testing.T) {
 	files, err := filepath.Glob(repoPath("build", "*", "Dockerfile"))
 	if err != nil {

@@ -28,7 +28,7 @@ var goClaim = regexp.MustCompile(`(?i)\bgo(?:lang)?[-: ]?[0-9]+\.[0-9]+\.[0-9]+`
 
 // goCommand matches a step that runs the go command, in its own folder or,
 // with -C, in another.
-var goCommand = regexp.MustCompile(`(?m)(?:^|\s)go (?:-C \S+ )?(?:build|env|install|list|mod|run|test|tool|vet)\b`)
+var goCommand = regexp.MustCompile(`(?m)(?:^|[\s(])go (?:-C \S+ )?(?:build|env|install|list|mod|run|test|tool|vet)\b`)
 
 // TestNoImageCompiles: a compiler of its own in an image is a second
 // toolchain, which no test ran and which another updater moves. The
@@ -111,23 +111,24 @@ func TestGoIsNamedInGoModAlone(t *testing.T) {
 // TestEveryJobThatRunsGoInstallsTheGoOfGoMod: the go line is the lowest
 // release that may compile, and not the one that does. A job that installs
 // no Go, or that gives actions/setup-go no version, compiles with the one of
-// its machine, and a newer one than go.mod names is taken without a word.
+// its machine, and a newer one than go.mod names is taken without a word. The
+// tree comes first, since it holds go.mod and each program that a step runs.
 func TestEveryJobThatRunsGoInstallsTheGoOfGoMod(t *testing.T) {
 	checked := 0
 	for file, one := range workflows(t) {
 		for name, job := range one.Jobs {
-			runs, installs := false, false
+			tree, installed := false, false
 			for _, step := range job.Steps {
-				runs = runs || goCommand.MatchString(step.Run)
-				installs = installs || strings.HasPrefix(step.Uses, "actions/setup-go@") &&
+				tree = tree || strings.HasPrefix(step.Uses, "actions/checkout@")
+				installed = installed || tree && strings.HasPrefix(step.Uses, "actions/setup-go@") &&
 					step.With["go-version-file"] == "go.mod"
-			}
-			if !runs {
-				continue
-			}
-			checked++
-			if !installs {
-				t.Errorf("%s: job %s runs go and does not install that of go.mod", file, name)
+				if !goCommand.MatchString(step.Run) {
+					continue
+				}
+				checked++
+				if !installed {
+					t.Errorf("%s: job %s runs go before it has the tree and the Go of go.mod", file, name)
+				}
 			}
 		}
 	}
@@ -136,15 +137,14 @@ func TestEveryJobThatRunsGoInstallsTheGoOfGoMod(t *testing.T) {
 	}
 }
 
-// TestTheProductDeclaresNoTool: a program that only checks the code would
-// bring its dependencies to the module that ships, where an update of a
-// linter reads as one of the product, and so does an alert. The command of
-// this tree is the exception, since it brings nothing: test/architecture holds
-// that it links the standard library alone.
-func TestTheProductDeclaresNoTool(t *testing.T) {
+// TestTheProductDeclaresNoToolOfAnother: a program that only checks the code
+// would bring its dependencies to the module that ships, where an update of a
+// linter reads as one of the product, and so does an alert. The programs of
+// this tree bring nothing: test/architecture holds what they link.
+func TestTheProductDeclaresNoToolOfAnother(t *testing.T) {
 	product := module(t, "go.mod")
 	for _, tool := range product.Tool {
-		if tool.Path != product.Module.Mod.Path+"/check" {
+		if !strings.HasPrefix(tool.Path, product.Module.Mod.Path+"/") {
 			t.Errorf("go.mod declares the tool %s; its place is tools/go.mod", tool.Path)
 		}
 	}

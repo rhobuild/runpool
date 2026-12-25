@@ -2,7 +2,10 @@ module github.com/rhobuild/runpool/v2
 
 go 1.27.5
 
-tool github.com/rhobuild/runpool/v2/check
+tool (
+	github.com/rhobuild/runpool/v2/check
+	github.com/rhobuild/runpool/v2/internal/ci/retry
+)
 
 require (
 	github.com/actions/scaleset v0.5.0

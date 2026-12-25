@@ -358,17 +358,18 @@ func TestReleaseToolingStaysOutOfTheProduct(t *testing.T) {
 	}
 }
 
-// TestTheCheckLinksTheStandardLibraryAlone: the command that judges this tree
-// also judges its modules, so it has to start when one of them is missing or
-// wrong. It has to start fast too, since each call compiles what changed of it.
-func TestTheCheckLinksTheStandardLibraryAlone(t *testing.T) {
-	const check = module + "/check"
-	out, err := exec.Command("go", "list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", check).Output()
+// TestTheToolsLinkTheStandardLibraryAlone: the command that judges this tree
+// also judges its modules, and the one that repeats a download fetches them. So
+// both have to start when a module is missing or wrong. They have to start fast
+// too, since each call compiles what changed of them.
+func TestTheToolsLinkTheStandardLibraryAlone(t *testing.T) {
+	out, err := exec.Command("go", "list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", "tool").Output()
 	if err != nil {
-		t.Fatalf("go list -deps %s: %v", check, err)
+		t.Fatalf("go list -deps tool: %v", err)
 	}
-	if got := strings.Fields(string(out)); !slices.Equal(got, []string{check}) {
-		t.Errorf("the check links %v, and has to link the standard library alone", got)
+	want := []string{module + "/check", module + "/check/again", module + "/internal/ci/retry"}
+	if got := strings.Fields(string(out)); !slices.Equal(slices.Sorted(slices.Values(got)), want) {
+		t.Errorf("the tools of go.mod are made of %v; want %v and the standard library", got, want)
 	}
 }
 

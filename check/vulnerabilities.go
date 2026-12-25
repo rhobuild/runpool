@@ -45,7 +45,7 @@ func judgeVulnerabilities(ctx context.Context, t *tree, _ asked) verdict {
 		return v
 	}
 	var o output
-	v.err = again(ctx, func(ctx context.Context) error {
+	v.err = repeated(ctx, func(ctx context.Context) error {
 		var err error
 		o, err = t.start(ctx, t.root, slices.Concat(offline, linux), program, "-format", "json", "./...")
 		if err == nil && o.code != 0 {
