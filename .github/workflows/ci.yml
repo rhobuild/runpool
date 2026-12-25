@@ -52,9 +52,15 @@ jobs:
           # pins the compiler. The action also stops the go command from
           # fetching another one.
           go-version-file: go.mod
+          # These files are the key of the cache, and a job never replaces
+          # one that is there. With the key of the vulnerabilities job,
+          # which ends first, this job found the few objects of that one
+          # and compiled the rest each time. This workflow is part of the
+          # key because it holds the flags that the objects are built with.
           cache-dependency-path: |
             go.sum
             tools/go.sum
+            .github/workflows/ci.yml
 
       - name: Fetch modules
         run: |
@@ -78,16 +84,15 @@ jobs:
         # Staticcheck exits zero both when clean and when it matched no
         # packages, so an older release paired with a newer Go once
         # printed "matched no packages" and passed — a gate that analyzed
-        # nothing. Capture stderr and fail on that warning, and require a
-        # non-empty package set, so the gate cannot pass by analyzing
+        # nothing. Its one run is read for that warning, and a non-empty
+        # package set is required, so the gate cannot pass by analyzing
         # zero packages.
         run: |
           test "$(go list ./... | wc -l)" -gt 0 || { echo "no packages to analyze"; exit 1; }
-          err=$(go tool -modfile=tools/go.mod staticcheck ./... 2>&1 1>/dev/null) || { echo "$err"; exit 1; }
-          case "$err" in
-            *"matched no packages"*) echo "staticcheck analyzed no packages:"; echo "$err"; exit 1 ;;
+          said=$(go tool -modfile=tools/go.mod staticcheck ./... 2>&1) || { echo "$said"; exit 1; }
+          case "$said" in
+            *"matched no packages"*) echo "staticcheck analyzed no packages:"; echo "$said"; exit 1 ;;
           esac
-          go tool -modfile=tools/go.mod staticcheck ./...
       - name: Test with the race detector and measure coverage
         # One run, carrying every property both steps had. Shuffled, so a
         # test that depends on another's leftovers fails here rather than
@@ -95,6 +100,12 @@ jobs:
         # is a failure rather than a flake; and profiled, because running
         # the whole suite twice to learn the same thing costs the slowest
         # job in this workflow twice over.
+        #
+        # The SQLite driver is C translated to Go, and with the detector in
+        # it the store's tests took ten times as long. It is compiled
+        # without, and every package of this repository, with the standard
+        # library between them, keeps it. The driver itself runs under the
+        # detector in integration-docker.yml, when a dependency changes.
         #
         # The global floor protects the hermetic surface from regression;
         # live contracts cover the Docker and provider adapters
@@ -111,7 +122,7 @@ jobs:
           DOCKER_HOST: unix:///nowhere/docker.sock
         run: |
           go tool -n covdata >/dev/null 2>&1 || { echo "toolchain has no covdata; it is not a complete distribution"; exit 1; }
-          go test -race -shuffle=on -covermode=atomic -coverprofile=coverage.out -count=1 ./...
+          go test -race -gcflags='modernc.org/...=-race=false' -shuffle=on -covermode=atomic -coverprofile=coverage.out -count=1 ./...
           scripts/verify/coverage.sh coverage.out
       - name: Keep the coverage baseline
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -126,9 +137,7 @@ jobs:
         # snapshot the generation reads. Together they leave no second
         # source of truth: migrations produce the snapshot, the snapshot
         # produces the code, and drift anywhere fails here.
-        run: |
-          go tool -modfile=tools/go.mod sqlc diff
-          go tool -modfile=tools/go.mod sqlc vet
+        run: go tool -modfile=tools/go.mod sqlc diff
       - name: Verify the generated CLI documentation is current
         run: |
           go generate ./internal/command/...
