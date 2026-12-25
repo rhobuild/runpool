@@ -79,7 +79,10 @@ reads is there once, and an action has those that it gives itself.
 Nothing else is tried again. A build, a test or a comparison can fail for a
 fault of the tree, and a second try that passes would hide it. So a step that
 builds an image first pulls its base, with three tries, and then builds once.
-`test/consistency` holds that no step does otherwise.
+`test/consistency` holds this of the commands that a step writes. It does not
+read the scripts that a step calls, and those have one try: the drills build the
+controller image with no pull before, and they and the durability suite leave to
+`docker run` the images that they start.
 
 ### Scheduled runs
 

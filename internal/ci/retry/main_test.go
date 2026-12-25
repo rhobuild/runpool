@@ -24,7 +24,15 @@ import (
 // argument of that number says.
 const ledger = "RUNPOOL_TEST_LEDGER"
 
+// whole makes of the binary of the tests the program itself, from main.
+const whole = "RUNPOOL_TEST_WHOLE"
+
 func TestMain(m *testing.M) {
+	if os.Getenv(whole) != "" {
+		_ = os.Unsetenv(whole) // the command that it repeats is not the program
+		main()
+		os.Exit(0) // what a main that comes back ends with
+	}
 	if file := os.Getenv(ledger); file != "" {
 		os.Exit(command(file, os.Args[1:]))
 	}

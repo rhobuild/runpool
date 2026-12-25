@@ -6,8 +6,11 @@
 package main
 
 import (
+	"bufio"
 	"io"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -80,4 +83,33 @@ func TestASignalThatComesAsTheCommandStartsIsNotLost(t *testing.T) {
 			t.Errorf("it ended with %d", code)
 		}
 	})
+}
+
+// TestTheProgramHearsBothSignalsAndEndsWithTheCode calls the program and not
+// run: a main that hears no signal, or that drops the code, would end with 0
+// for a command that failed, and no other test here would see it.
+func TestTheProgramHearsBothSignalsAndEndsWithTheCode(t *testing.T) {
+	program := exec.Command(os.Args[0], os.Args[0], "catch", "0")
+	program.Env = append(os.Environ(), whole+"=1", ledger+"="+filepath.Join(t.TempDir(), "ledger"))
+	stdout, err := program.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := program.Start(); err != nil {
+		t.Fatal(err)
+	}
+	var wrote []string
+	for lines := bufio.NewScanner(stdout); lines.Scan(); {
+		wrote = append(wrote, lines.Text())
+		switch lines.Text() {
+		case "out catch":
+			_ = program.Process.Signal(os.Interrupt)
+		case "caught":
+			_ = program.Process.Signal(syscall.SIGTERM)
+		}
+	}
+	_ = program.Wait() // its code is what the test asks
+	if code := program.ProcessState.ExitCode(); code != int(syscall.SIGTERM) || strings.Join(wrote, " ") != "out catch caught" {
+		t.Errorf("it wrote %q and ended with %d; want %d", wrote, code, syscall.SIGTERM)
+	}
 }
