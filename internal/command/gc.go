@@ -41,34 +41,22 @@ func runGC(streams IO, apply, aggressive bool) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
-	var st *store.Store
-	var dock *docker.Client
-	if apply {
-		var unlock func()
-		st, dock, unlock, err = openStoreAndDocker(ctx)
-		if err != nil {
-			return err
-		}
-		defer unlock()
-	} else {
-		// The shared preview open, not a bare read-only one: gc alone went
-		// around it, so a gc preview against a schema the controller had
-		// not migrated failed with the raw store error and without the
-		// sentence explaining that the safe path is closed while the
-		// irreversible one is open -- and a daemon that could not be
-		// reached leaked the store handle it had already opened.
-		var release func()
-		st, dock, release, err = previewStore(ctx)
-		if errors.Is(err, store.ErrNoState) {
-			fmt.Fprintf(streams.Out, "no state in %s: this instance has not run yet\n", stateDir())
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		defer release()
+	// The preview goes through the shared open and not through a bare
+	// read-only one, so that a schema the controller has not migrated is
+	// refused here with the sentence that explains it.
+	st, done, err := openForMaintenance(apply)
+	if errors.Is(err, store.ErrNoState) {
+		fmt.Fprintf(streams.Out, "no state in %s: this instance has not run yet\n", stateDir())
+		return nil
 	}
-	defer st.Close()
+	if err != nil {
+		return err
+	}
+	defer done()
+	dock, err := docker.New(ctx)
+	if err != nil {
+		return err
+	}
 	defer dock.Close()
 
 	mgr := cache.New(st, dock, st.InstanceID())

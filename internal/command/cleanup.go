@@ -26,12 +26,15 @@ func runCleanup(streams IO, apply bool) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
-	st, dock, unlock, err := openForMaintenance(ctx, apply)
+	st, done, err := openForMaintenance(apply)
 	if err != nil {
 		return err
 	}
-	defer unlock()
-	defer st.Close()
+	defer done()
+	dock, err := docker.New(ctx)
+	if err != nil {
+		return err
+	}
 	defer dock.Close()
 
 	plan, err := planOwnedResources(ctx, st, dock)
@@ -74,18 +77,29 @@ func runUninstall(streams IO, confirm string, deleteScaleSets bool) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 
-	st, dock, unlock, err := openForMaintenance(ctx, confirm != "")
+	dryRun := confirm == ""
+	st, done, err := openForMaintenance(!dryRun)
 	if err != nil {
 		return err
 	}
-	defer unlock()
-	defer st.Close()
-	defer dock.Close()
+	defer done()
 
 	snap, err := st.Snapshot()
 	if err != nil {
 		return err
 	}
+	// Before the daemon is asked anything and before a line is printed in
+	// the present tense. The state alone says which instance this is, so a
+	// wrong identifier is refused for what it is, with Docker down too.
+	if !dryRun && confirm != snap.InstanceID {
+		return fmt.Errorf("confirmation %q does not name this instance (%s)", confirm, snap.InstanceID)
+	}
+
+	dock, err := docker.New(ctx)
+	if err != nil {
+		return err
+	}
+	defer dock.Close()
 	plan, err := planOwnedResources(ctx, st, dock)
 	if err != nil {
 		return err
@@ -105,13 +119,6 @@ func runUninstall(streams IO, confirm string, deleteScaleSets bool) error {
 		}
 	}
 
-	dryRun := confirm == ""
-	// Before anything is described in the present tense. A wrong id is
-	// refused, and a command that will refuse must not first print the
-	// line it would print while removing.
-	if !dryRun && confirm != snap.InstanceID {
-		return fmt.Errorf("confirmation %q does not name this instance (%s)", confirm, snap.InstanceID)
-	}
 	fmt.Fprintf(streams.Out, "instance %s\n", snap.InstanceID)
 	fmt.Fprint(streams.Out, plan.describe("would remove", !dryRun))
 	for _, gb := range ghBindings {
@@ -333,68 +340,48 @@ func (p ownedPlan) remove(ctx context.Context, dock maintenanceDaemon) error {
 	return nil
 }
 
-// openStoreAndDocker takes the singleton lock before touching anything
-// destructive: a maintenance command that races a live controller can
-// delete resources out from under a running job. The lock is released
-// when the returned closer runs.
-func openStoreAndDocker(ctx context.Context) (*store.Store, *docker.Client, func(), error) {
-	lock, err := store.TryAcquire(stateDir())
-	if err != nil {
-		if errors.Is(err, store.ErrLockHeld) {
-			return nil, nil, nil, fmt.Errorf(
-				"a controller is running against this state directory; stop it before running maintenance")
+// openForMaintenance opens the state a maintenance command may have, and
+// gives what closes it. Docker is asked for apart, by the caller, once the
+// state has answered all that it can.
+//
+// The applying form takes the singleton lock before anything destructive: a
+// maintenance command that races a live controller can delete resources out
+// from under a running job.
+//
+// The preview opens read-only and takes no lock, the same rule the rest of
+// the CLI follows: reporting must not migrate, or create, a store a live
+// controller owns.
+func openForMaintenance(apply bool) (*store.Store, func(), error) {
+	if !apply {
+		st, err := store.OpenReadOnly(stateDir())
+		if errors.Is(err, store.ErrSchemaBehind) {
+			// The preview reads and the applying form migrates, so a schema
+			// the controller has not caught up to closes the safe path while
+			// leaving the irreversible one open. Saying so is what keeps an
+			// operator from reading the refusal as "this instance is fine".
+			return nil, nil, fmt.Errorf("%w\n"+
+				"  - a preview reads the state and does not migrate it; the applying form would", err)
 		}
-		return nil, nil, nil, err
+		if err != nil {
+			return nil, nil, err
+		}
+		return st, func() { st.Close() }, nil
+	}
+
+	lock, err := store.TryAcquire(stateDir())
+	if errors.Is(err, store.ErrLockHeld) {
+		return nil, nil, errors.New(
+			"a controller is running against this state directory; stop it before running maintenance")
+	}
+	if err != nil {
+		return nil, nil, err
 	}
 	st, err := store.Open(stateDir(), store.DefaultRetryBudget)
 	if err != nil {
 		lock.Release()
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
-	return finishOpen(ctx, st, func() { lock.Release() })
-}
-
-// openForMaintenance picks the store a maintenance command may have: a
-// dry run only reports, so it opens read-only and takes no lock; an apply
-// changes things and takes the singleton lock first.
-func openForMaintenance(ctx context.Context, apply bool) (*store.Store, *docker.Client, func(), error) {
-	if apply {
-		return openStoreAndDocker(ctx)
-	}
-	return previewStore(ctx)
-}
-
-// previewStore opens the store read-only for a dry run, the same rule the
-// rest of the CLI follows: reporting must not migrate — or create — a store
-// a live controller owns. Going through openStoreAndDocker meant `runpool
-// uninstall` with no flags, the preview the help text tells an operator to
-// run first, upgraded the schema and wrote a pre-migration backup; run with
-// an older binary it refused to preview at all. It also took the exclusive
-// lock, so neither preview could inspect a running controller.
-func previewStore(ctx context.Context) (*store.Store, *docker.Client, func(), error) {
-	st, err := store.OpenReadOnly(stateDir())
-	if errors.Is(err, store.ErrSchemaBehind) {
-		// The preview reads and the applying form migrates, so a schema
-		// the controller has not caught up to closes the safe path while
-		// leaving the irreversible one open. Saying so is what keeps an
-		// operator from reading the refusal as "this instance is fine".
-		return nil, nil, nil, fmt.Errorf("%w\n"+
-			"  - a preview reads the state and does not migrate it; the applying form would", err)
-	}
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	return finishOpen(ctx, st, func() {})
-}
-
-func finishOpen(ctx context.Context, st *store.Store, release func()) (*store.Store, *docker.Client, func(), error) {
-	dock, err := docker.New(ctx)
-	if err != nil {
-		st.Close()
-		release()
-		return nil, nil, nil, err
-	}
-	return st, dock, release, nil
+	return st, func() { st.Close(); lock.Release() }, nil
 }
 
 // queuedAttemptCount is the work admitted from the provider that has not

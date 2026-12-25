@@ -103,6 +103,12 @@ jobs:
         # release qualification runs them without skips before any
         # release. Requiring covdata also rejects an incomplete Go
         # distribution.
+        #
+        # The runner has a Docker daemon, and a test that needs one would
+        # pass here and fail where there is none. The address leads nowhere,
+        # so such a test fails here first.
+        env:
+          DOCKER_HOST: unix:///nowhere/docker.sock
         run: |
           go tool -n covdata >/dev/null 2>&1 || { echo "toolchain has no covdata; it is not a complete distribution"; exit 1; }
           go test -race -shuffle=on -covermode=atomic -coverprofile=coverage.out -count=1 ./...
