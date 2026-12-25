@@ -1,6 +1,7 @@
 # Build output
 /runpool
 /capsule-supervisor
+/seed
 /dist/
 /coverage.out
 /release-qualification.json
