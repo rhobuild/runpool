@@ -88,11 +88,12 @@ jobs:
           image="ghcr.io/${repository}/runpool-e2e:${RUN_ID}"
           context="${RUNNER_TEMP}/runpool-image"
           mkdir -p "$context"
-          printf '%s\n' \
-            'FROM busybox:1.37@sha256:f85340bf132ae937d2c2a763b8335c9bab35d6e8293f70f606b9c6178d84f42b' \
-            'ARG RUN_ID' \
-            'RUN test -n "$RUN_ID"' \
-            'CMD ["true"]' > "$context/Dockerfile"
+          cat > "$context/Dockerfile" <<'DOCKERFILE'
+          FROM busybox:1.37@sha256:f85340bf132ae937d2c2a763b8335c9bab35d6e8293f70f606b9c6178d84f42b
+          ARG RUN_ID
+          RUN test -n "$RUN_ID"
+          CMD ["true"]
+          DOCKERFILE
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker build --build-arg "RUN_ID=$RUN_ID" -t "$image" "$context"
           docker push "$image"
