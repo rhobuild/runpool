@@ -138,10 +138,15 @@ func TestEveryJobThatRunsGoInstallsTheGoOfGoMod(t *testing.T) {
 
 // TestTheProductDeclaresNoTool: a program that only checks the code would
 // bring its dependencies to the module that ships, where an update of a
-// linter reads as one of the product, and so does an alert.
+// linter reads as one of the product, and so does an alert. The command of
+// this tree is the exception, since it brings nothing: test/architecture holds
+// that it links the standard library alone.
 func TestTheProductDeclaresNoTool(t *testing.T) {
-	for _, tool := range module(t, "go.mod").Tool {
-		t.Errorf("go.mod declares the tool %s; its place is tools/go.mod", tool.Path)
+	product := module(t, "go.mod")
+	for _, tool := range product.Tool {
+		if tool.Path != product.Module.Mod.Path+"/check" {
+			t.Errorf("go.mod declares the tool %s; its place is tools/go.mod", tool.Path)
+		}
 	}
 	if len(module(t, "tools/go.mod").Tool) == 0 {
 		t.Error("tools/go.mod declares no tool, so this proves nothing")

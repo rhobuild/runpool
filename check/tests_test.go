@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Rhobuild
+
+package main
+
+import (
+	"context"
+	"errors"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// suiteOf writes a module with a test in each way of ending.
+func suiteOf(t *testing.T) *tree {
+	const head = "package a\n\nimport \"testing\"\n\n"
+	return plant(t, map[string]string{
+		"go.mod":         "module example.test/a\n\ngo 1.25\n",
+		"code/a.go":      "package a\n\nfunc Run() int { return 1 }\n\nfunc Idle() int { return 1 }\n",
+		"good/a_test.go": head + "func TestGood(t *testing.T) {}\n",
+		"bad/a_test.go": head + "func TestBad(t *testing.T) {\n\tt.Log(\"before\")\n\tt.Run(\"in\", func(t *testing.T) { t.Error(\"it is 2\") })\n}\n\n" +
+			"func TestSkips(t *testing.T) { t.Skip(\"no reason\") }\n",
+		"panics/a_test.go":               head + "func TestPanics(t *testing.T) { panic(\"no way\") }\n\nfunc TestNever(t *testing.T) {}\n",
+		"exits/a_test.go":                strings.Replace(head, "import ", "import \"os\"\n\nimport ", 1) + "func TestExits(t *testing.T) { os.Exit(3) }\n",
+		"races/a_test.go":                head + "func TestRaces(t *testing.T) {\n\tx, done := 0, make(chan bool)\n\tgo func() { x++; close(done) }()\n\tx++\n\t<-done\n}\n",
+		"types/a_test.go":                head + "func TestTypes(t *testing.T) { var _ int = \"x\" }\n",
+		"test/contract/docker/a_test.go": head + "func TestWaits(t *testing.T) { t.Skip(\"no Docker\") }\n",
+	})
+}
+
+func TestEachWayInWhichATestEnds(t *testing.T) {
+	t.Parallel()
+	planted := suiteOf(t)
+	v := judgeTests(t.Context(), planted, asked{})
+	if v.err != nil {
+		t.Fatal(v.err)
+	}
+	got := shown(v.problems)
+	slices.Sort(got)
+	same(t, got,
+		"bad/a_test.go:7: TestBad/in: it is 2",
+		"exits/a_test.go:7: TestExits: the program of its package ended while it ran",
+		"panics/a_test.go:5: TestPanics: panic: no way [recovered, repanicked]",
+		"races/a_test.go:7: TestRaces: a data race",
+		"types/a_test.go:5: cannot use \"x\" (untyped string constant) as int value in variable declaration")
+	// The order is shuffled, so what follows the panic has run or has not.
+	left := slices.DeleteFunc(v.left, func(line string) bool { return strings.HasPrefix(line, "panics: ") })
+	same(t, left, "bad/a_test.go:10: TestSkips was skipped: no reason")
+	same(t, v.waits, "1 tests of test/contract/docker, which need a Docker host")
+	if v.code() != broken {
+		t.Errorf("ended with %d", v.code())
+	}
+}
+
+func TestACallForSomeTests(t *testing.T) {
+	t.Parallel()
+	planted := suiteOf(t)
+	for _, test := range []struct {
+		name, pattern string
+		packages      []string
+		want          code
+		read          int
+	}{
+		{"one that holds", "TestGood", []string{"example.test/a/good"}, holds, 1},
+		{"one that is not there", "TestGone", []string{"example.test/a/good"}, partial, 0},
+		{"a folder whose tests wait", "", []string{"example.test/a/test/contract/docker"}, holds, 0},
+		{"a package that is not there", "", []string{"example.test/a/gone"}, stopped, 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			v := judgeTests(t.Context(), planted, asked{pattern: test.pattern, packages: test.packages})
+			if v.code() != test.want || v.read != test.read {
+				t.Errorf("ended with %d and read %d: %+v", v.code(), v.read, v)
+			}
+		})
+	}
+}
+
+func TestTheFloorOfTheCoverage(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{
+		"go.mod":    "module example.test/a\n\ngo 1.25\n",
+		"a.go":      "package a\n\nfunc Run() int { return 1 }\n\nfunc Idle() int { return 1 }\n",
+		"a_test.go": "package a\n\nimport \"testing\"\n\nfunc TestRun(t *testing.T) { Run() }\n",
+	}
+	v := judgeTests(t.Context(), plant(t, files), asked{})
+	same(t, shown(v.problems), ".: the tests run 50.0 % of the statements, under the floor of 55.0 %")
+	files["a_test.go"] = strings.Replace(files["a_test.go"], "Run() }", "Run(); Idle() }", 1)
+	if v := judgeTests(t.Context(), plant(t, files), asked{}); v.code() != holds {
+		t.Errorf("every statement runs, and it ended with %d: %+v", v.code(), v)
+	}
+}
+
+func TestACallThatIsCutNamesWhatRan(t *testing.T) {
+	t.Parallel()
+	planted := plant(t, map[string]string{
+		"go.mod": "module example.test/a\n\ngo 1.25\n",
+		"a_test.go": "package a\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\n" +
+			"func TestHangs(t *testing.T) { _ = os.WriteFile(\"began\", nil, 0o600); select {} }\n",
+	})
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	go func() {
+		for ctx.Err() == nil {
+			if _, err := os.Stat(planted.path("began")); err == nil {
+				cancel(errors.New("a person stopped it"))
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
+	v := judgeTests(ctx, planted, asked{})
+	if v.code() != stopped || !strings.Contains(v.err.Error(), "a person stopped it") ||
+		!strings.Contains(v.err.Error(), "had not ended: example.test/a TestHangs") {
+		t.Errorf("ended with %d: %+v", v.code(), v)
+	}
+}

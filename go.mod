@@ -2,6 +2,8 @@ module github.com/rhobuild/runpool/v2
 
 go 1.27.5
 
+tool github.com/rhobuild/runpool/v2/check
+
 require (
 	github.com/actions/scaleset v0.5.0
 	github.com/containerd/errdefs v1.0.0
