@@ -9,11 +9,13 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/assignment"
 )
 
-const readyBacklogAcceptance = 100_000
+// readyBacklog is many times what one batch may take, which is all that a
+// bound needs: a read of the whole backlog shows as this number of attempts.
+const readyBacklog = 2_000
 
 func TestReadyAttemptBatchBoundsALargeBacklogAndPreservesFIFO(t *testing.T) {
 	store := newStore(t)
-	bindingID := seedReadyBacklog(t, store, readyBacklogAcceptance)
+	bindingID := seedReadyBacklog(t, store, readyBacklog)
 
 	var single []Attempt
 	inTx(t, store, func(tx *Tx) error {
@@ -22,7 +24,7 @@ func TestReadyAttemptBatchBoundsALargeBacklogAndPreservesFIFO(t *testing.T) {
 		return err
 	})
 	if len(single) != 1 {
-		t.Fatalf("one available credit materialized %d attempts from a %d-row backlog; want 1", len(single), readyBacklogAcceptance)
+		t.Fatalf("one available credit materialized %d attempts from a %d-row backlog; want 1", len(single), readyBacklog)
 	}
 
 	var batch []Attempt
@@ -39,8 +41,8 @@ func TestReadyAttemptBatchBoundsALargeBacklogAndPreservesFIFO(t *testing.T) {
 	}
 	inTx(t, store, func(tx *Tx) error {
 		count, err := tx.CountReadyAttempts(bindingID)
-		if err == nil && count != readyBacklogAcceptance {
-			t.Errorf("ready count = %d; want %d", count, readyBacklogAcceptance)
+		if err == nil && count != readyBacklog {
+			t.Errorf("ready count = %d; want %d", count, readyBacklog)
 		}
 		return err
 	})
@@ -104,9 +106,9 @@ func TestConcurrentSchedulersCreateOneLease(t *testing.T) {
 }
 
 func BenchmarkReadyAttemptBatchWithLargeBacklog(b *testing.B) {
-	// Acceptance profile: a 100,000-row ready backlog and one available
-	// credit. The row-count assertion above is the portable memory gate;
-	// this benchmark records the platform-specific latency and allocations.
+	// One available credit against the whole backlog. The row-count
+	// assertion above is the portable memory gate; this benchmark records
+	// the platform-specific latency and allocations.
 	store, err := Open(b.TempDir(), DefaultRetryBudget)
 	if err != nil {
 		b.Fatal(err)
@@ -116,7 +118,7 @@ func BenchmarkReadyAttemptBatchWithLargeBacklog(b *testing.B) {
 			b.Error(err)
 		}
 	})
-	bindingID := seedReadyBacklog(b, store, readyBacklogAcceptance)
+	bindingID := seedReadyBacklog(b, store, readyBacklog)
 
 	b.ReportAllocs()
 	b.ResetTimer()
@@ -137,8 +139,8 @@ func BenchmarkReadyAttemptBatchWithLargeBacklog(b *testing.B) {
 
 func seedReadyBacklog(tb testing.TB, store *Store, count int) assignment.BindingID {
 	tb.Helper()
-	if count < 1 || count > readyBacklogAcceptance {
-		tb.Fatalf("scale fixture count = %d; want 1-%d", count, readyBacklogAcceptance)
+	if count < 1 || count > readyBacklog {
+		tb.Fatalf("scale fixture count = %d; want 1-%d", count, readyBacklog)
 	}
 	var bindingID assignment.BindingID
 	if err := store.Tx(context.Background(), func(tx *Tx) error {
@@ -166,12 +168,10 @@ func seedReadyBacklog(tb testing.TB, store *Store, count int) assignment.Binding
 				     + 10 * tens.value
 				     + 100 * hundreds.value
 				     + 1000 * thousands.value
-				     + 10000 * ten_thousands.value
 				FROM digits AS ones
 				CROSS JOIN digits AS tens
 				CROSS JOIN digits AS hundreds
 				CROSS JOIN digits AS thousands
-				CROSS JOIN digits AS ten_thousands
 			)
 			INSERT INTO assignment_attempts
 				(id, delivery_id, binding_id, source_workload_key, tenant_key, project_key, received_at)

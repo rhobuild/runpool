@@ -233,16 +233,17 @@ func TestTheReadinessProbeIsBounded(t *testing.T) {
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
+	const limit = 100 * time.Millisecond
 	start := time.Now()
-	err := probeDockerd(t.Context(), testReaper())
+	err := probeDockerd(t.Context(), testReaper(), limit)
 	elapsed := time.Since(start)
 
 	if err == nil {
 		t.Fatal("a probe that never answered reported the daemon ready")
 	}
-	if elapsed > dockerdProbeTimeout+5*time.Second {
+	if elapsed > limit+5*time.Second {
 		t.Errorf("one probe took %s against a %s bound; the readiness budget is spent inside a single call",
-			elapsed.Round(time.Second), dockerdProbeTimeout)
+			elapsed.Round(time.Millisecond), limit)
 	}
 }
 
