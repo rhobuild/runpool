@@ -1,7 +1,8 @@
 # The container engine is a port, and the Moby client is one adapter behind it
 
-**Status:** implemented
+**Status:** amended
 **Date:** 2026-08-23
+**Amended by:** [Docker Engine 29 is the one engine of 2.0.0](2026-12-25-docker-engine-29-is-the-one-engine.md), in what a second engine would still need
 
 ## Context
 

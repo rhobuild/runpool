@@ -400,7 +400,7 @@ func stopDockerd(log *slog.Logger, dockerd *exec.Cmd, exit chan int) {
 func awaitDockerdReady(ctx context.Context, reap *reaper) error {
 	deadline := time.Now().Add(dockerdReadyTimeout)
 	for {
-		if probeDockerd(ctx, reap) == nil {
+		if probeDockerd(ctx, reap, dockerdProbeTimeout) == nil {
 			return nil
 		}
 		if time.Now().After(deadline) {
@@ -414,12 +414,12 @@ func awaitDockerdReady(ctx context.Context, reap *reaper) error {
 	}
 }
 
-// probeDockerd asks the inner daemon once, under a bound of its own. A
+// probeDockerd asks the inner daemon once, for no longer than limit. A
 // daemon that accepts the socket and then never answers would otherwise
 // spend the whole readiness budget inside a single call, and PID 1 has
 // nobody outside it to cut that short.
-func probeDockerd(ctx context.Context, reap *reaper) error {
-	ctx, cancel := context.WithTimeout(ctx, dockerdProbeTimeout)
+func probeDockerd(ctx context.Context, reap *reaper, limit time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	probe := exec.CommandContext(ctx, "docker", "--host=unix://"+dockerSocket, "info")
 	// The null device, not a discarding writer. A writer that is not an
