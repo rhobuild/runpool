@@ -87,13 +87,6 @@ jobs:
 
       - name: Test the Go tree
         run: go tool check test
-      - name: Keep the coverage baseline
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: coverage
-          path: coverage.out
-          retention-days: 14
-          if-no-files-found: error
 
   lint:
     name: workflows, scripts and containers

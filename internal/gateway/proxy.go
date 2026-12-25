@@ -726,7 +726,7 @@ func (r *Relay) dial(ctx context.Context, host string, port int) (net.Conn, erro
 			lastErr = fmt.Errorf("%w: %s resolves to %s", ErrDenied, host, addr)
 			continue
 		}
-		conn, err := r.dialer()(ctx, addr, port)
+		conn, err := r.reach(ctx, addr, port)
 		if err == nil {
 			return conn, nil
 		}
@@ -813,14 +813,13 @@ func (r *Relay) resolver() func(context.Context, string) ([]netip.Addr, error) {
 	}
 }
 
-func (r *Relay) dialer() func(context.Context, netip.Addr, int) (net.Conn, error) {
+// reach connects to the validated address, never to the name: re-resolving here
+// is what rebinding needs, and there is nothing to re-resolve.
+func (r *Relay) reach(ctx context.Context, addr netip.Addr, port int) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, DialTimeout)
+	defer cancel()
 	if r.dialAddr != nil {
-		return r.dialAddr
+		return r.dialAddr(ctx, addr, port)
 	}
-	// The validated address, never the name: re-resolving here is what
-	// rebinding needs, and there is nothing to re-resolve.
-	return func(ctx context.Context, addr netip.Addr, port int) (net.Conn, error) {
-		d := net.Dialer{Timeout: DialTimeout}
-		return d.DialContext(ctx, "tcp4", net.JoinHostPort(addr.String(), strconv.Itoa(port)))
-	}
+	return new(net.Dialer).DialContext(ctx, "tcp4", net.JoinHostPort(addr.String(), strconv.Itoa(port)))
 }

@@ -133,6 +133,11 @@ func exchangeUDP(resolver string, query []byte) ([]byte, error) {
 		return nil, err
 	}
 	defer up.Close()
+	return askUDP(up, query)
+}
+
+// askUDP sends one query to the resolver at the other end and reads its answer.
+func askUDP(up net.Conn, query []byte) ([]byte, error) {
 	_ = up.SetDeadline(time.Now().Add(DNSTimeout))
 	if _, err := up.Write(query); err != nil {
 		return nil, err
@@ -194,6 +199,12 @@ func (d *DNSRelay) serveTCPConn(conn net.Conn) {
 		return
 	}
 	defer up.Close()
+	relayTCP(conn, up)
+}
+
+// relayTCP carries each query to the resolver and its answer back, until one of
+// the two ends is silent for too long or says what is no message.
+func relayTCP(conn, up net.Conn) {
 	for {
 		_ = conn.SetDeadline(time.Now().Add(DNSTimeout))
 		query, err := readDNSMessage(conn)

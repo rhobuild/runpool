@@ -167,11 +167,9 @@ func TestAnUnreachableProviderDoesNotSpendTheQueue(t *testing.T) {
 	<-tried
 	// Wait for the second pass rather than sleeping a window and hoping
 	// one fits. The backoff is a millisecond, but a loop under the race
-	// detector and coverage instrumentation on a loaded machine can take
-	// far longer than that, and this asked for two passes inside fifty —
-	// so the failure it reported was the machine's, not the loop's. A
-	// window wide enough for the slowest machine would be dead time on
-	// every other run; waiting for the thing itself is neither.
+	// detector on a loaded machine can take far longer than that. A window
+	// wide enough for the slowest machine would be dead time on every other
+	// run; waiting for the thing itself is neither.
 	retried := time.After(10 * time.Second)
 	for attempts.Load() < 2 {
 		select {

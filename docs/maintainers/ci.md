@@ -12,7 +12,7 @@ that is what decides which machine can run it.
 | Workflow | Job | Proves | Runs on |
 | --- | --- | --- | --- |
 | `ci` | `dependency changes` | No dependency change brings a known-vulnerable or unreviewed module | Hosted, pull requests only |
-| `ci` | `the Go tree, its tests and its generated files` | `go tool check test`: the shuffled suite with the race detector and its coverage floor | Hosted |
+| `ci` | `the Go tree, its tests and its generated files` | `go tool check test`: the shuffled suite with the race detector, and a test that refuses each [planted fault](../../CONTRIBUTING.md#planted-faults) | Hosted |
 | `ci` | `workflows, scripts and containers` | `go tool check lint`: the rules of the Go code and its form, the workflows and the shell scripts | Hosted |
 | `ci` | `the programs and the generated files` | `go tool check build`: the programs built for each platform, the configuration examples, tidy modules, and the generated persistence layer and CLI reference | Hosted |
 | `ci` | `the Go tree on macOS (test)`, `the Go tree on macOS (lint)`, `the Go tree on macOS (build)` | `go tool check`, as a contributor runs it there, one part on each machine | Hosted, macOS |

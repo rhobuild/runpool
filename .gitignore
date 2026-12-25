@@ -3,7 +3,6 @@
 /capsule-supervisor
 /seed
 /dist/
-/coverage.out
 /release-qualification.json
 /platform-facts.json
 /*-contract.log

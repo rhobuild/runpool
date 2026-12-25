@@ -9,7 +9,6 @@ import (
 
 	"github.com/rhobuild/runpool/v2/internal/cache"
 	"github.com/rhobuild/runpool/v2/internal/config"
-	"github.com/rhobuild/runpool/v2/internal/engine/docker"
 	"github.com/rhobuild/runpool/v2/internal/store"
 )
 
@@ -53,7 +52,7 @@ func runGC(streams IO, apply, aggressive bool) error {
 		return err
 	}
 	defer done()
-	dock, err := docker.New(ctx)
+	dock, err := openEngine(ctx)
 	if err != nil {
 		return err
 	}
