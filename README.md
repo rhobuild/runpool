@@ -8,10 +8,11 @@
 [![License](https://img.shields.io/github/license/rhobuild/runpool)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/rhobuild/runpool)](https://github.com/rhobuild/runpool/releases)
 
-Runpool is a Docker-native control plane for autoscaling ephemeral CI
-runners on a single, capacity-bounded host. It translates provider demand
-into durable assignments, isolated per-job execution capsules, and optional
-repository-scoped cache lanes — without requiring Kubernetes.
+Runpool runs self-hosted GitHub Actions runners on a single Docker host,
+without Kubernetes. Every job gets a fresh, ephemeral runner in a capsule, a
+container of its own, and the number of runners scales with the jobs that
+wait, up to the limit that you set for the host. A restart of Runpool loses
+no job that it accepted, and a repository can keep a cache between its jobs.
 
 ## Architecture
 
