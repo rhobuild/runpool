@@ -88,10 +88,10 @@ func TestPressureWithholdsCredit(t *testing.T) {
 	}
 }
 
-// TestSilentBindingIsFoundByRotation is the trapdoor at the level that
-// matters: several bindings share one tier, none has demand, and the
-// rotation must reach each of them — otherwise the one with a queued
-// job never learns it exists.
+// TestSilentBindingIsFoundByRotation holds that no binding stays blind:
+// several bindings share one tier, none has demand, and the rotation must
+// reach each of them — otherwise the one with a queued job never learns it
+// exists.
 func TestSilentBindingIsFoundByRotation(t *testing.T) {
 	a := allocator.New()
 	keys := []string{"repo-a", "repo-b", "repo-c", "repo-d"}

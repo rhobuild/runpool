@@ -155,7 +155,8 @@ var suiteDefinitions = []suiteDefinition{
 		environment: ExecutionEnvironment{Kind: EnvironmentHosted, Runner: "ubuntu-24.04"},
 		expectedCases: []string{
 			"TestOrganizationJitAssignmentNotBound", "TestInvalidCredentialFailsClosed",
-			"TestZeroCapacityDoesNotRevealQueuedDemand", "TestDiscoveryCreditReachesASilentBinding",
+			"TestNothingIsDeliveredAtZeroCapacity", "TestAWaitingJobIsDeliveredAfterARaise",
+			"TestDiscoveryCreditReachesASilentBinding",
 			"TestEveryContractFixtureIsInstalled",
 			"TestDeliveryIdentityIsStable", "TestLapsedAssignmentIsCancelledAndRequeued",
 			"TestScaleSetSystemLabel", "TestRepositoryScaleSetAndJitRunner",

@@ -2,28 +2,18 @@ package githubcontract
 
 import (
 	"testing"
-
-	"github.com/actions/scaleset"
 )
 
-// TestInvalidCredentialFailsClosed verifies that authentication fails before
-// any resource is created.
+// TestInvalidCredentialFailsClosed verifies that GitHub itself refuses a
+// wrong credential, before any resource is created. Any other failure, such
+// as a network that does not answer, is no evidence of it.
 func TestInvalidCredentialFailsClosed(t *testing.T) {
 	url, _ := target(t, envRepoURL, envRepoToken)
+	gh := newWrapper(t, url, "runpool-ct-invalid-token")
 
-	c, err := scaleset.NewClientWithPersonalAccessToken(scaleset.NewClientWithPersonalAccessTokenConfig{
-		GitHubConfigURL:     url,
-		PersonalAccessToken: "runpool-ct-invalid-token",
-		SystemInfo:          scaleset.SystemInfo{System: "runpool", Subsystem: "contract-test"},
-	})
-	if err != nil {
-		// Construction-time rejection is also fail-closed.
-		t.Logf("client construction rejected invalid token: %v", err)
-		return
+	_, err := gh.RunnerGroupID(testCtx(t), "")
+	if !hasStatus(err, "401") {
+		t.Fatalf("an invalid token was answered with %v; want GitHub's 401", err)
 	}
-	if _, err := c.GetRunnerGroupByName(testCtx(t), scaleset.DefaultRunnerGroup); err == nil {
-		t.Fatal("invalid token resolved a runner group; want authentication failure")
-	} else {
-		t.Logf("failed closed: %v", err)
-	}
+	t.Logf("refused: %v", err)
 }

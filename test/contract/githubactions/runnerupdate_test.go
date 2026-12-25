@@ -66,7 +66,10 @@ func TestAnAdoptedScaleSetForbidsRunnerSelfUpdate(t *testing.T) {
 	}
 	// Created directly, so it starts in the state an older build left
 	// behind: self-update permitted.
-	permissive := createScaleSet(t, raw, group, uniqueName(t))
+	permissive := createScaleSet(t, raw, &scaleset.RunnerScaleSet{
+		Name:          uniqueName(t),
+		RunnerGroupID: group.ID,
+	})
 	if permissive.RunnerSetting.DisableUpdate {
 		t.Fatal("the fixture set was created with self-update already forbidden; " +
 			"this test cannot tell adoption from creation")
@@ -103,31 +106,12 @@ func TestAnAdoptedScaleSetForbidsRunnerSelfUpdate(t *testing.T) {
 func TestAdoptionLeavesACorrectScaleSetAlone(t *testing.T) {
 	url, token := target(t, envRepoURL, envRepoToken)
 	gh := newWrapper(t, url, token)
-	raw := newClient(t, url, token)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 
-	group, err := raw.GetRunnerGroupByName(ctx, scaleset.DefaultRunnerGroup)
-	if err != nil {
-		t.Fatalf("resolve the default runner group: %v", err)
-	}
 	name := uniqueName(t)
-	created, err := raw.CreateRunnerScaleSet(ctx, &scaleset.RunnerScaleSet{
-		Name:          name,
-		RunnerGroupID: group.ID,
-		RunnerSetting: scaleset.RunnerSetting{DisableUpdate: true},
-	})
-	if err != nil {
-		t.Fatalf("create scale set %q: %v", name, err)
-	}
-	t.Cleanup(func() {
-		cctx, ccancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer ccancel()
-		if err := raw.DeleteRunnerScaleSet(cctx, created.ID); err != nil {
-			t.Errorf("cleanup: delete scale set %d: %v", created.ID, err)
-		}
-	})
+	created := ensureSet(t, gh, name)
 
 	adopted, err := gh.EnsureScaleSet(ctx, "", name, created.ID, false, adoption(t).record)
 	if err != nil {

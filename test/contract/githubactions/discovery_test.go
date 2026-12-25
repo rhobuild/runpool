@@ -56,13 +56,10 @@ func TestDiscoveryCreditReachesASilentBinding(t *testing.T) {
 	defer cancel()
 	verifyOrganizationProbeFixtures(t, ctx, rest, repo)
 
-	group, err := client.GetRunnerGroupByName(ctx, scaleset.DefaultRunnerGroup)
-	if err != nil {
-		t.Fatalf("resolve the default runner group: %v", err)
-	}
+	gh := newWrapper(t, url, token)
 	firstName, secondName := uniqueName(t), uniqueName(t)
-	firstSet := createScaleSet(t, client, group, firstName)
-	secondSet := createScaleSet(t, client, group, secondName)
+	firstSet := ensureSet(t, gh, firstName)
+	secondSet := ensureSet(t, gh, secondName)
 	firstSession := openContractSession(t, ctx, client, firstSet.ID, "runpool-discovery-first")
 	secondSession := openContractSession(t, ctx, client, secondSet.ID, "runpool-discovery-second")
 

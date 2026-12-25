@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/actions/scaleset"
 	"github.com/rhobuild/runpool/internal/githubactions"
 )
 
@@ -29,11 +28,7 @@ func TestASecondSessionIsRefusedRecognisably(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 
-	group, err := c.GetRunnerGroupByName(ctx, scaleset.DefaultRunnerGroup)
-	if err != nil {
-		t.Fatal(err)
-	}
-	set := createScaleSet(t, c, group, uniqueName(t))
+	set := ensureSet(t, newWrapper(t, url, token), uniqueName(t))
 
 	held, err := c.MessageSessionClient(ctx, set.ID, "runpool-conflict-contract")
 	if err != nil {

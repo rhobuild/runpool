@@ -196,26 +196,13 @@ func newIdentityFixture(t *testing.T, ctx context.Context) *identityFixture {
 	}
 	f.evidence.FixtureSHA256 = got
 
-	group, err := c.GetRunnerGroupByName(ctx, scaleset.DefaultRunnerGroup)
-	if err != nil {
-		t.Fatalf("resolve Default runner group: %v", err)
-	}
-
 	// A random name per run, created not adopted. If the name is somehow
-	// taken, that is a foreign resource and the run fails rather than
-	// borrowing it.
+	// taken, that is a foreign resource, and the adapter refuses a set that
+	// nobody recorded an intention to create.
 	f.label = "runpool-identity-" + randomHex(t, 5)
 	f.evidence.ScaleSetLabel = f.label
-	existing, err := c.GetRunnerScaleSet(ctx, group.ID, f.label)
-	if err != nil {
-		t.Fatalf("check the scale set name is free: %v", err)
-	}
-	if existing != nil {
-		t.Fatalf("scale set %q already exists; this run will not adopt a resource it did not create", f.label)
-	}
-	set, err := c.CreateRunnerScaleSet(ctx, &scaleset.RunnerScaleSet{
-		Name: f.label, RunnerGroupID: group.ID,
-	})
+	gh := newWrapper(t, url, token)
+	set, err := gh.EnsureScaleSet(ctx, "", f.label, 0, false, (&intentRecorder{}).record)
 	if err != nil {
 		t.Fatalf("create scale set: %v", err)
 	}
@@ -226,7 +213,7 @@ func newIdentityFixture(t *testing.T, ctx context.Context) *identityFixture {
 		defer ccancel()
 		// By id, never by name: the id is the only thing this run knows
 		// it created.
-		if err := c.DeleteRunnerScaleSet(cctx, createdID); err != nil {
+		if err := gh.DeleteScaleSet(cctx, createdID); err != nil {
 			f.evidence.Cleanup["scale_set"] = err.Error()
 			t.Errorf("cleanup: scale set %d was not deleted: %v", createdID, err)
 		} else {

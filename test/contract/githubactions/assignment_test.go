@@ -71,33 +71,8 @@ func TestOrganizationJitAssignmentNotBound(t *testing.T) {
 	rest := newRESTClient(token)
 	verifyOrganizationProbeFixtures(t, ctx, rest, repoA, repoB)
 
-	group, err := c.GetRunnerGroupByName(ctx, scaleset.DefaultRunnerGroup)
-	if err != nil {
-		t.Fatalf("resolve Default runner group: %v", err)
-	}
-
 	label := "runpool-org-" + randomHex(t, 5)
-	existing, err := c.GetRunnerScaleSet(ctx, group.ID, label)
-	if err != nil {
-		t.Fatalf("check the scale set name is free: %v", err)
-	}
-	if existing != nil {
-		t.Fatalf("scale set %q already exists; refusing to adopt a foreign fixture", label)
-	}
-	set, err := c.CreateRunnerScaleSet(ctx, &scaleset.RunnerScaleSet{
-		Name:          label,
-		RunnerGroupID: group.ID,
-	})
-	if err != nil {
-		t.Fatalf("create scale set: %v", err)
-	}
-	t.Cleanup(func() {
-		cctx, ccancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer ccancel()
-		if err := c.DeleteRunnerScaleSet(cctx, set.ID); err != nil {
-			t.Errorf("cleanup: delete scale set %d: %v", set.ID, err)
-		}
-	})
+	set := ensureSet(t, newWrapper(t, url, token), label)
 
 	// Open the listener before dispatch so no assignment can precede the
 	// observed cursor.

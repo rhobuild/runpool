@@ -177,9 +177,9 @@ func TestDistributionIsConsistentAcrossCallers(t *testing.T) {
 	}
 }
 
-// TestDiscoveryCreditMakesASilentBindingVisible is the trapdoor the
-// floor existed to close: a binding with no demand signal must
-// eventually announce one, or it never learns it has queued work.
+// TestDiscoveryCreditMakesASilentBindingVisible holds what the capacity
+// floor existed for: a binding with no demand signal must eventually
+// announce one, or it never learns it has queued work.
 func TestDiscoveryCreditMakesASilentBindingVisible(t *testing.T) {
 	a := New()
 	mustRegister(t, a, "std", "a", 2)

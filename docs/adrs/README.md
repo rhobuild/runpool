@@ -46,3 +46,4 @@ status two readers summarise differently.
 | 2026-08-29 | [A tier's second label is deferred, not refused](2026-08-29-a-tiers-second-label-is-deferred-not-refused.md) — matching is all-of and measured; disjoint labels would make it safe and nothing validates that yet | accepted |
 | 2026-08-29 | [Delivery fingerprints name their encoding](2026-08-29-delivery-fingerprints-name-their-encoding.md) — length-prefixed current encoding, exact historical comparison by the row's semantic selector | implemented |
 | 2026-09-01 | [Credential file readability is deployment policy](2026-09-01-credential-file-readability-is-deployment-policy.md) — a four-rung ladder from `owner-only` to `ignore-mode-and-owner`, warned above the default | implemented |
+| 2026-12-24 | [A raise of the capacity delivers what waited](2026-12-24-a-raise-delivers-what-waited.md) — a job that queued at zero only waits, and zero stays blind | implemented |

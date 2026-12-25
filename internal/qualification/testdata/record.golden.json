@@ -559,7 +559,8 @@
       "expected_cases": [
         "TestOrganizationJitAssignmentNotBound",
         "TestInvalidCredentialFailsClosed",
-        "TestZeroCapacityDoesNotRevealQueuedDemand",
+        "TestNothingIsDeliveredAtZeroCapacity",
+        "TestAWaitingJobIsDeliveredAfterARaise",
         "TestDiscoveryCreditReachesASilentBinding",
         "TestEveryContractFixtureIsInstalled",
         "TestDeliveryIdentityIsStable",
@@ -584,7 +585,12 @@
           "duration_ms": 10
         },
         {
-          "id": "TestZeroCapacityDoesNotRevealQueuedDemand",
+          "id": "TestNothingIsDeliveredAtZeroCapacity",
+          "outcome": "passed",
+          "duration_ms": 10
+        },
+        {
+          "id": "TestAWaitingJobIsDeliveredAfterARaise",
           "outcome": "passed",
           "duration_ms": 10
         },
@@ -645,9 +651,9 @@
         }
       ],
       "summary": {
-        "expected": 14,
-        "executed": 14,
-        "passed": 14,
+        "expected": 15,
+        "executed": 15,
+        "passed": 15,
         "failed": 0,
         "skipped": 0
       },
