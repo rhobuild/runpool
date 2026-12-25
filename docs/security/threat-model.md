@@ -102,7 +102,7 @@ authority over the host.
 
 | Defence | Mechanism | Evidence |
 |---|---|---|
-| No state survives a job | Fresh dind data root, workspace and control tmpfs per capsule; the data root is a volume removed with the lease | Capsule contract, live |
+| No state survives a job | A fresh data root of the inner daemon, workspace and control tmpfs per capsule; the data root is a volume removed with the lease | Capsule contract, live |
 | A leaked runner cannot outlive its job | Ephemeral JIT runner, one job, removed on failure paths too — where the removal can be attempted and is accepted. It is not attempted for a target no longer configured or an attempt with no recorded runner id, and it is not accepted when the provider refuses to deregister one it still considers busy, or answers any other way. In every one of those the runner is left for the provider to expire; the refusal specifically is also what the controller reads as the job having been handed over | Live JIT flow, including removing a runner that never started; the refusal path is table-tested |
 | Provider credentials never enter capsules; JIT state does not persist across jobs | The provider token or App private key remains in the controller. JIT arrives over exec stdin, its files are redirected to tmpfs, and it is absent from Docker configuration, environment, labels, and logs. The upstream runner requires it transiently in argv, visible to the assigned workload | Capsule contract asserts volatile materialization and no log disclosure; the controller end-to-end gate drives the same flow against a real assignment |
 | Cross-repository cache contamination | Lanes are daemon-side named volumes, exclusive per lease, named by opaque ids, reused only for the same repository and generation | Live lane contract: marker persists for the same lane, another generation is blind |
@@ -213,8 +213,10 @@ These are consequences of the design, not oversights:
 
 ## Supply chain
 
-- Runtime images are pinned by digest in `build/images.lock.json`; the
-  capsule image is built from those pinned inputs. Neither image compiles
+- Each image is built from one base, pinned by its digest in the `FROM` line
+  of its Dockerfile. The capsule's is GitHub's runner image, and the Docker
+  engine inside a capsule is the one that GitHub ships in it: a fix of that
+  engine arrives with a release of the runner. Neither image compiles
   anything: each copies the program that was built before it, and no other
   file of the source reaches an image build.
 - A tier may run its jobs in an operator-supplied capsule

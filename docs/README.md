@@ -35,8 +35,6 @@ Documentation is organized by the question it answers.
   must satisfy.
 - [`build/platform.lock.json`](../build/platform.lock.json): reviewed platform
   selection and, once frozen, exact facts required by qualification.
-- [`build/images.lock.json`](../build/images.lock.json): digest-pinned capsule
-  inputs.
 - [Continuous integration](maintainers/ci.md): what each gate proves, where it
   runs, and the names the workflows use.
 - [Repository settings](maintainers/repository-settings.md): GitHub rulesets,

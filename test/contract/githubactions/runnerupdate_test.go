@@ -11,10 +11,9 @@ import (
 // TestTheScaleSetForbidsRunnerSelfUpdate.
 //
 // A scale set that permits self-update tells its runners to upgrade
-// before taking work. The capsule image pins the runner by digest and the
-// image lock records that digest as the reviewed input, so a runner that
-// replaces its own binary makes both false. Under the restricted network
-// profile it does not even get that far: the egress policy refuses the
+// before taking work. The capsule image pins the runner by its digest, so
+// a runner that replaces its own binary is not the one that was reviewed.
+// Under the restricted network profile it does not even get that far: the egress policy refuses the
 // download and the runner fails before the job begins.
 //
 // The setting is only observable from the created scale set, so this

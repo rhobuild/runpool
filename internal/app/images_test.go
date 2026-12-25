@@ -1,34 +1,6 @@
 package app
 
-import (
-	"strings"
-	"testing"
-)
-
-// TestBuildInputImagesArePinned: what feeds the capsule image build
-// must resolve through an immutable digest, never a tag that can move
-// under a privileged payload.
-func TestBuildInputImagesArePinned(t *testing.T) {
-	runner, dind, err := buildInputImages()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, ref := range map[string]string{"runner": runner, "dind": dind} {
-		if !strings.Contains(ref, "@sha256:") {
-			t.Errorf("%s image %q is not digest-qualified", name, ref)
-		}
-		if strings.Contains(strings.TrimPrefix(ref, "ghcr.io/"), ":") &&
-			!strings.Contains(ref, "@") {
-			t.Errorf("%s image %q still carries a tag", name, ref)
-		}
-	}
-	if !strings.HasPrefix(runner, "ghcr.io/actions/actions-runner@") {
-		t.Errorf("runner reference lost its repository: %q", runner)
-	}
-	if !strings.HasPrefix(dind, "docker@") {
-		t.Errorf("dind reference lost its repository: %q", dind)
-	}
-}
+import "testing"
 
 // Development may select a local capsule image. A release carries the
 // qualified digest and refuses a runtime replacement.

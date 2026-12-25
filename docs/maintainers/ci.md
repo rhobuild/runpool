@@ -12,7 +12,7 @@ that is what decides whether it can run on a pull request at all.
 | Workflow | Job | Proves | Runs on |
 | --- | --- | --- | --- |
 | `ci` | `dependency changes` | No dependency change brings a known-vulnerable or unreviewed module | Hosted, pull requests only |
-| `ci` | `the Go tree, its tests and its generated files` | Formatting, vet, static analysis, the raced suite with its coverage floor, the generated persistence layer and CLI reference are current, the module is tidy, the release binaries cross-build, the configuration examples validate, and the locked image digests have not drifted | Hosted; the digest check needs the network |
+| `ci` | `the Go tree, its tests and its generated files` | Formatting, vet, static analysis, the raced suite with its coverage floor, the generated persistence layer and CLI reference are current, the module is tidy, the release binaries cross-build, and the configuration examples validate | Hosted |
 | `ci` | `workflows, scripts and containers` | Workflows, shell scripts and Dockerfiles lint, and the reference deployment resolves | Hosted; needs a daemon for hadolint and `compose config` |
 | `ci` | `known vulnerabilities` | No package in the build has a known vulnerability | Hosted |
 | `ci` | `controller image` | The controller image builds, carries no shell, and runs the program that was built before it | Hosted; needs a daemon |
@@ -164,15 +164,6 @@ A script is shell when its job is to run other programs: `ssh`, `tar`, `docker`,
 decide something — those get parsed with the parser for the format, and they get
 tests of their own.
 
-No script calls a second language runtime. Reading the image lock was the
-last thing that did, from two of them, and the way out was the one the rule
-asks for: the lock is a package both the controller and a gate import
-(`internal/imagelock`), and what is asked of it from outside a Go program is
-asked of a Go command (`internal/qualification/cmd/image-lock`). A reference
-and a digest are parsed by the libraries that define them rather than cut out
-of a string, which is not only tidiness — cutting at the leftmost colon
-renames `host:5000/img:tag` to `host`.
-
-Where a Go template can answer instead, it does: `docker buildx imagetools
-inspect --format` prints the platforms an index serves, so the release and
-that gate verify indexes without parsing a manifest at all.
+No script calls a second language runtime. Where a Go template can answer, it
+does: `docker buildx imagetools inspect --format` prints the platforms an index
+serves, so the release verifies its indexes without parsing a manifest.

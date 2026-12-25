@@ -35,9 +35,8 @@ const (
 var manifestJSON []byte
 
 // buildablePlatforms contains the platforms a release can build for: the intersection
-// of what the pinned upstream images publish. The runner image publishes
-// linux/amd64 and linux/arm64 and nothing else, which is the ceiling;
-// dind publishes more.
+// of what the pinned base images publish. The runner image publishes
+// linux/amd64 and linux/arm64 and nothing else, which is the ceiling.
 //
 // The operating system is here because the images say so, not because
 // anything in this package decided it. A capsule runs a Linux daemon and
