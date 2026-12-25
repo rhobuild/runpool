@@ -29,10 +29,6 @@ concurrency:
   cancel-in-progress: false
   queue: max
 
-env:
-  # Held equal to go.mod by the consistency suite.
-  GOTOOLCHAIN: go1.27.5
-
 jobs:
   report:
     name: issue of a failing schedule

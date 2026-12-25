@@ -6,9 +6,9 @@ reproducible, and supported by evidence proportionate to their risk.
 
 ## Development prerequisites
 
-- Go 1.27.0 or newer, which is what `go.mod` requires; its `toolchain`
-  directive names the one the gates and the release build with, which the Go
-  command fetches when the Go you have is older;
+- Go. The gates and the release build with the version in the `go` line of
+  `go.mod`, the one place that names it, and the `go` command of any release
+  since 1.21 fetches it when the one you have is older;
 - Git;
 - Linux with rootful Docker Engine and Buildx for live container contracts;
 - `shellcheck` for shell changes.

@@ -26,12 +26,6 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  # The exact toolchain, so no step silently switches compilers: go.mod
-  # names the version and this refuses any automatic substitution. A
-  # reproducible build pins the compiler, not just the dependencies.
-  GOTOOLCHAIN: go1.27.5
-
 jobs:
   dependency-review:
     name: dependency changes
@@ -54,8 +48,9 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          # The exact toolchain from go.mod's toolchain directive, not
-          # the latest patch: a reproducible build pins the compiler.
+          # The exact version, not the latest patch: a reproducible build
+          # pins the compiler. The action also stops the go command from
+          # fetching another one.
           go-version-file: go.mod
 
       - name: Fetch modules
