@@ -4,10 +4,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rhobuild/runpool/internal/assignment"
-	"github.com/rhobuild/runpool/internal/engine"
-	"github.com/rhobuild/runpool/internal/githubactions"
-	"github.com/rhobuild/runpool/internal/store"
+	"github.com/rhobuild/runpool/v2/internal/assignment"
+	"github.com/rhobuild/runpool/v2/internal/engine"
+	"github.com/rhobuild/runpool/v2/internal/githubactions"
+	"github.com/rhobuild/runpool/v2/internal/store"
 )
 
 // Startup recovery tests execute the real reconciler against durable leases

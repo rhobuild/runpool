@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rhobuild/runpool/internal/assignment"
-	"github.com/rhobuild/runpool/internal/engine"
-	"github.com/rhobuild/runpool/internal/store"
+	"github.com/rhobuild/runpool/v2/internal/assignment"
+	"github.com/rhobuild/runpool/v2/internal/engine"
+	"github.com/rhobuild/runpool/v2/internal/store"
 )
 
 // TestExcludeSparesTheInstancesOwnObjects pins the rule the three limbs of

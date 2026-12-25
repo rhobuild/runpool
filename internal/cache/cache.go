@@ -15,10 +15,10 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/rhobuild/runpool/internal/engine"
-	"github.com/rhobuild/runpool/internal/store"
+	"github.com/rhobuild/runpool/v2/internal/engine"
+	"github.com/rhobuild/runpool/v2/internal/store"
 
-	"github.com/rhobuild/runpool/internal/assignment"
+	"github.com/rhobuild/runpool/v2/internal/assignment"
 )
 
 // Volume labels a cache lane carries, alongside the instance ownership

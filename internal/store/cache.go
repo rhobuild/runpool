@@ -5,8 +5,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/rhobuild/runpool/internal/assignment"
-	"github.com/rhobuild/runpool/internal/store/sqlitedb"
+	"github.com/rhobuild/runpool/v2/internal/assignment"
+	"github.com/rhobuild/runpool/v2/internal/store/sqlitedb"
 )
 
 // CacheLane identifies one exclusive lane: its opaque id and the opaque

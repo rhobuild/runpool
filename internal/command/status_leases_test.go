@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rhobuild/runpool/internal/assignment"
-	"github.com/rhobuild/runpool/internal/store"
+	"github.com/rhobuild/runpool/v2/internal/assignment"
+	"github.com/rhobuild/runpool/v2/internal/store"
 )
 
 // TestAQuarantinedLeaseNamesWhatHoldsIt: the runbook sends an operator

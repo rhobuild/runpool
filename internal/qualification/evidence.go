@@ -9,7 +9,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/rhobuild/runpool/internal/platform"
+	"github.com/rhobuild/runpool/v2/internal/platform"
 )
 
 // SuiteID identifies one independently executed qualification boundary.

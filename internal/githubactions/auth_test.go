@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rhobuild/runpool/internal/credential"
+	"github.com/rhobuild/runpool/v2/internal/credential"
 )
 
 // An incomplete GitHub App credential is refused while the client is

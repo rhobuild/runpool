@@ -15,7 +15,7 @@ import (
 
 	"github.com/actions/scaleset"
 
-	"github.com/rhobuild/runpool/internal/credential"
+	"github.com/rhobuild/runpool/v2/internal/credential"
 )
 
 // IsHostedDomain reports whether GitHub itself operates the host: the

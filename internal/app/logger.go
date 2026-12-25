@@ -4,7 +4,7 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/rhobuild/runpool/internal/config"
+	"github.com/rhobuild/runpool/v2/internal/config"
 )
 
 func newLogger(cfg config.LogConfig) *slog.Logger {

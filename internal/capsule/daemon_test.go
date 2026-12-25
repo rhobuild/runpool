@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/rhobuild/runpool/internal/engine"
+	"github.com/rhobuild/runpool/v2/internal/engine"
 )
 
 // fakeDaemon answers the one or two calls a test cares about. The

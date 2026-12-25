@@ -36,7 +36,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rhobuild/runpool/internal/imagelock"
+	"github.com/rhobuild/runpool/v2/internal/imagelock"
 )
 
 // The reviewed file rather than the copy this command embeds through the

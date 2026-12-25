@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rhobuild/runpool/internal/config"
-	"github.com/rhobuild/runpool/internal/credential"
-	"github.com/rhobuild/runpool/internal/engine"
-	"github.com/rhobuild/runpool/internal/platform"
+	"github.com/rhobuild/runpool/v2/internal/config"
+	"github.com/rhobuild/runpool/v2/internal/credential"
+	"github.com/rhobuild/runpool/v2/internal/engine"
+	"github.com/rhobuild/runpool/v2/internal/platform"
 )
 
 func TestReportOK(t *testing.T) {

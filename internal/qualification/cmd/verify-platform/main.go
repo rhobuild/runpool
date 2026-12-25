@@ -14,7 +14,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/rhobuild/runpool/internal/platform"
+	"github.com/rhobuild/runpool/v2/internal/platform"
 )
 
 func main() {

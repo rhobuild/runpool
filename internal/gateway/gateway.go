@@ -30,8 +30,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/rhobuild/runpool/internal/capsule/protocol"
-	"github.com/rhobuild/runpool/internal/egress"
+	"github.com/rhobuild/runpool/v2/internal/capsule/protocol"
+	"github.com/rhobuild/runpool/v2/internal/egress"
 )
 
 // Config is what the gateway needs to start. The caller supplies the

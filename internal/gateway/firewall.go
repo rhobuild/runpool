@@ -5,7 +5,7 @@ import (
 	"os/exec"
 	"strings"
 
-	"github.com/rhobuild/runpool/internal/egress"
+	"github.com/rhobuild/runpool/v2/internal/egress"
 )
 
 // ApplyFirewall installs the filter ruleset in one restore call, which

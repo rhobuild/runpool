@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rhobuild/runpool/internal/assignment"
-	"github.com/rhobuild/runpool/internal/capsule/protocol"
-	"github.com/rhobuild/runpool/internal/engine"
+	"github.com/rhobuild/runpool/v2/internal/assignment"
+	"github.com/rhobuild/runpool/v2/internal/capsule/protocol"
+	"github.com/rhobuild/runpool/v2/internal/engine"
 )
 
 // TestClassifySupervisorStateSeparatesAbortFromExit is the job-loss guard.

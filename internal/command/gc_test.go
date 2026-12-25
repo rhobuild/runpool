@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rhobuild/runpool/internal/config"
-	"github.com/rhobuild/runpool/internal/store"
+	"github.com/rhobuild/runpool/v2/internal/config"
+	"github.com/rhobuild/runpool/v2/internal/store"
 )
 
 func capture() (IO, *bytes.Buffer, *bytes.Buffer) {

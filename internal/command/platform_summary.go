@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/rhobuild/runpool/internal/platform"
+	"github.com/rhobuild/runpool/v2/internal/platform"
 )
 
 // releaseQualificationReference summarizes the exact evidence host

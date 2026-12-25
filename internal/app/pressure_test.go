@@ -3,8 +3,8 @@ package app
 import (
 	"testing"
 
-	"github.com/rhobuild/runpool/internal/disk"
-	"github.com/rhobuild/runpool/internal/store"
+	"github.com/rhobuild/runpool/v2/internal/disk"
+	"github.com/rhobuild/runpool/v2/internal/store"
 )
 
 // TestAdmissionClosesUnderPressure: in an emergency no new capsule

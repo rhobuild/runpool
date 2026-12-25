@@ -5,8 +5,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/rhobuild/runpool/internal/assignment"
-	"github.com/rhobuild/runpool/internal/engine"
+	"github.com/rhobuild/runpool/v2/internal/assignment"
+	"github.com/rhobuild/runpool/v2/internal/engine"
 )
 
 // TestSweepOrphansSparesWhatIsNotGarbage drives the sweep at its own call

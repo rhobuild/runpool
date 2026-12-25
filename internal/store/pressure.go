@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/rhobuild/runpool/internal/store/sqlitedb"
+	"github.com/rhobuild/runpool/v2/internal/store/sqlitedb"
 )
 
 // PressureVerdict is one disk measurement to persist. An unknown verdict uses

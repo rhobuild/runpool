@@ -8,12 +8,12 @@ import (
 	"os"
 	"time"
 
-	"github.com/rhobuild/runpool/internal/config"
-	"github.com/rhobuild/runpool/internal/credential"
-	"github.com/rhobuild/runpool/internal/doctor"
-	"github.com/rhobuild/runpool/internal/engine/docker"
-	"github.com/rhobuild/runpool/internal/githubactions"
-	"github.com/rhobuild/runpool/internal/store"
+	"github.com/rhobuild/runpool/v2/internal/config"
+	"github.com/rhobuild/runpool/v2/internal/credential"
+	"github.com/rhobuild/runpool/v2/internal/doctor"
+	"github.com/rhobuild/runpool/v2/internal/engine/docker"
+	"github.com/rhobuild/runpool/v2/internal/githubactions"
+	"github.com/rhobuild/runpool/v2/internal/store"
 )
 
 func runDoctor(streams IO, asJSON bool) error {

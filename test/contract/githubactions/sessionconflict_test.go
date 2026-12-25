@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rhobuild/runpool/internal/githubactions"
+	"github.com/rhobuild/runpool/v2/internal/githubactions"
 )
 
 // TestASecondSessionIsRefusedRecognisably pins the one error the restart

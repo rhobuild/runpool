@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	enginedocker "github.com/rhobuild/runpool/internal/engine/docker"
-	"github.com/rhobuild/runpool/internal/platform"
+	enginedocker "github.com/rhobuild/runpool/v2/internal/engine/docker"
+	"github.com/rhobuild/runpool/v2/internal/platform"
 )
 
 // Document is the collected fact set and the time at which it was observed.

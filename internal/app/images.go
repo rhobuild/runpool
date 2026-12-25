@@ -3,8 +3,8 @@ package app
 import (
 	"fmt"
 
-	"github.com/rhobuild/runpool/internal/config"
-	"github.com/rhobuild/runpool/internal/imagelock"
+	"github.com/rhobuild/runpool/v2/internal/config"
+	"github.com/rhobuild/runpool/v2/internal/imagelock"
 )
 
 // defaultCapsuleImage is what a development build runs when nothing

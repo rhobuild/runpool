@@ -4,7 +4,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/rhobuild/runpool/internal/assignment"
+	"github.com/rhobuild/runpool/v2/internal/assignment"
 )
 
 // LeaseState is one node of the capsule lease machine: the lifecycle of

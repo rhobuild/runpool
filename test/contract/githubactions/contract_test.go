@@ -26,8 +26,8 @@ import (
 
 	"github.com/actions/scaleset"
 
-	"github.com/rhobuild/runpool/internal/credential"
-	"github.com/rhobuild/runpool/internal/githubactions"
+	"github.com/rhobuild/runpool/v2/internal/credential"
+	"github.com/rhobuild/runpool/v2/internal/githubactions"
 )
 
 const (

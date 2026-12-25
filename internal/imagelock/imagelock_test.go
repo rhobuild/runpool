@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rhobuild/runpool/internal/platform"
+	"github.com/rhobuild/runpool/v2/internal/platform"
 )
 
 // The embedded lock is what the controller executes; the reviewed lock

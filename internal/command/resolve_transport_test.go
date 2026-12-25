@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rhobuild/runpool/internal/app"
-	"github.com/rhobuild/runpool/internal/assignment"
-	"github.com/rhobuild/runpool/internal/store"
+	"github.com/rhobuild/runpool/v2/internal/app"
+	"github.com/rhobuild/runpool/v2/internal/assignment"
+	"github.com/rhobuild/runpool/v2/internal/store"
 )
 
 // heldIn seeds a state directory with one attempt waiting for a person.

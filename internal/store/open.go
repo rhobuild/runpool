@@ -28,11 +28,11 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/rhobuild/runpool/internal/store/sqlitedb"
+	"github.com/rhobuild/runpool/v2/internal/store/sqlitedb"
 
 	_ "modernc.org/sqlite"
 
-	"github.com/rhobuild/runpool/internal/assignment"
+	"github.com/rhobuild/runpool/v2/internal/assignment"
 )
 
 // DSN is the connection contract the durability suite in

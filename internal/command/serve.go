@@ -7,8 +7,8 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/rhobuild/runpool/internal/app"
-	"github.com/rhobuild/runpool/internal/config"
+	"github.com/rhobuild/runpool/v2/internal/app"
+	"github.com/rhobuild/runpool/v2/internal/config"
 )
 
 // The state mount point in the reference deployment; RUNPOOL_STATE_DIR

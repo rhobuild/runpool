@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rhobuild/runpool/internal/config"
+	"github.com/rhobuild/runpool/v2/internal/config"
 )
 
 // TestSplitEnvelopeIsConserving is the property the threat model rests

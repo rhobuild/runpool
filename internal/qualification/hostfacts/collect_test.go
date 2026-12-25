@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rhobuild/runpool/internal/platform"
+	"github.com/rhobuild/runpool/v2/internal/platform"
 )
 
 func TestCollectorBuildsTypedFactsFromItsSources(t *testing.T) {
