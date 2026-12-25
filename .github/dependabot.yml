@@ -16,6 +16,16 @@ updates:
         exclude-patterns: ["github.com/actions/scaleset"]
         patterns: ["*"]
 
+  # The programs that check the code: nothing here ships.
+  - package-ecosystem: gomod
+    directory: /tools
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      go-tools:
+        patterns: ["*"]
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

@@ -200,7 +200,7 @@ func TestNoDocumentSaysThereIsNoRelease(t *testing.T) {
 		}
 		// Binary content holds no sentences, and go.sum holds hashes
 		// that a substring match reads as words.
-		if bytes.IndexByte(body, 0) >= 0 || file == "go.sum" {
+		if bytes.IndexByte(body, 0) >= 0 || filepath.Base(file) == "go.sum" {
 			continue
 		}
 		flat := flatten(body)

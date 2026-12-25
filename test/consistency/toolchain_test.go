@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -56,20 +57,16 @@ func TestNoImageCompiles(t *testing.T) {
 // update. The workflows give go.mod to actions/setup-go, which installs
 // that release and stops the go command from fetching another.
 func TestGoIsNamedInGoModAlone(t *testing.T) {
-	path := repoPath("go.mod")
-	body, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
+	product := module(t, "go.mod")
+	if product.Go == nil || strings.Count(product.Go.Version, ".") != 2 {
+		t.Errorf("the go line of go.mod names no exact release: %+v", product.Go)
 	}
-	parsed, err := modfile.Parse(path, body, nil)
-	if err != nil {
-		t.Fatalf("parse go.mod: %v", err)
-	}
-	if parsed.Go == nil || strings.Count(parsed.Go.Version, ".") != 2 {
-		t.Errorf("the go line of go.mod names no exact release: %+v", parsed.Go)
-	}
-	if parsed.Toolchain != nil {
-		t.Errorf("go.mod names Go again in its toolchain line: %s", parsed.Toolchain.Name)
+	// The go line of another module is the oldest that its dependencies
+	// take, which an update of Go does not move.
+	for _, file := range tracked(t, "go.mod", "**/go.mod") {
+		if toolchain := module(t, file).Toolchain; toolchain != nil {
+			t.Errorf("%s names Go again in its toolchain line: %s", file, toolchain.Name)
+		}
 	}
 
 	installs := 0
@@ -93,9 +90,9 @@ func TestGoIsNamedInGoModAlone(t *testing.T) {
 	}
 
 	for _, file := range tracked(t) {
-		// go.sum follows go.mod, and an entry of the changelog is about a
-		// release that has been.
-		if file == "go.mod" || file == "go.sum" || file == "CHANGELOG.md" {
+		// The module files are read above, go.sum follows them, and an entry
+		// of the changelog is about a release that has been.
+		if name := path.Base(file); name == "go.mod" || name == "go.sum" || file == "CHANGELOG.md" {
 			continue
 		}
 		body, err := os.ReadFile(repoPath(file))
@@ -136,6 +133,32 @@ func TestEveryJobThatRunsGoInstallsTheGoOfGoMod(t *testing.T) {
 	if checked == 0 {
 		t.Fatal("no job runs go, so this proves nothing")
 	}
+}
+
+// TestTheProductDeclaresNoTool: a program that only checks the code would
+// bring its dependencies to the module that ships, where an update of a
+// linter reads as one of the product, and so does an alert.
+func TestTheProductDeclaresNoTool(t *testing.T) {
+	for _, tool := range module(t, "go.mod").Tool {
+		t.Errorf("go.mod declares the tool %s; its place is tools/go.mod", tool.Path)
+	}
+	if len(module(t, "tools/go.mod").Tool) == 0 {
+		t.Error("tools/go.mod declares no tool, so this proves nothing")
+	}
+}
+
+// module reads a go.mod.
+func module(t *testing.T, file string) *modfile.File {
+	t.Helper()
+	body, err := os.ReadFile(repoPath(file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := modfile.Parse(file, body, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return parsed
 }
 
 // documents reads every document of a YAML file. Unmarshal into a Node

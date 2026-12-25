@@ -18,13 +18,13 @@ The hermetic suite does not require Docker or network access:
 ```bash
 gofmt -w .
 go vet ./...
-go tool staticcheck ./...
+go tool -modfile=tools/go.mod staticcheck ./...
 go test -race -shuffle=on -count=1 ./...
 go test -covermode=atomic -coverprofile=coverage.out -count=1 ./...
 scripts/verify/coverage.sh coverage.out
-go tool sqlc diff
-go tool sqlc vet
-go tool govulncheck ./...
+go tool -modfile=tools/go.mod sqlc diff
+go tool -modfile=tools/go.mod sqlc vet
+go tool -modfile=tools/go.mod govulncheck ./...
 ```
 
 Use the scripts under `scripts/contracts/` for live Docker, SQLite and
@@ -123,8 +123,9 @@ while only the exec around it needs a container.
 Dependencies are evaluated on maintenance, security history, release cadence,
 API stability, transitive cost, and the amount of bespoke code they replace.
 Standard-library code is preferred when it is clearer, but avoiding a mature
-dependency is not a goal by itself. Go tooling belongs in `go.mod` and runs
-through `go tool`; the project does not add a second language toolchain for
+dependency is not a goal by itself. A program that checks the code is declared in
+`tools/go.mod` and runs through `go tool -modfile=tools/go.mod`, so `go.mod` lists
+only what ships; the project does not add a second language toolchain for
 repository linting.
 
 ## Pull requests and commits
