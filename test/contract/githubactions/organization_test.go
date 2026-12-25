@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"github.com/rhobuild/runpool/v2/internal/githubactions"
 )
 
 // TestOrganizationDefaultGroupScaleSet verifies creation and adoption in an
@@ -46,7 +48,7 @@ func TestOrganizationDefaultGroupScaleSet(t *testing.T) {
 	if initial == nil {
 		t.Fatal("session carries no initial statistics snapshot")
 	}
-	if initial.Assigned != 0 || initial.RegisteredRunners != 0 {
+	if *initial != (githubactions.Statistics{}) {
 		t.Errorf("fresh scale set statistics not zero: %+v", initial)
 	}
 	t.Logf("session open; initial statistics %+v", initial)

@@ -1,11 +1,19 @@
 package githubactions
 
 import (
+	"encoding/base64"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/assignment"
+	"github.com/rhobuild/runpool/v2/internal/credential"
 )
 
 func offer(key assignment.SourceWorkloadKey, request int64) assignment.WorkloadAssignment {
@@ -102,43 +110,55 @@ func TestOfferablePairingIsSpentOnce(t *testing.T) {
 	}
 }
 
-// TestSessionConflictIsRecognisedByStatusAndByProse. The broker's refusal
-// to open a second session is what makes a restart after a crash wait
-// instead of failing, and the whole path hangs on recognising it. The
-// status is the library's own rendering; the sentence is GitHub's, and
-// resting on prose alone would put crash recovery at the mercy of a
-// reworded server message. Either must be enough on its own.
-func TestSessionConflictIsRecognisedByStatusAndByProse(t *testing.T) {
-	for name, tc := range map[string]struct {
-		err  error
-		want bool
-	}{
-		"status alone": {
-			err:  errors.New(`request POST https://x/sessions failed(status="409 Conflict", activity_id="a")`),
-			want: true,
-		},
-		"prose alone": {
-			err:  errors.New("runner scale set already has an active session"),
-			want: true,
-		},
-		"both": {
-			err:  errors.New(`failed(status="409 Conflict"): scale set already has an active session`),
-			want: true,
-		},
-		"another conflict-free failure": {
-			err:  errors.New(`request POST https://x/sessions failed(status="500 Internal Server Error")`),
-			want: false,
-		},
-		"a 409 mentioned in passing is still a 409 on this path": {
-			err:  errors.New(`failed(status="409 Conflict")`),
-			want: true,
-		},
-		"nil": {err: nil, want: false},
+// TestARefusedSessionIsAConflictByItsStatus: a restart after a crash waits
+// for the dead session only while this refusal can be told from every other
+// failure. The status does it, whatever words come with it. That GitHub
+// answers with that status is what the live contract holds.
+func TestARefusedSessionIsAConflictByItsStatus(t *testing.T) {
+	for status, want := range map[int]bool{
+		http.StatusConflict:  true,
+		http.StatusForbidden: false,
 	} {
-		t.Run(name, func(t *testing.T) {
-			if got := IsSessionConflict(tc.err); got != tc.want {
-				t.Errorf("IsSessionConflict(%v) = %v; want %v", tc.err, got, tc.want)
-			}
+		server := httptest.NewServer(authenticating(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, `{"message":"words of the day"}`)
+		}))
+		defer server.Close()
+		client, err := NewClient(ClientConfig{
+			ConfigURL:  server.URL + "/acme/app",
+			Credential: credential.Secret{Token: "t0ken"},
 		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = client.OpenSession(t.Context(), 7, "owner")
+		if err == nil || !strings.Contains(err.Error(), "words of the day") {
+			t.Fatalf("OpenSession = %v; want the refusal of the session", err)
+		}
+		if got := errors.Is(err, ErrSessionConflict); got != want {
+			t.Errorf("an answer of %d is a conflict: %t; want %t (%v)", status, got, want, err)
+		}
 	}
+}
+
+// authenticating answers the requests that authenticate a client, of a token
+// or of an App, and gives every other one to next.
+func authenticating(next http.HandlerFunc) http.Handler {
+	part := base64.RawURLEncoding.EncodeToString
+	token := part([]byte(`{"alg":"none"}`)) + "." +
+		part(fmt.Appendf(nil, `{"exp":%d}`, time.Now().Add(time.Hour).Unix())) + "."
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/access_tokens"):
+			w.WriteHeader(http.StatusCreated)
+			_, _ = io.WriteString(w, `{"token":"installation"}`)
+		case strings.HasSuffix(r.URL.Path, "/registration-token"):
+			w.WriteHeader(http.StatusCreated)
+			_, _ = io.WriteString(w, `{"token":"registration"}`)
+		case strings.HasSuffix(r.URL.Path, "/runner-registration"):
+			_, _ = fmt.Fprintf(w, `{"url":"http://%s/tenant","token":%q}`, r.Host, token)
+		default:
+			next(w, r)
+		}
+	})
 }

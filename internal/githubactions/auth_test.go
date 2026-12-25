@@ -1,6 +1,10 @@
 package githubactions
 
 import (
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/pem"
 	"strings"
 	"testing"
 
@@ -10,85 +14,51 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/version"
 )
 
-// An incomplete GitHub App credential is refused while the client is
-// being built. It is worth pinning: the upstream constructor validates
-// the config URL and nothing about the credential, so without this the
-// branch would be observable only as a failed API call — and an App
-// credential that silently took the token path would authenticate as
-// nothing at all, since an empty personal access token is accepted here
-// and refused by the provider.
-func TestAnIncompleteAppCredentialIsRefusedAtBuild(t *testing.T) {
-	for name, app := range map[string]*credential.AppKey{
-		"no client id":       {InstallationID: 42, PrivateKey: "key"},
-		"no installation id": {ClientID: "Iv1.abc", PrivateKey: "key"},
-		"no private key":     {ClientID: "Iv1.abc", InstallationID: 42},
+// TestACredentialThatIsNoneIsRefusedAtBuild: the upstream constructor
+// refuses it, so a fault of the configuration is named before the first
+// request, and does not come back later as the provider's answer to
+// nobody. The target is named too: the refusal ends the start of a
+// controller that may have several.
+func TestACredentialThatIsNoneIsRefusedAtBuild(t *testing.T) {
+	key := privateKey(t)
+	for name, secret := range map[string]credential.Secret{
+		"an empty token":     {},
+		"no client id":       {App: &credential.AppKey{InstallationID: 42, PrivateKey: key}},
+		"no installation id": {App: &credential.AppKey{ClientID: "Iv1.abc", PrivateKey: key}},
+		"no private key":     {App: &credential.AppKey{ClientID: "Iv1.abc", InstallationID: 42}},
+		"a key that is none": {App: &credential.AppKey{ClientID: "Iv1.abc", InstallationID: 42, PrivateKey: "key"}},
 	} {
-		t.Run(name, func(t *testing.T) {
-			_, err := NewClient(ClientConfig{
-				ConfigURL:  "https://github.com/acme/app",
-				Credential: credential.Secret{App: app},
-			})
-			if err == nil {
-				t.Fatal("an incomplete app credential built a client")
-			}
-			if !strings.Contains(err.Error(), "github app credential") {
-				t.Errorf("error = %q; want the app path named", err)
-			}
-		})
+		_, err := NewClient(ClientConfig{ConfigURL: "https://github.com/acme/app", Credential: secret})
+		if err == nil {
+			t.Errorf("%s built a client", name)
+		} else if !strings.Contains(err.Error(), "invalid credentials") ||
+			!strings.Contains(err.Error(), "https://github.com/acme/app") {
+			t.Errorf("%s: error = %q; want the credential and the target named", name, err)
+		}
 	}
 }
 
-// A complete one builds, so the refusal above is about what is missing
-// rather than about the App path itself.
-func TestACompleteAppCredentialBuilds(t *testing.T) {
-	c, err := NewClient(ClientConfig{
-		ConfigURL: "https://github.com/acme/app",
-		Credential: credential.Secret{App: &credential.AppKey{
-			ClientID:       "Iv1.abc",
-			InstallationID: 42,
-			PrivateKey:     "-----BEGIN RSA PRIVATE KEY-----\nk\n-----END RSA PRIVATE KEY-----",
-		}},
-	})
+// TestAWholeCredentialBuilds, so that the refusals above are about what is
+// missing. Nothing about a token is checkable offline.
+func TestAWholeCredentialBuilds(t *testing.T) {
+	for name, secret := range map[string]credential.Secret{
+		"a token": {Token: "t0ken"},
+		"an app":  {App: &credential.AppKey{ClientID: "Iv1.abc", InstallationID: 42, PrivateKey: privateKey(t)}},
+	} {
+		if _, err := NewClient(ClientConfig{ConfigURL: "https://github.com/acme/app", Credential: secret}); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// privateKey makes a key as GitHub hands one to an App.
+func privateKey(t *testing.T) string {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
-		t.Fatalf("NewClient: %v", err)
+		t.Fatal(err)
 	}
-	if c == nil {
-		t.Fatal("no client")
-	}
-}
-
-// A token credential still takes the token constructor, which accepts the
-// value without reading it: nothing about a token is checkable offline.
-func TestATokenCredentialStillBuilds(t *testing.T) {
-	c, err := NewClient(ClientConfig{
-		ConfigURL:  "https://github.com/acme/app",
-		Credential: credential.Secret{Token: "t0ken"},
-	})
-	if err != nil {
-		t.Fatalf("NewClient: %v", err)
-	}
-	if c == nil {
-		t.Fatal("no client")
-	}
-}
-
-// An empty personal access token is refused while the client is built,
-// symmetric with the incomplete-App refusal above and for the same
-// reason: the upstream constructor validates the config URL and nothing
-// about the credential, so the empty token would authenticate as nobody
-// and surface as the provider's authorization error instead of as a
-// statement about the configuration.
-func TestAnEmptyTokenIsRefusedAtBuild(t *testing.T) {
-	_, err := NewClient(ClientConfig{
-		ConfigURL:  "https://github.com/acme/app",
-		Credential: credential.Secret{},
-	})
-	if err == nil {
-		t.Fatal("an empty token built a client")
-	}
-	if !strings.Contains(err.Error(), "token is empty") {
-		t.Errorf("error = %v; want it to name the empty token", err)
-	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}))
 }
 
 // TestIsHostedDomain mirrors the upstream client's own classification,
@@ -119,15 +89,16 @@ func TestGitHubIsToldWhichProgramCalls(t *testing.T) {
 		t.Errorf("GitHub is told %+v; want %+v", got, want)
 	}
 
-	c, err := NewClient(ClientConfig{
-		ConfigURL:  "https://github.com/acme/app",
-		Subsystem:  "doctor",
-		Credential: credential.Secret{Token: "t0ken"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, want := c.c.SystemInfo(), caller(version.Read(), "doctor"); got != want {
-		t.Errorf("GitHub is told %+v; want %+v", got, want)
+	for name, secret := range map[string]credential.Secret{
+		"a token": {Token: "t0ken"},
+		"an app":  {App: &credential.AppKey{ClientID: "Iv1.abc", InstallationID: 42, PrivateKey: privateKey(t)}},
+	} {
+		c, err := NewClient(ClientConfig{ConfigURL: "https://github.com/acme/app", Subsystem: "doctor", Credential: secret})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := c.c.SystemInfo(), caller(version.Read(), "doctor"); got != want {
+			t.Errorf("%s: GitHub is told %+v; want %+v", name, got, want)
+		}
 	}
 }

@@ -71,49 +71,36 @@ func caller(program version.Info, subsystem string) scaleset.SystemInfo {
 
 func NewClient(cfg ClientConfig) (*Client, error) {
 	info := caller(version.Read(), cfg.Subsystem)
+	httpClient := scaleset.NewHTTPClient(scaleset.HTTPClientConfig{})
+	httpClient.Transport = shortRefusals{next: httpClient.Transport}
+	useClient := scaleset.WithHTTPClient(httpClient)
 	var c *scaleset.Client
 	var err error
+	// Both constructors refuse a credential that is empty or incomplete,
+	// and a private key that is none, before any request is made.
 	if app := cfg.Credential.App; app != nil {
 		// The installation token's whole lifecycle — the App JWT, the
 		// exchange, and the refresh before expiry — belongs to the
 		// upstream client. Reimplementing any of it here would be a
 		// second answer to a question that already has one.
-		auth := scaleset.GitHubAppAuth{
-			ClientID:       app.ClientID,
-			InstallationID: app.InstallationID,
-			PrivateKey:     app.PrivateKey,
-		}
-		// The upstream constructor validates the config URL and nothing
-		// about the credential, so an incomplete App would build a client
-		// and fail on its first call with whatever the provider says about
-		// a request it could not sign. Its own rule is exported; using it
-		// here turns that into a refusal at startup.
-		if err := auth.Validate(); err != nil {
-			return nil, fmt.Errorf("github app credential: %w", err)
-		}
 		c, err = scaleset.NewClientWithGitHubApp(scaleset.ClientWithGitHubAppConfig{
 			GitHubConfigURL: cfg.ConfigURL,
-			GitHubAppAuth:   auth,
-			SystemInfo:      info,
-		})
+			GitHubAppAuth: scaleset.GitHubAppAuth{
+				ClientID:       app.ClientID,
+				InstallationID: app.InstallationID,
+				PrivateKey:     app.PrivateKey,
+			},
+			SystemInfo: info,
+		}, useClient)
 	} else {
-		// Symmetric with the App validation above. An empty token builds
-		// a client that authenticates as nobody: the upstream constructor
-		// accepts it, and the failure arrives later as the provider's
-		// answer to an anonymous request — an authorization error about
-		// the target, when the fault is a credential that resolved to
-		// nothing.
-		if cfg.Credential.Token == "" {
-			return nil, fmt.Errorf("personal access token credential: the token is empty")
-		}
 		c, err = scaleset.NewClientWithPersonalAccessToken(scaleset.NewClientWithPersonalAccessTokenConfig{
 			GitHubConfigURL:     cfg.ConfigURL,
 			PersonalAccessToken: cfg.Credential.Token,
 			SystemInfo:          info,
-		})
+		}, useClient)
 	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("client of GitHub for %s: %w", cfg.ConfigURL, err)
 	}
 	return &Client{c: c}, nil
 }
@@ -294,25 +281,6 @@ func (c *Client) GenerateJITConfig(ctx context.Context, scaleSetID int, runnerNa
 		return JITConfig{}, fmt.Errorf("jit config for %q came back incomplete", runnerName)
 	}
 	return JITConfig{RunnerID: jit.Runner.ID, RunnerName: jit.Runner.Name, Encoded: jit.EncodedJITConfig}, nil
-}
-
-type RunnerRef struct {
-	ID   int
-	Name string
-}
-
-// RunnerByName reports (ref, true) or (zero, false, nil): upstream
-// encodes not-found as (nil, nil), and pretending that is an error —
-// or worse, dereferencing it — is how cleanup code breaks.
-func (c *Client) RunnerByName(ctx context.Context, name string) (RunnerRef, bool, error) {
-	r, err := c.c.GetRunnerByName(ctx, name)
-	if err != nil {
-		return RunnerRef{}, false, err
-	}
-	if r == nil {
-		return RunnerRef{}, false, nil
-	}
-	return RunnerRef{ID: r.ID, Name: r.Name}, true, nil
 }
 
 // The two refusals a deregistration can meet that mean different things.

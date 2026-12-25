@@ -3,7 +3,6 @@ package githubactions
 import (
 	"context"
 	"fmt"
-	"strings"
 	"sync/atomic"
 
 	"github.com/actions/scaleset"
@@ -34,30 +33,15 @@ func (c *Client) OpenSession(ctx context.Context, scaleSetID int, owner string) 
 	return &Session{mc: mc, initial: fromStatistics(mc.Session().Statistics)}, nil
 }
 
-// IsSessionConflict reports whether err is the broker's 409 refusal
-// because a scale set already has an active session. After a controller
-// crash the broker holds the dead session until it expires by
-// inactivity, so a successor that already owns the local lock must wait
-// and retry rather than fail. A live duplicate is impossible: the state
-// lock admits one controller.
+// ErrSessionConflict is the broker refusing a session because the scale set
+// already has an active one. After a controller crash it holds the dead
+// session until it expires by inactivity, so a successor that already
+// owns the local lock must wait and retry rather than fail. A live
+// duplicate is impossible: the state lock admits one controller.
 //
-// The status is the durable half of this. The upstream client renders it
-// into the error itself, so it is a shape the library owns; the sentence
-// beside it is GitHub's own prose, and a crash-recovery path resting on
-// that alone would disappear the day a server message is reworded.
-// Both are accepted, and the live contract is what keeps saying that at
-// least one of them still arrives.
-//
-// Only the session-open path consults this, so a 409 here is that
-// refusal and not some other conflict.
-func IsSessionConflict(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := err.Error()
-	return strings.Contains(msg, `status="409`) ||
-		strings.Contains(msg, "already has an active session")
-}
+// It is any answer of 409, so only what OpenSession returns is read as
+// this refusal.
+var ErrSessionConflict = scaleset.ConflictError
 
 // Initial is the statistics snapshot taken when the session opened; on
 // restart it already carries the assigned backlog this instance must
