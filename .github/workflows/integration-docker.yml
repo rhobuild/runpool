@@ -179,10 +179,12 @@ jobs:
 
       - name: Fetch modules
         run: scripts/ci/retry.sh go mod download
-      - name: Run the suite with the race detector in the driver
-        # The hermetic suite compiles the driver without it, so this is where
-        # a race of the driver's own shows.
-        run: RUNPOOL_SQLITE_CONTRACT_DIR=$(mktemp -d) go test -race -count=1 ./test/contract/sqlite
+      - name: Test the store with the race detector in the driver
+        # The hermetic suite compiles the driver without it. A race shows
+        # only between two goroutines, and the driver starts one for each
+        # call whose context can end. These packages make such calls. The
+        # suite below makes none, and its writers are processes.
+        run: go test -race -count=1 ./internal/store ./internal/app ./internal/lease
       - name: Run the durability suite on a named volume
         # The state database lives on a named volume in production, so
         # it is tested on one here: WAL behaviour, contention, and

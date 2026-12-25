@@ -102,10 +102,12 @@ jobs:
         # job in this workflow twice over.
         #
         # The SQLite driver is C translated to Go, and with the detector in
-        # it the store's tests took ten times as long. It is compiled
-        # without, and every package of this repository, with the standard
-        # library between them, keeps it. The driver itself runs under the
-        # detector in integration-docker.yml, when a dependency changes.
+        # it the tests that open a store take up to five times as long. It
+        # is compiled without, and every package of this repository, with
+        # the standard library between them, keeps it. The job `sqlite
+        # durability` of integration-docker.yml runs the store's tests with
+        # the detector in the driver too: on main, each week, and when the
+        # store or a dependency changes.
         #
         # The global floor protects the hermetic surface from regression;
         # live contracts cover the Docker and provider adapters
