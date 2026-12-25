@@ -147,6 +147,36 @@ func TestTheProductDeclaresNoTool(t *testing.T) {
 	}
 }
 
+// TestDependabotReadsEveryModule: an entry of Dependabot reads one
+// directory and none below it, so a module that has no entry keeps its
+// versions and nothing says so.
+func TestDependabotReadsEveryModule(t *testing.T) {
+	body, err := os.ReadFile(repoPath(".github", "dependabot.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config struct {
+		Updates []struct {
+			Ecosystem string `yaml:"package-ecosystem"`
+			Directory string `yaml:"directory"`
+		} `yaml:"updates"`
+	}
+	if err := yaml.Unmarshal(body, &config); err != nil {
+		t.Fatalf("parse dependabot.yml: %v", err)
+	}
+	read := map[string]bool{}
+	for _, update := range config.Updates {
+		if update.Ecosystem == "gomod" {
+			read[update.Directory] = true
+		}
+	}
+	for _, file := range tracked(t, "go.mod", "**/go.mod") {
+		if directory := path.Join("/", path.Dir(file)); !read[directory] {
+			t.Errorf("dependabot.yml has no gomod entry for %s, the directory of %s", directory, file)
+		}
+	}
+}
+
 // module reads a go.mod.
 func module(t *testing.T, file string) *modfile.File {
 	t.Helper()

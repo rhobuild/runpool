@@ -124,9 +124,9 @@ Dependencies are evaluated on maintenance, security history, release cadence,
 API stability, transitive cost, and the amount of bespoke code they replace.
 Standard-library code is preferred when it is clearer, but avoiding a mature
 dependency is not a goal by itself. A program that checks the code is declared in
-`tools/go.mod` and runs through `go tool -modfile=tools/go.mod`, so `go.mod` lists
-only what ships; the project does not add a second language toolchain for
-repository linting.
+`tools/go.mod` and runs through `go tool -modfile=tools/go.mod`, so an update or an
+alert of one is not read as one of the product; the project does not add a second
+language toolchain for repository linting.
 
 ## Pull requests and commits
 
