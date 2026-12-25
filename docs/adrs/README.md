@@ -27,9 +27,9 @@ status two readers summarise differently.
 | 2026-08-11 | [Advertised capacity](2026-08-11-advertised-capacity.md) — capacity is a total, not a delta | amended |
 | 2026-08-11 | [Capacity floor](2026-08-11-capacity-floor.md) — every binding floored at one | superseded |
 | 2026-08-11 | [Repository cache scope](2026-08-11-repository-cache-scope.md) — persistent lanes only where identity binds | implemented |
-| 2026-08-11 | [Plain L3 routing is rejected](2026-08-11-network-sandbox-proxy.md) — why an in-bridge gateway cannot forward, and the one path the host's rule leaves open | implemented |
+| 2026-08-11 | [Plain L3 routing is rejected](2026-08-11-network-sandbox-proxy.md) — why an in-bridge gateway cannot forward, and the one path the host's rule leaves open | amended |
 | 2026-08-12 | [Docker API client](2026-08-12-docker-api-client.md) — versioned Moby modules behind a live-tested adapter | implemented |
-| 2026-08-13 | [Egress is a relay, not a route](2026-08-13-egress-relay.md) — what the host's own `--internal` rule forces, and what it gives | implemented |
+| 2026-08-13 | [Egress is a relay, not a route](2026-08-13-egress-relay.md) — what the host's own `--internal` rule forces, and what it gives; 1.x ships it | superseded |
 | 2026-08-13 | [Admission credits](2026-08-13-admission-credits.md) — tier parallelism is shared credit with a rotating discovery credit | implemented |
 | 2026-08-14 | [Scheduling and swap semantics](2026-08-14-scheduling-and-swap.md) — optional global parallelism and provider-neutral resource units | implemented |
 | 2026-08-17 | [Capsule image substitution](2026-08-17-capsule-image-substitution.md) — a tier may name its capsule, and the capsule declares its protocol | implemented |
@@ -51,3 +51,4 @@ status two readers summarise differently.
 | 2026-12-25 | [The capsule is built from one image](2026-12-25-the-capsule-is-built-from-one-image.md) — GitHub's runner image brings the engine, and the Dockerfile alone names it | implemented |
 | 2026-12-25 | [A job asks by an exact name or by labels](2026-12-25-a-job-asks-by-an-exact-name-or-by-labels.md) — a profile has one name that gets it alone, and labels that others may share | accepted |
 | 2026-12-25 | [Docker Engine 29 is the one engine of 2.0.0](2026-12-25-docker-engine-29-is-the-one-engine.md) — what each other engine lacks, and what would change the answer | accepted |
+| 2026-12-25 | [A job has a closed network of its own, and a gateway that routes](2026-12-25-a-job-has-a-closed-network-and-a-gateway-that-routes.md) — the network of 2.0.0: nothing leaves it but by the gateway, and no proxy is set | accepted |

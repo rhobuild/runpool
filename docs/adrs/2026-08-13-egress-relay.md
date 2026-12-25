@@ -1,8 +1,9 @@
 # Capsule egress is a relay, not a route
 
-**Status:** implemented
+**Status:** superseded
 **Date:** 2026-08-13
 **Supersedes:** the routed-gateway topology
+**Superseded by:** [A job has a closed network of its own, and a gateway that routes](2026-12-25-a-job-has-a-closed-network-and-a-gateway-that-routes.md), in 2.0.0. 1.x ships what is written here
 
 The restricted profile provides no route out and a policy-enforcing relay
 for permitted destinations. The implementation is covered by a live contract
