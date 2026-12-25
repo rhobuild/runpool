@@ -20,9 +20,13 @@ import (
 // rather than matched, because both have parsers here already.
 var compiler = regexp.MustCompile(`(?m)^(?:FROM|COPY|RUN)\b.*\bgolang\b`)
 
-// goClaim matches a page that names a patch release of Go, in prose or in
-// the address of a badge. A bare "Go 1.27" is the line and not the release.
-var goClaim = regexp.MustCompile(`Go[- ][0-9]+\.[0-9]+\.[0-9]+`)
+// goClaim matches a text that names a patch release of Go: in prose, in the
+// address of a badge, as a toolchain or as the tag of an image. A bare
+// "Go 1.27" is the line and not the release.
+var goClaim = regexp.MustCompile(`(?i)\bgo(?:lang)?[-: ]?[0-9]+\.[0-9]+\.[0-9]+`)
+
+// goCommand matches a step that runs the go command.
+var goCommand = regexp.MustCompile(`(?m)(?:^|\s)go (?:build|env|install|list|mod|run|test|tool|vet)\b`)
 
 // TestNoImageCompiles: a compiler of its own in an image is a second
 // toolchain, which no test ran and which another updater moves. The
@@ -88,9 +92,10 @@ func TestGoIsNamedInGoModAlone(t *testing.T) {
 		t.Fatal("no workflow installs Go, so this proves nothing")
 	}
 
-	for _, file := range tracked(t, "*.md") {
-		// An entry of the changelog is about a release that has been.
-		if file == "CHANGELOG.md" {
+	for _, file := range tracked(t) {
+		// go.sum follows go.mod, and an entry of the changelog is about a
+		// release that has been.
+		if file == "go.mod" || file == "go.sum" || file == "CHANGELOG.md" {
 			continue
 		}
 		body, err := os.ReadFile(repoPath(file))
@@ -102,6 +107,34 @@ func TestGoIsNamedInGoModAlone(t *testing.T) {
 				t.Errorf("%s:%d names %s; go.mod is the place that does", file, number+1, claim)
 			}
 		}
+	}
+}
+
+// TestEveryJobThatRunsGoInstallsTheGoOfGoMod: the go line is the lowest
+// release that may compile, and not the one that does. A job that installs
+// no Go, or that gives actions/setup-go no version, compiles with the one of
+// its machine, and a newer one than go.mod names is taken without a word.
+func TestEveryJobThatRunsGoInstallsTheGoOfGoMod(t *testing.T) {
+	checked := 0
+	for file, one := range workflows(t) {
+		for name, job := range one.Jobs {
+			runs, installs := false, false
+			for _, step := range job.Steps {
+				runs = runs || goCommand.MatchString(step.Run)
+				installs = installs || strings.HasPrefix(step.Uses, "actions/setup-go@") &&
+					step.With["go-version-file"] == "go.mod"
+			}
+			if !runs {
+				continue
+			}
+			checked++
+			if !installs {
+				t.Errorf("%s: job %s runs go and does not install that of go.mod", file, name)
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no job runs go, so this proves nothing")
 	}
 }
 

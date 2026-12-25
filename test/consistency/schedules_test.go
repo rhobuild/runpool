@@ -23,7 +23,13 @@ type workflow struct {
 	}
 	Concurrency struct{ Group, Queue string }
 	Permissions permissions
-	Jobs        map[string]struct{ Permissions permissions }
+	Jobs        map[string]struct {
+		Permissions permissions
+		Steps       []struct {
+			Uses, Run string
+			With      map[string]string
+		}
+	}
 }
 
 // permissions is a mapping, or one word for all of them.
