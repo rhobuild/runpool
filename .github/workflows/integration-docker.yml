@@ -44,9 +44,9 @@ on:
   push:
     branches: [main]
   schedule:
-    # Daily, so drift in the daemon or the pinned images is found by the
-    # schedule rather than by a release.
-    - cron: "17 5 * * *"
+    # Weekly, so drift in the daemon or the pinned images is found by the
+    # schedule rather than by a release. Each change of main runs it too.
+    - cron: "17 5 * * 1"
   workflow_dispatch:
   workflow_call:
 

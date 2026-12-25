@@ -56,6 +56,9 @@ it.
 
 - Set the default workflow token to read-only and disable workflows creating
   or approving pull requests.
+- Have at least one maintainer watch this repository, its issues included. The
+  issue of a [failing schedule](ci.md#scheduled-runs) is assigned to nobody, so
+  it reaches only those who watch.
 - Allow only GitHub-authored actions and the explicitly reviewed third-party
   actions pinned by full commit SHA in this repository.
 - Keep Dependabot enabled so pinned actions and modules receive reviewed
