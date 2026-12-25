@@ -1,6 +1,7 @@
 # Plain L3 routing over a Docker internal network is rejected
 
-**Status:** implemented
+**Status:** amended
+**Amended by:** [A job has a closed network of its own, and a gateway that routes](2026-12-25-a-job-has-a-closed-network-and-a-gateway-that-routes.md), in the gateway that it accepts, in 2.0.0. 1.x ships the relay
 **Implemented by:** [the egress relay](2026-08-13-egress-relay.md)
 **Date:** 2026-08-11
 **Scope:** rejects one topology — direct L3 routing across an `internal`
