@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -129,8 +130,14 @@ func (f *fakeWaiter) WaitExit(ctx context.Context, _ string) (int64, error) {
 	}
 	return f.exit, f.waitErr
 }
+
+// jobOutput stands for what a job left in its capsule's output.
+const jobOutput = "written by the job"
+
+// TailLogs is on no interface of this package, and stays on the fake so
+// that the test below notices the day it is.
 func (f *fakeWaiter) TailLogs(context.Context, string, int) (string, error) {
-	return "", nil
+	return jobOutput, nil
 }
 
 // runFaulted claims one attempt and drives runCapsule synchronously
@@ -146,6 +153,24 @@ func runFaulted(t *testing.T, h *harness, caps *fakeCapsule, reg *fakeRegistry, 
 	lease, attemptID := leaseFor(t, h, workload)
 	h.srv.executor.runCapsule(h.bind, lease)
 	return lease, string(attemptID)
+}
+
+// A runner that fails is logged by its exit code alone. A job can write to
+// its capsule's output, and the threat model says that the controller never
+// reads the output of a capsule whose runner has been authorized to start.
+func TestAFailedRunnerIsLoggedWithoutItsOutput(t *testing.T) {
+	h := newHarness(t, 1)
+	var written strings.Builder
+	h.srv.executor.log = slog.New(slog.NewTextHandler(&written, nil))
+
+	runFaulted(t, h, &fakeCapsule{}, &fakeRegistry{}, &fakeWaiter{exit: 7}, "wl-1")
+
+	if !strings.Contains(written.String(), "exit=7") {
+		t.Errorf("the log does not say how the runner ended:\n%s", &written)
+	}
+	if strings.Contains(written.String(), jobOutput) {
+		t.Errorf("the log holds what the job wrote:\n%s", &written)
+	}
 }
 
 func TestStartFaultMatrix(t *testing.T) {

@@ -43,10 +43,10 @@ type capsuleRuntime interface {
 	InspectExecution(ctx context.Context, prepared capsule.PreparedRuntime) (assignment.ExecutionObservation, error)
 }
 
-// runtimeWaiter is the daemon surface used to await and diagnose a capsule.
+// runtimeWaiter is the daemon surface used to await a capsule. It gives no
+// access to the capsule's output, which a job can write to.
 type runtimeWaiter interface {
 	WaitExit(ctx context.Context, id string) (int64, error)
-	TailLogs(ctx context.Context, id string, lines int) (string, error)
 }
 
 // createLease takes an admission credit for one ready attempt. The lease and the
@@ -351,8 +351,7 @@ func (e *leaseExecutor) runCapsule(b *binding, lease store.Lease) {
 		return
 	}
 	if exit != 0 {
-		tail, _ := e.waiter.TailLogs(ctx, string(runnerContainer), 40)
-		log.Warn("runner exited non-zero", "exit", exit, "log_tail", tail)
+		log.Warn("runner exited non-zero", "exit", exit)
 	} else {
 		log.Info("runner exited cleanly")
 	}
