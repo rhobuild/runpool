@@ -26,8 +26,9 @@ var compiler = regexp.MustCompile(`(?m)^(?:FROM|COPY|RUN)\b.*\bgolang\b`)
 // "Go 1.27" is the line and not the release.
 var goClaim = regexp.MustCompile(`(?i)\bgo(?:lang)?[-: ]?[0-9]+\.[0-9]+\.[0-9]+`)
 
-// goCommand matches a step that runs the go command.
-var goCommand = regexp.MustCompile(`(?m)(?:^|\s)go (?:build|env|install|list|mod|run|test|tool|vet)\b`)
+// goCommand matches a step that runs the go command, in its own folder or,
+// with -C, in another.
+var goCommand = regexp.MustCompile(`(?m)(?:^|\s)go (?:-C \S+ )?(?:build|env|install|list|mod|run|test|tool|vet)\b`)
 
 // TestNoImageCompiles: a compiler of its own in an image is a second
 // toolchain, which no test ran and which another updater moves. The
