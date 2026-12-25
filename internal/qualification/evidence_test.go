@@ -249,13 +249,61 @@ func TestQualificationInventoriesFollowTheirGoSuites(t *testing.T) {
 	}
 }
 
+// A provider contract is evidence of GitHub because it asks GitHub, which it
+// can do through the live target alone. A test that needs no network belongs
+// beside what it tests, where every run makes it.
+func TestEveryProviderContractAsksForTheLiveTarget(t *testing.T) {
+	calls := map[string][]string{}
+	for _, function := range functions(t, filepath.Join("..", "..", "test", "contract", "githubactions")) {
+		ast.Inspect(function, func(node ast.Node) bool {
+			if call, ok := node.(*ast.CallExpr); ok {
+				if callee, ok := call.Fun.(*ast.Ident); ok {
+					calls[function.Name.Name] = append(calls[function.Name.Name], callee.Name)
+				}
+			}
+			return true
+		})
+	}
+	var asks func(name string, seen map[string]bool) bool
+	asks = func(name string, seen map[string]bool) bool {
+		if name == "target" {
+			return true
+		}
+		if seen[name] {
+			return false
+		}
+		seen[name] = true
+		return slices.ContainsFunc(calls[name], func(callee string) bool { return asks(callee, seen) })
+	}
+	definition, _ := definitionFor(SuiteProviderContracts)
+	for _, name := range definition.expectedCases {
+		if !asks(name, map[string]bool{}) {
+			t.Errorf("%s counts as evidence of GitHub and never asks for the live target", name)
+		}
+	}
+}
+
 func testFunctions(t *testing.T, dir string) []string {
+	t.Helper()
+	var names []string
+	for _, function := range functions(t, dir) {
+		if name := function.Name.Name; name != "TestMain" && strings.HasPrefix(name, "Test") {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
+// functions returns the functions of the test files that a build with no tag
+// takes from the directory. Methods are left out.
+func functions(t *testing.T, dir string) []*ast.FuncDecl {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var names []string
+	var found []*ast.FuncDecl
 	for _, entry := range entries {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), "_test.go") {
 			continue
@@ -272,14 +320,12 @@ func testFunctions(t *testing.T, dir string) []string {
 			t.Fatal(err)
 		}
 		for _, declaration := range file.Decls {
-			function, ok := declaration.(*ast.FuncDecl)
-			if ok && function.Recv == nil && function.Name.Name != "TestMain" && strings.HasPrefix(function.Name.Name, "Test") {
-				names = append(names, function.Name.Name)
+			if function, ok := declaration.(*ast.FuncDecl); ok && function.Recv == nil {
+				found = append(found, function)
 			}
 		}
 	}
-	slices.Sort(names)
-	return names
+	return found
 }
 
 func TestShellDrillInventoriesHaveOneSuccessMarkerPerCase(t *testing.T) {

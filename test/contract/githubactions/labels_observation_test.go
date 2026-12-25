@@ -9,6 +9,21 @@ import (
 	"github.com/actions/scaleset"
 )
 
+// createLabelledScaleSet creates a scale set as the product does, and with
+// labels of its own, which the product never asks for.
+func createLabelledScaleSet(t *testing.T, c *scaleset.Client, group *scaleset.RunnerGroup, name string, labels ...string) *scaleset.RunnerScaleSet {
+	t.Helper()
+	spec := &scaleset.RunnerScaleSet{
+		Name:          name,
+		RunnerGroupID: group.ID,
+		RunnerSetting: scaleset.RunnerSetting{DisableUpdate: true},
+	}
+	for _, label := range labels {
+		spec.Labels = append(spec.Labels, scaleset.Label{Name: label})
+	}
+	return createScaleSet(t, c, spec)
+}
+
 // deleteNow removes a scale set the moment an observation is complete.
 // The removal is recorded so shared cleanup can distinguish it from a
 // scale set that disappeared unexpectedly.
@@ -34,11 +49,7 @@ func TestObservationCustomLabelsAreReturnedWithoutName(t *testing.T) {
 	}
 	name := uniqueName(t)
 	first, second := name+"-a", name+"-b"
-	created := createScaleSetWith(t, c, &scaleset.RunnerScaleSet{
-		Name:          name,
-		RunnerGroupID: group.ID,
-		Labels:        []scaleset.Label{{Name: first}, {Name: second}},
-	})
+	created := createLabelledScaleSet(t, c, group, name, first, second)
 
 	if got, want := labelNames(created), []string{first, second}; !slices.Equal(got, want) {
 		t.Errorf("labels = %v; want exactly %v", got, want)
@@ -56,11 +67,7 @@ func TestObservationScaleSetLabelsAreFixedAtCreation(t *testing.T) {
 		t.Fatalf("resolve Default runner group: %v", err)
 	}
 	name := uniqueName(t)
-	created := createScaleSetWith(t, c, &scaleset.RunnerScaleSet{
-		Name:          name,
-		RunnerGroupID: group.ID,
-		Labels:        []scaleset.Label{{Name: name + "-a"}},
-	})
+	created := createLabelledScaleSet(t, c, group, name, name+"-a")
 
 	updated, err := c.UpdateRunnerScaleSet(testCtx(t), created.ID, &scaleset.RunnerScaleSet{
 		Labels: []scaleset.Label{{Name: name + "-a"}, {Name: name + "-b"}},
@@ -92,11 +99,7 @@ func TestObservationScaleSetsMayShareALabel(t *testing.T) {
 	}
 	shared := uniqueName(t) + "-shared"
 	for _, name := range []string{uniqueName(t), uniqueName(t)} {
-		createScaleSetWith(t, c, &scaleset.RunnerScaleSet{
-			Name:          name,
-			RunnerGroupID: group.ID,
-			Labels:        []scaleset.Label{{Name: shared}, {Name: name}},
-		})
+		createLabelledScaleSet(t, c, group, name, shared, name)
 	}
 	t.Logf("two scale sets in %q accepted label %q", scaleset.DefaultRunnerGroup, shared)
 }
@@ -112,11 +115,7 @@ func TestObservationScaleSetMayClaimSelfHosted(t *testing.T) {
 		t.Fatalf("resolve Default runner group: %v", err)
 	}
 	name := uniqueName(t)
-	created := createScaleSetWith(t, c, &scaleset.RunnerScaleSet{
-		Name:          name,
-		RunnerGroupID: group.ID,
-		Labels:        []scaleset.Label{{Name: "self-hosted"}, {Name: name}},
-	})
+	created := createLabelledScaleSet(t, c, group, name, "self-hosted", name)
 	deleteNow(t, c, created)
 
 	if got := labelNames(created); !slices.Contains(got, "self-hosted") {

@@ -56,11 +56,7 @@ func TestObservationJobReachesScaleSetWithSupersetLabels(t *testing.T) {
 	name := uniqueName(t)
 	asked := []string{name + "-a", name + "-b"}
 	carried := append(append([]string{}, asked...), name+"-c")
-	set := createScaleSetWith(t, c, &scaleset.RunnerScaleSet{
-		Name:          name,
-		RunnerGroupID: group.ID,
-		Labels:        labelsOf(carried),
-	})
+	set := createLabelledScaleSet(t, c, group, name, carried...)
 
 	session, err := c.MessageSessionClient(ctx, set.ID, "runpool-label-routing-contract")
 	if err != nil {
@@ -108,11 +104,7 @@ func TestObservationScaleSetWithExtraLabelAnswersToName(t *testing.T) {
 		t.Fatalf("resolve Default runner group: %v", err)
 	}
 	name := uniqueName(t)
-	set := createScaleSetWith(t, c, &scaleset.RunnerScaleSet{
-		Name:          name,
-		RunnerGroupID: group.ID,
-		Labels:        labelsOf([]string{name, name + "-extra"}),
-	})
+	set := createLabelledScaleSet(t, c, group, name, name, name+"-extra")
 
 	session, err := c.MessageSessionClient(ctx, set.ID, "runpool-label-routing-contract")
 	if err != nil {
@@ -169,14 +161,6 @@ func waitForAnyJob(t *testing.T, session *scaleset.MessageSessionClient, within 
 			return true
 		}
 	}
-}
-
-func labelsOf(names []string) []scaleset.Label {
-	out := make([]scaleset.Label, 0, len(names))
-	for _, n := range names {
-		out = append(out, scaleset.Label{Name: n})
-	}
-	return out
 }
 
 func requireEnv(t *testing.T, name string) string {

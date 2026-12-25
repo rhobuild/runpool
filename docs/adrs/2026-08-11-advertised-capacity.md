@@ -1,7 +1,7 @@
 # Advertised capacity is a total, and zero is forever
 
 **Status:** amended
-**Amended by:** [admission credits](2026-08-13-admission-credits.md), which refined how allocation is decided
+**Amended by:** [admission credits](2026-08-13-admission-credits.md), which refined how allocation is decided, and [a raise of the capacity delivers what waited](2026-12-24-a-raise-delivers-what-waited.md), which replaced that zero is forever
 **Date:** 2026-08-11
 
 ## Context

@@ -2,6 +2,7 @@ package githubcontract
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -9,124 +10,117 @@ import (
 	"github.com/actions/scaleset"
 )
 
-// TestZeroCapacityDoesNotRevealQueuedDemand verifies that zero is a blind
-// state rather than a throttle. The allocator's rotating discovery credit
-// ensures no eligible binding remains at zero permanently.
-func TestZeroCapacityDoesNotRevealQueuedDemand(t *testing.T) {
+// TestNothingIsDeliveredAtZeroCapacity holds what lets the controller close
+// admission: a session that announces no capacity is given no job.
+func TestNothingIsDeliveredAtZeroCapacity(t *testing.T) {
+	p := queueAtZeroCapacity(t, "runpool-zero-capacity-contract")
+
+	if runs := p.pollUntilQuiet(t, 0); len(runs) != 0 {
+		t.Fatalf("runs %v were delivered while the capacity was 0; the announcement does not close admission", runs)
+	}
+}
+
+// TestAWaitingJobIsDeliveredAfterARaise holds what makes a close of
+// admission harmless: a job that queued meanwhile only waits, and nobody has
+// to queue it again while GitHub keeps it queued.
+func TestAWaitingJobIsDeliveredAfterARaise(t *testing.T) {
+	p := queueAtZeroCapacity(t, "runpool-raised-capacity-contract")
+	if runs := p.pollUntilQuiet(t, 0); len(runs) != 0 {
+		t.Fatalf("runs %v were delivered while the capacity was 0, so nothing waited for the raise", runs)
+	}
+
+	if runs := p.pollUntilQuiet(t, 1); !slices.Contains(runs, p.run) {
+		t.Fatalf("after the raise, runs %v were delivered; want run %d, which queued while the capacity was 0", runs, p.run)
+	}
+}
+
+// capacityProbe is one session of a scale set of its own, with the one run
+// that asks for it.
+type capacityProbe struct {
+	ctx     context.Context
+	session *scaleset.MessageSessionClient
+	last    int
+	run     int64
+}
+
+// queueAtZeroCapacity dispatches a run once the broker has answered a poll
+// that announced no capacity, so that the run queues under that zero and not
+// under the state of a new session.
+func queueAtZeroCapacity(t *testing.T, owner string) *capacityProbe {
+	t.Helper()
 	url, token := target(t, envRepoURL, envRepoToken)
 	repo := repoSlug(t, url)
-	c := newClient(t, url, token)
 	rest := newRESTClient(token)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
-	defer cancel()
+	t.Cleanup(cancel)
 	verifyOrganizationProbeFixtures(t, ctx, rest, repo)
 
-	group, err := c.GetRunnerGroupByName(ctx, scaleset.DefaultRunnerGroup)
-	if err != nil {
-		t.Fatal(err)
+	set := ensureSet(t, newWrapper(t, url, token), uniqueName(t))
+	p := &capacityProbe{
+		ctx:     ctx,
+		session: openContractSession(t, ctx, newClient(t, url, token), set.ID, owner),
 	}
-	label := uniqueName(t)
-	set := createScaleSet(t, c, group, label)
+	if runs := p.pollUntilQuiet(t, 0); len(runs) != 0 {
+		t.Fatalf("the new scale set was given runs %v before one was dispatched", runs)
+	}
 
-	session := openContractSession(t, ctx, c, set.ID, "runpool-capacity-contract")
-
-	last := 0
-	prime := observeBroker(t, ctx, session, &last, 0, "prime")
-	if prime.Assigned {
-		t.Fatal("the new scale set received an assignment before the probe was dispatched")
-	}
-	run := dispatchOrganizationProbe(t, ctx, rest, repo, label)
-	t.Cleanup(func() { cancelProbeRun(t, rest, repo, run.ID) })
-
-	zero := observeBroker(t, ctx, session, &last, 0, "zero")
-	raised := observeBroker(t, ctx, session, &last, 1, "raised")
-	t.Logf("capacity observations: zero={assigned:%t statistics:%t} raised={assigned:%t statistics:%t}",
-		zero.Assigned, zero.Statistics, raised.Assigned, raised.Statistics)
-
-	// The contract this test pins: announcing zero is a trapdoor, not a
-	// throttle. A job that queues under capacity 0 is neither delivered
-	// then nor after capacity rises within the session, and a session
-	// announcing 0 receives no statistics at all — it is blind to its
-	// own demand. The allocator therefore rotates one bounded discovery
-	// credit among otherwise silent bindings.
-	if zero.Assigned {
-		t.Error("job was assigned while capacity was 0; the announcement is not an admission gate")
-	}
-	if zero.Statistics {
-		t.Error("a session announcing capacity 0 received demand statistics; revisit the zero-capacity blindness contract")
-	}
-	if raised.Assigned {
-		t.Error("broker behavior changed: a job queued under capacity 0 was delivered after raising capacity; revisit discovery-credit semantics")
-	}
-	t.Log("zero-capacity blindness confirmed; eligible bindings require rotating discovery")
+	p.run = dispatchOrganizationProbe(t, ctx, rest, repo, set.Name).ID
+	t.Cleanup(func() { cancelProbeRun(t, rest, repo, p.run) })
+	return p
 }
 
-type brokerPollObservation struct {
-	Assigned   bool
-	Statistics bool
-	Empty      bool
-}
-
-func observeBroker(
-	t *testing.T,
-	ctx context.Context,
-	session *scaleset.MessageSessionClient,
-	last *int,
-	capacity int,
-	phase string,
-) brokerPollObservation {
+// pollUntilQuiet polls with the capacity until the broker delivers a job or
+// completes an empty poll, and returns the runs that it delivered. An offer
+// is a delivery too, since the controller takes each one.
+func (p *capacityProbe) pollUntilQuiet(t *testing.T, capacity int) []int64 {
 	t.Helper()
-	observation := brokerPollObservation{}
-	for poll := 1; poll <= 3; poll++ {
-		current := receiveBrokerPoll(t, ctx, session, last, capacity, phase)
-		observation.Assigned = observation.Assigned || current.Assigned
-		observation.Statistics = observation.Statistics || current.Statistics
-		observation.Empty = current.Empty
-		if current.Assigned || current.Empty {
-			return observation
+	const polls = 3
+	for range polls {
+		msg := p.poll(t, capacity)
+		if msg == nil {
+			t.Logf("capacity %d: the broker completed an empty poll", capacity)
+			return nil
+		}
+		if s := msg.Statistics; s != nil {
+			t.Logf("capacity %d: available=%d assigned=%d acquired=%d", capacity,
+				s.TotalAvailableJobs, s.TotalAssignedJobs, s.TotalAcquiredJobs)
+		}
+		var runs []int64
+		for _, job := range msg.JobAssignedMessages {
+			t.Logf("capacity %d: assigned %s/%s run %d", capacity, job.OwnerName, job.RepositoryName, job.WorkflowRunID)
+			runs = append(runs, job.WorkflowRunID)
+		}
+		for _, job := range msg.JobAvailableMessages {
+			t.Logf("capacity %d: offered %s/%s run %d", capacity, job.OwnerName, job.RepositoryName, job.WorkflowRunID)
+			runs = append(runs, job.WorkflowRunID)
+		}
+		if len(runs) != 0 {
+			return runs
 		}
 	}
-	t.Fatalf("%s did not reach an assignment or an empty broker response after three polls", phase)
-	return observation
+	t.Fatalf("capacity %d: %d polls brought neither a job nor an empty answer", capacity, polls)
+	return nil
 }
 
-// receiveBrokerPoll waits for the broker's own long-poll response. A local
-// deadline is a failed measurement, not an empty broker response.
-func receiveBrokerPoll(
-	t *testing.T,
-	ctx context.Context,
-	session *scaleset.MessageSessionClient,
-	last *int,
-	capacity int,
-	phase string,
-) brokerPollObservation {
+// poll waits for the broker's own long-poll answer and acknowledges it. A
+// local deadline is a failed measurement, not an empty answer.
+func (p *capacityProbe) poll(t *testing.T, capacity int) *scaleset.RunnerScaleSetMessage {
 	t.Helper()
-	pollCtx, cancel := context.WithTimeout(ctx, 75*time.Second)
+	ctx, cancel := context.WithTimeout(p.ctx, 75*time.Second)
 	defer cancel()
-	msg, err := session.GetMessage(pollCtx, *last, capacity)
+	msg, err := p.session.GetMessage(ctx, p.last, capacity)
 	if err != nil {
-		t.Fatalf("%s poll at capacity %d did not complete at the broker: %v", phase, capacity, err)
+		t.Fatalf("capacity %d: the poll did not complete at the broker: %v", capacity, err)
 	}
 	if msg == nil {
-		t.Logf("[%s capacity=%d] broker completed an empty poll", phase, capacity)
-		return brokerPollObservation{Empty: true}
+		return nil
 	}
-
-	observation := brokerPollObservation{Statistics: msg.Statistics != nil}
-	if statistics := msg.Statistics; statistics != nil {
-		t.Logf("[%s capacity=%d] available=%d assigned=%d acquired=%d", phase, capacity,
-			statistics.TotalAvailableJobs, statistics.TotalAssignedJobs, statistics.TotalAcquiredJobs)
+	if err := p.session.DeleteMessage(p.ctx, msg.MessageID); err != nil {
+		t.Fatalf("capacity %d: acknowledge message %d: %v", capacity, msg.MessageID, err)
 	}
-	for _, job := range msg.JobAssignedMessages {
-		t.Logf("[%s] JobAssigned: %s/%s run=%d", phase, job.OwnerName, job.RepositoryName, job.WorkflowRunID)
-		observation.Assigned = true
-	}
-	if err := session.DeleteMessage(ctx, msg.MessageID); err != nil {
-		t.Fatalf("acknowledge message %d during %s: %v", msg.MessageID, phase, err)
-	}
-	*last = msg.MessageID
-	return observation
+	p.last = msg.MessageID
+	return msg
 }
 
 // repoSlug turns a repository URL into owner/repository form.

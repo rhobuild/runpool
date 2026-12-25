@@ -168,21 +168,10 @@ func ensureSet(t *testing.T, gh *githubactions.Client, name string) githubaction
 	return set
 }
 
-// createScaleSet creates a scale set in the group and guarantees its
-// deletion, even when the test fails midway.
-func createScaleSet(t *testing.T, c *scaleset.Client, group *scaleset.RunnerGroup, name string) *scaleset.RunnerScaleSet {
-	t.Helper()
-	return createScaleSetWith(t, c, &scaleset.RunnerScaleSet{
-		Name:          name,
-		RunnerGroupID: group.ID,
-	})
-}
-
-// createScaleSetWith creates the scale set as described and registers the
-// same deletion. It takes the whole request because the label tests vary
-// a field createScaleSet does not name, and a second copy of the cleanup
-// is a second place for a live fixture to be left behind.
-func createScaleSetWith(t *testing.T, c *scaleset.Client, spec *scaleset.RunnerScaleSet) *scaleset.RunnerScaleSet {
+// createScaleSet creates the scale set as described, for a test that needs
+// one the product does not make: the adapter makes every other. It
+// guarantees the deletion, even when the test fails midway.
+func createScaleSet(t *testing.T, c *scaleset.Client, spec *scaleset.RunnerScaleSet) *scaleset.RunnerScaleSet {
 	t.Helper()
 	name := spec.Name
 	created, err := c.CreateRunnerScaleSet(testCtx(t), spec)
@@ -198,7 +187,7 @@ func createScaleSetWith(t *testing.T, c *scaleset.Client, spec *scaleset.RunnerS
 		// else removed -- which is worth a failure, and would be
 		// swallowed by tolerating absence for all of them.
 		if err := c.DeleteRunnerScaleSet(ctx, created.ID); err != nil {
-			if !deletedEarly(created.ID) || !isGone(err) {
+			if !deletedEarly(created.ID) || !hasStatus(err, "404") {
 				t.Errorf("cleanup: delete scale set %d: %v", created.ID, err)
 			}
 		}
@@ -248,12 +237,12 @@ func deletedEarly(id int) bool {
 	return early[id]
 }
 
-// isGone reports a removal that found nothing to remove. The upstream
-// client has no typed status on this error -- it formats the response
-// into the message as `status="404 Not Found"` alongside an activity id
-// and a request id, both GitHub-issued hex. So this anchors on the
-// status field: matching a bare "404" would read one out of a GUID and
-// call a real failure an absence.
-func isGone(err error) bool {
-	return strings.Contains(err.Error(), `status="404`)
+// hasStatus reports an answer of GitHub with this status, and not a failure
+// to reach it. The upstream client has no typed status on its errors -- it
+// formats the response into the message as `status="404 Not Found"`
+// alongside an activity id and a request id, both GitHub-issued hex. So this
+// anchors on the status field: matching a bare "404" would read one out of a
+// GUID and call a real failure an absence.
+func hasStatus(err error, status string) bool {
+	return err != nil && strings.Contains(err.Error(), `status="`+status)
 }
