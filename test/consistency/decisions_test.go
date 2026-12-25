@@ -73,11 +73,16 @@ func TestADecisionIsJudgedInAnyYear(t *testing.T) {
 			map[string]string{"README.md": row},
 			[]string{"the index lists " + record + ", which is not here"}},
 		"no date in its name": {
-			map[string]string{"a-choice.md": body, "README.md": ""},
+			map[string]string{"a-choice.md": body, "README.md": strings.Replace(row, record, "a-choice.md", 1)},
 			[]string{"a-choice.md is not named as a record is, YYYY-MM-DD-what-it-decides.md"}},
 		"a date that does not exist": {
 			map[string]string{"2027-13-02-a-choice.md": body, "README.md": ""},
 			[]string{"2027-13-02-a-choice.md is not named as a record is, YYYY-MM-DD-what-it-decides.md"}},
+		"another ending in its name": {
+			map[string]string{"2027-01-02-a-choice.txt": body, "README.md": ""},
+			[]string{"2027-01-02-a-choice.txt is not named as a record is, YYYY-MM-DD-what-it-decides.md"}},
+		"a hidden file beside it": {
+			map[string]string{record: body, "README.md": row, ".DS_Store": ""}, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -120,14 +125,14 @@ func judgeDecisions(dir string) (records int, problems []string, err error) {
 		if name == "README.md" || strings.HasPrefix(name, ".") {
 			continue
 		}
+		listed := rows[name]
+		delete(rows, name)
 		date, ok := recordDate(name)
 		if !ok {
 			report("%s is not named as a record is, YYYY-MM-DD-what-it-decides.md", name)
 			continue
 		}
 		records++
-		listed := rows[name]
-		delete(rows, name)
 
 		body, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {
