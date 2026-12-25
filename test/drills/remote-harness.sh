@@ -50,10 +50,10 @@ docker run --rm "$img" version
 doctor_out=$(docker run --rm -v /var/run/docker.sock:/var/run/docker.sock:ro "$img" doctor 2>&1) \
   && { echo "install drill: doctor exited zero without a configuration"; exit 1; }
 echo "$doctor_out"
-if echo "$doctor_out" | grep -q '^fail'; then
+if grep -q '^fail' <<<"$doctor_out"; then
   echo "install drill: a host check failed on the reference host"; exit 1
 fi
-echo "$doctor_out" | grep -q 'RUNPOOL_GITHUB_URL' || {
+grep -q 'RUNPOOL_GITHUB_URL' <<<"$doctor_out" || {
   echo "install drill: doctor did not name the missing configuration"; exit 1; }
 # Fail-closed proof: serve without a credential must refuse, not start.
 if docker run --rm -v "$vol":/var/lib/runpool/state "$img" serve >/dev/null 2>&1; then
@@ -79,9 +79,10 @@ docker run --rm -v "$vol":/state:ro "$bb" tar -czf - -C /state . > "$dir/state-b
 # exist is created on the spot by `docker run`, and an archive of that
 # empty directory is valid, non-empty and useless — silent until a
 # restore needs it. What has to be in there is the database.
-if ! tar -tzf "$dir/state-backup.tgz" | grep -q 'runpool\.db$'; then
+archived=$(tar -tzf "$dir/state-backup.tgz")
+if ! grep -q 'runpool\.db$' <<<"$archived"; then
   echo "backup drill: the archive holds no state database:"
-  tar -tzf "$dir/state-backup.tgz" | sed 's/^/  /'
+  printf '%s\n' "$archived" | sed 's/^/  /'
   exit 1
 fi
 echo "backup: $(wc -c < "$dir/state-backup.tgz") bytes, database present"
@@ -101,7 +102,7 @@ fi
 # pipefail, fails the drill for finishing its own output.
 status_report=$(docker run --rm -v "$vol":/var/lib/runpool/state -v /var/run/docker.sock:/var/run/docker.sock:ro \
   "$img" status)
-printf '%s\n' "$status_report" | head -3
+head -3 <<<"$status_report"
 echo "restore: instance identity and audit marker survived"
 echo "RUNPOOL_CASE restore passed"
 
@@ -140,7 +141,7 @@ echo "upgrade: released state before [$before] after [$after]"
 # came from must then refuse the migrated database rather than read it
 # under a vocabulary it does not have. Both are conditional on a
 # migration having happened, which is what arms them when 000002 lands.
-if printf '%s' "$after" | grep -q 'pre-migration'; then
+if grep -q 'pre-migration' <<<"$after"; then
   # At the path that image looks in, not at ours: mounted anywhere else
   # it reports an instance that has not run and exits zero, which reads
   # as a refusal and is not one.
