@@ -205,6 +205,10 @@ The supervisor, its entrypoint, and the `/run/runpool` control surface are
 the parts that may not be replaced. Everything else — packages, language
 toolchains, preinstalled software — is yours.
 
+That includes the job's Docker engine, which is in `/usr/bin`: a package that
+brings `dockerd`, `containerd` or `runc`, as Ubuntu's `docker.io` does, puts its
+own in place of the one that the capsule ships.
+
 `capsuleImage` must name a digest. The controller launching an image it
 can name exactly is the property the shipped pin provides, and a tag can
 move under a running controller; the validator refuses one rather than

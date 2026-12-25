@@ -8,7 +8,10 @@ import (
 )
 
 var (
-	fromLine = regexp.MustCompile(`(?m)^FROM .*$`)
+	// anyBase is a line that brings an image in: FROM, in any case, or the
+	// from= of a COPY or of a mount, which in a file of one stage can only
+	// name another image.
+	anyBase = regexp.MustCompile(`(?mi)^[ \t]*(?:from[ \t].*|(?:[^#\s].*)?\bfrom=.*)$`)
 	// pinnedBase is a base named whole on its line: the tag that a bot
 	// updates, and the digest that the build takes.
 	pinnedBase = regexp.MustCompile(`^FROM [a-z0-9./-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$`)
@@ -34,7 +37,7 @@ func TestEachImageIsBuiltFromOnePinnedBase(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		bases := fromLine.FindAllString(string(body), -1)
+		bases := anyBase.FindAllString(string(body), -1)
 		if len(bases) != 1 {
 			t.Errorf("%s has %d bases, %q; want one", file, len(bases), bases)
 			continue

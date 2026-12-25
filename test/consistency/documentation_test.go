@@ -57,7 +57,7 @@ func TestEveryPathTheDocumentationNamesResolves(t *testing.T) {
 		topLevel[root] = true
 	}
 
-	claims := 0
+	links, paths := 0, 0
 	for _, file := range tracked(t, "*.md") {
 		body, err := os.ReadFile(repoPath(file))
 		if err != nil {
@@ -71,7 +71,7 @@ func TestEveryPathTheDocumentationNamesResolves(t *testing.T) {
 				if target == "" {
 					continue
 				}
-				claims++
+				links++
 				if _, err := os.Stat(repoPath(filepath.Join(dir, target))); err != nil {
 					t.Error(unresolved(file, number, match[1], "link"))
 				}
@@ -84,15 +84,15 @@ func TestEveryPathTheDocumentationNamesResolves(t *testing.T) {
 				if target == "" {
 					continue
 				}
-				claims++
+				paths++
 				if _, err := os.Stat(repoPath(target)); err != nil {
 					t.Error(unresolved(file, number, target, "path"))
 				}
 			}
 		}
 	}
-	if claims == 0 {
-		t.Fatal("the documentation names no in-repo path, so this proves nothing")
+	if links == 0 || paths == 0 {
+		t.Fatalf("the documentation holds %d links and %d paths of this repository, so this proves nothing", links, paths)
 	}
 }
 
@@ -124,6 +124,7 @@ func TestOnlyHistoryMayNameWhatLeft(t *testing.T) {
 		"the changelog, from its second version": {"CHANGELOG.md", changelog, 6},
 		"a changelog with one version":           {"CHANGELOG.md", "# Changelog\n\n## v2.0.0\n", 4},
 		"another page with the same headings":    {"docs/runbook.md", changelog, 10},
+		"another page that declares a status":    {"docs/runbook.md", "# A\n\n**Status:** amended\n", 4},
 		"a decision that stands":                 {"docs/adrs/a.md", "# A\n\n**Status:** implemented\n", 4},
 		"one that was amended":                   {"docs/adrs/a.md", "# A\n\n**Status:** amended\n", 0},
 		"one that was superseded":                {"docs/adrs/a.md", "# A\n\n**Status:** superseded\n", 0},

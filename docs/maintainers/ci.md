@@ -12,7 +12,7 @@ that is what decides whether it can run on a pull request at all.
 | Workflow | Job | Proves | Runs on |
 | --- | --- | --- | --- |
 | `ci` | `dependency changes` | No dependency change brings a known-vulnerable or unreviewed module | Hosted, pull requests only |
-| `ci` | `the Go tree, its tests and its generated files` | Formatting, vet, static analysis, the raced suite with its coverage floor, the generated persistence layer and CLI reference are current, the module is tidy, the release binaries cross-build, the configuration examples validate, and the locked image digests have not drifted | Hosted; the digest check needs the network |
+| `ci` | `the Go tree, its tests and its generated files` | Formatting, vet, static analysis, the raced suite with its coverage floor, the generated persistence layer and CLI reference are current, the module is tidy, the release binaries cross-build, and the configuration examples validate | Hosted |
 | `ci` | `workflows, scripts and containers` | Workflows, shell scripts and Dockerfiles lint, and the reference deployment resolves | Hosted; needs a daemon for hadolint and `compose config` |
 | `ci` | `known vulnerabilities` | No package in the build has a known vulnerability | Hosted |
 | `ci` | `controller image` | The controller image builds, carries no shell, and runs the program that was built before it | Hosted; needs a daemon |

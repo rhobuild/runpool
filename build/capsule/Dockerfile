@@ -3,9 +3,13 @@
 # job. The base is GitHub's runner image, which brings the runner and the
 # whole static engine that GitHub released it with.
 #
-# This line is the only place that names either version. The digest is
-# what the build takes: a tag can move, and would put unreviewed bytes
-# inside a privileged container.
+# This line is the only place that names the base, and it decides the
+# version of both. The digest is what the build takes: a tag can move,
+# and would put unreviewed bytes inside a privileged container.
+#
+# It has to follow the releases of the runner: this one does not update
+# itself, and GitHub gives no job to a runner that is too far behind.
+# https://docs.github.com/en/actions/reference/runners/self-hosted-runners
 FROM ghcr.io/actions/actions-runner:2.337.0@sha256:e5496277be5d09bc968b3d64911b74e219ac4a3f2edce956a3ecf9271bea1ef4
 
 # Root both to install the packages below and to keep it at runtime: the
