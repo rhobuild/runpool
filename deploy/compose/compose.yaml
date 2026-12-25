@@ -3,8 +3,8 @@
 # API. Runner, dind, capsule networks and capsule volumes are never
 # declared here: they exist only while a job runs.
 #
-# WARNING: the controller holds the host's Docker socket, which confers
-# host-root authority, and job capsules run a privileged Docker daemon.
+# WARNING: the controller holds the host's Docker socket and job capsules
+# are privileged, so both have the authority of root on this host.
 # Runpool is a resource and hygiene boundary for CI you trust, not a
 # sandbox for hostile code. Do not point it at repositories whose
 # workflows you would not run on this host yourself.

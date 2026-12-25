@@ -67,7 +67,9 @@ into a core package.
 A capsule is a single container: a first-party supervisor as PID 1, the
 GitHub Actions runner, and the job's own Docker daemon, with every
 container the job launches inside it. One container means one aggregate
-cgroup, so a job cannot escape its tier by spawning work in a sibling.
+cgroup, so what a job starts through its Docker daemon stays in its tier.
+The capsule is privileged, which gives a job the authority of root on the
+host: the [threat model](security/threat-model.md) says what follows.
 
 The long-lived provider credential remains in the controller and never enters a
 capsule. A per-runner JIT bundle travels over `exec` stdin onto a 0600 tmpfs;
@@ -82,8 +84,8 @@ state, Docker container configuration, labels, environment variables, or logs.
 Under the restricted network profile the capsule has **no route out**:
 its bridge is internal in Engine 28's isolated gateway mode, so the
 host kernel drops anything it addresses beyond that bridge. That deny
-lives in the host's namespace, where a privileged capsule cannot reach
-it. Egress is a per-capsule gateway that resolves names and opens
+lives in the host's namespace, so no route or rule that a job changes in
+its own lifts it. Egress is a per-capsule gateway that resolves names and opens
 connections on the capsule's behalf, checking every resolved address
 against the policy — which is also why DNS rebinding changes nothing:
 the address checked is the address dialed.
@@ -215,8 +217,8 @@ The host topology is part of configuration, not an installation assumption.
 `shared-daemon` requires a positive reserve for colocated platform and
 application services, restricted egress, and ownership-safe cleanup;
 `dedicated-daemon` gives Runpool exclusive operational ownership. The mode
-changes coexistence policy, not the underlying compromise boundary: either
-controller holds host-root Docker API authority.
+changes coexistence policy, not the underlying compromise boundary: in either,
+the controller and every job have the authority of root on the host.
 
 The restricted sandbox state is synchronized and copied per launch. Before
 admitting a capsule, the controller re-proves the instance uplink and rebuilds

@@ -160,8 +160,8 @@ func checkHostTopology(cfg *config.Config) Result {
 		return Result{
 			Name:   "host topology",
 			Status: Warn,
-			Detail: "shared Docker daemon; Runpool reservations and ownership filters protect coexistence, not daemon compromise",
-			Fix:    "exclude Runpool-managed volumes from platform-wide prune and run only trusted private CI workflows on this host",
+			Detail: "shared Docker daemon; every job has the authority of root on this host, and Runpool's reserve and ownership filters do not contain it",
+			Fix:    "exclude Runpool-managed volumes from platform-wide prune, and run only private workflows you would trust with root on this host",
 		}
 	case config.HostTopologyDedicatedDaemon:
 		return Result{"host topology", Pass, "dedicated Docker daemon", ""}

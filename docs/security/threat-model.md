@@ -32,19 +32,34 @@ per-capsule gateway that relays under a default-deny policy.
 ## Trust boundary
 
 ```text
-trusted:   the operator, the host, the controller, the configuration
-semi:      workflow code in the operator's own private repositories
-untrusted: everything a workflow downloads and executes at runtime
+trusted:               the operator, the host, the controller, the configuration
+trusted with the host: workflow code in the operator's own private repositories,
+                       and everything it downloads and executes at runtime
 ```
+
+**A job has the authority of root on its host.** A capsule is a privileged
+container with no user namespace, and a job controls the Docker daemon inside
+it. It needs no fault in the kernel, in Docker or in Runpool to act on the
+host, and from there on the controller, its credential, its state and every
+other service. No test holds this, because there is no boundary here to test:
+it follows from the privilege that `internal/capsule` gives to every capsule.
+
+Two rules follow for an operator:
+
+- run only workflows you would trust with root on that machine;
+- give Runpool a machine of its own, with nothing on it that those workflows
+  may not have.
 
 Runpool V1 is a **resource-management, environment-hygiene and
 network-policy boundary for CI the operator already trusts**. It is not
 a sandbox for hostile code, and the documentation says so in the same
 words wherever the product is deployed.
 
-The distinction that matters: a workflow author who is trusted still
-runs untrusted third-party code — dependencies, actions, containers.
-Runpool's per-job disposal and egress policy exist for that layer.
+A workflow author who is trusted still runs third-party code: dependencies,
+actions, containers. Per-job disposal and the egress policy limit what that
+code leaves behind, and what it reaches by the network it is given. They do
+not hold code that turns the capsule's privilege on the host, and nothing in
+Runpool detects it.
 
 **The target host is inside the trusted set, because the operator names
 it.** A target accepts any `https` host — an Enterprise Server or a
@@ -68,17 +83,22 @@ Runpool requires an explicit host topology:
   requires restricted egress, isolates organization targets in an explicit
   runner group, and proves ownership before deleting an object. Those controls
   protect capacity and lifecycle; they do not protect colocated services from
-  controller, daemon or kernel compromise.
+  a job that uses its authority over the host, or from a compromised
+  controller.
 - **`dedicated-daemon`** gives Runpool exclusive operational ownership of the
-  Engine and is the recommended boundary when CI provenance is broader or the
-  impact of colocated service compromise is unacceptable. It still is not a
-  VM or hostile-code sandbox.
+  Engine and is the recommended posture: on a machine of its own, the only
+  service of the host within a job's reach is the CI. It does not contain a
+  job either.
 
 Both topologies reject public fork workflows as a supported use. A trusted
 workflow can download untrusted dependencies, so per-job disposal and egress
 policy remain necessary in either topology.
 
 ## Defences and their evidence
+
+Each defence holds against a fault, and against a job that uses the network
+and the Docker daemon it is given. None holds against a job that uses its
+authority over the host.
 
 | Defence | Mechanism | Evidence |
 |---|---|---|
@@ -157,11 +177,10 @@ These are consequences of the design, not oversights:
   socket. Nothing inside the container — read-only root, dropped
   capabilities, no shell — changes that; they raise the cost of using a
   foothold, not of having one.
-- **A privileged dind is not a VM.** A kernel escape from inside a
-  capsule reaches the host. Runpool's isolation is namespace and
-  policy, not hardware. On `shared-daemon`, the operator explicitly accepts
-  that kernel-level compromise can reach colocated services; use
-  `dedicated-daemon` when that impact is unacceptable.
+- **A job has the authority of root on its host**, as the trust boundary
+  above says. On `shared-daemon`, the operator accepts that every job can act
+  on the colocated services; use `dedicated-daemon`, on a machine of its own,
+  when that is unacceptable.
 - **A relaxation that did not reach a gateway is not retried.** When a
   policy change widens what a capsule may reach and one gateway does not
   take it, that capsule stays confined more tightly than the policy for
@@ -207,9 +226,12 @@ These are consequences of the design, not oversights:
   cannot start has its last output quoted into the controller's log, so
   an operator can read why instead of a bare exit code — bounded to a
   few lines and two kilobytes, cut from the end. That is the operator's
-  own image writing into the operator's own log, and it is reached only
-  before the runner is authorized to fork, so nothing a job wrote can
-  be in it.
+  own image writing into the operator's own log. The controller never reads
+  the output of a capsule whose runner has been authorized to start, since a
+  job can write to it: a runner that fails is logged by its exit code alone,
+  which `TestAFailedRunnerIsLoggedWithoutItsOutput` and
+  `TestInspectingAStartedCapsuleReadsNoLogs` hold. What it still reads of
+  such a capsule is the control surface above, and an error can quote it.
 - The controller is a static binary on distroless with no shell.
 - `actions/scaleset` is a Public Preview dependency: pinned, with live
   contract tests that fail when upstream behaviour drifts.

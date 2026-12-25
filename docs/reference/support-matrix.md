@@ -79,8 +79,8 @@ does not invalidate earlier release evidence.
 
 | Requirement | Why it is a requirement |
 | --- | --- |
-| Linux | The isolation is cgroup v2 and kernel netfilter; nothing else provides it |
-| Rootful Docker Engine | The controller holds the daemon socket and capsules run a privileged inner daemon |
+| Linux | The resource and network limits are cgroup v2 and kernel netfilter; nothing else provides them |
+| Rootful Docker Engine | The controller holds the daemon socket and capsules are privileged |
 | cgroup v2 with `memory` and `pids` | The tier envelope is enforced by those controllers; swap accounting is additionally required when a tier configures swap |
 | Explicit `host.topology` | `shared-daemon` and `dedicated-daemon` have different operational contracts; inference would hide the chosen blast radius |
 | Positive host reserve in shared mode | Colocated platform and application services need CPU, memory and free disk that CI cannot schedule; optional swap reserve is checked separately |
@@ -131,8 +131,8 @@ available. This is CI infrastructure only; Runpool has no Node.js build or
 runtime dependency.
 
 `runpool doctor` checks the machine-verifiable requirements and refuses to
-start when they are not met. In shared mode it reports a warning that capacity
-and ownership controls do not isolate a daemon compromise. Release
+start when they are not met. In shared mode it reports a warning that a job has
+the authority of root on a host with other services. Release
 qualification records the host inventory and preserves unrelated container,
 network and volume sentinels across controller cleanup. A host that cannot
 honour the machine contract must fail at startup, not midway through a job.
@@ -192,8 +192,8 @@ not a second adapter, and this matrix does not pretend otherwise.
 - **Public fork pull requests.** Per GitHub's own guidance for
   self-hosted runners. Runpool is a resource, hygiene and network-policy
   boundary for CI you already trust — not a sandbox for hostile code.
-- **Treating shared mode as hostile-code containment.** A privileged capsule,
-  controller or daemon compromise can affect colocated services.
+- **Treating shared mode as hostile-code containment.** A job has the authority
+  of root on the host, and so can affect colocated services.
 - **Platform-wide volume prune in shared mode.** It bypasses Runpool's cache
   ownership and retention policy.
 - **Transparent L3 egress** under the restricted profile: direct TCP,

@@ -19,8 +19,9 @@ Two facts set the ceiling on any isolation claim:
 - The controller holds the host's Docker socket. That confers host-root
   authority, and mounting the socket read-only restricts replacing the file,
   not the API behind it.
-- Every job capsule runs a privileged Docker daemon so a workload can build
-  and run containers.
+- Every job capsule is a privileged container, so that a workload can build and
+  run containers. That gives a job the authority of root on the host, with no
+  fault needed.
 
 A review that concludes "a malicious workflow could reach the host" is
 restating the design. The useful questions are narrower, and they are below.

@@ -33,19 +33,21 @@ protect.
 ## Choose the host topology
 
 The controller has full Docker API authority even though the socket file is
-mounted read-only, and each job capsule runs a privileged inner daemon. The
-topology is therefore explicit rather than inferred:
+mounted read-only, and each job capsule is privileged. Both therefore have the
+authority of root on the host, as the
+[threat model](security/threat-model.md) explains, and the topology is explicit
+rather than inferred:
 
 | Topology | Use it when | Contract |
 | --- | --- | --- |
 | `shared-daemon` | The platform and other application services already use this Engine | Private, trusted CI only; restricted egress; explicit host reserve; no platform-wide volume prune |
-| `dedicated-daemon` | The Engine is exclusive to Runpool | Smaller compromise blast radius and the recommended security posture; still not a hostile-code sandbox |
+| `dedicated-daemon` | The Engine is exclusive to Runpool | The recommended posture, on a machine of its own: the only service of the host within a job's reach is the CI. Still not a hostile-code sandbox |
 
 `shared-daemon` lets the operator run and observe the controller and ephemeral
 capsules through the same Docker control plane. It does not make Docker
-multi-tenant: controller, daemon or kernel compromise can affect the platform
-and every colocated service. Use it only when that impact is an accepted risk
-for the workflows being admitted.
+multi-tenant: a job, or a compromised controller, can affect the platform and
+every colocated service. Use it only when you would trust the workflows being
+admitted with root on that host.
 
 `dedicated-daemon` means an Engine on the host that is Runpool's alone. It does
 not mean giving Runpool a privileged daemon of its own inside a container

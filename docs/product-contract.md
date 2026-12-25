@@ -49,16 +49,17 @@ them by assertion.
 ## What Runpool refuses to promise
 
 - **It is not a sandbox for hostile code.** The controller holds the
-  Docker socket; capsules run a privileged inner daemon. It is a
-  resource, hygiene and network-policy boundary for CI you already
-  trust.
+  Docker socket and capsules are privileged, so a job has the authority of
+  root on the host, with no fault needed. It is a resource, hygiene and
+  network-policy boundary for CI you already trust, and what it promises
+  holds for a job that does not use that authority.
 - **It does not support fork pull requests from public repositories**,
   per GitHub's own guidance for self-hosted runners.
 - **It does not turn a shared daemon into a security boundary.**
   `shared-daemon` is an explicit coexistence contract for private, trusted CI:
   admission leaves configured host capacity unused, restricted egress is
-  mandatory, and destructive operations remain instance-scoped. A controller,
-  daemon or kernel compromise can still affect every service on that host.
+  mandatory, and destructive operations remain instance-scoped. A job, or a
+  compromised controller, can still affect every service on that host.
 - **It cannot make a platform-readable credential owner-only.** A
   `credentials[].filePermissions` policy above the default is an explicit
   acknowledgement of what other local accounts can do with that file: read
