@@ -165,6 +165,31 @@ func (t *tree) relative(name string) (string, bool) {
 	return inside, err == nil && inside != ".." && !strings.HasPrefix(inside, "../")
 }
 
+// copyOf puts files of the tree in a folder of its own, by the same names, for a
+// program that writes beside what it reads.
+func (t *tree) copyOf(names []string) (folder string, remove func(), err error) {
+	folder, err = os.MkdirTemp("", "runpool-check-")
+	if err != nil {
+		return "", nil, err
+	}
+	remove = func() { _ = os.RemoveAll(folder) } // what stays is in the temporary folder
+	for _, name := range names {
+		body, err := os.ReadFile(t.path(name))
+		file := filepath.Join(folder, filepath.FromSlash(name))
+		if err == nil {
+			err = os.MkdirAll(filepath.Dir(file), 0o700)
+		}
+		if err == nil {
+			err = os.WriteFile(file, body, 0o600)
+		}
+		if err != nil {
+			remove()
+			return "", nil, err
+		}
+	}
+	return folder, remove, nil
+}
+
 // told is the form in which compilers and linters name a place.
 var told = regexp.MustCompile(`^(vet: )?(.+?):(\d+):(?:\d+:)? (.+)$`)
 

@@ -140,6 +140,23 @@ func TestWhatIsGeneratedIsComparedBothWays(t *testing.T) {
 	}
 }
 
+// go mod download would write v1.2.0 of the module b in this go.mod.
+func TestADownloadChangesNothingOfTheTree(t *testing.T) {
+	files := map[string]string{
+		"go.mod": "module example.test/m\n\ngo 1.25\n\nrequire (\n\texample.test/a v1.0.0\n\texample.test/b v1.0.0\n)\n\n" +
+			"replace example.test/a => ./a\n\nreplace example.test/b => ./b\n",
+		"a/go.mod": "module example.test/a\n\ngo 1.25\n\nrequire example.test/b v1.2.0\n",
+		"b/go.mod": "module example.test/b\n\ngo 1.25\n",
+	}
+	planted := plant(t, files)
+	if v := planted.download(t.Context(), []string{"."}); v.code() != holds {
+		t.Fatalf("ended with %d: %+v", v.code(), v)
+	}
+	if got, err := os.ReadFile(planted.path("go.mod")); err != nil || string(got) != files["go.mod"] {
+		t.Errorf("go.mod is now\n%s", got)
+	}
+}
+
 func TestWhatTidyWouldChange(t *testing.T) {
 	diff := `diff current/go.mod tidy/go.mod
 --- current/go.mod

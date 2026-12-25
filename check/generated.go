@@ -56,25 +56,12 @@ func judgeReference(ctx context.Context, t *tree, _ asked) verdict {
 // compares what it wrote with the same folder of the tree, both ways.
 func (t *tree) regenerated(sources []string, in, suffix, remedy string, generate func(string) (output, error)) verdict {
 	v := verdict{unit: "files"}
-	folder, err := os.MkdirTemp("", "runpool-check-")
+	folder, remove, err := t.copyOf(sources)
 	if err != nil {
 		v.err = err
 		return v
 	}
-	defer func() { _ = os.RemoveAll(folder) }() // what stays is in the temporary folder
-	for _, name := range sources {
-		source, err := os.ReadFile(t.path(name))
-		if err == nil {
-			err = os.MkdirAll(filepath.Join(folder, filepath.FromSlash(path.Dir(name))), 0o700)
-		}
-		if err == nil {
-			err = os.WriteFile(filepath.Join(folder, filepath.FromSlash(name)), source, 0o600)
-		}
-		if err != nil {
-			v.err = err
-			return v
-		}
-	}
+	defer remove()
 	o, err := generate(folder)
 	if err != nil {
 		v.err = err

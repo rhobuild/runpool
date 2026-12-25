@@ -7,7 +7,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -45,13 +47,23 @@ func again(ctx context.Context, one func(context.Context) error) error {
 // download brings the modules before any check begins, so that no check waits
 // for the network, and none takes a module that is missing for a fault of the
 // code. A sum that does not match is a fault, and no second try changes it.
+// go mod download also writes in go.mod and go.sum what it thinks that they
+// lack, so it gets a copy of the two: a check changes nothing of the tree.
 func (t *tree) download(ctx context.Context, modules []string) verdict {
 	v := verdict{unit: "modules"}
 	for _, module := range modules {
+		copied, remove, err := t.copyOf(slices.DeleteFunc([]string{file(module, "go.mod"), file(module, "go.sum")},
+			func(name string) bool { return !slices.Contains(t.files, name) }))
+		if err != nil {
+			v.err = err
+			return v
+		}
+		defer remove()
 		var o output
-		err := again(ctx, func(ctx context.Context) error {
+		err = again(ctx, func(ctx context.Context) error {
 			var err error
-			o, err = t.start(ctx, t.path(module), []string{"GOWORK=off", "GOFLAGS=-mod=readonly"}, "go", "mod", "download")
+			o, err = t.start(ctx, t.path(module), []string{"GOWORK=off", "GOFLAGS="}, "go", "mod", "download",
+				"-modfile="+filepath.Join(copied, module, "go.mod"))
 			if err == nil && o.code != 0 && !strings.Contains(o.stderr, "SECURITY ERROR") {
 				err = errors.New(o.said())
 			}
