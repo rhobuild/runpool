@@ -31,7 +31,6 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  GOTOOLCHAIN: go1.27.5
   QUALIFICATION_COMMIT: ${{ github.sha }}
   QUALIFICATION_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 

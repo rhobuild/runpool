@@ -39,12 +39,6 @@ jobs:
       - name: Check out the fixture
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version: 1.27.5
-          cache: false
-
       - name: Verify the cache contract
         env:
           CACHE_EXPECTATION: ${{ inputs.cache_expectation }}
@@ -78,11 +72,10 @@ jobs:
       - name: Download a pinned dependency
         run: |
           set -euo pipefail
-          module_dir="${RUNNER_TEMP}/runpool-module"
-          mkdir -p "$module_dir"
-          cd "$module_dir"
-          go mod init example.invalid/runpool-e2e
-          go mod download golang.org/x/sync@v0.17.0
+          curl -fsSL -o "${RUNNER_TEMP}/dependency.zip" \
+            https://proxy.golang.org/golang.org/x/sync/@v/v0.17.0.zip
+          echo "c5dcfd32e223edc7a003a51a166a81759a4beccb9a91eb85385b4d67a1c820c6  ${RUNNER_TEMP}/dependency.zip" \
+            | sha256sum -c -
 
       - name: Build and push through the inner daemon
         id: push

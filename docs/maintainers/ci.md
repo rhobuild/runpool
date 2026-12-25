@@ -85,8 +85,8 @@ not proof that a suite ran and is never accepted in place of its manifest.
 
 Checks that are not gates in a Go file live beside the code they check.
 `test/consistency` holds the ones that tie together values in different
-ecosystems — a documented path and the file it names, a workflow's toolchain and
-`go.mod` — and `test/architecture` holds the import rules. They run inside the
+ecosystems — a documented path and the file it names, the release of Go and the
+one file that may name it — and `test/architecture` holds the import rules. They run inside the
 suite, which is why neither has a step of its own.
 
 ## Required checks
