@@ -70,7 +70,8 @@ Where that boundary ends:
   observable to the assigned workload, although it is kept out of controller
   persistence, Docker metadata, logs, and later capsules;
 - `shared-daemon` puts the platform and its services within that same reach;
-  `dedicated-daemon` leaves only the CI there, and contains a job no better;
+  `dedicated-daemon`, on a machine of its own, leaves only the CI there, and
+  contains a job no better;
 - public fork pull requests are outside the supported model.
 
 Under `public-internet-only`, direct egress is denied. Proxy-aware HTTP

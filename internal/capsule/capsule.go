@@ -1,10 +1,11 @@
 // Package capsule orchestrates one per-job execution capsule: a single
 // outer container that holds the runner, its own Docker daemon and
 // every inner container the job launches, under one aggregate cgroup.
-// One container means one budget the kernel enforces over the whole job
-// — runner, daemon and inner workloads cannot escape into separate
-// envelopes — and one object whose state answers what became of the
-// work.
+// One container means one budget the kernel enforces over the runner, the
+// daemon and what the job starts through it, and one object whose state
+// answers what became of the work. It is privileged, so none of this holds
+// a job that uses its authority over the host: see
+// docs/security/threat-model.md.
 //
 // Inside, the first-party supervisor (cmd/capsule-supervisor) is PID 1:
 // it boots dockerd, proves readiness, holds the runner unstarted until

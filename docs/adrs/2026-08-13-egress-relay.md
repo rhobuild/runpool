@@ -48,11 +48,12 @@ options cannot be separated: an internal bridge cannot host a router.
 
 The same rule that broke the topology is a stronger deny than the
 gateway could have enforced. The host drops **every** packet the capsule
-addresses outside its own bridge subnet, in the host's namespace, where
-a privileged capsule has no reach. Rewriting its routes, flushing its
-firewall, or running anything at all inside dind does not lift it. The
-default-deny is therefore kernel-enforced and unconditional, rather than
-enforced by a container that must stay correct.
+addresses outside its own bridge subnet, in the host's namespace, so no
+route or firewall rule that a job changes in the capsule's own lifts it.
+The default-deny is therefore kernel-enforced, rather than enforced by a
+container that must stay correct. It does not hold a job that uses its
+authority over the host, which the
+[threat model](../security/threat-model.md) says every job has.
 
 What remains reachable from the capsule is its bridge neighbours, which
 is exactly one container: the gateway.
@@ -92,8 +93,8 @@ destinations the first half never sees: traffic to a host-local address is
 delivered without passing the chain that `internal` installs.
 
 Each half is proved by the thing that can see it. The kernel drop is proved by
-the live bypass suite, on a kernel, with a privileged capsule trying to lift
-it. The isolated mode is proved by the preflight, which asks the daemon what it
+the live bypass suite, on a kernel, from inside a capsule and with the routes it
+was given. The isolated mode is proved by the preflight, which asks the daemon what it
 assigned the bridge rather than whether it accepted the request — an option key
 a daemon does not recognise is dropped without complaint, so a create tells it
 nothing. The preflight does not prove the kernel drop, and the bypass suite

@@ -120,7 +120,7 @@ be recorded as its own entry. What no entry can name is a platform no
 release builds for.
 
 Operating system is not on that list. A capsule runs a Linux daemon and
-a Linux runner inside a container, and the isolation is cgroup v2 and
+a Linux runner inside a container, and its limits are cgroup v2 and
 kernel netfilter; there is no non-Linux variant of the base images to
 build against. That is a design limit, and it is stated as a host
 requirement above rather than as a policy anyone may revise.
@@ -179,12 +179,12 @@ not a second adapter, and this matrix does not pretend otherwise.
 | Metrics endpoint | Not implemented, and decided against at this scope. `runpool status --json` is the machine-readable account and the runbook's "Watching an instance" says what to evaluate; the [decision record](../adrs/2026-08-28-the-status-document-is-the-metrics-interface.md) says what was rejected |
 | Standby / handover for a second controller | Not implemented. A second controller gets the lock error and stops |
 | Shared Docker daemon | Implemented with explicit reserves, restricted egress, ownership-verified cleanup and per-launch uplink recovery, covered by the shared controller E2E on the reference host |
-| Dedicated Docker daemon | Implemented and recommended when the shared compromise domain is unacceptable |
+| Dedicated Docker daemon | Implemented and recommended, on a machine of its own |
 | Enterprise-scoped scale sets | Accepted, unqualified — see Provider support above |
 | Operator-supplied capsule image | `tiers[].capsuleImage`, digest-qualified, built from the published capsule. A tier that names one is outside the configuration the gates observed, and `runpool status` reports what each tier runs |
 | GitHub App credentials | Implemented. The provider client mints and refreshes the installation token; the App path has no live coverage, because proving it end to end needs an App installed on the protected fixture |
 | Platform-created credential files | Implemented as a per-credential `filePermissions` ladder: `owner-only` by default, then `allow-group-read`, `allow-world-read` and `ignore-mode-and-owner`; doctor and startup warn on every policy above the default, middle-rung ownership is required only when widened bits are used, and every mode remains limited to regular files of at most 1 MiB |
-| GPU and device passthrough | Not implemented. The tier envelope is cpu, memory, swap and pids; nothing reaches a device, and a GPU would have to be visible to the capsule and to the daemon inside it |
+| GPU and device passthrough | Not implemented. The tier envelope is cpu, memory, swap and pids; no device is part of it, and a GPU would have to be visible to the capsule and to the daemon inside it |
 | Architectures other than amd64 | Not qualified. Nothing in the design restricts one — see Host requirements |
 
 ## What is explicitly out of scope

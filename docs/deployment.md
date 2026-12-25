@@ -53,8 +53,8 @@ admitted with root on that host.
 not mean giving Runpool a privileged daemon of its own inside a container
 beside the platform's. That arrangement reads like isolation and is not one: the
 container needs the privileges that make it equivalent to the host's daemon, it
-doubles what a qualification has to measure, and the capsule's own inner daemon
-already provides the per-job separation this would be reaching for.
+doubles what a qualification has to measure, and each capsule already gives its
+job a daemon of its own.
 
 Runpool labels its controller-visible objects with `io.runpool.*` ownership
 and correlation fields. Cleanup re-inspects instance and lease ownership

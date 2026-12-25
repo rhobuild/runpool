@@ -85,10 +85,11 @@ Under the restricted network profile the capsule has **no route out**:
 its bridge is internal in Engine 28's isolated gateway mode, so the
 host kernel drops anything it addresses beyond that bridge. That deny
 lives in the host's namespace, so no route or rule that a job changes in
-its own lifts it. Egress is a per-capsule gateway that resolves names and opens
-connections on the capsule's behalf, checking every resolved address
-against the policy — which is also why DNS rebinding changes nothing:
-the address checked is the address dialed.
+its own lifts it. The live suite proves the drop with the routes a capsule
+is given; no test changes them. Egress is a per-capsule gateway that
+resolves names and opens connections on the capsule's behalf, checking
+every resolved address against the policy — which is also why DNS
+rebinding changes nothing: the address checked is the address dialed.
 
 The gateway is inside the lease's budget, not beside it. The tier is
 split — a fixed reserve for the gateway, the rest for the capsule —

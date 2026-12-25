@@ -8,10 +8,11 @@
 // the capsule's only network is an internal bridge in Engine 28's
 // isolated gateway mode, which makes the host kernel drop every packet
 // the capsule sends to any address outside that bridge's own subnet.
-// That deny is absolute — a privileged capsule rewriting its own
-// routes and firewall cannot lift a rule that lives in the host's
-// namespace. What the capsule can still reach is its bridge
-// neighbours, which is exactly one container: the gateway.
+// That rule lives in the host's namespace, so no route or firewall rule
+// that a capsule changes in its own lifts it. A capsule is privileged, so
+// it is no boundary against a job that uses its authority over the host:
+// see docs/security/threat-model.md. What the capsule can still reach is
+// its bridge neighbours, which is exactly one container: the gateway.
 //
 // Egress therefore is not routing but relaying. The gateway resolves
 // names for the capsule and opens connections on its behalf through
