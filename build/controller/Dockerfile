@@ -3,7 +3,7 @@
 # the runtime layer is distroless: no shell, no package manager, nothing
 # for a compromised process to reach for beyond the base image's CA
 # certificates, timezone data and passwd.
-FROM golang:1.26.7-alpine@sha256:28d89ee9cc0ff9fec75c82ca201e6bf7fdf9a679d4b7b24dfa04f2bb766bb468 AS build
+FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS build
 WORKDIR /src
 
 # Dependencies resolve in their own layer so source edits do not refetch.

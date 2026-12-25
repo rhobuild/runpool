@@ -3,6 +3,7 @@ package consistency
 import (
 	"bytes"
 	"errors"
+	"go/version"
 	"io"
 	"os"
 	"path/filepath"
@@ -167,8 +168,23 @@ func TestEveryBuilderAndGateNamesTheGoThatGoModDeclares(t *testing.T) {
 	}
 }
 
+// TestTheModuleAsksForTheReleaseLineItIsBuiltWith: the `go` directive of
+// a main module also chooses the defaults its programs run with. Built
+// by Go 1.27 under `go 1.26.0`, a program keeps the behaviours of 1.26
+// that 1.27 changed, so a release would name one Go and behave as
+// another. The two directives move together, and the oldest patch
+// release of the line is enough to build.
+func TestTheModuleAsksForTheReleaseLineItIsBuiltWith(t *testing.T) {
+	toolchain := declaredToolchain(t)
+	want := strings.TrimPrefix(version.Lang("go"+toolchain), "go") + ".0"
+	if got := declaredGo(t); got != want {
+		t.Errorf("go.mod asks for Go %s and builds with %s, which runs with the defaults of %s; want %s",
+			got, toolchain, got, want)
+	}
+}
+
 // declaredGo is the lowest Go a build of this module may use: the `go`
-// directive, which is the highest any module in the graph requires.
+// directive, which is the first patch release of the toolchain's line.
 //
 // It is not the toolchain the gates run. Fusing the two published our
 // own desk as a requirement, refusing anyone whose patch release
@@ -192,6 +208,9 @@ func declaredGo(t *testing.T) string {
 
 // declaredToolchain is the toolchain go.mod names, without its "go"
 // prefix: the one the builders, the gates and the release compile with.
+// Without a `toolchain` directive it is the `go` directive's: at the
+// first release of a line the two are equal, and `go mod tidy` drops
+// the one that repeats the other.
 func declaredToolchain(t *testing.T) string {
 	t.Helper()
 	path := repoPath("go.mod")
@@ -203,8 +222,8 @@ func declaredToolchain(t *testing.T) string {
 	if err != nil {
 		t.Fatalf("parse go.mod: %v", err)
 	}
-	if parsed.Toolchain == nil || parsed.Toolchain.Name == "" {
-		t.Fatal("go.mod names no toolchain, so a builder is held to nothing")
+	if parsed.Toolchain == nil {
+		return declaredGo(t)
 	}
 	return strings.TrimPrefix(parsed.Toolchain.Name, "go")
 }
