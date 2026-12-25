@@ -52,8 +52,9 @@ infrastructure prerequisites, not substitutes for a passing gate.
 
 A protected SemVer tag starts the release workflow. The workflow:
 
-1. builds and pushes immutable controller and capsule candidates for that
-   commit, and builds the standalone release artifacts once;
+1. compiles the programs of that commit once for each platform, and pushes
+   immutable controller and capsule candidates that hold them; the standalone
+   binary is the controller image's own file;
 2. qualifies that exact commit, both image digests and the retained artifact
    checksums, running the live and end-to-end suites on the reference host and
    the remaining gates on hosted runners;

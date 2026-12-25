@@ -14,22 +14,23 @@ import (
 // the single parser and the source for generated CLI documentation.
 
 func newVersionCommand(build BuildInfo, streams IO) *cobra.Command {
-	var asJSON, checkRelease bool
+	var asJSON bool
+	var release string
 	cmd := &cobra.Command{
 		Use:   "version",
 		Short: "Print the build version",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			operational(cmd)
-			if checkRelease {
-				// The release pipeline asks the binary whether its own
-				// stamped version may be published. Asking the artifact
-				// is the point: a check on a string somewhere else can
-				// pass while the binary carries something different.
-				if err := ValidReleaseVersion(build.Version); err != nil {
+			if cmd.Flags().Changed("check-release") {
+				// The release pipeline asks the binary whether it is the
+				// release that the tag names. Asking the artifact is the
+				// point: a check on a string somewhere else can pass
+				// while the binary carries something different.
+				if err := build.CheckRelease(release); err != nil {
 					return err
 				}
-				fmt.Fprintln(streams.Out, "release version accepted:", build.Version)
+				fmt.Fprintln(streams.Out, "this program is the release", build.Version)
 				return nil
 			}
 			if !asJSON {
@@ -42,7 +43,7 @@ func newVersionCommand(build BuildInfo, streams IO) *cobra.Command {
 			return enc.Encode(map[string]any{
 				"version":                         build.Version,
 				"commit":                          build.Commit,
-				"built":                           build.Built,
+				"commit_time":                     build.CommitTime,
 				"dirty":                           build.Dirty,
 				"go":                              runtime.Version(),
 				"platform":                        runtime.GOOS + "/" + runtime.GOARCH,
@@ -52,8 +53,8 @@ func newVersionCommand(build BuildInfo, streams IO) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "emit the build facts as JSON")
-	cmd.Flags().BoolVar(&checkRelease, "check-release", false,
-		"fail unless this binary's version is a publishable SemVer release")
+	cmd.Flags().StringVar(&release, "check-release", "",
+		"fail unless this program was built from the release `tag`, with no file changed")
 	return cmd
 }
 

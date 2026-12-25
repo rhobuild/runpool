@@ -8,17 +8,6 @@
 # Both sources are digest-pinned to the entries in build/images.lock.json;
 # a moving tag here would put unreviewed bytes inside a privileged
 # container.
-FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS build
-WORKDIR /src
-COPY go.mod go.sum ./
-RUN go mod download
-# Copied by allowlist: the supervisor is built from the module
-# definition and the source trees, nothing else.
-COPY cmd/ cmd/
-COPY internal/ internal/
-RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" \
-      -o /out/capsule-supervisor ./cmd/capsule-supervisor
-
 FROM docker:29.7.2-dind@sha256:3ef33f2e220b79ed3ef3b99d81746f06f306cd6340e2cb7331d17ae996e74cb6 AS engine
 
 FROM ghcr.io/actions/actions-runner:2.337.0@sha256:e5496277be5d09bc968b3d64911b74e219ac4a3f2edce956a3ecf9271bea1ef4
@@ -46,7 +35,9 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends iptables uidmap iproute2 \
  && rm -rf /var/lib/apt/lists/*
 
-COPY --from=build /out/capsule-supervisor /usr/local/bin/capsule-supervisor
+# Compiled before the image, by `go run ./build`.
+ARG TARGETARCH
+COPY dist/linux/${TARGETARCH}/capsule-supervisor /usr/local/bin/capsule-supervisor
 
 # dockerd's data root must be a volume: overlayfs cannot stack on the
 # container's own overlayfs. The controller mounts a fresh volume per

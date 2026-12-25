@@ -192,7 +192,7 @@ func deleteConfiguredScaleSets(ctx context.Context, streams IO, bindings []store
 			return err
 		}
 		gh, err := githubactions.NewClient(githubactions.ClientConfig{
-			ConfigURL: gb.CanonicalURL, Credential: secret, Version: "uninstall",
+			ConfigURL: gb.CanonicalURL, Credential: secret, Subsystem: "uninstall",
 		})
 		if err != nil {
 			return err

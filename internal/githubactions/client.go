@@ -16,6 +16,7 @@ import (
 	"github.com/actions/scaleset"
 
 	"github.com/rhobuild/runpool/v2/internal/credential"
+	"github.com/rhobuild/runpool/v2/internal/version"
 )
 
 // IsHostedDomain reports whether GitHub itself operates the host: the
@@ -48,8 +49,9 @@ type ClientConfig struct {
 	// caller that builds a client has one of these already, and a shape
 	// declared here would be a translation each of them had to remember.
 	Credential credential.Secret
-	// Version identifies this build in GitHub's client telemetry.
-	Version string
+	// Subsystem names the part of Runpool that calls, for GitHub, which
+	// is also told the version and the commit of the program.
+	Subsystem string
 }
 
 // Client wraps one upstream client for one GitHub target.
@@ -57,12 +59,18 @@ type Client struct {
 	c *scaleset.Client
 }
 
-func NewClient(cfg ClientConfig) (*Client, error) {
-	info := scaleset.SystemInfo{
+// caller is what GitHub is told of who calls it.
+func caller(program version.Info, subsystem string) scaleset.SystemInfo {
+	return scaleset.SystemInfo{
 		System:    "runpool",
-		Version:   cfg.Version,
-		Subsystem: "controller",
+		Version:   program.Version,
+		CommitSHA: program.Commit,
+		Subsystem: subsystem,
 	}
+}
+
+func NewClient(cfg ClientConfig) (*Client, error) {
+	info := caller(version.Read(), cfg.Subsystem)
 	var c *scaleset.Client
 	var err error
 	if app := cfg.Credential.App; app != nil {

@@ -136,7 +136,7 @@ func newWrapper(t *testing.T, configURL, token string) *githubactions.Client {
 	gh, err := githubactions.NewClient(githubactions.ClientConfig{
 		ConfigURL:  configURL,
 		Credential: credential.Secret{Token: token},
-		Version:    "contract-test/" + clientModuleVersion(),
+		Subsystem:  "contract-test",
 	})
 	if err != nil {
 		t.Fatal(err)

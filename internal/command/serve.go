@@ -37,7 +37,6 @@ func runServe(build BuildInfo) error {
 	// A cancelled context is the signal that asked for the shutdown, so
 	// a clean drain is a success however it was triggered.
 	err = app.Serve(ctx, cfg, app.Options{
-		Version:      build.Version,
 		CapsuleImage: build.CapsuleImage,
 		StateDir:     stateDir(),
 		Environ:      os.Getenv,

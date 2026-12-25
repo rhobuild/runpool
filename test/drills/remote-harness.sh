@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # Remote half of the lifecycle drills. Runs on the Docker host: builds
-# the controller image from the shipped tree, then walks install →
+# the controller image from what pack.sh shipped, then walks install →
 # backup → wipe → restore → upgrade check → uninstall, asserting each
 # step. Everything it creates is named after this run and removed at
 # the end, success or failure.
 #
 # Usage: remote-harness.sh <dir>
 if [ "$#" -ne 1 ]; then
-  echo "usage: remote-harness.sh <dir with src.tgz and drill-seed>" >&2
+  echo "usage: remote-harness.sh <dir that pack.sh filled>" >&2
   exit 2
 fi
-dir=${1:?usage: remote-harness.sh <dir with src.tgz and drill-seed>}
+dir=${1:?usage: remote-harness.sh <dir that pack.sh filled>}
 run_id=$(basename "$dir" | tr -dc 'a-zA-Z0-9' | tail -c 8)
 if [ -z "$run_id" ]; then
   echo "remote-harness: the run directory does not provide a usable resource suffix" >&2

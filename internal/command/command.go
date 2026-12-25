@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/rhobuild/runpool/v2/internal/version"
 	"github.com/spf13/cobra"
 )
 
@@ -49,13 +50,10 @@ func streamsOf(cmd *cobra.Command) IO {
 	return IO{In: cmd.InOrStdin(), Out: cmd.OutOrStdout(), Err: cmd.ErrOrStderr()}
 }
 
-// BuildInfo is what `version` reports: stamped at build time, never
-// guessed at run time.
+// BuildInfo is what `version` reports: written into the program when it
+// was built, never guessed at run time.
 type BuildInfo struct {
-	Version      string
-	Commit       string
-	Built        string
-	Dirty        bool
+	version.Info
 	CapsuleImage string
 }
 
@@ -67,10 +65,9 @@ func Execute(args []string, build BuildInfo, streams IO) int {
 	return exitCodeFor(err, root, streams)
 }
 
-// Run is Execute over the process streams, with the build facts the
-// toolchain recorded filled in around whatever the linker stamped.
+// Run is Execute over the process streams.
 func Run(args []string, build BuildInfo) int {
-	return Execute(args, BuildInfoFromDebug(build), IO{
+	return Execute(args, build, IO{
 		In: os.Stdin, Out: os.Stdout, Err: os.Stderr,
 	})
 }
