@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"strings"
@@ -41,7 +42,7 @@ func expectFieldError(t *testing.T, c *Config, wantPath string) {
 	if err == nil {
 		t.Fatalf("Validate succeeded; want error at %s", wantPath)
 	}
-	verr, ok := err.(*ValidationError)
+	verr, ok := errors.AsType[*ValidationError](err)
 	if !ok {
 		t.Fatalf("error type %T; want *ValidationError", err)
 	}
@@ -472,10 +473,9 @@ func TestAnEnterpriseTargetIsAccepted(t *testing.T) {
 
 func TestValidateAggregatesErrors(t *testing.T) {
 	c := validConfig()
-	c.APIVersion = "nope"
-	c.Network.IPv6 = "on"
+	c.APIVersion, c.Network.IPv6 = "nope", "on"
 	err := Validate(c)
-	verr, ok := err.(*ValidationError)
+	verr, ok := errors.AsType[*ValidationError](err)
 	if !ok || len(verr.Fields) < 2 {
 		t.Fatalf("expected aggregated errors, got: %v", err)
 	}

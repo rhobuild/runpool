@@ -27,7 +27,7 @@ can one check by its name or some tests:
 
 ```bash
 go tool check lint
-go tool check vet sql
+go tool check code sql
 go tool check test -run TestName ./internal/gateway
 go tool check vulnerabilities
 ```
@@ -42,6 +42,14 @@ Docker, is named and changes no code.
 The command is `check/`, a program of this tree that links the standard library
 alone. A rule that every change has to pass is a check there, or a test, and
 not a step of a workflow.
+
+The rules of the Go code are in `.golangci.yml`, and `go tool check code` plants a
+fault for each one, in `check/planted.go`, to see it refused: a rule that is added
+brings its own. Where code has to break a rule, its line says which one and why:
+`//nolint:forbidigo // the first context of the program`. The folders that broke a
+rule before it came are listed in that file. The list only gets shorter: a line that
+excuses nothing fails, and so does one that a change adds, for a folder, for the
+tests or for the whole tree.
 
 It runs on Linux and on macOS. On Windows the product does not compile, since
 the store locks its file with a call that Windows does not have, so there
@@ -143,10 +151,10 @@ while only the exec around it needs a container.
 Dependencies are evaluated on maintenance, security history, release cadence,
 API stability, transitive cost, and the amount of bespoke code they replace.
 Standard-library code is preferred when it is clearer, but avoiding a mature
-dependency is not a goal by itself. A program that checks the code is declared in
-`tools/go.mod` and runs through `go tool -modfile=tools/go.mod`, so an update or an
-alert of one is not read as one of the product; the project does not add a second
-language toolchain for repository linting.
+dependency is not a goal by itself. A program that checks the code is declared in a
+module below `tools/` and runs through `go tool -modfile=`, so an update or an alert
+of one is not read as one of the product; the project does not add a second language
+toolchain for repository linting.
 
 ## Pull requests and commits
 

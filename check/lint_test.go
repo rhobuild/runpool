@@ -64,21 +64,6 @@ func TestAToolThatIsMissingIsNoFaultOfTheTree(t *testing.T) {
 	}
 }
 
-func TestTheFormatOfEachFile(t *testing.T) {
-	planted := plant(t, map[string]string{
-		"good.go": "package a\n\nfunc f() {}\n", "bad.go": "package a\n\nfunc  f() {}\n", "end.go": "package a\n\n",
-		"broken.go": "package a\n\nfunc f( {\n", "other.txt": "func  f",
-	})
-	v := judgeFormat(t.Context(), planted, asked{})
-	if v.read != 4 {
-		t.Errorf("read %d files", v.read)
-	}
-	same(t, shown(v.problems),
-		"bad.go:3: it is not in the form of gofmt: run gofmt -w bad.go",
-		"broken.go:3: expected ')', found '{'",
-		"end.go:2: it is not in the form of gofmt: run gofmt -w end.go")
-}
-
 // The builds read each file once: the whole tree for Linux, and of the others
 // the packages that have a file of their own.
 func TestTheBuildsReadEveryFile(t *testing.T) {
@@ -99,9 +84,9 @@ func TestTheBuildsReadEveryFile(t *testing.T) {
 	}
 	var got []string
 	for _, b := range builds {
-		got = append(got, fmt.Sprint(b.env[0], " ", b.packages, " ", b.files))
+		got = append(got, fmt.Sprint(b.env[0], " ", b.folders, " ", b.files))
 	}
-	same(t, got, "GOOS=linux [example.test/a example.test/a/b] 4", "GOOS=darwin [example.test/a] 1", "GOOS=windows [example.test/a/c] 1")
+	same(t, got, "GOOS=linux [./. ./b] 4", "GOOS=darwin [./.] 1", "GOOS=windows [./c] 1")
 	same(t, unread, "d/dead.go", "d/testdata/input.go")
 }
 
@@ -164,22 +149,14 @@ func TestTheReferenceHasItsDirective(t *testing.T) {
 	}
 }
 
-func TestVetTellsWhatIsWrongAndWhatNoBuildReads(t *testing.T) {
-	planted := plant(t, map[string]string{
-		"go.mod":    "module example.test/a\n\ngo 1.25\n",
-		"a.go":      "package a\n\nimport \"fmt\"\n\nfunc F() { fmt.Printf(\"%d\", \"x\") }\n",
-		"b/dead.go": "//go:build nowhere\n\npackage b\n",
-	})
-	v := judgeVet(t.Context(), planted, asked{})
-	same(t, shown(v.problems), `a.go:5: fmt.Printf format %d has arg "x" of wrong type string`, "b/dead.go: no build of this tree reads it")
-}
-
 func TestModulesThatAreWrong(t *testing.T) {
 	const b = "module example.test/b\n\ngo 1.25\n"
 	head := "module example.test/m\n\ngo 1.25\n\nrequire (\n"
 	untidy := plant(t, map[string]string{"b/go.mod": b,
-		"go.mod": head + "\texample.test/b v1.0.0\n)\n\nreplace example.test/b => ./b\n"})
-	same(t, shown(judgeModules(t.Context(), untidy, asked{}).problems), "go.mod:5: it is not tidy: run go mod tidy")
+		"go.mod":         head + "\texample.test/b v1.0.0\n)\n\nreplace example.test/b => ./b\n",
+		"tools/a/go.mod": head + "\texample.test/b v1.0.0\n)\n\nreplace example.test/b => ../../b\n"})
+	same(t, shown(judgeModules(t.Context(), untidy, asked{}).problems), "go.mod:5: it is not tidy: run go mod tidy",
+		"tools/a/go.mod:5: it is not tidy: run go -C tools/a mod tidy")
 
 	malformed := plant(t, map[string]string{"go.mod": "module example.test/m\n\ngo 1.25\n", "tools/go.mod": b + "nonsense\n"})
 	same(t, shown(malformed.download(t.Context(), []string{".", "tools"}).problems), "tools/go.mod:4: unknown directive: nonsense")

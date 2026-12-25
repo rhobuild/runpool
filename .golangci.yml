@@ -1,0 +1,133 @@
+# The rules of the Go code, which `go tool check code` holds. A place that has
+# to break one says so on its line, with `//nolint:RULE // why`. A rule that is
+# added here gets its planted fault in check/planted.go.
+version: "2"
+
+run:
+  relative-path-mode: gomod
+
+linters:
+  default: none
+  enable:
+    - bodyclose
+    - errcheck
+    - errorlint
+    - exhaustive
+    - forbidigo
+    - govet
+    - noctx
+    - nolintlint
+    - rowserrcheck
+    - sqlclosecheck
+    - staticcheck
+    - unused
+  settings:
+    errcheck:
+      check-blank: true
+    exhaustive:
+      # A new value of a closed type has to be thought of in each switch, and
+      # a default would take it without a word.
+      default-signifies-exhaustive: false
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^context\.(Background|TODO|WithoutCancel)$
+          msg: no stop reaches what runs under it; take the context of the caller
+        - pattern: ^os\.(IsNotExist|IsExist|IsPermission)$
+          msg: it does not see an error that was wrapped; use errors.Is with the error of io/fs
+        - pattern: ^os\.WriteFile$
+          msg: whoever reads meanwhile finds half a file; use internal/atomicfile
+        - pattern: ^time\.Sleep$
+          msg: it waits also when it was told to stop, and a test that sleeps passes by luck; wait for what is to happen
+        - pattern: ^json\.Unmarshal$
+          msg: it takes a field with a wrong name for one that is absent; use a decoder with DisallowUnknownFields, or say why any field is taken
+    govet:
+      # Beside those of `go vet`.
+      enable:
+        - nilness
+        - unusedwrite
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    staticcheck:
+      # QF are ways to write the same, and no fault.
+      checks: [all, -QF*]
+  exclusions:
+    generated: disable
+    warn-unused: true
+    rules:
+      # Nothing is left to do when one of these fails, but for a print to a file
+      # and the Close of one that was written, which no linter tells from the
+      # others. A Flush writes what was held back, so it is not here.
+      - linters: [errcheck]
+        text: 'of `(\S+\.Close|fmt\.Fprint(f|ln)?|os\.Remove(All)?)` is not checked$'
+      # A test ends with its program, and reads what it wrote itself.
+      - path: _test\.go$
+        linters: [forbidigo]
+        text: 'use of `(context\.Background|os\.WriteFile|json\.Unmarshal)` '
+      - path: _test\.go$
+        linters: [noctx]
+      # sqlc writes no comment for the package.
+      - {path: '^internal/store/sqlitedb/[^/]+$', linters: [staticcheck], text: ^ST1000}
+
+      # The folders that broke a rule before it came, one line for each folder and
+      # rule. A line leaves when its folder is corrected or written again.
+      # test/tree lets no change add one, nor any other exclusion.
+      - {path: '^cmd/capsule-supervisor/[^/]+$', linters: [errcheck]}
+      - {path: '^cmd/capsule-supervisor/[^/]+$', linters: [forbidigo]}
+      - {path: '^cmd/capsule-supervisor/[^/]+$', linters: [noctx]}
+      - {path: '^internal/allocator/[^/]+$', linters: [errcheck]}
+      - {path: '^internal/app/[^/]+$', linters: [errcheck]}
+      - {path: '^internal/app/[^/]+$', linters: [errorlint]}
+      - {path: '^internal/app/[^/]+$', linters: [exhaustive]}
+      - {path: '^internal/app/[^/]+$', linters: [forbidigo]}
+      - {path: '^internal/app/[^/]+$', linters: [noctx]}
+      - {path: '^internal/assignment/[^/]+$', linters: [exhaustive]}
+      - {path: '^internal/ci/report-run/[^/]+$', linters: [errcheck]}
+      - {path: '^internal/ci/report-run/[^/]+$', linters: [forbidigo]}
+      - {path: '^internal/command/[^/]+$', linters: [errcheck]}
+      - {path: '^internal/command/[^/]+$', linters: [forbidigo]}
+      - {path: '^internal/engine/docker/[^/]+$', linters: [errcheck]}
+      - {path: '^internal/gateway/[^/]+$', linters: [errcheck]}
+      - {path: '^internal/gateway/[^/]+$', linters: [errorlint]}
+      - {path: '^internal/gateway/[^/]+$', linters: [forbidigo]}
+      - {path: '^internal/gateway/[^/]+$', linters: [noctx]}
+      - {path: '^internal/lease/[^/]+$', linters: [exhaustive]}
+      - {path: '^internal/lease/[^/]+$', linters: [forbidigo]}
+      - {path: '^internal/netsandbox/[^/]+$', linters: [errcheck]}
+      - {path: '^internal/netsandbox/[^/]+$', linters: [forbidigo]}
+      - {path: '^internal/platform/[^/]+$', linters: [exhaustive]}
+      - {path: '^internal/platform/[^/]+$', linters: [forbidigo]}
+      - {path: '^internal/qualification/[^/]+$', linters: [forbidigo]}
+      - {path: '^internal/qualification/cmd/platform-facts/[^/]+$', linters: [forbidigo]}
+      - {path: '^internal/qualification/cmd/verify-platform/[^/]+$', linters: [forbidigo]}
+      - {path: '^internal/qualification/cmd/verify-record/[^/]+$', linters: [forbidigo]}
+      - {path: '^internal/store/[^/]+$', linters: [errcheck]}
+      - {path: '^internal/store/[^/]+$', linters: [exhaustive]}
+      - {path: '^internal/store/[^/]+$', linters: [forbidigo]}
+      - {path: '^internal/store/[^/]+$', linters: [noctx]}
+      - {path: '^internal/store/[^/]+$', linters: [sqlclosecheck]}
+      - {path: '^test/consistency/[^/]+$', linters: [exhaustive]}
+      - {path: '^test/contract/capsule/[^/]+$', linters: [errcheck]}
+      - {path: '^test/contract/capsule/[^/]+$', linters: [forbidigo]}
+      - {path: '^test/contract/docker/[^/]+$', linters: [errcheck]}
+      - {path: '^test/contract/docker/[^/]+$', linters: [forbidigo]}
+      - {path: '^test/contract/githubactions/[^/]+$', linters: [forbidigo]}
+      - {path: '^test/contract/sqlite/[^/]+$', linters: [errcheck]}
+      - {path: '^test/contract/sqlite/[^/]+$', linters: [errorlint]}
+      - {path: '^test/contract/sqlite/[^/]+$', linters: [forbidigo]}
+      - {path: '^test/drills/seed/[^/]+$', linters: [forbidigo]}
+
+formatters:
+  enable:
+    - gofmt
+  exclusions:
+    generated: disable
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+output:
+  show-stats: false

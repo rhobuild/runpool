@@ -204,14 +204,14 @@ func Resolve(environ func(string) string, c config.Credential) (Secret, error) {
 			return Secret{}, err
 		}
 		return Secret{App: key}, nil
-	default:
-		// An unset type is a token: the field defaults to it, and
-		// validation refuses anything else this does not name.
+	case config.CredentialTypeToken, "": // the field defaults to a token
 		token, err := Token(environ, c)
 		if err != nil {
 			return Secret{}, err
 		}
 		return Secret{Token: token}, nil
+	default:
+		return Secret{}, fmt.Errorf("credential %q has the type %q, which nothing here reads", c.ID, c.Type)
 	}
 }
 

@@ -337,7 +337,7 @@ func checkIsolatedBridge(ctx context.Context, d networkProbeClient, cfg *config.
 }
 
 func removeProbeNetwork(ctx context.Context, d networkProbeClient, id string) error {
-	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second) //nolint:forbidigo // what a probe made goes also when it was stopped
 	defer cancel()
 	return d.RemoveNetwork(cleanupCtx, id)
 }

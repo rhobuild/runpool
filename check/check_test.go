@@ -93,7 +93,7 @@ func TestACallNamesItsChecks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := names(all); !slices.Contains(got, "vet") || !slices.Contains(got, "test") || slices.Contains(got, "vulnerabilities") {
+	if got := names(all); !slices.Contains(got, "code") || !slices.Contains(got, "test") || slices.Contains(got, "vulnerabilities") {
 		t.Errorf("with no name it runs %v", got)
 	}
 	for _, test := range []struct {
@@ -101,9 +101,9 @@ func TestACallNamesItsChecks(t *testing.T) {
 		want              string // the checks, or the error
 		pattern, packages string
 	}{
-		{args: "vet", want: "vet"},
-		{args: "sql vet vet", want: "vet sql"},
-		{args: "test vet", want: "vet test"},
+		{args: "code", want: "code"},
+		{args: "sql code code", want: "code sql"},
+		{args: "test code", want: "code test"},
 		{args: "vulnerabilities", want: "vulnerabilities"},
 		{args: "test", want: "test"},
 		{args: "test -run TestA ./internal/gateway", want: "test", pattern: "TestA", packages: "./internal/gateway"},
@@ -132,10 +132,20 @@ func TestACallNamesItsChecks(t *testing.T) {
 	}
 }
 
+// A module that is not brought before the checks begin is not there for them.
+func TestACallBringsTheModulesOfItsTools(t *testing.T) {
+	for args, want := range map[string]string{"build": ".", "sql": ". tools", "code": ". tools/golangci", "lint": ". tools tools/golangci"} {
+		a, err := read([]string{args})
+		if got := strings.Join(a.modules(), " "); err != nil || got != want {
+			t.Errorf("%s brings %q, %v; want %q", args, got, err, want)
+		}
+	}
+}
+
 func TestARunThatJudgesNothingSaysSo(t *testing.T) {
 	for args, want := range map[string]code{"-h": partial, "nothing": stopped} {
 		var out strings.Builder
-		if got := run(t.Context(), []string{args}, &out); got != want || !strings.Contains(out.String(), "staticcheck") {
+		if got := run(t.Context(), []string{args}, &out); got != want || !strings.Contains(out.String(), "golangci-lint") {
 			t.Errorf("%s ends with %d and says %q", args, got, out.String())
 		}
 	}
@@ -169,12 +179,13 @@ func TestEachLimitIsUnderTheNext(t *testing.T) {
 
 // A module that is wrong is told before any check begins, and by its own name.
 func TestAWrongModuleEndsTheCall(t *testing.T) {
-	planted := plant(t, map[string]string{"go.mod": "module example.test/a\n\ngo 1.25\n", "a.go": "package a\n", "tools/go.mod": "nonsense\n"})
+	planted := plant(t, map[string]string{"go.mod": "module example.test/a\n\ngo 1.25\n", "tools/go.mod": "nonsense\n",
+		"a.go": "package a\n\nfunc A() int { return 1 }\n", "a_test.go": "package a\n\nimport \"testing\"\n\nfunc TestA(*testing.T) { A() }\n"})
 	if out, err := exec.Command("git", "init", "-q", planted.root).CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
 	t.Chdir(planted.root)
-	for name, want := range map[string]code{"format": holds, "staticcheck": broken} {
+	for name, want := range map[string]code{"test": holds, "sql": broken} {
 		var out strings.Builder
 		if got := run(t.Context(), []string{name}, &out); got != want || strings.Contains(out.String(), "download") != (want == broken) {
 			t.Errorf("%s ends with %d and says\n%s", name, got, out.String())
@@ -186,10 +197,10 @@ func TestAReportTellsEachProblemOnce(t *testing.T) {
 	var out strings.Builder
 	r := newReport(&out, false)
 	r.add("modules", verdict{read: 1, unit: "modules", problems: []problem{{path: "a.go", line: 3, what: "not of a compiler"}}}, 0)
-	r.add("vet", verdict{read: 2, unit: "files", problems: []problem{
+	r.add("code", verdict{read: 2, unit: "files", problems: []problem{
 		{path: "a.go", line: 3, what: "wrong", compile: true}, {path: "b.go", what: "dead", detail: []string{"::error::no order"}}}}, 0)
 	r.add("build", verdict{read: 1, unit: "platforms", problems: []problem{{path: "a.go", line: 3, what: "wrong too", compile: true}}}, 0)
-	r.add("format", verdict{read: 2, unit: "files", problems: []problem{{path: "a.go", line: 3, what: "not formatted"}}}, 0)
+	r.add("reference", verdict{read: 2, unit: "files", problems: []problem{{path: "a.go", line: 3, what: "no compiler told it"}}}, 0)
 	r.add("sql", verdict{read: 0, unit: "files"}, 0)
 	r.add("test", verdict{read: 5, unit: "tests", waits: []string{"2 tests"}, err: errors.New("no\nanswer")}, 0)
 	if got := r.close(); got != broken {
@@ -197,21 +208,21 @@ func TestAReportTellsEachProblemOnce(t *testing.T) {
 	}
 	want := `FAIL  modules         1 modules, 0.0 s
       a.go:3: not of a compiler
-FAIL  vet             2 files, 0.0 s
+FAIL  code            2 files, 0.0 s
       a.go:3: wrong
       b.go: dead
       | ::error::no order
 FAIL  build           1 platforms, 0.0 s
-      a.go:3: what vet told
-FAIL  format          2 files, 0.0 s
-      a.go:3: not formatted
+      a.go:3: what code told
+FAIL  reference       2 files, 0.0 s
+      a.go:3: no compiler told it
 PART  sql             0 files, 0.0 s
       it found nothing to judge
 STOP  test            5 tests, 0.0 s
       it could not judge: no
       | answer
       left to another call: 2 tests
-check: 1, it does not hold: build, format, modules, vet; it could not judge: test; it judged nothing or a part: sql
+check: 1, it does not hold: build, code, modules, reference; it could not judge: test; it judged nothing or a part: sql
 `
 	if out.String() != want {
 		t.Errorf("got\n%s", out.String())
@@ -234,7 +245,7 @@ func TestACallThatLeavesEverythingJudgesNothing(t *testing.T) {
 		r := newReport(&out, false)
 		r.add("scripts", waits, 0)
 		for _, v := range test.others {
-			r.add("vet", v, 0)
+			r.add("code", v, 0)
 		}
 		if got := r.close(); got != test.want || !strings.HasSuffix(out.String(), test.last+"\n") {
 			t.Errorf("ended with %d and said\n%s", got, out.String())
@@ -252,7 +263,7 @@ func TestGitHubShowsEachProblemOnItsLine(t *testing.T) {
 	for i := range annotations {
 		many = append(many, problem{path: "d.go", line: i + 1, what: "x"})
 	}
-	r.add("vet", verdict{read: 1, problems: many}, 0)
+	r.add("code", verdict{read: 1, problems: many}, 0)
 	r.close()
 	var notes []string
 	for line := range strings.Lines(out.String()) {
@@ -264,8 +275,8 @@ func TestGitHubShowsEachProblemOnItsLine(t *testing.T) {
 		t.Fatalf("%d orders: %v", len(notes), notes)
 	}
 	same(t, []string{notes[0], notes[1], notes[annotations-1]},
-		"::error file=a%2Cb.go,line=3,title=vet::50%25 of%0Ait: wrong",
-		"::error file=c.go,line=1,title=vet::dead",
+		"::error file=a%2Cb.go,line=3,title=code::50%25 of%0Ait: wrong",
+		"::error file=c.go,line=1,title=code::dead",
 		"::error title=check::3 problems more, in the log of this step")
 }
 
@@ -275,17 +286,12 @@ func TestPlacesAreThoseOfTheTree(t *testing.T) {
 		"# example.test/a",
 		"a/b.go:3:9: undefined: x",
 		"\tmore of it",
-		"vet: a/b.go:3:9: x is undefined, in other words",
 		planted.path("c.sql") + ":7: no such table",
-		"vet: a/b.go:4:1: syntax",
 		"/elsewhere/a/b.go:5:1: another tree",
 		"_testmain.go:60: a file that go wrote",
 	}, "\n")
 	found := planted.places(said)
-	same(t, shown(found), "a/b.go:3: undefined: x", "c.sql:7: no such table", "a/b.go:4: syntax")
-	if !found[0].compile || found[1].compile || !found[2].compile {
-		t.Errorf("what a compiler told is not known: %+v", found)
-	}
+	same(t, shown(found), "a/b.go:3: undefined: x", "c.sql:7: no such table")
 	if want := []string{"\tmore of it"}; !slices.Equal(found[0].detail, want) {
 		t.Errorf("the detail is %q", found[0].detail)
 	}

@@ -406,6 +406,5 @@ func TestInspectingAStartedCapsuleReadsNoLogs(t *testing.T) {
 		},
 	}}
 
-	// The verdict does not matter; that no log was read does.
-	_, _ = m.InspectExecution(t.Context(), PreparedRuntime{RuntimeID: "capsule-1"})
+	_, _ = m.InspectExecution(t.Context(), PreparedRuntime{RuntimeID: "capsule-1"}) //nolint:errcheck // only that no log was read matters
 }

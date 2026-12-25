@@ -4,63 +4,22 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"errors"
 	"fmt"
-	"go/format"
-	"go/scanner"
-	"os"
 	"path"
 	"path/filepath"
 	"slices"
-	"strings"
 )
 
-// judgeFormat reads every Go file, those that no build has among them.
-func judgeFormat(_ context.Context, t *tree, _ asked) verdict {
-	v := verdict{unit: "files"}
-	for _, name := range t.with("", ".go") {
-		source, err := os.ReadFile(t.path(name))
-		if err != nil {
-			return verdict{unit: v.unit, err: err}
-		}
-		v.read++
-		formatted, err := format.Source(source)
-		if wrong := (scanner.ErrorList)(nil); errors.As(err, &wrong) {
-			v.problems = append(v.problems, problem{path: name, line: wrong[0].Pos.Line, what: wrong[0].Msg, compile: true})
-		} else if err != nil {
-			return verdict{unit: v.unit, err: fmt.Errorf("%s: %w", name, err)}
-		} else if line := difference(source, formatted); line > 0 {
-			v.problems = append(v.problems, problem{path: name, line: line, what: "it is not in the form of gofmt: run gofmt -w " + name})
-		}
-	}
-	return v
-}
-
-// difference gives the first line in which two texts differ, or 0.
-func difference(a, b []byte) int {
-	if bytes.Equal(a, b) {
-		return 0
-	}
-	first, second := bytes.Split(a, []byte("\n")), bytes.Split(b, []byte("\n"))
-	for i := range min(len(first), len(second)) {
-		if !bytes.Equal(first[i], second[i]) {
-			return i + 1
-		}
-	}
-	return min(len(first), len(second))
-}
-
 // tags are the build tags of this tree. A file that has another one is read by
-// no build here, and judgeVet says so.
+// no build here, and judgeCode says so.
 const tags = "github_observation"
 
 // build is one system to analyze the tree for, with what only it has.
 type build struct {
-	env      []string
-	packages []string
-	files    int
+	env     []string
+	folders []string // of the packages, as ./FOLDER
+	files   int
 }
 
 // builds gives the analyses that together read every Go file: the whole tree
@@ -87,10 +46,11 @@ func (t *tree) builds(ctx context.Context) ([]build, []string, error) {
 				}
 			}
 			if b.files > before {
-				b.packages = append(b.packages, p.ImportPath)
+				folder, _ := t.relative(p.Dir) // it has a file of the tree
+				b.folders = append(b.folders, "./"+folder)
 			}
 		}
-		if len(b.packages) > 0 {
+		if len(b.folders) > 0 {
 			found = append(found, b)
 		}
 	}
@@ -100,44 +60,6 @@ func (t *tree) builds(ctx context.Context) ([]build, []string, error) {
 	}
 	slices.Sort(left)
 	return found, left, nil
-}
-
-// analyze runs a program over each build.
-func (t *tree) analyze(ctx context.Context, name string, args ...string) (verdict, []string) {
-	v := verdict{unit: "files"}
-	builds, unread, err := t.builds(ctx)
-	if err != nil {
-		v.err = err
-		return v, nil
-	}
-	for _, b := range builds {
-		one := t.lint(ctx, b.env, name, slices.Concat(args, []string{"-tags=" + tags}, b.packages)...)
-		v.read += b.files
-		v.add(one.problems...)
-		v.left = append(v.left, one.left...)
-		v.err = errors.Join(v.err, one.err)
-	}
-	return v, unread
-}
-
-func judgeVet(ctx context.Context, t *tree, _ asked) verdict {
-	v, unread := t.analyze(ctx, "go", "vet")
-	for _, name := range unread {
-		v.problems = append(v.problems, problem{path: name, what: "no build of this tree reads it"})
-	}
-	return v
-}
-
-func judgeStaticcheck(ctx context.Context, t *tree, _ asked) verdict {
-	program, err := t.tool(ctx, "staticcheck")
-	if err != nil {
-		return verdict{unit: "files", err: err}
-	}
-	v, _ := t.analyze(ctx, program)
-	for i, p := range v.problems {
-		v.problems[i].compile = strings.HasSuffix(p.what, "(compile)")
-	}
-	return v
 }
 
 // lint runs a program that names each problem at its place, and fails when it

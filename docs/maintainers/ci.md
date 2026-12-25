@@ -13,7 +13,7 @@ that is what decides whether it can run on a pull request at all.
 | --- | --- | --- | --- |
 | `ci` | `dependency changes` | No dependency change brings a known-vulnerable or unreviewed module | Hosted, pull requests only |
 | `ci` | `the Go tree, its tests and its generated files` | `go tool check test`: the shuffled suite with the race detector and its coverage floor | Hosted |
-| `ci` | `workflows, scripts and containers` | `go tool check lint`: formatting, vet, static analysis, tidy modules, the generated persistence layer and CLI reference, the programs built for each platform, the configuration examples, the workflows and the shell scripts | Hosted |
+| `ci` | `workflows, scripts and containers` | `go tool check lint`: the rules of the Go code and its form, tidy modules, the generated persistence layer and CLI reference, the programs built for each platform, the configuration examples, the workflows and the shell scripts | Hosted |
 | `ci` | `the Go tree on macOS (test)`, `the Go tree on macOS (lint)` | `go tool check`, as a contributor runs it there, one part on each machine | Hosted, macOS |
 | `ci` | `known vulnerabilities` | `go tool check vulnerabilities`: no package in the build has a known vulnerability | Hosted |
 | `ci` | `controller image` | The Dockerfiles lint, the reference deployment resolves, and the controller image builds, carries no shell, and runs the program that was built before it | Hosted; needs a daemon |
@@ -126,8 +126,15 @@ not proof that a suite ran and is never accepted in place of its manifest.
 Checks that are not gates in a Go file live beside the code they check.
 `test/consistency` holds the ones that tie together values in different
 ecosystems — a documented path and the file it names, the release of Go and the
-one file that may name it — and `test/architecture` holds the import rules. They run inside the
-suite, which is why neither has a step of its own.
+one file that may name it — `test/architecture` holds the import rules, and
+`test/tree` keeps the exceptions of `.golangci.yml` from growing. They run inside
+the suite, which is why none has a step of its own.
+
+`test/tree` compares that list with the one of the commit that a change starts
+from. On GitHub that is the first parent of the commit under test, in a pull request
+and on `main` alike, so the jobs that run the tests check out two commits. On a
+computer it is where the branch left `origin/main`. Where that commit is missing the
+test is skipped, and `go tool check` then ends with 3 and not with 0.
 
 ## Required checks
 

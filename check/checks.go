@@ -18,7 +18,7 @@ type check struct {
 	name  string
 	group string // the call that has it, beside its name; empty for its name alone
 	what  string
-	tools bool // it runs a program of tools/go.mod
+	tools []string // the folders of the modules of the programs that it runs
 	judge func(context.Context, *tree, asked) verdict
 }
 
@@ -29,17 +29,15 @@ const (
 
 // checks is every check that there is, in the order in which they are listed.
 var checks = []check{
-	{"format", lint, "each Go file has the form of gofmt", false, judgeFormat},
-	{"vet", lint, "go vet, and that some build reads each Go file", false, judgeVet},
-	{"staticcheck", lint, "staticcheck, with the rules of staticcheck.conf", true, judgeStaticcheck},
-	{"modules", lint, "go.mod and go.sum hold what the code needs and no more", true, judgeModules},
-	{"sql", lint, "the Go code of the store is the one of its queries", true, judgeSQL},
-	{"reference", lint, "the pages of the commands are those of the program", false, judgeReference},
-	{"build", lint, "the programs compile for each platform, and read the examples", false, judgeBuild},
-	{"workflows", lint, "actionlint, with shellcheck in the commands", true, judgeWorkflows},
-	{"scripts", lint, "shellcheck on each script", false, judgeScripts},
-	{"test", tests, "every test that needs no Docker and no GitHub, with the race detector", false, judgeTests},
-	{"vulnerabilities", "", "govulncheck: a known fault in what the programs call", true, judgeVulnerabilities},
+	{"code", lint, "golangci-lint, with the rules of .golangci.yml, over each Go file", []string{"tools/golangci"}, judgeCode},
+	{"modules", lint, "go.mod and go.sum hold what the code needs and no more", []string{"tools", "tools/golangci"}, judgeModules},
+	{"sql", lint, "the Go code of the store is the one of its queries", []string{"tools"}, judgeSQL},
+	{"reference", lint, "the pages of the commands are those of the program", nil, judgeReference},
+	{"build", lint, "the programs compile for each platform, and read the examples", nil, judgeBuild},
+	{"workflows", lint, "actionlint, with shellcheck in the commands", []string{"tools"}, judgeWorkflows},
+	{"scripts", lint, "shellcheck on each script", nil, judgeScripts},
+	{"test", tests, "every test that needs no Docker and no GitHub, with the race detector", nil, judgeTests},
+	{"vulnerabilities", "", "govulncheck: a known fault in what the programs call", []string{"tools"}, judgeVulnerabilities},
 }
 
 func usage() string {

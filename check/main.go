@@ -5,7 +5,7 @@
 //
 //	go tool check                       lint and test
 //	go tool check lint                  one group
-//	go tool check vet sql               some checks, by name
+//	go tool check code sql              some checks, by name
 //	go tool check test -run X ./internal/gateway
 //
 // The checks of a call start together and none stops another. Each failure is
@@ -35,7 +35,7 @@ const limit = 7 * time.Minute
 func main() {
 	// A terminal that closes tells this command alone, since each program of a
 	// check has a group of its own.
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP) //nolint:forbidigo // the first context of the program
 	code := run(ctx, os.Args[1:], os.Stdout)
 	stop()
 	os.Exit(int(code))
@@ -83,10 +83,13 @@ type asked struct {
 	packages []string // to test; empty for all
 }
 
-// modules are the folders of the modules that the checks of the call read.
+// modules are the folders of the modules that the call reads: that of the
+// product, and those of the programs that its checks run.
 func (a asked) modules() []string {
-	if slices.ContainsFunc(a.checks, func(c check) bool { return c.tools }) {
-		return []string{".", "tools"}
+	found := []string{"."}
+	for _, c := range a.checks {
+		found = append(found, c.tools...)
 	}
-	return []string{"."}
+	slices.Sort(found)
+	return slices.Compact(found)
 }

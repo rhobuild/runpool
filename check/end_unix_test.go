@@ -8,9 +8,9 @@ package main
 import (
 	"context"
 	"errors"
+	"net"
 	"os"
 	"os/exec"
-	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -28,16 +28,21 @@ func TestAnOutputThatIsHeldEndsToo(t *testing.T) {
 }
 
 // A terminal that closes sends SIGHUP to this command, and to nothing that it
-// started.
+// started. The test that hangs holds a connection, which its end alone closes.
 func TestNothingOutlivesACallThatIsEnded(t *testing.T) {
 	t.Parallel()
 	for _, signal := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
 		t.Run(signal.String(), func(t *testing.T) {
 			t.Parallel()
+			listener, err := net.ListenTCP("tcp", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer listener.Close()
 			planted := plant(t, map[string]string{
 				"go.mod": "module example.test/a\n\ngo 1.25\n",
-				"a_test.go": "package a\n\nimport (\n\t\"os\"\n\t\"strconv\"\n\t\"testing\"\n)\n\nfunc TestHangs(t *testing.T) {\n" +
-					"\t_ = os.WriteFile(\"now\", []byte(strconv.Itoa(os.Getpid())), 0o600)\n\t_ = os.Rename(\"now\", \"began\")\n\tselect {}\n}\n",
+				"a_test.go": "package a\n\nimport (\n\t\"io\"\n\t\"net\"\n\t\"testing\"\n)\n\nfunc TestHangs(t *testing.T) {\n" +
+					"\tcall, err := net.Dial(\"tcp\", \"" + listener.Addr().String() + "\")\n\tif err == nil {\n\t\t_, err = io.ReadAll(call)\n\t}\n\tt.Fatal(err)\n}\n",
 			})
 			if out, err := exec.Command("git", "init", "-q", planted.root).CombinedOutput(); err != nil {
 				t.Fatalf("%v: %s", err, out)
@@ -51,27 +56,31 @@ func TestNothingOutlivesACallThatIsEnded(t *testing.T) {
 			if err := command.Start(); err != nil {
 				t.Fatal(err)
 			}
-			var hangs int
-			for hangs == 0 && ctx.Err() == nil {
-				pid, _ := os.ReadFile(planted.path("began")) // it is not there until the test begins
-				hangs, _ = strconv.Atoi(string(pid))
-				time.Sleep(10 * time.Millisecond)
+			hangs, err := accept(listener, time.Minute)
+			if err != nil {
+				t.Fatalf("no test began: %v", err)
 			}
+			defer hangs.Close()
 			if err := command.Process.Signal(signal); err != nil {
 				t.Fatal(err)
 			}
-			_ = command.Wait() // the code says how it ended
-			if got := code(command.ProcessState.ExitCode()); got != stopped {
-				t.Errorf("ended with %d and said\n%s", got, out.String())
+			exit, failed := errors.AsType[*exec.ExitError](command.Wait())
+			if !failed || code(exit.ExitCode()) != stopped {
+				t.Errorf("ended with %s and said\n%s", command.ProcessState, out.String())
 			}
-			for range 500 {
-				if errors.Is(syscall.Kill(hangs, 0), syscall.ESRCH) {
-					return
-				}
-				time.Sleep(10 * time.Millisecond)
+			if err := hangs.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+				t.Fatal(err)
 			}
-			_ = syscall.Kill(hangs, syscall.SIGKILL)
-			t.Error("the test goes on after the call")
+			if _, err := hangs.Read(make([]byte, 1)); errors.Is(err, os.ErrDeadlineExceeded) {
+				t.Error("the test goes on after the call")
+			}
 		})
 	}
+}
+
+func accept(listener *net.TCPListener, within time.Duration) (net.Conn, error) {
+	if err := listener.SetDeadline(time.Now().Add(within)); err != nil {
+		return nil, err
+	}
+	return listener.Accept()
 }

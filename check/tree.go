@@ -116,11 +116,11 @@ func (t *tree) run(ctx context.Context, env []string, name string, args ...strin
 	return o, err
 }
 
-// tool gives the program of tools/go.mod with that name. It is asked for and
+// tool gives the program with that name of a module of tools. It is asked for and
 // then started by its path, because go tool would build it for the system that
 // is judged and not for this one.
-func (t *tree) tool(ctx context.Context, name string) (string, error) {
-	o, err := t.run(ctx, offline, "go", "tool", "-modfile=tools/go.mod", "-n", name)
+func (t *tree) tool(ctx context.Context, module, name string) (string, error) {
+	o, err := t.run(ctx, offline, "go", "tool", "-modfile="+module+"/go.mod", "-n", name)
 	return strings.TrimSpace(o.stdout), err
 }
 
@@ -173,14 +173,11 @@ func (t *tree) copyOf(names []string) (folder string, remove func(), err error) 
 		return "", nil, err
 	}
 	remove = func() { _ = os.RemoveAll(folder) } // what stays is in the temporary folder
+	copied := &tree{root: folder}
 	for _, name := range names {
 		body, err := os.ReadFile(t.path(name))
-		file := filepath.Join(folder, filepath.FromSlash(name))
 		if err == nil {
-			err = os.MkdirAll(filepath.Dir(file), 0o700)
-		}
-		if err == nil {
-			err = os.WriteFile(file, body, 0o600)
+			err = copied.write(name, string(body))
 		}
 		if err != nil {
 			remove()
@@ -190,29 +187,30 @@ func (t *tree) copyOf(names []string) (folder string, remove func(), err error) 
 	return folder, remove, nil
 }
 
+// write puts a file in a tree of the check's own, which nobody else reads.
+func (t *tree) write(name, text string) error {
+	if err := os.MkdirAll(filepath.Dir(t.path(name)), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(t.path(name), []byte(text), 0o600) //nolint:forbidigo // no reader can find half of it
+}
+
 // told is the form in which compilers and linters name a place.
-var told = regexp.MustCompile(`^(vet: )?(.+?):(\d+):(?:\d+:)? (.+)$`)
+var told = regexp.MustCompile(`^(.+?):(\d+):(?:\d+:)? (.+)$`)
 
 // places reads the lines that name a place of the tree. What follows one, to
-// the next, is its detail. go vet tells the first error of the compiler again
-// in words of its own, and that one is left out.
+// the next, is its detail.
 func (t *tree) places(text string) (found []problem) {
 	for line := range strings.Lines(text) {
 		line = strings.TrimRight(line, "\r\n")
 		if m := told.FindStringSubmatch(line); m != nil {
-			if name, ok := t.relative(m[2]); ok && slices.Contains(t.files, name) {
-				number, _ := strconv.Atoi(m[3]) // the pattern takes digits alone
-				p := problem{path: name, line: number, what: m[4], compile: m[1] != ""}
-				at := slices.IndexFunc(found, func(other problem) bool { return other.path == p.path && other.line == p.line })
-				if p.compile && at >= 0 {
-					found[at].compile = true
-				} else {
-					found = append(found, p)
-				}
+			if name, ok := t.relative(m[1]); ok && slices.Contains(t.files, name) {
+				number, _ := strconv.Atoi(m[2]) //nolint:errcheck // the pattern takes digits alone
+				found = append(found, problem{path: name, line: number, what: m[3]})
 				continue
 			}
 		}
-		if len(found) > 0 && strings.TrimSpace(line) != "" && !strings.HasPrefix(line, "# ") && !strings.HasPrefix(line, "-: # ") {
+		if len(found) > 0 && strings.TrimSpace(line) != "" && !strings.HasPrefix(line, "# ") {
 			last := &found[len(found)-1]
 			last.detail = append(last.detail, line)
 		}

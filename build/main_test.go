@@ -24,7 +24,7 @@ func TestAProgramStatesTheTagThatItWasBuiltFrom(t *testing.T) {
 	const tag = "v2.0.0-rc.1"
 	root := cloneAt(t, tag)
 
-	if err := build(root, "linux", ""); err == nil {
+	if err := build(t.Context(), root, "linux", ""); err == nil {
 		t.Error("a platform with no architecture is accepted")
 	}
 
@@ -86,7 +86,7 @@ func TestAProgramStatesTheTagThatItWasBuiltFrom(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", filepath.Join(strings.TrimSpace(string(goroot)), "bin"))
-	if err := build(root, runtime.GOOS+"/"+runtime.GOARCH, capsule); err == nil {
+	if err := build(t.Context(), root, runtime.GOOS+"/"+runtime.GOARCH, capsule); err == nil {
 		t.Error("a program is built with no version where git is missing")
 	}
 }
@@ -104,7 +104,7 @@ func TestAWordThatIsNoFlagIsRefused(t *testing.T) {
 // of the controller.
 func buildHere(t *testing.T, root string) string {
 	t.Helper()
-	if err := build(root, runtime.GOOS+"/"+runtime.GOARCH, capsule); err != nil {
+	if err := build(t.Context(), root, runtime.GOOS+"/"+runtime.GOARCH, capsule); err != nil {
 		t.Fatal(err)
 	}
 	out := filepath.Join(root, "dist", runtime.GOOS, runtime.GOARCH)

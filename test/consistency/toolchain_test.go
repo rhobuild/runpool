@@ -145,7 +145,7 @@ func TestTheProductDeclaresNoToolOfAnother(t *testing.T) {
 	product := module(t, "go.mod")
 	for _, tool := range product.Tool {
 		if !strings.HasPrefix(tool.Path, product.Module.Mod.Path+"/") {
-			t.Errorf("go.mod declares the tool %s; its place is tools/go.mod", tool.Path)
+			t.Errorf("go.mod declares the tool %s; its place is a module below tools/", tool.Path)
 		}
 	}
 	if len(module(t, "tools/go.mod").Tool) == 0 {
