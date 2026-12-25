@@ -8,9 +8,9 @@
 # Both sources are digest-pinned to the entries in build/images.lock.json;
 # a moving tag here would put unreviewed bytes inside a privileged
 # container.
-FROM docker:29.7.2-dind@sha256:3ef33f2e220b79ed3ef3b99d81746f06f306cd6340e2cb7331d17ae996e74cb6 AS engine
+FROM docker:29.10.2-dind@sha256:2e5afaf0dca61bfd7da2939d4d446772b9fdcd2f9da0d18a4613d4a454dfb30c AS engine
 
-FROM ghcr.io/actions/actions-runner:2.337.0@sha256:e5496277be5d09bc968b3d64911b74e219ac4a3f2edce956a3ecf9271bea1ef4
+FROM ghcr.io/actions/actions-runner:2.339.1@sha256:c42d2486c3e48af611257202bf1616cceaa916d5b56d5a1c84a5a138d206e84f
 
 # Root both to install the engine below and to keep it at runtime: the
 # supervisor is PID 1 and needs root to boot the inner dockerd. It drops
