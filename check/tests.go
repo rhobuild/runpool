@@ -85,6 +85,7 @@ func judgeTests(ctx context.Context, t *tree, ask asked) verdict {
 			v.err = fmt.Errorf("%w, and these had not ended: %s", v.err, strings.Join(names, ", "))
 		}
 	case o.code != 0 && len(v.problems) == 0:
+		v.left = nil // it did not begin, and the error says why
 		v.err = fmt.Errorf("go test ended with %d: %s", o.code, o.said())
 		if strings.Contains(o.stderr, "-race requires cgo") || strings.Contains(o.stderr, "C compiler") {
 			v.err = fmt.Errorf("the race detector needs a C compiler, such as the package gcc: %w", v.err)
