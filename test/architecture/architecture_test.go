@@ -358,6 +358,20 @@ func TestReleaseToolingStaysOutOfTheProduct(t *testing.T) {
 	}
 }
 
+// TestTheCheckLinksTheStandardLibraryAlone: the command that judges this tree
+// also judges its modules, so it has to start when one of them is missing or
+// wrong. It has to start fast too, since each call compiles what changed of it.
+func TestTheCheckLinksTheStandardLibraryAlone(t *testing.T) {
+	const check = module + "/check"
+	out, err := exec.Command("go", "list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", check).Output()
+	if err != nil {
+		t.Fatalf("go list -deps %s: %v", check, err)
+	}
+	if got := strings.Fields(string(out)); !slices.Equal(got, []string{check}) {
+		t.Errorf("the check links %v, and has to link the standard library alone", got)
+	}
+}
+
 // directImports lists a package's own import statements, which is a
 // different question from `go list -deps` — that returns the closure, and
 // the closure cannot say which edge someone added.

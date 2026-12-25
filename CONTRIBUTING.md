@@ -10,21 +10,42 @@ reproducible, and supported by evidence proportionate to their risk.
   `go.mod`, the one place that names it, and the `go` command of any release
   since 1.21 fetches it when the one you have is older;
 - Git;
+- on Linux, a C compiler such as `gcc`, which Go's race detector asks for there;
 - Linux with rootful Docker Engine and Buildx for live container contracts;
-- `shellcheck` for shell changes.
+- `shellcheck` for shell changes. On Linux the check asks for it. Elsewhere it
+  says that the scripts are left to GitHub.
 
-The hermetic suite does not require Docker or network access:
+One command judges the tree, and it is the one that GitHub runs:
 
 ```bash
-gofmt -w .
-go vet ./...
-go tool -modfile=tools/go.mod staticcheck ./...
-go test -race -gcflags='modernc.org/...=-race=false' -shuffle=on -count=1 ./...
-go test -covermode=atomic -coverprofile=coverage.out -count=1 ./...
-scripts/verify/coverage.sh coverage.out
-go tool -modfile=tools/go.mod sqlc diff
-go tool -modfile=tools/go.mod govulncheck ./...
+go tool check
 ```
+
+It needs no Docker, and the network only for the modules that are not on the
+computer yet. It runs `lint` and `test`, and either can be asked for alone, as
+can one check by its name or some tests:
+
+```bash
+go tool check lint
+go tool check vet sql
+go tool check test -run TestName ./internal/gateway
+go tool check vulnerabilities
+```
+
+`go tool check -h` lists the checks. All of them start together and none stops
+another, and each failure is told once, with its file and line. The call ends
+with 0 when the tree holds, with 1 when it does not, with 2 when it could not
+judge, and with 3 when it judged nothing or only a part, as with a pattern
+that matches no test. What is left to another call, such as the tests that need
+Docker, is named and changes no code.
+
+The command is `check/`, a program of this tree that links the standard library
+alone. A rule that every change has to pass is a check there, or a test, and
+not a step of a workflow.
+
+It runs on Linux and on macOS. On Windows the product does not compile, since
+the store locks its file with a call that Windows does not have, so there
+`build`, `test` and `reference` fail whatever the change is.
 
 Use the scripts under `scripts/contracts/` for live Docker, SQLite and
 capsule contracts; the provider contract runs from its own CI workflow
@@ -53,10 +74,10 @@ packages where a gap is a real gap:
 Measured numbers, kept honest by re-measuring when they are touched: an
 earlier form of this table said ~100% where the tree held 57%, and a
 table nothing checks drifts into advertising. They are review
-expectations, not a gate: `scripts/verify/coverage.sh` enforces one
-repo-wide floor (`RUNPOOL_COVERAGE_MIN`, 55% by default, against a tree
-that measures ~60%) -- a floor twenty-five points under the tree lets a
-quarter of the covered statements go dark before anything trips. A
+expectations, not a gate: `go tool check test` enforces one repo-wide
+floor, 55%, against a tree that measures ~65% -- a floor twenty-five
+points under the tree lets a quarter of the covered statements go dark
+before anything trips. A
 per-package gate would fail on the mechanics packages below, which are
 deliberately thin here and proved elsewhere.
 

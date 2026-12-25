@@ -12,10 +12,11 @@ that is what decides whether it can run on a pull request at all.
 | Workflow | Job | Proves | Runs on |
 | --- | --- | --- | --- |
 | `ci` | `dependency changes` | No dependency change brings a known-vulnerable or unreviewed module | Hosted, pull requests only |
-| `ci` | `the Go tree, its tests and its generated files` | Formatting, vet, static analysis, the raced suite with its coverage floor, the generated persistence layer and CLI reference are current, the module is tidy, the release binaries cross-build, and the configuration examples validate | Hosted |
-| `ci` | `workflows, scripts and containers` | Workflows, shell scripts and Dockerfiles lint, and the reference deployment resolves | Hosted; needs a daemon for hadolint and `compose config` |
-| `ci` | `known vulnerabilities` | No package in the build has a known vulnerability | Hosted |
-| `ci` | `controller image` | The controller image builds, carries no shell, and runs the program that was built before it | Hosted; needs a daemon |
+| `ci` | `the Go tree, its tests and its generated files` | `go tool check test`: the shuffled suite with the race detector and its coverage floor | Hosted |
+| `ci` | `workflows, scripts and containers` | `go tool check lint`: formatting, vet, static analysis, tidy modules, the generated persistence layer and CLI reference, the programs built for each platform, the configuration examples, the workflows and the shell scripts | Hosted |
+| `ci` | `the Go tree on macOS` | `go tool check`, as a contributor runs it there | Hosted, macOS |
+| `ci` | `known vulnerabilities` | `go tool check vulnerabilities`: no package in the build has a known vulnerability | Hosted |
+| `ci` | `controller image` | The Dockerfiles lint, the reference deployment resolves, and the controller image builds, carries no shell, and runs the program that was built before it | Hosted; needs a daemon |
 | `ci` | `hermetic evidence` | Every hermetic boundary passed and is represented in the qualification evidence schema | Hosted; uploaded for release qualification |
 | `codeql` | `security analysis` | Static security analysis of the built tree | Hosted |
 | `integration-docker` | `moby adapter, cache lanes and disk` | The Docker adapter, cache lanes and disk pressure against a real daemon | Hosted daemon; path-filtered on pull requests, on every push to `main`, and weekly |
@@ -43,6 +44,23 @@ contract. A branch that needs the live contracts before merge uses
 `qualify=true` and waits for the `upstream-contracts` reviewer; a
 non-qualifying dispatch from any other branch fails closed at the observation
 environment's branch policy.
+
+### One command for a computer and for GitHub
+
+In `ci`, the jobs that judge the tree and not an image check it out, install its
+Go and give one command, `go tool check`, with what to judge. So a job finds what
+the same command finds on a computer.
+[The contributor's page](../../CONTRIBUTING.md#development-prerequisites) says how
+to run it.
+
+On GitHub each failure is also an annotation on its line of the pull request.
+GitHub shows ten for a step, and the tenth says how many more the log has.
+
+The time has three limits, each under the next, so that what hung is named
+before the machine is taken away: four minutes for the tests of a package,
+seven for the call and ten for the job.
+
+The command tries a download three times, and tries nothing else again.
 
 ### Scheduled runs
 
@@ -91,7 +109,8 @@ suite, which is why neither has a step of its own.
 
 ## Required checks
 
-Seven job names are required status checks on `main`:
+Seven job names are required status checks on `main`. The one on macOS is not
+among them, and `hermetic evidence` asks for it:
 
 ```text
 the Go tree, its tests and its generated files
@@ -116,6 +135,11 @@ the branch is never without it. What the window costs is that any other open
 pull request, still carrying the old name, cannot merge until it picks up the
 rename.
 
+Two of these names tell of what their jobs held before: the first has the tests
+alone, and the second has all that `go tool check lint` judges and no container.
+They stay until the branch asks for one check, so that no pull request waits for
+a name that nobody reports.
+
 ## Names
 
 **A job is named for the subject its gate guards**, not for the tool that
@@ -136,7 +160,7 @@ step that does two things gets two names, which is why closing the registry
 session is its own step rather than a clause inside a cleanup check.
 
 **A script is named for its subject, under a directory named for its verb or
-its domain**: `scripts/verify/coverage.sh`, `scripts/contracts/docker.sh`. Two
+its domain**: `scripts/ci/retry.sh`, `scripts/contracts/docker.sh`. Two
 levels, always. `test/consistency` reads each script that git knows, wherever it
 is. An imperative name is reserved for a script another program invokes as a
 command, which is why `scripts/qualification/start-jit-runner.sh` keeps its verb.
