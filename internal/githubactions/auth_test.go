@@ -17,7 +17,8 @@ import (
 // TestACredentialThatIsNoneIsRefusedAtBuild: the upstream constructor
 // refuses it, so a fault of the configuration is named before the first
 // request, and does not come back later as the provider's answer to
-// nobody.
+// nobody. The target is named too: the refusal ends the start of a
+// controller that may have several.
 func TestACredentialThatIsNoneIsRefusedAtBuild(t *testing.T) {
 	key := privateKey(t)
 	for name, secret := range map[string]credential.Secret{
@@ -30,8 +31,9 @@ func TestACredentialThatIsNoneIsRefusedAtBuild(t *testing.T) {
 		_, err := NewClient(ClientConfig{ConfigURL: "https://github.com/acme/app", Credential: secret})
 		if err == nil {
 			t.Errorf("%s built a client", name)
-		} else if !strings.Contains(err.Error(), "invalid credentials") {
-			t.Errorf("%s: error = %q; want the credential named", name, err)
+		} else if !strings.Contains(err.Error(), "invalid credentials") ||
+			!strings.Contains(err.Error(), "https://github.com/acme/app") {
+			t.Errorf("%s: error = %q; want the credential and the target named", name, err)
 		}
 	}
 }
@@ -87,15 +89,16 @@ func TestGitHubIsToldWhichProgramCalls(t *testing.T) {
 		t.Errorf("GitHub is told %+v; want %+v", got, want)
 	}
 
-	c, err := NewClient(ClientConfig{
-		ConfigURL:  "https://github.com/acme/app",
-		Subsystem:  "doctor",
-		Credential: credential.Secret{Token: "t0ken"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, want := c.c.SystemInfo(), caller(version.Read(), "doctor"); got != want {
-		t.Errorf("GitHub is told %+v; want %+v", got, want)
+	for name, secret := range map[string]credential.Secret{
+		"a token": {Token: "t0ken"},
+		"an app":  {App: &credential.AppKey{ClientID: "Iv1.abc", InstallationID: 42, PrivateKey: privateKey(t)}},
+	} {
+		c, err := NewClient(ClientConfig{ConfigURL: "https://github.com/acme/app", Subsystem: "doctor", Credential: secret})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := c.c.SystemInfo(), caller(version.Read(), "doctor"); got != want {
+			t.Errorf("%s: GitHub is told %+v; want %+v", name, got, want)
+		}
 	}
 }

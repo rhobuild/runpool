@@ -119,7 +119,10 @@ func TestARefusedSessionIsAConflictByItsStatus(t *testing.T) {
 		http.StatusConflict:  true,
 		http.StatusForbidden: false,
 	} {
-		server := httptest.NewServer(refusingSessions(status))
+		server := httptest.NewServer(authenticating(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, `{"message":"words of the day"}`)
+		}))
 		defer server.Close()
 		client, err := NewClient(ClientConfig{
 			ConfigURL:  server.URL + "/acme/app",
@@ -138,22 +141,24 @@ func TestARefusedSessionIsAConflictByItsStatus(t *testing.T) {
 	}
 }
 
-// refusingSessions answers the two requests that authenticate a client, and
-// refuses with status the one that opens a session.
-func refusingSessions(status int) http.Handler {
+// authenticating answers the requests that authenticate a client, of a token
+// or of an App, and gives every other one to next.
+func authenticating(next http.HandlerFunc) http.Handler {
 	part := base64.RawURLEncoding.EncodeToString
 	token := part([]byte(`{"alg":"none"}`)) + "." +
 		part(fmt.Appendf(nil, `{"exp":%d}`, time.Now().Add(time.Hour).Unix())) + "."
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
+		case strings.HasSuffix(r.URL.Path, "/access_tokens"):
+			w.WriteHeader(http.StatusCreated)
+			_, _ = io.WriteString(w, `{"token":"installation"}`)
 		case strings.HasSuffix(r.URL.Path, "/registration-token"):
 			w.WriteHeader(http.StatusCreated)
 			_, _ = io.WriteString(w, `{"token":"registration"}`)
 		case strings.HasSuffix(r.URL.Path, "/runner-registration"):
 			_, _ = fmt.Fprintf(w, `{"url":"http://%s/tenant","token":%q}`, r.Host, token)
 		default:
-			w.WriteHeader(status)
-			_, _ = io.WriteString(w, `{"message":"words of the day"}`)
+			next(w, r)
 		}
 	})
 }

@@ -6,10 +6,10 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/assignment"
 )
 
-// Statistics is the part of the remote demand snapshot that decides
-// something here. Assigned is the scaling source of truth per the
-// upstream autoscaling contract. Available counts offers that nobody has
-// taken, and owes no work.
+// Statistics is what is kept of the remote demand snapshot. Assigned is
+// the scaling source of truth per the upstream autoscaling contract, and
+// the only one that decides something here. Available counts offers that
+// nobody has taken, and owes no work.
 type Statistics struct {
 	Available int
 	Assigned  int

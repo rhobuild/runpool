@@ -71,6 +71,9 @@ func caller(program version.Info, subsystem string) scaleset.SystemInfo {
 
 func NewClient(cfg ClientConfig) (*Client, error) {
 	info := caller(version.Read(), cfg.Subsystem)
+	httpClient := scaleset.NewHTTPClient(scaleset.HTTPClientConfig{})
+	httpClient.Transport = shortRefusals{next: httpClient.Transport}
+	useClient := scaleset.WithHTTPClient(httpClient)
 	var c *scaleset.Client
 	var err error
 	// Both constructors refuse a credential that is empty or incomplete,
@@ -88,16 +91,16 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 				PrivateKey:     app.PrivateKey,
 			},
 			SystemInfo: info,
-		})
+		}, useClient)
 	} else {
 		c, err = scaleset.NewClientWithPersonalAccessToken(scaleset.NewClientWithPersonalAccessTokenConfig{
 			GitHubConfigURL:     cfg.ConfigURL,
 			PersonalAccessToken: cfg.Credential.Token,
 			SystemInfo:          info,
-		})
+		}, useClient)
 	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("client of GitHub for %s: %w", cfg.ConfigURL, err)
 	}
 	return &Client{c: c}, nil
 }
