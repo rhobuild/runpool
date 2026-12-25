@@ -26,7 +26,7 @@ func main() {
 		fail(err)
 	}
 
-	root := command.NewRootCommand(command.BuildInfo{Version: "dev"}, command.IO{
+	root := command.NewRootCommand(command.BuildInfo{}, command.IO{
 		In: os.Stdin, Out: os.Stdout, Err: os.Stderr,
 	})
 	root.DisableAutoGenTag = true

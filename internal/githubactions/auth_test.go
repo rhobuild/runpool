@@ -4,7 +4,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/actions/scaleset"
+
 	"github.com/rhobuild/runpool/v2/internal/credential"
+	"github.com/rhobuild/runpool/v2/internal/version"
 )
 
 // An incomplete GitHub App credential is refused while the client is
@@ -23,7 +26,6 @@ func TestAnIncompleteAppCredentialIsRefusedAtBuild(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			_, err := NewClient(ClientConfig{
 				ConfigURL:  "https://github.com/acme/app",
-				Version:    "test",
 				Credential: credential.Secret{App: app},
 			})
 			if err == nil {
@@ -41,7 +43,6 @@ func TestAnIncompleteAppCredentialIsRefusedAtBuild(t *testing.T) {
 func TestACompleteAppCredentialBuilds(t *testing.T) {
 	c, err := NewClient(ClientConfig{
 		ConfigURL: "https://github.com/acme/app",
-		Version:   "test",
 		Credential: credential.Secret{App: &credential.AppKey{
 			ClientID:       "Iv1.abc",
 			InstallationID: 42,
@@ -61,7 +62,6 @@ func TestACompleteAppCredentialBuilds(t *testing.T) {
 func TestATokenCredentialStillBuilds(t *testing.T) {
 	c, err := NewClient(ClientConfig{
 		ConfigURL:  "https://github.com/acme/app",
-		Version:    "test",
 		Credential: credential.Secret{Token: "t0ken"},
 	})
 	if err != nil {
@@ -82,7 +82,6 @@ func TestAnEmptyTokenIsRefusedAtBuild(t *testing.T) {
 	_, err := NewClient(ClientConfig{
 		ConfigURL:  "https://github.com/acme/app",
 		Credential: credential.Secret{},
-		Version:    "test",
 	})
 	if err == nil {
 		t.Fatal("an empty token built a client")
@@ -108,5 +107,27 @@ func TestIsHostedDomain(t *testing.T) {
 		if IsHostedDomain(h) {
 			t.Errorf("IsHostedDomain(%q) = true; GitHub does not operate it", h)
 		}
+	}
+}
+
+// TestGitHubIsToldWhichProgramCalls: what the provider sees of a caller
+// is what its support reads, and it is what a release and `runpool
+// version` state.
+func TestGitHubIsToldWhichProgramCalls(t *testing.T) {
+	want := scaleset.SystemInfo{System: "runpool", Version: "v2.0.0", CommitSHA: "6de1afef", Subsystem: "doctor"}
+	if got := caller(version.Info{Version: "v2.0.0", Commit: "6de1afef"}, "doctor"); got != want {
+		t.Errorf("GitHub is told %+v; want %+v", got, want)
+	}
+
+	c, err := NewClient(ClientConfig{
+		ConfigURL:  "https://github.com/acme/app",
+		Subsystem:  "doctor",
+		Credential: credential.Secret{Token: "t0ken"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := c.c.SystemInfo(), caller(version.Read(), "doctor"); got != want {
+		t.Errorf("GitHub is told %+v; want %+v", got, want)
 	}
 }

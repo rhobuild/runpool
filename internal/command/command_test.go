@@ -12,6 +12,7 @@ import (
 
 	"github.com/rhobuild/runpool/v2/internal/assignment"
 	"github.com/rhobuild/runpool/v2/internal/store"
+	"github.com/rhobuild/runpool/v2/internal/version"
 	_ "modernc.org/sqlite"
 )
 
@@ -22,9 +23,11 @@ func run(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	var out, errBuf bytes.Buffer
 	code = Execute(args, BuildInfo{
-		Version: "v1.2.3",
-		Commit:  "abc123",
-		Built:   "2026-08-13T00:00:00Z",
+		Info: version.Info{
+			Version:    "v1.2.3",
+			Commit:     "abc123",
+			CommitTime: "2026-08-13T00:00:00Z",
+		},
 		CapsuleImage: "ghcr.io/rhobuild/runpool/capsule@sha256:" +
 			"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 	},
@@ -126,7 +129,7 @@ func TestVersionOutputs(t *testing.T) {
 	if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
 		t.Fatalf("version --json is not JSON: %v\n%s", err, stdout)
 	}
-	for _, key := range []string{"version", "commit", "built", "dirty", "go", "platform", "capsule_image", "release_qualification_reference"} {
+	for _, key := range []string{"version", "commit", "commit_time", "dirty", "go", "platform", "capsule_image", "release_qualification_reference"} {
 		if _, ok := doc[key]; !ok {
 			t.Errorf("version --json has no %q: %v", key, doc)
 		}
@@ -136,18 +139,13 @@ func TestVersionOutputs(t *testing.T) {
 	}
 }
 
-// TestValidReleaseVersion: a release may only be published from a
-// SemVer tag. "dev" is what a local build carries, and a build that was
-// never tagged was never released.
-func TestValidReleaseVersion(t *testing.T) {
-	for _, ok := range []string{"v1.0.0", "v1.0.0-rc.1", "v0.1.0", "v1.2.3+build.5", "v10.20.30"} {
-		if err := ValidReleaseVersion(ok); err != nil {
-			t.Errorf("ValidReleaseVersion(%q) = %v; want valid", ok, err)
-		}
-	}
-	for _, bad := range []string{"", "dev", "1.0.0", "v1.0", "v1.0.0.0", "latest", "v01.0.0", "release-1"} {
-		if err := ValidReleaseVersion(bad); err == nil {
-			t.Errorf("ValidReleaseVersion(%q) accepted an unpublishable version", bad)
+// TestCheckReleaseIsAnswered: a workflow that hands over an empty tag,
+// which is what a missing output becomes there, is asking the question
+// and not leaving it out.
+func TestCheckReleaseIsAnswered(t *testing.T) {
+	for tag, want := range map[string]int{"v1.2.3": exitOK, "v1.2.4": exitError, "": exitError} {
+		if code, stdout, stderr := run(t, "version", "--check-release="+tag); code != want {
+			t.Errorf("version --check-release=%q = %d; want %d\n%s%s", tag, code, want, stdout, stderr)
 		}
 	}
 }
@@ -156,7 +154,7 @@ func TestValidReleaseVersion(t *testing.T) {
 // all change the world, so none of them may act on a bare invocation.
 // The check is on the flag's default, because that is what decides.
 func TestDestructiveCommandsPreviewByDefault(t *testing.T) {
-	root := NewRootCommand(BuildInfo{Version: "test"}, IO{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}})
+	root := NewRootCommand(BuildInfo{}, IO{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}})
 	for name, flag := range map[string]string{
 		"cleanup":   "apply",
 		"gc":        "apply",

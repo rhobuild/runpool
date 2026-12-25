@@ -214,8 +214,9 @@ These are consequences of the design, not oversights:
 ## Supply chain
 
 - Runtime images are pinned by digest in `build/images.lock.json`; the
-  capsule image is built from those pinned inputs and both Dockerfiles
-  copy sources by allowlist.
+  capsule image is built from those pinned inputs. Neither image compiles
+  anything: each copies the program that was built before it, and no other
+  file of the source reaches an image build.
 - A tier may run its jobs in an operator-supplied capsule
   (`tiers[].capsuleImage`, digest-qualified, built from the published
   one). That image is outside this chain by the operator's own decision,

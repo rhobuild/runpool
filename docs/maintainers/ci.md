@@ -15,7 +15,7 @@ that is what decides whether it can run on a pull request at all.
 | `ci` | `the Go tree, its tests and its generated files` | Formatting, vet, static analysis, the raced suite with its coverage floor, the generated persistence layer and CLI reference are current, the module is tidy, the release binaries cross-build, the configuration examples validate, and the locked image digests have not drifted | Hosted; the digest check needs the network |
 | `ci` | `workflows, scripts and containers` | Workflows, shell scripts and Dockerfiles lint, and the reference deployment resolves | Hosted; needs a daemon for hadolint and `compose config` |
 | `ci` | `known vulnerabilities` | No package in the build has a known vulnerability | Hosted |
-| `ci` | `controller image` | The controller image builds, its runtime layer carries no shell, and it runs | Hosted; needs a daemon |
+| `ci` | `controller image` | The controller image builds, carries no shell, and runs the program that was built before it | Hosted; needs a daemon |
 | `ci` | `hermetic evidence` | Every hermetic boundary passed and is represented in the qualification evidence schema | Hosted; uploaded for release qualification |
 | `codeql` | `security analysis` | Static security analysis of the built tree | Hosted |
 | `integration-docker` | `moby adapter, cache lanes and disk` | The Docker adapter, cache lanes and disk pressure against a real daemon | Hosted daemon; path-filtered on pull requests, on every push to `main`, and weekly |
@@ -29,8 +29,8 @@ that is what decides whether it can run on a pull request at all.
 | `qualify-release` | `validate release inputs` | The ref is a protected tag, the images are digest-qualified, and the standalone candidate is the tag it claims | Hosted |
 | `qualify-release` | `live contracts on the reference host` | Every live suite, without skips, on the reference host | Self-hosted, protected |
 | `qualify-release` | `release-qualification record` | The evidence supports the claim the record makes | Hosted |
-| `release` | `validate release tag` | The version stamped into the binary is publishable, and the changelog's newest section names the tag being released | Hosted |
-| `release` | `capsule candidate`, `controller candidate`, `standalone candidates` | Each platform built on a runner of its own architecture, pushed by digest | Hosted, one leg per platform, protected `release-candidate` |
+| `release` | `validate release tag` | The program built from the commit is the release that the tag names, and the changelog's newest section names the tag being released | Hosted |
+| `release` | `capsule candidate`, `controller candidate` | Each platform built on a runner of its own architecture and pushed by digest; the controller also runs there, and the download is the same file as its image | Hosted, one leg per platform, protected `release-candidate` |
 | `release` | `capsule index`, `build immutable candidates` | The index serves every platform the run built, and the standalone artifacts exist by checksum | Hosted, protected `release-candidate` |
 | `release` | `attest and publish qualified artifacts` | The record covers this build, the artifacts match their checksums, and the promoted digests are the qualified ones | Hosted, protected `release` |
 

@@ -123,7 +123,6 @@ const (
 )
 
 type Options struct {
-	Version      string
 	CapsuleImage string
 	StateDir     string
 	Environ      func(string) string

@@ -120,9 +120,10 @@ Repeat it for `ghcr.io/rhobuild/runpool/capsule@sha256:<digest>`, which
 standalone binary by passing its path instead of the image URI.
 
 A release binary reports its version and that digest. One built from
-source reports `runpool dev` and `runpool-capsule:dev`, which is the
-pairing a development build uses and not something to verify against a
-registry.
+source reports the tag of its commit too or, where the commit has none, a
+version that Go made from it, such as `v2.0.1-0.20270104120000-0123456789ab`.
+What tells it from a release is `runpool-capsule:dev`, which is the pairing a
+development build uses and not something to verify against a registry.
 
 `--deny-self-hosted-runners` is not decoration. Publication runs on
 GitHub-hosted infrastructure, so an attestation claiming a self-hosted origin

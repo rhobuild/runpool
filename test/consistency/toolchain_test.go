@@ -15,58 +15,48 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// builderStage matches the Go builder a Dockerfile builds from. There is
-// no Dockerfile parser in this module's graph and one line of a stable
-// format does not justify adding one; go.mod and the workflows are
-// parsed rather than matched, because both have parsers here already.
-var builderStage = regexp.MustCompile(`(?m)^FROM (?:--platform=\S+ )?golang:([0-9][^-@ ]*)`)
+// compiler matches a stage or a copy that brings a Go toolchain into an
+// image. There is no Dockerfile parser in this module's graph and one
+// name does not justify adding one; go.mod and the workflows are parsed
+// rather than matched, because both have parsers here already.
+var compiler = regexp.MustCompile(`(?m)^(?:FROM|COPY|RUN)\b.*\bgolang\b`)
 
 // goClaim matches a document naming a complete Go patch version, in
 // prose or inside a badge URL. A bare "Go 1.26" is a language version
 // and not a claim about the toolchain, so it is not matched.
 var goClaim = regexp.MustCompile(`(?:Go[- ])([0-9]+\.[0-9]+\.[0-9]+)`)
 
-// TestEveryBuilderAndGateNamesTheGoThatGoModDeclares: an image tag, a
-// workflow variable and a module directive are three ecosystems, and
-// every updater sees one of them.
-//
-// They drift silently and the drift is invisible in a green build: the
-// binary an image ships would be compiled by a toolchain no test ever
-// ran, which is the one thing a reproducible build is supposed to rule
-// out. The workflow half is the same argument one step earlier — a gate
-// that resolves its own compiler proves something about a toolchain the
-// release may never use.
-//
-// This replaces a shell check that read all three with sed. Dependabot
-// is configured to propose only patch bumps for the builder, so this is
-// the check behind that policy rather than a substitute for it.
-func TestEveryBuilderAndGateNamesTheGoThatGoModDeclares(t *testing.T) {
-	want := declaredToolchain(t)
-
-	builders, err := filepath.Glob(repoPath("build", "*", "Dockerfile"))
+// TestNoImageCompiles: a compiler of its own in an image is a second
+// toolchain, which no test ran and which another updater moves. The
+// programs are compiled before the images, by the Go of go.mod.
+func TestNoImageCompiles(t *testing.T) {
+	dockerfiles, err := filepath.Glob(repoPath("build", "*", "Dockerfile"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(builders) == 0 {
-		t.Fatal("no Dockerfile builds anything, so this proves nothing")
+	if len(dockerfiles) == 0 {
+		t.Fatal("no Dockerfile is here, so this proves nothing")
 	}
-	for _, dockerfile := range builders {
+	for _, dockerfile := range dockerfiles {
 		body, err := os.ReadFile(dockerfile)
 		if err != nil {
 			t.Fatal(err)
 		}
-		found := builderStage.FindAllStringSubmatch(string(body), -1)
-		if len(found) == 0 {
-			t.Errorf("%s has no golang builder stage", rel(dockerfile))
-			continue
-		}
-		for _, match := range found {
-			if match[1] != want {
-				t.Errorf("%s builds with golang:%s; go.mod declares %s",
-					rel(dockerfile), match[1], want)
-			}
+		if found := compiler.Find(body); found != nil {
+			t.Errorf("%s brings a compiler of its own: %s", rel(dockerfile), found)
 		}
 	}
+}
+
+// TestEveryGateNamesTheGoThatGoModDeclares: a workflow variable, a page
+// and a module directive are three ecosystems, and every updater sees one
+// of them.
+//
+// They drift silently and the drift is invisible in a green build: a gate
+// that resolves its own compiler proves something about a toolchain the
+// release may never use.
+func TestEveryGateNamesTheGoThatGoModDeclares(t *testing.T) {
+	want := declaredToolchain(t)
 
 	workflows, err := filepath.Glob(repoPath(".github", "workflows", "*.y*ml"))
 	if err != nil {
@@ -101,7 +91,7 @@ func TestEveryBuilderAndGateNamesTheGoThatGoModDeclares(t *testing.T) {
 		}
 	}
 
-	// The fourth ecosystem is prose, and nothing above reads it: the
+	// The third ecosystem is prose, and nothing above reads it: the
 	// landing page's badge, the prerequisite line beneath it and the
 	// contributing guide each name a version, and the guide names go.mod
 	// while doing it. A contributor installs what the page tells them to
@@ -207,7 +197,7 @@ func declaredGo(t *testing.T) string {
 }
 
 // declaredToolchain is the toolchain go.mod names, without its "go"
-// prefix: the one the builders, the gates and the release compile with.
+// prefix: the one the gates and the release compile with.
 // Without a `toolchain` directive it is the `go` directive's: at the
 // first release of a line the two are equal, and `go mod tidy` drops
 // the one that repeats the other.

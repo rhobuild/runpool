@@ -42,14 +42,13 @@ func TestEveryPathTheDocumentationNamesResolves(t *testing.T) {
 	// names something at the root. Without that test the check reads
 	// `linux/amd64`, `modernc.org/sqlite` and `actions/cache` as paths:
 	// measured across the documentation, one token in three that holds a
-	// slash is not a path here at all.
-	entries, err := os.ReadDir(repoPath())
-	if err != nil {
-		t.Fatal(err)
-	}
+	// slash is not a path here at all. What git ignores is not at the
+	// root in this sense: a build leaves dist/, and a page may say what
+	// a command writes there.
 	topLevel := map[string]bool{}
-	for _, entry := range entries {
-		topLevel[entry.Name()] = true
+	for _, file := range tracked(t, "*") {
+		root, _, _ := strings.Cut(file, "/")
+		topLevel[root] = true
 	}
 
 	claims := 0

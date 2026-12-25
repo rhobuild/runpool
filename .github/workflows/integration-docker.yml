@@ -29,6 +29,7 @@ on:
       - "cmd/capsule-supervisor/**"
       - "build/capsule/**"
       - "build/controller/**"
+      - "build/main.go"
       - "deploy/compose/**"
       - "scripts/drills/**"
       - "test/drills/**"
@@ -119,7 +120,9 @@ jobs:
       - name: Fetch modules
         run: scripts/ci/retry.sh go mod download
       - name: Build the capsule image from the pinned inputs
-        run: scripts/ci/retry.sh docker build -f build/capsule/Dockerfile -t runpool-capsule:dev .
+        run: |
+          go run ./build
+          scripts/ci/retry.sh docker build -f build/capsule/Dockerfile -t runpool-capsule:dev .
       - name: Run the capsule, egress and budget contracts
         run: |
           dir=$(mktemp -d)
@@ -162,8 +165,7 @@ jobs:
         # real state volume.
         run: |
           dir=$(mktemp -d)
-          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o "$dir/drill-seed" ./test/drills/seed
-          git ls-files -coz --exclude-standard | tar --no-xattrs -czf "$dir/src.tgz" --null -T -
+          bash test/drills/pack.sh "$dir"
           bash test/drills/remote-harness.sh "$dir"
 
   sqlite:

@@ -152,7 +152,7 @@ func runHealthcheck(streams IO, mode string) error {
 // nil pointer would give the doctor a non-nil interface holding nothing.
 func newGitHubCredentialProbe(configURL string, secret credential.Secret) (doctor.CredentialProbe, error) {
 	client, err := githubactions.NewClient(githubactions.ClientConfig{
-		ConfigURL: configURL, Credential: secret, Version: "doctor",
+		ConfigURL: configURL, Credential: secret, Subsystem: "doctor",
 	})
 	if err != nil {
 		return nil, err

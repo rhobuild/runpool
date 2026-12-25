@@ -180,7 +180,7 @@ func (s *bindingSupervisor) buildBindings(ctx context.Context, cfg *config.Confi
 		gh, err := githubactions.NewClient(githubactions.ClientConfig{
 			ConfigURL:  ref.CanonicalURL,
 			Credential: secret,
-			Version:    cfg.Instance.Name,
+			Subsystem:  "controller",
 		})
 		if err != nil {
 			return err

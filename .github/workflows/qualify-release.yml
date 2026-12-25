@@ -58,19 +58,6 @@ jobs:
             esac
           done
 
-      - name: Check out the tree
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-
-      - name: Fetch modules
-        run: scripts/ci/retry.sh go mod download
-
       - name: Download the standalone candidates
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
@@ -82,8 +69,6 @@ jobs:
           CAPSULE_IMAGE: ${{ inputs.capsule_image }}
           VERSION: ${{ github.ref_name }}
         run: |
-          go build -trimpath -ldflags "-X main.version=${VERSION}" -o /tmp/runpool-version ./cmd/runpool
-          /tmp/runpool-version version --check-release
           (cd release-artifacts && sha256sum -c checksums.txt)
           # Every binary in the bundle reports the version and the capsule
           # reference it was built with -- proven when it was built, on a
@@ -92,15 +77,12 @@ jobs:
           # arriving here is the bundle that was built: the checksums
           # above cover the bytes, and this covers the one it can run.
           chmod +x release-artifacts/runpool-linux-amd64
-          release-artifacts/runpool-linux-amd64 version --check-release
-          facts=$(release-artifacts/runpool-linux-amd64 version --json)
-          echo "$facts"
-          for stamped in "$VERSION" "$CAPSULE_IMAGE"; do
-            case "$facts" in
-              *"$stamped"*) ;;
-              *) echo "the standalone candidate does not report ${stamped}"; exit 1 ;;
-            esac
-          done
+          release-artifacts/runpool-linux-amd64 version --check-release "$VERSION"
+          capsule=$(release-artifacts/runpool-linux-amd64 version --json | jq -r .capsule_image)
+          if [ "$capsule" != "$CAPSULE_IMAGE" ]; then
+            echo "the standalone candidate carries the capsule ${capsule}, and not ${CAPSULE_IMAGE}"
+            exit 1
+          fi
 
   hermetic:
     name: hermetic gate
@@ -131,9 +113,13 @@ jobs:
         run: scripts/ci/retry.sh go mod download
 
       - name: Verify the release-qualification reference
+        # The evidence goes under dist/, which git ignores: the drills
+        # compile the controller, and Go marks one as changed when git
+        # sees a file that the commit does not have.
         run: |
-          go run ./internal/qualification/cmd/platform-facts | tee platform-facts.json
-          go run ./internal/qualification/cmd/verify-platform -observed platform-facts.json
+          mkdir -p dist/live
+          go run ./internal/qualification/cmd/platform-facts | tee dist/live/platform-facts.json
+          go run ./internal/qualification/cmd/verify-platform -observed dist/live/platform-facts.json
 
       - name: Authenticate to GHCR
         env:
@@ -159,14 +145,14 @@ jobs:
           started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           dir=$(mktemp -d)
           GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go test -c -o "$dir/docker-contract.test" ./test/contract/docker
-          bash test/contract/docker/remote-harness.sh "$dir" 2>&1 | tee docker-contract.log
+          bash test/contract/docker/remote-harness.sh "$dir" 2>&1 | tee dist/live/docker-contract.log
           completed=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           go run ./internal/qualification/cmd/suite-evidence \
             -suite docker-contract -commit "$QUALIFICATION_COMMIT" -run "$QUALIFICATION_RUN_URL" \
             -started-at "$started" -completed-at "$completed" \
             -environment release-platform -runner self-hosted \
-            -platform-facts platform-facts.json -log docker-contract.log \
-            > docker-contract.json
+            -platform-facts dist/live/platform-facts.json -log dist/live/docker-contract.log \
+            > dist/live/docker-contract.json
 
       - name: Run the capsule, egress and budget contracts
         env:
@@ -176,14 +162,14 @@ jobs:
           started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           dir=$(mktemp -d)
           GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go test -c -o "$dir/capsule-contract.test" ./test/contract/capsule
-          bash test/contract/capsule/remote-harness.sh "$dir" 2>&1 | tee capsule-contract.log
+          bash test/contract/capsule/remote-harness.sh "$dir" 2>&1 | tee dist/live/capsule-contract.log
           completed=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           go run ./internal/qualification/cmd/suite-evidence \
             -suite capsule-contract -commit "$QUALIFICATION_COMMIT" -run "$QUALIFICATION_RUN_URL" \
             -started-at "$started" -completed-at "$completed" \
             -environment release-platform -runner self-hosted \
-            -platform-facts platform-facts.json -capsule-image "$CAPSULE_IMAGE" \
-            -log capsule-contract.log > capsule-contract.json
+            -platform-facts dist/live/platform-facts.json -capsule-image "$CAPSULE_IMAGE" \
+            -log dist/live/capsule-contract.log > dist/live/capsule-contract.json
 
       - name: Run the durability suite on a named volume
         run: |
@@ -191,29 +177,29 @@ jobs:
           dir=$(mktemp -d)
           GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go test -c -o "$dir/sqlite-contract.test" ./test/contract/sqlite
           cp test/contract/sqlite/testdata/remote-harness.sh "$dir/"
-          bash "$dir/remote-harness.sh" "$dir" 2>&1 | tee sqlite-contract.log
+          bash "$dir/remote-harness.sh" "$dir" 2>&1 | tee dist/live/sqlite-contract.log
           completed=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           go run ./internal/qualification/cmd/suite-evidence \
             -suite sqlite-durability -commit "$QUALIFICATION_COMMIT" -run "$QUALIFICATION_RUN_URL" \
             -started-at "$started" -completed-at "$completed" \
             -environment release-platform -runner self-hosted \
-            -platform-facts platform-facts.json -log-format go-then-cases \
-            -log sqlite-contract.log > sqlite-durability.json
+            -platform-facts dist/live/platform-facts.json -log-format go-then-cases \
+            -log dist/live/sqlite-contract.log > dist/live/sqlite-durability.json
 
       - name: Run the lifecycle drills
         run: |
           started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           dir=$(mktemp -d)
-          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o "$dir/drill-seed" ./test/drills/seed
-          git ls-files -coz --exclude-standard | tar --no-xattrs -czf "$dir/src.tgz" --null -T -
-          bash test/drills/remote-harness.sh "$dir" 2>&1 | tee lifecycle-drills.log
+          bash test/drills/pack.sh "$dir"
+          dist/linux/amd64/runpool version --check-release "$GITHUB_REF_NAME"
+          bash test/drills/remote-harness.sh "$dir" 2>&1 | tee dist/live/lifecycle-drills.log
           completed=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           go run ./internal/qualification/cmd/suite-evidence \
             -suite lifecycle-drills -commit "$QUALIFICATION_COMMIT" -run "$QUALIFICATION_RUN_URL" \
             -started-at "$started" -completed-at "$completed" \
             -environment release-platform -runner self-hosted \
-            -platform-facts platform-facts.json -log-format drill \
-            -log lifecycle-drills.log > lifecycle-drills.json
+            -platform-facts dist/live/platform-facts.json -log-format drill \
+            -log dist/live/lifecycle-drills.log > dist/live/lifecycle-drills.json
 
       - name: Verify no managed objects were left behind
         if: always()
@@ -255,16 +241,7 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: live-evidence
-          path: |
-            platform-facts.json
-            docker-contract.log
-            docker-contract.json
-            capsule-contract.log
-            capsule-contract.json
-            sqlite-contract.log
-            sqlite-durability.json
-            lifecycle-drills.log
-            lifecycle-drills.json
+          path: dist/live
           retention-days: 90
           if-no-files-found: error
 

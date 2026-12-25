@@ -1,28 +1,15 @@
-# The controller image. CGo is off because the SQLite driver is pure Go
-# (see docs/adrs/2026-08-11-sqlite-driver.md), so the binary is static and
-# the runtime layer is distroless: no shell, no package manager, nothing
-# for a compromised process to reach for beyond the base image's CA
+# The controller image. `go run ./build` compiles the program first, and
+# this copies it, so the image holds the file that was compiled and no
+# compiler.
+#
+# CGo is off because the SQLite driver is pure Go (see
+# docs/adrs/2026-08-11-sqlite-driver.md), so the binary is static and
+# the image is distroless: no shell, no package manager, nothing for a
+# compromised process to reach for beyond the base image's CA
 # certificates, timezone data and passwd.
-FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS build
-WORKDIR /src
-
-# Dependencies resolve in their own layer so source edits do not refetch.
-COPY go.mod go.sum ./
-RUN go mod download
-
-# Copied by allowlist: the binary is built from the module definition
-# and the two source trees, and nothing else can reach a builder layer.
-# .dockerignore stays as a second defense, not as the authority.
-COPY cmd/ cmd/
-COPY internal/ internal/
-ARG VERSION=dev
-ARG CAPSULE_IMAGE=runpool-capsule:dev
-RUN CGO_ENABLED=0 go build -trimpath \
-      -ldflags "-s -w -X main.version=${VERSION} -X main.capsuleImage=${CAPSULE_IMAGE}" \
-      -o /out/runpool ./cmd/runpool
-
-FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab AS runtime
-COPY --from=build /out/runpool /usr/local/bin/runpool
+FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
+ARG TARGETARCH
+COPY dist/linux/${TARGETARCH}/runpool /usr/local/bin/runpool
 
 # The controller runs as root because the Docker socket's group is not
 # portable across hosts, and the socket already confers host-root

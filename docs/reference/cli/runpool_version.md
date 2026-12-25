@@ -9,9 +9,9 @@ runpool version [flags]
 ### Options
 
 ```
-      --check-release   fail unless this binary's version is a publishable SemVer release
-  -h, --help            help for version
-      --json            emit the build facts as JSON
+      --check-release tag   fail unless this program was built from the release tag, with no file changed
+  -h, --help                help for version
+      --json                emit the build facts as JSON
 ```
 
 ### SEE ALSO

@@ -25,11 +25,10 @@ fi
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 
-echo "== cross-compile the seed helper (linux/amd64, CGO_ENABLED=0) =="
-GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o "$out/drill-seed" ./test/drills/seed
+echo "== build the controller and the seed helper (linux/amd64) =="
+test/drills/pack.sh "$out"
 
-echo "== ship the tree and the helper =="
-COPYFILE_DISABLE=1 git ls-files -coz --exclude-standard | tar --no-xattrs -czf "$out/src.tgz" --null -T - 2>/dev/null
+echo "== ship them =="
 remote_dir=$(ssh "$host" 'mktemp -d /tmp/runpool-drills.XXXXXX')
 remote_dir_q=$(printf '%q' "$remote_dir")
 trap 'rm -rf "$out"; ssh "$host" "rm -rf $remote_dir_q" || true' EXIT

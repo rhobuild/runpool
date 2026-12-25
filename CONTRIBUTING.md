@@ -10,7 +10,7 @@ reproducible, and supported by evidence proportionate to their risk.
   directive names the one the gates and the release build with, which the Go
   command fetches when the Go you have is older;
 - Git;
-- Linux with rootful Docker Engine for live container contracts;
+- Linux with rootful Docker Engine and Buildx for live container contracts;
 - `shellcheck` for shell changes.
 
 The hermetic suite does not require Docker or network access:

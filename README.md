@@ -84,21 +84,22 @@ non-DNS UDP, IPv6, and other ports fail closed. Read the complete
 ## Evaluate locally
 
 Prerequisites are Go 1.27.0 or newer and a Linux host with rootful Docker
-Engine 28.
+Engine 28 and Buildx.
 The selected release-qualification target is documented in the
 [support matrix](docs/reference/support-matrix.md).
 
 ```bash
 git clone https://github.com/rhobuild/runpool.git
 cd runpool
-go build -trimpath -o runpool ./cmd/runpool
+go run ./build
+ln -s "dist/linux/$(go env GOARCH)/runpool" runpool
 ./runpool config validate --file internal/config/testdata/example.yaml
 go test ./...
 ```
 
-That builds the controller and checks a configuration. Reaching a job
-takes three more things: the two images, a target on GitHub, and a
-workflow that names the tier.
+That builds the programs and checks a configuration. Reaching a job
+takes three more things: the two images, which copy those programs, a
+target on GitHub, and a workflow that names the tier.
 
 ```bash
 docker build -f build/capsule/Dockerfile -t runpool-capsule:dev .
