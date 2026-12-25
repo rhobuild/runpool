@@ -52,9 +52,14 @@ jobs:
           # pins the compiler. The action also stops the go command from
           # fetching another one.
           go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            tools/go.sum
 
       - name: Fetch modules
-        run: scripts/ci/retry.sh go mod download
+        run: |
+          scripts/ci/retry.sh go mod download
+          scripts/ci/retry.sh go -C tools mod download
       - name: Verify formatting
         # gofmt -l prints offenders and exits zero, so the check has to
         # look at the output rather than the status.
@@ -78,11 +83,11 @@ jobs:
         # zero packages.
         run: |
           test "$(go list ./... | wc -l)" -gt 0 || { echo "no packages to analyze"; exit 1; }
-          err=$(go tool staticcheck ./... 2>&1 1>/dev/null) || { echo "$err"; exit 1; }
+          err=$(go tool -modfile=tools/go.mod staticcheck ./... 2>&1 1>/dev/null) || { echo "$err"; exit 1; }
           case "$err" in
             *"matched no packages"*) echo "staticcheck analyzed no packages:"; echo "$err"; exit 1 ;;
           esac
-          go tool staticcheck ./...
+          go tool -modfile=tools/go.mod staticcheck ./...
       - name: Test with the race detector and measure coverage
         # One run, carrying every property both steps had. Shuffled, so a
         # test that depends on another's leftovers fails here rather than
@@ -122,16 +127,16 @@ jobs:
         # source of truth: migrations produce the snapshot, the snapshot
         # produces the code, and drift anywhere fails here.
         run: |
-          go tool sqlc diff
-          go tool sqlc vet
+          go tool -modfile=tools/go.mod sqlc diff
+          go tool -modfile=tools/go.mod sqlc vet
       - name: Verify the generated CLI documentation is current
         run: |
           go generate ./internal/command/...
           git diff --exit-code docs/reference/cli
-      - name: Verify the module is tidy
+      - name: Verify the modules are tidy
         run: |
-          go mod tidy
-          git diff --exit-code go.mod go.sum
+          go mod tidy -diff
+          go -C tools mod tidy -diff
       - name: Build the programs
         # As a release builds them, for each platform it ships and for
         # the one a contributor may write on, so a build tag or a cgo
@@ -161,17 +166,17 @@ jobs:
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
+          cache-dependency-path: tools/go.sum
 
-      - name: Fetch modules
-        run: scripts/ci/retry.sh go mod download
+      - name: Fetch the tools
+        run: scripts/ci/retry.sh go -C tools mod download
       - name: Lint the workflows
-        # Pinned in go.mod like every other gate: a linter resolved at
-        # run time changes what passes without anyone deciding to.
-        #
         # The example under deploy/ is named explicitly: actionlint scans
         # .github/workflows by itself, and an example workflow nobody
         # checks is worse than none — a reader copies it.
-        run: go tool actionlint && go tool actionlint deploy/workflows/*.yml
+        run: |
+          go tool -modfile=tools/go.mod actionlint
+          go tool -modfile=tools/go.mod actionlint deploy/workflows/*.yml
       - name: Lint the shell scripts
         # shellcheck ships with the runner image; the harness scripts
         # run against real hosts, where a quoting bug deletes the wrong
@@ -215,14 +220,16 @@ jobs:
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            tools/go.sum
 
       - name: Fetch modules
-        run: scripts/ci/retry.sh go mod download
+        run: |
+          scripts/ci/retry.sh go mod download
+          scripts/ci/retry.sh go -C tools mod download
       - name: Scan for known vulnerabilities
-        # The scanner is pinned in go.mod and run with `go tool`: a gate
-        # that resolves @latest at run time cannot be reproduced, and a
-        # security gate that changes under you is not a gate.
-        run: go tool govulncheck ./...
+        run: go tool -modfile=tools/go.mod govulncheck ./...
 
   image:
     name: controller image
