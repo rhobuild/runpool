@@ -10,7 +10,7 @@
 # It has to follow the releases of the runner: this one does not update
 # itself, and GitHub gives no job to a runner that is too far behind.
 # https://docs.github.com/en/actions/reference/runners/self-hosted-runners
-FROM ghcr.io/actions/actions-runner:2.337.0@sha256:e5496277be5d09bc968b3d64911b74e219ac4a3f2edce956a3ecf9271bea1ef4
+FROM ghcr.io/actions/actions-runner:2.339.1@sha256:c42d2486c3e48af611257202bf1616cceaa916d5b56d5a1c84a5a138d206e84f
 
 # Root both to install the packages below and to keep it at runtime: the
 # supervisor is PID 1 and needs root to boot the inner dockerd. It drops
