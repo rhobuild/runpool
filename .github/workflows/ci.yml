@@ -60,6 +60,8 @@ jobs:
           # one that is there. So the key of each job has a file of its own,
           # the one with the flags that its objects are built with: with one
           # key for two, the job that ends first leaves the other without.
+          # The action puts the system in the key too, so the jobs of macOS
+          # name the same files as those of Linux.
           cache-dependency-path: |
             go.sum
             check/tests.go
@@ -96,11 +98,28 @@ jobs:
       - name: Lint the tree
         run: go tool check lint
 
-  # What a contributor runs on a Mac, whole.
+  # What a contributor runs on a Mac, whole, in two parts. A machine of macOS has
+  # three processors, and one may be half as fast as the next, so the whole call
+  # with no cache does not fit its limit on every one of them.
   macos:
-    name: the Go tree on macOS
+    name: the Go tree on macOS (${{ matrix.judge }})
     runs-on: macos-26
     timeout-minutes: 10
+    strategy:
+      # Each part says what it found, whatever the other one did.
+      fail-fast: false
+      matrix:
+        include:
+          - judge: test
+            key: |
+              go.sum
+              check/tests.go
+          - judge: lint
+            key: |
+              go.sum
+              tools/go.sum
+              check/lint.go
+              check/build.go
     steps:
       - name: Check out the tree
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -110,13 +129,10 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache-dependency-path: |
-            go.sum
-            tools/go.sum
-            check/*.go
+          cache-dependency-path: ${{ matrix.key }}
 
       - name: Check the tree
-        run: go tool check
+        run: go tool check ${{ matrix.judge }}
 
   vulnerabilities:
     name: known vulnerabilities
