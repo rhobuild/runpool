@@ -7,13 +7,13 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/rhobuild/runpool/internal/cache"
-	"github.com/rhobuild/runpool/internal/config"
-	"github.com/rhobuild/runpool/internal/disk"
-	"github.com/rhobuild/runpool/internal/engine"
-	"github.com/rhobuild/runpool/internal/store"
+	"github.com/rhobuild/runpool/v2/internal/cache"
+	"github.com/rhobuild/runpool/v2/internal/config"
+	"github.com/rhobuild/runpool/v2/internal/disk"
+	"github.com/rhobuild/runpool/v2/internal/engine"
+	"github.com/rhobuild/runpool/v2/internal/store"
 
-	"github.com/rhobuild/runpool/internal/assignment"
+	"github.com/rhobuild/runpool/v2/internal/assignment"
 )
 
 // The disk monitor measures once a minute. Pressure moves at the speed

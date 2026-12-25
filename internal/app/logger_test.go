@@ -4,7 +4,7 @@ import (
 	"log/slog"
 	"testing"
 
-	"github.com/rhobuild/runpool/internal/config"
+	"github.com/rhobuild/runpool/v2/internal/config"
 )
 
 // TestEveryConfiguredLevelReachesTheHandler: the level vocabulary's one

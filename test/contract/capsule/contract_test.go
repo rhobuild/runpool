@@ -19,11 +19,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rhobuild/runpool/internal/assignment"
-	"github.com/rhobuild/runpool/internal/capsule"
-	"github.com/rhobuild/runpool/internal/config"
-	"github.com/rhobuild/runpool/internal/engine"
-	"github.com/rhobuild/runpool/internal/engine/docker"
+	"github.com/rhobuild/runpool/v2/internal/assignment"
+	"github.com/rhobuild/runpool/v2/internal/capsule"
+	"github.com/rhobuild/runpool/v2/internal/config"
+	"github.com/rhobuild/runpool/v2/internal/engine"
+	"github.com/rhobuild/runpool/v2/internal/engine/docker"
 )
 
 const (

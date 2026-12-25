@@ -3,8 +3,8 @@ package app
 import (
 	"testing"
 
-	"github.com/rhobuild/runpool/internal/assignment"
-	"github.com/rhobuild/runpool/internal/store"
+	"github.com/rhobuild/runpool/v2/internal/assignment"
+	"github.com/rhobuild/runpool/v2/internal/store"
 )
 
 // Permanent regressions for the durable assignment machine. Each names

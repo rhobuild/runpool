@@ -25,9 +25,9 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/rhobuild/runpool/internal/app"
-	"github.com/rhobuild/runpool/internal/config"
-	"github.com/rhobuild/runpool/internal/store"
+	"github.com/rhobuild/runpool/v2/internal/app"
+	"github.com/rhobuild/runpool/v2/internal/config"
+	"github.com/rhobuild/runpool/v2/internal/store"
 )
 
 func repoPath(parts ...string) string {

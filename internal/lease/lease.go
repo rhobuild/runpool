@@ -24,8 +24,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/rhobuild/runpool/internal/assignment"
-	"github.com/rhobuild/runpool/internal/store"
+	"github.com/rhobuild/runpool/v2/internal/assignment"
+	"github.com/rhobuild/runpool/v2/internal/store"
 )
 
 // Remover is the slice of the Docker client cleanup drives intents to

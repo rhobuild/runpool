@@ -7,8 +7,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/rhobuild/runpool/internal/engine"
-	"github.com/rhobuild/runpool/internal/store"
+	"github.com/rhobuild/runpool/v2/internal/engine"
+	"github.com/rhobuild/runpool/v2/internal/store"
 )
 
 // GC evicts cache lanes and nothing else. The universe is defined by

@@ -25,7 +25,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/rhobuild/runpool/internal/assignment"
+	"github.com/rhobuild/runpool/v2/internal/assignment"
 )
 
 // pool is one tier's parallelism budget and the bindings sharing it.

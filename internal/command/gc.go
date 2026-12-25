@@ -7,10 +7,10 @@ import (
 	"os"
 	"time"
 
-	"github.com/rhobuild/runpool/internal/cache"
-	"github.com/rhobuild/runpool/internal/config"
-	"github.com/rhobuild/runpool/internal/engine/docker"
-	"github.com/rhobuild/runpool/internal/store"
+	"github.com/rhobuild/runpool/v2/internal/cache"
+	"github.com/rhobuild/runpool/v2/internal/config"
+	"github.com/rhobuild/runpool/v2/internal/engine/docker"
+	"github.com/rhobuild/runpool/v2/internal/store"
 )
 
 // runGC is the operator's collection pass: plan first, always; touch

@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/rhobuild/runpool/internal/doctor"
+	"github.com/rhobuild/runpool/v2/internal/doctor"
 )
 
 // The probe the doctor receives must carry exactly the two reads the

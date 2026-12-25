@@ -11,9 +11,9 @@ import (
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 
-	"github.com/rhobuild/runpool/internal/store/sqlitedb"
+	"github.com/rhobuild/runpool/v2/internal/store/sqlitedb"
 
-	"github.com/rhobuild/runpool/internal/assignment"
+	"github.com/rhobuild/runpool/v2/internal/assignment"
 )
 
 var (

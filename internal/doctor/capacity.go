@@ -7,8 +7,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/rhobuild/runpool/internal/config"
-	"github.com/rhobuild/runpool/internal/engine"
+	"github.com/rhobuild/runpool/v2/internal/config"
+	"github.com/rhobuild/runpool/v2/internal/engine"
 )
 
 // configuredSwap is the swap that will actually be requested on a container,

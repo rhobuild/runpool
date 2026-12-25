@@ -4,7 +4,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/rhobuild/runpool/internal/assignment"
+	"github.com/rhobuild/runpool/v2/internal/assignment"
 )
 
 func mustRegister(t *testing.T, a *Allocator, tier, key assignment.SourceWorkloadKey, parallelism int) {

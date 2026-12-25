@@ -18,7 +18,7 @@ import (
 	"errors"
 	"net/netip"
 
-	"github.com/rhobuild/runpool/internal/assignment"
+	"github.com/rhobuild/runpool/v2/internal/assignment"
 )
 
 // Ownership labels: every resource Runpool creates is identifiable and

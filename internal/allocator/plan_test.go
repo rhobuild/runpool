@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/rhobuild/runpool/internal/assignment"
+	"github.com/rhobuild/runpool/v2/internal/assignment"
 )
 
 func TestAllocationPlanIsCachedAndImmutable(t *testing.T) {

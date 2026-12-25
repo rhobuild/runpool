@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rhobuild/runpool/internal/config"
+	"github.com/rhobuild/runpool/v2/internal/config"
 )
 
 const (

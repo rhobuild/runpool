@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rhobuild/runpool/internal/assignment"
-	"github.com/rhobuild/runpool/internal/githubactions"
-	"github.com/rhobuild/runpool/internal/store"
+	"github.com/rhobuild/runpool/v2/internal/assignment"
+	"github.com/rhobuild/runpool/v2/internal/githubactions"
+	"github.com/rhobuild/runpool/v2/internal/store"
 )
 
 // Regressions for the ways an assignment can be lost — as opposed to

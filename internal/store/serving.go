@@ -8,9 +8,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/rhobuild/runpool/internal/store/sqlitedb"
+	"github.com/rhobuild/runpool/v2/internal/store/sqlitedb"
 
-	"github.com/rhobuild/runpool/internal/assignment"
+	"github.com/rhobuild/runpool/v2/internal/assignment"
 )
 
 // AttemptState is where an attempt stands in the walk from queued to

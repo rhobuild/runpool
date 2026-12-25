@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/rhobuild/runpool/internal/store/sqlitedb"
+	"github.com/rhobuild/runpool/v2/internal/store/sqlitedb"
 
-	"github.com/rhobuild/runpool/internal/assignment"
+	"github.com/rhobuild/runpool/v2/internal/assignment"
 )
 
 // Evidence is what is durably known about whether an attempt's workload

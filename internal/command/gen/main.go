@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/rhobuild/runpool/internal/command"
+	"github.com/rhobuild/runpool/v2/internal/command"
 	"github.com/spf13/cobra/doc"
 )
 

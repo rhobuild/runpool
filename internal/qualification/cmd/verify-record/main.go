@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/rhobuild/runpool/internal/qualification"
+	"github.com/rhobuild/runpool/v2/internal/qualification"
 )
 
 func main() {

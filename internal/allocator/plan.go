@@ -1,6 +1,6 @@
 package allocator
 
-import "github.com/rhobuild/runpool/internal/assignment"
+import "github.com/rhobuild/runpool/v2/internal/assignment"
 
 // AllocationPlan is one immutable desired-capacity snapshot. Its generation
 // changes only when inputs to allocation change; session cursors and remote

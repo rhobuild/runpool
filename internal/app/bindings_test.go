@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rhobuild/runpool/internal/allocator"
-	"github.com/rhobuild/runpool/internal/assignment"
-	"github.com/rhobuild/runpool/internal/config"
-	"github.com/rhobuild/runpool/internal/githubactions"
-	"github.com/rhobuild/runpool/internal/store"
+	"github.com/rhobuild/runpool/v2/internal/allocator"
+	"github.com/rhobuild/runpool/v2/internal/assignment"
+	"github.com/rhobuild/runpool/v2/internal/config"
+	"github.com/rhobuild/runpool/v2/internal/githubactions"
+	"github.com/rhobuild/runpool/v2/internal/store"
 )
 
 // flakyScaleSets fails a fixed number of times before it succeeds, which

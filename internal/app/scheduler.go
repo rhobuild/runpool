@@ -5,9 +5,9 @@ import (
 	"errors"
 	"log/slog"
 
-	"github.com/rhobuild/runpool/internal/allocator"
-	"github.com/rhobuild/runpool/internal/disk"
-	"github.com/rhobuild/runpool/internal/store"
+	"github.com/rhobuild/runpool/v2/internal/allocator"
+	"github.com/rhobuild/runpool/v2/internal/disk"
+	"github.com/rhobuild/runpool/v2/internal/store"
 )
 
 // maxReadyAttemptBatch amortizes queue reads without letting one scheduling

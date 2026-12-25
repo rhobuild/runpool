@@ -23,7 +23,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rhobuild/runpool/internal/atomicfile"
+	"github.com/rhobuild/runpool/v2/internal/atomicfile"
 )
 
 // TestParseAuthority is the strictest surface in the gateway: this

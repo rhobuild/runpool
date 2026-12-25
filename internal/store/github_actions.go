@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/rhobuild/runpool/internal/store/sqlitedb"
+	"github.com/rhobuild/runpool/v2/internal/store/sqlitedb"
 
-	"github.com/rhobuild/runpool/internal/assignment"
+	"github.com/rhobuild/runpool/v2/internal/assignment"
 )
 
 // RecordGitHubBindingMetadata stores the adapter's configuration for a

@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 
 	"github.com/actions/scaleset"
-	"github.com/rhobuild/runpool/internal/assignment"
+	"github.com/rhobuild/runpool/v2/internal/assignment"
 )
 
 // Session is one message-session lifecycle for one scale set.

@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"github.com/moby/moby/client"
-	"github.com/rhobuild/runpool/internal/engine"
+	"github.com/rhobuild/runpool/v2/internal/engine"
 )
 
 func (c *Client) Info(ctx context.Context) (engine.HostInfo, error) {

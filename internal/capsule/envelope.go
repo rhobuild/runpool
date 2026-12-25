@@ -3,7 +3,7 @@ package capsule
 import (
 	"strings"
 
-	"github.com/rhobuild/runpool/internal/config"
+	"github.com/rhobuild/runpool/v2/internal/config"
 )
 
 // The gateway's share of a lease's tier envelope. Configuration validation

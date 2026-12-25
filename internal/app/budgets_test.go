@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rhobuild/runpool/internal/capsule"
-	"github.com/rhobuild/runpool/internal/store"
+	"github.com/rhobuild/runpool/v2/internal/capsule"
+	"github.com/rhobuild/runpool/v2/internal/store"
 
-	"github.com/rhobuild/runpool/internal/config"
+	"github.com/rhobuild/runpool/v2/internal/config"
 )
 
 // TestPreparationIsBoundedSeparatelyFromTheJob: a tier's ceiling is the

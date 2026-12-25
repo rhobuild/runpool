@@ -15,7 +15,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/rhobuild/runpool/internal/store/sqlitedb"
+	"github.com/rhobuild/runpool/v2/internal/store/sqlitedb"
 )
 
 //go:embed migrations

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/rhobuild/runpool/internal/imagelock"
+	"github.com/rhobuild/runpool/v2/internal/imagelock"
 )
 
 const (

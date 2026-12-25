@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	module  = "github.com/rhobuild/runpool"
+	module  = "github.com/rhobuild/runpool/v2"
 	adapter = module + "/internal/githubactions"
 	// upstream is the provider SDK itself; only the adapter and its
 	// contract suite may see it.

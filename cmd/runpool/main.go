@@ -4,7 +4,7 @@ package main
 import (
 	"os"
 
-	"github.com/rhobuild/runpool/internal/command"
+	"github.com/rhobuild/runpool/v2/internal/command"
 )
 
 // version is stamped by the release build; "dev" identifies local builds.

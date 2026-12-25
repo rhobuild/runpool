@@ -11,8 +11,8 @@ import (
 
 	"github.com/actions/scaleset"
 
-	"github.com/rhobuild/runpool/internal/allocator"
-	"github.com/rhobuild/runpool/internal/assignment"
+	"github.com/rhobuild/runpool/v2/internal/allocator"
+	"github.com/rhobuild/runpool/v2/internal/assignment"
 )
 
 const (

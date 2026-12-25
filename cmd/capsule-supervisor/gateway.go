@@ -8,8 +8,8 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/rhobuild/runpool/internal/capsule/protocol"
-	"github.com/rhobuild/runpool/internal/gateway"
+	"github.com/rhobuild/runpool/v2/internal/capsule/protocol"
+	"github.com/rhobuild/runpool/v2/internal/gateway"
 )
 
 // The gateway runs from this same binary in a different container, so

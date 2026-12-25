@@ -12,16 +12,16 @@ import (
 	"sync"
 	"time"
 
-	"github.com/rhobuild/runpool/internal/allocator"
-	"github.com/rhobuild/runpool/internal/assignment"
-	"github.com/rhobuild/runpool/internal/cache"
-	"github.com/rhobuild/runpool/internal/capsule"
-	"github.com/rhobuild/runpool/internal/config"
-	"github.com/rhobuild/runpool/internal/doctor"
-	"github.com/rhobuild/runpool/internal/engine/docker"
-	"github.com/rhobuild/runpool/internal/lease"
-	"github.com/rhobuild/runpool/internal/netsandbox"
-	"github.com/rhobuild/runpool/internal/store"
+	"github.com/rhobuild/runpool/v2/internal/allocator"
+	"github.com/rhobuild/runpool/v2/internal/assignment"
+	"github.com/rhobuild/runpool/v2/internal/cache"
+	"github.com/rhobuild/runpool/v2/internal/capsule"
+	"github.com/rhobuild/runpool/v2/internal/config"
+	"github.com/rhobuild/runpool/v2/internal/doctor"
+	"github.com/rhobuild/runpool/v2/internal/engine/docker"
+	"github.com/rhobuild/runpool/v2/internal/lease"
+	"github.com/rhobuild/runpool/v2/internal/netsandbox"
+	"github.com/rhobuild/runpool/v2/internal/store"
 )
 
 const (

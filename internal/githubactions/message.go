@@ -3,7 +3,7 @@ package githubactions
 import (
 	"github.com/actions/scaleset"
 
-	"github.com/rhobuild/runpool/internal/assignment"
+	"github.com/rhobuild/runpool/v2/internal/assignment"
 )
 
 // Statistics is the remote demand snapshot. Assigned is the scaling

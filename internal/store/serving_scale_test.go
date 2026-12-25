@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/rhobuild/runpool/internal/assignment"
+	"github.com/rhobuild/runpool/v2/internal/assignment"
 )
 
 const readyBacklogAcceptance = 100_000

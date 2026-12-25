@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"github.com/rhobuild/runpool/internal/assignment"
-	"github.com/rhobuild/runpool/internal/githubactions"
-	"github.com/rhobuild/runpool/internal/store"
+	"github.com/rhobuild/runpool/v2/internal/assignment"
+	"github.com/rhobuild/runpool/v2/internal/githubactions"
+	"github.com/rhobuild/runpool/v2/internal/store"
 )
 
 // nameRuntime attaches a runner name to a lease, the way provisioning

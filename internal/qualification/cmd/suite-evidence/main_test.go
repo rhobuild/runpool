@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/rhobuild/runpool/internal/qualification"
+	"github.com/rhobuild/runpool/v2/internal/qualification"
 )
 
 func TestReadCasesSupportsTheOrderedHarnessProtocol(t *testing.T) {
