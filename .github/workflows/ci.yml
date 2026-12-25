@@ -167,10 +167,12 @@ jobs:
       - name: Lint the workflows
         # The example under deploy/ is named explicitly: actionlint scans
         # .github/workflows by itself, and an example workflow nobody
-        # checks is worse than none — a reader copies it.
+        # checks is worse than none — a reader copies it. So is the
+        # end-to-end workload: the fixture keeps a copy of it, byte for
+        # byte, and its own checks refuse what these would.
         run: |
           go tool -modfile=tools/go.mod actionlint
-          go tool -modfile=tools/go.mod actionlint deploy/workflows/*.yml
+          go tool -modfile=tools/go.mod actionlint deploy/workflows/*.yml test/e2e/controller/testdata/workload.yml
       - name: Lint the shell scripts
         # shellcheck ships with the runner image; the harness scripts
         # run against real hosts, where a quoting bug deletes the wrong
