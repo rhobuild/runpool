@@ -321,7 +321,11 @@ func pathClaim(token string, topLevel map[string]bool) string {
 	// A sentence ends with a full stop, and the name of a hidden folder
 	// begins with one.
 	const marks = "`*_\"',;:!?()[]{}<>"
+	// A command gives a path to an option, or puts the name of this repository
+	// before it.
+	token = token[strings.LastIndex(token, "=")+1:]
 	token = strings.TrimRight(strings.TrimLeft(token, marks), marks+".")
+	token = strings.TrimPrefix(token, "rhobuild/runpool/")
 	token = strings.TrimPrefix(token, "./")
 	token = strings.SplitN(token, "#", 2)[0]
 	token = strings.TrimRight(token, "/")
@@ -343,18 +347,20 @@ func pathClaim(token string, topLevel map[string]bool) string {
 func TestAPathIsReadWholeFromAWord(t *testing.T) {
 	topLevel := map[string]bool{".github": true, "scripts": true}
 	for token, want := range map[string]string{
-		"`.github/workflows/gone.yml`":      ".github/workflows/gone.yml",
-		"(`.github/workflows/gone.yml`),":   ".github/workflows/gone.yml",
-		"scripts/ci/gone.sh.":               "scripts/ci/gone.sh",
-		"**`./scripts/ci/gone.sh`**":        "scripts/ci/gone.sh",
-		"scripts/ci/":                       "scripts/ci",
-		"scripts/ci/gone.sh#usage":          "scripts/ci/gone.sh",
-		"github/codeql-action":              "",
-		"linux/amd64":                       "",
-		"/scripts/ci":                       "",
-		"../scripts/ci":                     "",
-		"https://example.com/scripts/ci.sh": "",
-		".github":                           "",
+		"`.github/workflows/gone.yml`":                ".github/workflows/gone.yml",
+		"(`.github/workflows/gone.yml`),":             ".github/workflows/gone.yml",
+		"scripts/ci/gone.sh.":                         "scripts/ci/gone.sh",
+		"**`./scripts/ci/gone.sh`**":                  "scripts/ci/gone.sh",
+		"scripts/ci/":                                 "scripts/ci",
+		"scripts/ci/gone.sh#usage":                    "scripts/ci/gone.sh",
+		"-modfile=scripts/gone.mod`,":                 "scripts/gone.mod",
+		"rhobuild/runpool/.github/workflows/gone.yml": ".github/workflows/gone.yml",
+		"github/codeql-action":                        "",
+		"linux/amd64":                                 "",
+		"/scripts/ci":                                 "",
+		"../scripts/ci":                               "",
+		"https://example.com/scripts/ci.sh":           "",
+		".github":                                     "",
 	} {
 		if got := pathClaim(token, topLevel); got != want {
 			t.Errorf("%s names %q; want %q", token, got, want)
