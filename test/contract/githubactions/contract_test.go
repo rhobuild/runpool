@@ -169,8 +169,8 @@ func ensureSet(t *testing.T, gh *githubactions.Client, name string) githubaction
 }
 
 // createScaleSet creates the scale set as described, for a test that needs
-// one the product does not make: ensureSet makes every other. It guarantees
-// the deletion, even when the test fails midway.
+// one the product does not make: the adapter makes every other. It
+// guarantees the deletion, even when the test fails midway.
 func createScaleSet(t *testing.T, c *scaleset.Client, spec *scaleset.RunnerScaleSet) *scaleset.RunnerScaleSet {
 	t.Helper()
 	name := spec.Name

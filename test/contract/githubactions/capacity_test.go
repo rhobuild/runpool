@@ -22,7 +22,7 @@ func TestNothingIsDeliveredAtZeroCapacity(t *testing.T) {
 
 // TestAWaitingJobIsDeliveredAfterARaise holds what makes a close of
 // admission harmless: a job that queued meanwhile only waits, and nobody has
-// to queue it again.
+// to queue it again while GitHub keeps it queued.
 func TestAWaitingJobIsDeliveredAfterARaise(t *testing.T) {
 	p := queueAtZeroCapacity(t, "runpool-raised-capacity-contract")
 	if runs := p.pollUntilQuiet(t, 0); len(runs) != 0 {

@@ -22,8 +22,9 @@ statistics, so it still cannot learn that work waits for it.
 
 - The live contract holds two answers, each with a test of its own: nothing is
   delivered at zero, and a raise delivers what waited.
-- Closing admission by announcing zero delays a job and loses none. Nobody has
-  to queue it again.
+- Closing admission by announcing zero delays a job and does not lose it.
+  Nobody has to queue it again, unless admission stays closed for the 24 hours
+  after which GitHub cancels a job in its queue.
 - The announced capacity is still the total that a binding may hold, and the
   [discovery credit](2026-08-13-admission-credits.md) still rotates, because a
   binding at zero is as blind as before.
