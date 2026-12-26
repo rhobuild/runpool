@@ -18,9 +18,10 @@ import (
 const (
 	callLimit = 30 * time.Second // what fails at once is asked again for 23 at most
 	pollLimit = 90 * time.Second
-	// twoPollsLimit is for a poll that is asked again, which may be cut at the end
-	// of its 50 seconds and then be held for as long.
-	twoPollsLimit = 110 * time.Second
+	// twoPollsLimit is for a poll that is asked again. A connection that died after
+	// its first ping ends one 70 seconds after it began, and then the other may be
+	// held for its 50.
+	twoPollsLimit = 140 * time.Second
 )
 
 // way is how a call is made.
@@ -66,7 +67,7 @@ func ask[T any](ctx context.Context, op string, how way, do func(context.Context
 	within, end := context.WithTimeout(ctx, how.limit)
 	defer end()
 	defer func() {
-		// The client reads some answers with no look at what they lack.
+		// A panic of the client ends its call, and not the program.
 		if fault := recover(); fault != nil {
 			got, err = none, c.broke(op, fault)
 		}

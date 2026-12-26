@@ -54,3 +54,4 @@ status two readers summarise differently.
 | 2026-12-25 | [A job has a closed network of its own, and a gateway that routes](2026-12-25-a-job-has-a-closed-network-and-a-gateway-that-routes.md) — the network of 2.0.0: nothing leaves it but by the gateway, and no proxy is set | accepted |
 | 2026-12-25 | [A new instance with no migration](2026-12-25-a-new-instance-with-no-migration.md) — 2.0.0 refuses what 1.x left, changes nothing and prints the steps to move | accepted |
 | 2026-12-26 | [The state is one file that grows by forms](2026-12-26-the-state-is-one-file-that-grows-by-forms.md) — SQLite by a driver in Go, one move for all that is new, after a copy, and no move back | accepted |
+| 2026-12-26 | [The GitHub client is pinned to a commit](2026-12-26-the-github-client-is-pinned-to-a-commit.md) — no release closes a connection that died in silence, and the first one that does ends the exception | implemented |

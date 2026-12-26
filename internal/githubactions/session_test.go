@@ -156,7 +156,11 @@ func authenticating(next http.HandlerFunc) http.Handler {
 			w.WriteHeader(http.StatusCreated)
 			fmt.Fprint(w, `{"token":"registration"}`)
 		case strings.HasSuffix(r.URL.Path, "/runner-registration"):
-			fmt.Fprintf(w, `{"url":"http://%s/tenant","token":%q}`, r.Host, token)
+			scheme := "http"
+			if r.TLS != nil {
+				scheme = "https"
+			}
+			fmt.Fprintf(w, `{"url":"%s://%s/tenant","token":%q}`, scheme, r.Host, token)
 		default:
 			next(w, r)
 		}

@@ -138,6 +138,16 @@ var uses = []usage{
 	{"Close", closeIt, during(func(ctx context.Context, s *Session) error { return s.Close(ctx) })},
 }
 
+// useOf gives the use of a name.
+func useOf(t *testing.T, name string) func(context.Context, *Client) error {
+	t.Helper()
+	at := slices.IndexFunc(uses, func(u usage) bool { return u.name == name })
+	if at < 0 {
+		t.Fatalf("no use has the name %q", name)
+	}
+	return uses[at].ask
+}
+
 func ensure(name string) func(context.Context, *Client) error {
 	return func(ctx context.Context, c *Client) error {
 		_, err := c.EnsureScaleSet(ctx, "", name, 0, true, func() error { return nil })
@@ -155,9 +165,8 @@ func during(ask func(context.Context, *Session) error) func(context.Context, *Cl
 	}
 }
 
-// clientOf makes a client of a GitHub that answers the given requests in another
-// way. It runs in a bubble, where the pauses of the client take no time.
-func clientOf(t *testing.T, changed map[string]http.HandlerFunc) *Client {
+// serverOf makes a GitHub that answers the given requests in another way.
+func serverOf(t *testing.T, changed map[string]http.HandlerFunc) *httptest.Server {
 	t.Helper()
 	good, bad := http.NewServeMux(), http.NewServeMux()
 	for request, answer := range whenAllGoesWell {
@@ -167,16 +176,22 @@ func clientOf(t *testing.T, changed map[string]http.HandlerFunc) *Client {
 		bad.HandleFunc(request, answer)
 	}
 	well := authenticating(good.ServeHTTP)
-	server := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, request := bad.Handler(r); request != "" {
 			bad.ServeHTTP(w, r)
 			return
 		}
 		well.ServeHTTP(w, r)
 	}))
+}
+
+// clientOf makes a client of that GitHub. It runs in a bubble, where the pauses of the
+// client take no time.
+func clientOf(t *testing.T, changed map[string]http.HandlerFunc) *Client {
+	t.Helper()
 	// Each request has a connection of its own. When one that was kept turns out to be
 	// closed, net/http asks again by itself for what only reads.
-	transport := server.Client().Transport.(*http.Transport)
+	transport := serverOf(t, changed).Client().Transport.(*http.Transport)
 	transport.DisableKeepAlives = true
 	client, err := NewClient(ClientConfig{ConfigURL: "http://example.com/acme/app",
 		Credential: credential.Secret{Token: secret.Hide(marked + "-credential")}, Transport: transport})
@@ -196,13 +211,10 @@ func failure(t *testing.T, use string, changed map[string]http.HandlerFunc) erro
 // lasting is failure with the time that the use took, on the clock of the bubble.
 func lasting(t *testing.T, use string, changed map[string]http.HandlerFunc) (took time.Duration, got error) {
 	t.Helper()
-	at := slices.IndexFunc(uses, func(u usage) bool { return u.name == use })
-	if at < 0 {
-		t.Fatalf("no use has the name %q", use)
-	}
+	ask := useOf(t, use)
 	synctest.Test(t, func(t *testing.T) {
 		client, begun := clientOf(t, changed), time.Now()
-		got = uses[at].ask(t.Context(), client)
+		got = ask(t.Context(), client)
 		took = time.Since(begun)
 	})
 	return took, got

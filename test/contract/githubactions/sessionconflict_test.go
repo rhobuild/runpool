@@ -17,21 +17,21 @@ import (
 // the local state lock, so the only correct response is to wait the old
 // session out — and it can only choose that response if it can tell this
 // refusal from every other failure. It does so by the status of the
-// answer, which the upstream client gives as an error of its own; this
-// is what keeps saying that GitHub still answers with that status.
+// answer, which the adapter reads by itself; this is what keeps saying
+// that GitHub still answers with that status.
 //
 // Recognising the refusal is the whole of it. Whether the wait succeeds
 // is the deployment's business, not the protocol's.
 func TestASecondSessionIsRefusedRecognisably(t *testing.T) {
 	url, token := target(t, envRepoURL, envRepoToken)
-	c := newClient(t, url, token)
+	gh := newWrapper(t, url, token)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 
-	set := ensureSet(t, newWrapper(t, url, token), uniqueName(t))
+	set := ensureSet(t, gh, uniqueName(t))
 
-	held, err := c.MessageSessionClient(ctx, set.ID, "runpool-conflict-contract")
+	held, err := gh.OpenSession(ctx, set.ID, "runpool-conflict-contract")
 	if err != nil {
 		t.Fatalf("open the first message session: %v", err)
 	}
@@ -43,7 +43,7 @@ func TestASecondSessionIsRefusedRecognisably(t *testing.T) {
 		}
 	}()
 
-	second, err := c.MessageSessionClient(ctx, set.ID, "runpool-conflict-contract-successor")
+	second, err := gh.OpenSession(ctx, set.ID, "runpool-conflict-contract-successor")
 	if err == nil {
 		cctx, ccancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer ccancel()
