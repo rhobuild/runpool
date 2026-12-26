@@ -4,10 +4,12 @@
 package main
 
 import (
+	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -60,8 +62,9 @@ func suited(t *testing.T, but map[string]string) *tree {
 	}
 	t.Setenv("DOCKER_CONTEXT", "another")
 	t.Setenv("DOCKER_HOST", "")
-	list := faults.Engine
-	t.Cleanup(func() { faults.Engine = list })
+	list, folders := faults.Engine, waiting
+	t.Cleanup(func() { faults.Engine, waiting = list, folders })
+	waiting = map[string]string{"test/contract/capsule": aDocker, "test/contract/docker": aDocker} // those of the planted tree
 	faults.Engine = []faults.Fault{{Name: "two", File: "a.go", Old: "return 1", New: "return 2", Test: "TestOne", In: "test/contract/docker"}}
 	return planted
 }
@@ -91,7 +94,6 @@ func TestEachThingThatASuiteLeavesIsTold(t *testing.T) {
 		"test/other/a_test.go":            "package a\n",
 	})
 	waiting["test/other"] = aDocker
-	t.Cleanup(func() { delete(waiting, "test/other") })
 	v := onDocker(t, planted)
 	same(t, shown(v.problems), "test/contract/capsule/a_test.go:14: TestFails: 1",
 		"test/contract/capsule: its tests leave the container c", "test/contract/capsule: its tests leave the network n",
@@ -145,6 +147,36 @@ func TestNothingIsMadeOnAnotherMachine(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A suite that looks at a switch of the command is run by it. One that the list gives
+// to another call skips in every call, and none of them fails.
+func TestEachSuiteThatAsksForAnEngineIsRun(t *testing.T) {
+	var ask, run []string
+	err := filepath.WalkDir("../test", func(name string, _ fs.DirEntry, err error) error {
+		if err != nil || !strings.HasSuffix(name, "_test.go") {
+			return err
+		}
+		text, err := os.ReadFile(name)
+		for _, one := range besideDocker.environment {
+			variable, _, _ := strings.Cut(one, "=")
+			if strings.Contains(string(text), "os.Getenv(\""+variable+"\")") {
+				ask = append(ask, strings.TrimPrefix(filepath.ToSlash(filepath.Dir(name)), "../"))
+			}
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for folder, needs := range waiting {
+		if needs == aDocker {
+			run = append(run, folder)
+		}
+	}
+	slices.Sort(ask)
+	slices.Sort(run)
+	same(t, run, slices.Compact(ask)...)
 }
 
 func TestACallOfDockerNamesItsMachine(t *testing.T) {
