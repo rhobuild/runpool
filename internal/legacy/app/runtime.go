@@ -312,10 +312,10 @@ func (e *leaseExecutor) runCapsule(b *binding, lease store.Lease) {
 	log.Info("capsule running", "runner", jit.RunnerName, "container", engine.ShortID(string(runnerContainer)))
 
 	// From here the tier's ceiling governs, and only here: this is the
-	// wait for work the provider owns, and the ceiling is the backstop
-	// for a capsule that stops reporting rather than a limit on the job.
-	// An adopted capsule spends what its lease has left of the same
-	// budget, so a restart neither extends nor restarts it.
+	// wait for work the provider owns. It ends a capsule that stopped
+	// reporting, and a healthy job that takes longer too. An adopted
+	// capsule spends what its lease has left of the same budget, so a
+	// restart neither extends nor restarts it.
 	waitCtx, cancelWait := context.WithTimeout(ctx, remainingCeiling(b.tier, lease.CreatedAt))
 	defer cancelWait()
 	exit, err := e.waiter.WaitExit(waitCtx, string(runnerContainer))

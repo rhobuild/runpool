@@ -64,8 +64,9 @@ migration, deployment, rollback and runbook effects.
 Give the detail backing the assessment, not the assessment alone. N/A
 with its reason, never bare.
 
-If this constrains what the code may do later it needs an ADR, or it
-amends one: link it. If it looks like a decision and is not, say why not.
+If this constrains what the code may do later it needs an ADR, and a new
+one also when it changes a decision: link it. If it looks like a decision
+and is not, say why not.
 -->
 
 ## Changelog

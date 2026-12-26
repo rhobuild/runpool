@@ -163,10 +163,10 @@ type Tier struct {
 	ID          string    `yaml:"id"`
 	Parallelism int       `yaml:"parallelism"`
 	Resources   Resources `yaml:"resources"`
-	// JobTimeout bounds how long Runpool waits for one of this tier's
-	// capsules. It is a backstop against a capsule that stops reporting,
-	// not the job's own limit: the provider ends a job at its own timeout
-	// and the runner exits, which resolves the lease long before this.
+	// JobTimeout is the longest that Runpool waits for one of this tier's
+	// capsules: one that stopped reporting, and one whose job is healthy and
+	// takes longer. The provider ends a job at the limit of its workflow, and
+	// a lower one there resolves the lease before this.
 	// Empty takes DefaultJobTimeout.
 	JobTimeout *Duration `yaml:"jobTimeout"`
 	// CapsuleImage replaces the capsule this build ships for this tier's

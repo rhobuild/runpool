@@ -2,7 +2,7 @@
 
 **Status:** implemented
 **Date:** 2026-08-13
-**Supersedes:** [the per-binding capacity floor](2026-08-11-capacity-floor.md)
+**Supersedes:** the per-binding capacity floor, which the context below tells
 
 ## Context
 

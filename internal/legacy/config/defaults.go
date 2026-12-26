@@ -72,9 +72,9 @@ const (
 	// configuration while remaining far above a practical single-host limit.
 	MaxParallelism = 10_000
 
-	// DefaultJobTimeout is how long Runpool waits for a capsule that has
-	// stopped reporting. A backstop below the provider's own 360-minute
-	// maximum for a job ends work the provider still permits, and one
+	// DefaultJobTimeout is the longest that Runpool waits for a job whose
+	// tier sets no limit. One below the 360 minutes that the provider gives
+	// a job by itself ends work that the provider still permits, and one
 	// equal to it races the provider: the timeout that resolves a healthy
 	// lease is the provider's, which then has to reach the runner, exit
 	// it, and be observed here. Two hours of margin buys that sequence.

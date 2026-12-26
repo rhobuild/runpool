@@ -84,7 +84,7 @@ func Validate(c *Config) error {
 			totalParallelism += t.Parallelism
 		}
 		if t.JobTimeout != nil && (*t.JobTimeout < MinJobTimeout || *t.JobTimeout > MaxJobTimeout) {
-			v.errf(path+".jobTimeout", "must be between %s and %s; it is the wait for a capsule that stopped reporting, not the job's own limit",
+			v.errf(path+".jobTimeout", "must be between %s and %s; it is the longest that a job of the tier may run",
 				time.Duration(MinJobTimeout), time.Duration(MaxJobTimeout))
 		}
 		if t.CapsuleImage != "" && !IsDigestQualifiedImage(t.CapsuleImage) {
