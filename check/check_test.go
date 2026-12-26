@@ -316,3 +316,36 @@ func TestACallEndsByItsLimit(t *testing.T) {
 		}
 	})
 }
+
+// TestASlowCallSaysSo: a call goes on being slower than the one before it, and no
+// limit says so until the day when it fails a tree that holds.
+func TestASlowCallSaysSo(t *testing.T) {
+	const late = "; it took 6m1s, more than half of the 12m0s that a call has"
+	for _, test := range []struct {
+		name   string
+		took   time.Duration
+		github bool
+		v      verdict
+		last   string
+		warned bool
+	}{
+		{"half of it", slow, true, verdict{read: 1}, "check: 0, the tree holds", false},
+		{"more than half of it", slow + time.Second, true, verdict{read: 1}, "check: 0, the tree holds" + late, true},
+		{"on a computer", slow + time.Second, false, verdict{read: 1}, "check: 0, the tree holds" + late, false},
+		{"a tree that does not hold", slow + time.Second, true, verdict{read: 1, problems: []problem{{path: "a.go", what: "wrong"}}},
+			"check: 1, it does not hold: tests" + late, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var out strings.Builder
+				r := newReport(&out, test.github)
+				<-time.After(test.took)
+				r.add("tests", test.v, test.took)
+				r.close()
+				if !strings.HasSuffix(out.String(), test.last+"\n") || strings.Contains(out.String(), "::warning title=check::it took") != test.warned {
+					t.Errorf("it said %s", out.String())
+				}
+			})
+		})
+	}
+}

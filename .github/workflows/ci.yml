@@ -52,12 +52,12 @@ jobs:
 
   # The jobs below give the same command as a person does on a computer. Each
   # check of a call is told once, with its place, and is an annotation there.
-  # The command ends by its own limit of seven minutes, so that what hung is
+  # The command ends by its own limit of twelve minutes, so that what hung is
   # named, and the limit of the job is only for a machine that hangs.
   test:
     name: the Go tree, its tests and its generated files
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - &checkout-with-parent
         name: Check out the tree
@@ -91,7 +91,7 @@ jobs:
   lint:
     name: workflows, scripts and containers
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - &checkout
         name: Check out the tree
@@ -114,7 +114,7 @@ jobs:
   build:
     name: the programs and the generated files
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - *checkout
       - name: Set up Go
@@ -137,7 +137,7 @@ jobs:
   macos:
     name: the Go tree on macOS (${{ matrix.judge }})
     runs-on: macos-26
-    timeout-minutes: 10
+    timeout-minutes: 15
     strategy:
       # Each part says what it found, whatever the others did.
       fail-fast: false
@@ -174,7 +174,7 @@ jobs:
   vulnerabilities:
     name: known vulnerabilities
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - *checkout
       - name: Set up Go

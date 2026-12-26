@@ -22,6 +22,20 @@ var itself = []Fault{
 		Test: "TestACallEndsByItsLimit",
 	},
 	{
+		Name: "a call that comes near its limit says nothing until it fails",
+		File: "check/report.go",
+		Old:  "took > slow",
+		New:  "took > limit",
+		Test: "TestASlowCallSaysSo",
+	},
+	{
+		Name: "a slow call is told in the log alone, which nobody opens when it holds",
+		File: "check/report.go",
+		Old:  "		if r.github {\n			r.line(\"::warning",
+		New:  "		if r.github && ended != holds {\n			r.line(\"::warning",
+		Test: "TestASlowCallSaysSo",
+	},
+	{
 		Name: "a download that hangs has no second try",
 		File: "check/modules.go",
 		Old:  `context.WithTimeoutCause(ctx, tryLimit, fmt.Errorf("the limit of %s ended", tryLimit))`,
