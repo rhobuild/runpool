@@ -10,7 +10,6 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/config"
 	"github.com/rhobuild/runpool/v2/internal/credential"
 	"github.com/rhobuild/runpool/v2/internal/engine"
-	"github.com/rhobuild/runpool/v2/internal/engine/docker"
 	"github.com/rhobuild/runpool/v2/internal/githubactions"
 	"github.com/rhobuild/runpool/v2/internal/store"
 
@@ -31,7 +30,7 @@ func runCleanup(streams IO, apply bool) error {
 		return err
 	}
 	defer done()
-	dock, err := docker.New(ctx)
+	dock, err := openEngine(ctx)
 	if err != nil {
 		return err
 	}
@@ -95,7 +94,7 @@ func runUninstall(streams IO, confirm string, deleteScaleSets bool) error {
 		return fmt.Errorf("confirmation %q does not name this instance (%s)", confirm, snap.InstanceID)
 	}
 
-	dock, err := docker.New(ctx)
+	dock, err := openEngine(ctx)
 	if err != nil {
 		return err
 	}
@@ -191,7 +190,7 @@ func deleteConfiguredScaleSets(ctx context.Context, streams IO, bindings []store
 		if err != nil {
 			return err
 		}
-		gh, err := githubactions.NewClient(githubactions.ClientConfig{
+		gh, err := openGitHub(githubactions.ClientConfig{
 			ConfigURL: gb.CanonicalURL, Credential: secret, Subsystem: "uninstall",
 		})
 		if err != nil {

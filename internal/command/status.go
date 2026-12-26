@@ -12,7 +12,6 @@ import (
 
 	"github.com/rhobuild/runpool/v2/internal/app"
 	"github.com/rhobuild/runpool/v2/internal/config"
-	"github.com/rhobuild/runpool/v2/internal/engine/docker"
 	"github.com/rhobuild/runpool/v2/internal/store"
 
 	"github.com/rhobuild/runpool/v2/internal/assignment"
@@ -78,7 +77,7 @@ func runStatus(streams IO, asJSON bool, buildCapsule string) error {
 	// Containers, networks and volumes are all observed — agreement
 	// judged from containers alone once hid every leaked network.
 	var obs daemonObservation
-	if dock, err := docker.New(ctx); err == nil {
+	if dock, err := openEngine(ctx); err == nil {
 		defer dock.Close()
 		if obs.containers, err = dock.ListOwnedContainers(ctx, assignment.InstanceID(snap.InstanceID)); err == nil {
 			if obs.networks, err = dock.ListOwnedNetworks(ctx, assignment.InstanceID(snap.InstanceID)); err == nil {

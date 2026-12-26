@@ -112,3 +112,23 @@ func TestNoStateAnswersInTheFormAsked(t *testing.T) {
 		t.Errorf("human report = %q; want prose, not a document", out.String())
 	}
 }
+
+// TestTheDocumentSaysWhyTheGatewaysAreClosed: every job on the host loses its
+// network then, and the document is what a program that watches the host reads.
+func TestTheDocumentSaysWhyTheGatewaysAreClosed(t *testing.T) {
+	stateOfAnInstance(t)
+	const why = "the probe could not run"
+	inState(t, func(tx *store.Tx) error {
+		return tx.SetSandboxPass(store.SandboxPass{At: time.Now(), Error: why})
+	})
+	_, stdout, stderr := run(t, "status", "--json")
+	var document struct {
+		Sandbox struct{ Error string } `json:"egress_sandbox"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &document); err != nil {
+		t.Fatalf("%v: %s", err, stderr)
+	}
+	if document.Sandbox.Error != why {
+		t.Errorf("it says %q; want %q", document.Sandbox.Error, why)
+	}
+}

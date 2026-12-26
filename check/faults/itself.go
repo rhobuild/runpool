@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Rhobuild
+
+package faults
+
+const (
+	judged = "check/faults.go"
+	ways   = "TestEachWayInWhichAFaultPasses"
+	cut    = "TestAListThatIsCutIsNotJudged/"
+)
+
+func init() { List = append(List, itself...) }
+
+// itself is what would let this command say that a tree holds when it does not.
+var itself = []Fault{
+	{
+		Name: "a check that hangs is lost with the machine of its job",
+		File: "check/main.go",
+		Old:  `context.WithTimeoutCause(ctx, limit, fmt.Errorf("the limit of %s ended", limit))`,
+		New:  "context.WithCancel(ctx)",
+		Test: "TestACallEndsByItsLimit",
+	},
+	{
+		Name: "a download that hangs has no second try",
+		File: "check/modules.go",
+		Old:  `context.WithTimeoutCause(ctx, tryLimit, fmt.Errorf("the limit of %s ended", tryLimit))`,
+		New:  "context.WithCancel(ctx)",
+		Test: "TestADownloadThatHangsIsTriedAgain",
+	},
+	{
+		Name: "a fault that its test does not refuse is not told",
+		File: judged,
+		Old:  `		return "passes with it"`,
+		New:  `		return ""`,
+		Test: ways,
+	},
+	{
+		Name: "a test that nobody finds is taken for one that refuses",
+		File: judged,
+		Old:  "			found = append(found, p.untested())",
+		New:  "			good = append(good, p)",
+		Test: ways,
+	},
+	{
+		Name: "a test that fails with no fault is taken for one that refuses",
+		File: judged,
+		Old:  `			found = append(found, p.problem("%s does not pass without it", p.Test))`,
+		New:  "			good = append(good, p)",
+		Test: ways,
+	},
+	{
+		Name: "a test that has the beginning of the name of another one runs in its place",
+		File: judged,
+		Old:  `		parts[i] = "^" + regexp.QuoteMeta(part) + "$"`,
+		New:  "		parts[i] = regexp.QuoteMeta(part)",
+		Test: ways,
+	},
+	{
+		Name: "a test that hangs is taken for one that refuses",
+		File: judged,
+		Old:  `		return "does not end with it, and a test has to fail by itself"`,
+		New:  `		return ""`,
+		Test: "TestATestThatHangsRefusesNothing",
+	},
+	{
+		Name: "a test whose program the system ended is taken for one that refuses",
+		File: judged,
+		Old:  `	case p.ended(o) != "FAIL":`,
+		New:  "	case false:",
+		Test: ways,
+	},
+	{
+		Name: "a planted fault reaches the Docker of the computer",
+		File: judged,
+		Old:  "slices.Concat(offline, nowhere, []string{chosen",
+		New:  "slices.Concat(offline, []string{chosen",
+		Test: ways,
+	},
+	{
+		Name: "a test that was cut is taken for one that refuses",
+		File: judged,
+		Old:  "						v.err = cmp.Or(v.err, err)\n						return\n",
+		New:  "						err = nil\n",
+		Test: cut + "with_its_fault",
+	},
+	{
+		Name: "the faults of a package whose tests were cut are left out",
+		File: judged,
+		Old:  "			v.err = cmp.Or(v.err, err) // one that ends the list ends each run\n",
+		New:  "			_ = err\n",
+		Test: cut + "with_none",
+	},
+	{
+		Name: "a fault that two files add is judged and counted twice",
+		File: "check/overlay.go",
+		Old:  "if named[p.Name] {",
+		New:  "if false {",
+		Test: ways,
+	},
+	{
+		Name: "a fault whose text is there twice is planted at the first place",
+		File: "check/overlay.go",
+		Old:  "	case count > 1:",
+		New:  "	case false:",
+		Test: ways,
+	},
+	{
+		Name: "the faults of a package that does not build are taken for judged",
+		File: judged,
+		Old:  `				v.left = append(v.left, fmt.Sprintf("%d faults of %s, which does not build", len(here), in))` + "\n",
+		Test: "TestAFaultThatDoesNotCompile",
+	},
+	{
+		Name: "the faults of a folder that has no test are not named",
+		File: judged,
+		Old:  "					v.add(p.untested())\n",
+		New:  "					_ = p\n",
+		Test: ways,
+	},
+}

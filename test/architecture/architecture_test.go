@@ -363,7 +363,7 @@ func TestTheToolsLinkTheStandardLibraryAlone(t *testing.T) {
 	if err != nil {
 		t.Fatalf("go list -deps tool: %v", err)
 	}
-	want := []string{module + "/check", module + "/check/again", module + "/internal/ci/gate", module + "/internal/ci/retry"}
+	want := []string{module + "/check", module + "/check/again", module + "/check/faults", module + "/internal/ci/gate", module + "/internal/ci/retry"}
 	if got := strings.Fields(string(out)); !slices.Equal(slices.Sorted(slices.Values(got)), want) {
 		t.Errorf("the tools are made of %v; want %v and the standard library", got, want)
 	}

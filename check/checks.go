@@ -41,6 +41,7 @@ var checks = []check{
 	{"sql", made, "the Go code of the store is the one of its queries", []string{"tools"}, judgeSQL},
 	{"reference", made, "the pages of the commands are those of the program", nil, judgeReference},
 	{"test", tests, "every test that needs no Docker and no GitHub, with the race detector", nil, judgeTests},
+	{"faults", tests, "each fault of check/faults is refused by its test", nil, judgeFaults},
 	{"vulnerabilities", "", "govulncheck: a known fault in what the programs call", []string{"tools"}, judgeVulnerabilities},
 }
 
@@ -54,7 +55,8 @@ func usage() string {
 		}
 		fmt.Fprintf(&b, "  %-16s %-6s %s\n", c.name, group, c.what)
 	}
-	b.WriteString("\nWith no name it runs each group. The second column is the group, and - is a check that runs by its name alone.\n")
+	b.WriteString("\nWith no name it runs each group. The second column is the group, and - is a check that runs by its name alone.\n" +
+		"A call for some of the tests plants no fault.\n")
 	return b.String()
 }
 
@@ -100,7 +102,8 @@ func readTests(args []string) (asked, error) {
 		}
 	}
 	a := asked{pattern: *pattern, packages: flags.Args()}
-	a.checks = slices.DeleteFunc(slices.Clone(checks), func(c check) bool { return c.group != tests })
+	some := a.pattern != "" || len(a.packages) > 0 // of the tests, and the faults are for all of them
+	a.checks = slices.DeleteFunc(slices.Clone(checks), func(c check) bool { return c.group != tests || some && c.name != tests })
 	return a, nil
 }
 

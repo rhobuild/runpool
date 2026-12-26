@@ -11,7 +11,6 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/config"
 	"github.com/rhobuild/runpool/v2/internal/credential"
 	"github.com/rhobuild/runpool/v2/internal/doctor"
-	"github.com/rhobuild/runpool/v2/internal/engine/docker"
 	"github.com/rhobuild/runpool/v2/internal/githubactions"
 	"github.com/rhobuild/runpool/v2/internal/store"
 )
@@ -23,7 +22,7 @@ func runDoctor(streams IO, asJSON bool) error {
 	// A configuration error is itself a diagnosis: report it and check
 	// the host anyway, since the operator needs both answers at once.
 	cfg, cfgErr := config.Load(os.Getenv)
-	dock, dockErr := docker.New(ctx)
+	dock, dockErr := openEngine(ctx)
 	if dockErr == nil {
 		defer dock.Close()
 	}
@@ -128,7 +127,7 @@ func runHealthcheck(streams IO, mode string) error {
 		if err != nil {
 			return fmt.Errorf("configuration: %w", err)
 		}
-		dock, err := docker.New(ctx)
+		dock, err := openEngine(ctx)
 		if err != nil {
 			return fmt.Errorf("docker: %w", err)
 		}

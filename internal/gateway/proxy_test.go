@@ -134,8 +134,7 @@ func TestStripHopByHop(t *testing.T) {
 // egress. A port outside the set is refused before any dial, with a
 // reason a job can read.
 func TestConnectPortPolicy(t *testing.T) {
-	r := &Relay{Log: discardLogger()}
-
+	r := relayTo(t, nil) // its policy allows the address, so the port alone is refused
 	for _, port := range []string{"22", "25", "3306", "6379", "9999"} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodConnect, "http://example.com", nil)
@@ -179,7 +178,8 @@ func TestMalformedRequests(t *testing.T) {
 // TestDeniedWithoutPolicy: a relay whose policy cannot be read refuses
 // every destination. A gateway with no policy must deny, not allow.
 func TestDeniedWithoutPolicy(t *testing.T) {
-	r := &Relay{Policy: &PolicyStore{Path: t.TempDir() + "/absent.json"}, Log: discardLogger()}
+	r := relayTo(t, nil)
+	r.Policy = &PolicyStore{Path: t.TempDir() + "/absent.json"}
 	if _, err := r.dial(t.Context(), "example.com", 443); err == nil {
 		t.Fatal("dial succeeded with no policy in force")
 	}

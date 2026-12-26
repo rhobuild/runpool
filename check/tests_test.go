@@ -81,21 +81,6 @@ func TestACallForSomeTests(t *testing.T) {
 	}
 }
 
-func TestTheFloorOfTheCoverage(t *testing.T) {
-	t.Parallel()
-	files := map[string]string{
-		"go.mod":    "module example.test/a\n\ngo 1.25\n",
-		"a.go":      "package a\n\nfunc Run() int { return 1 }\n\nfunc Idle() int { return 1 }\n",
-		"a_test.go": "package a\n\nimport \"testing\"\n\nfunc TestRun(t *testing.T) { Run() }\n",
-	}
-	v := judgeTests(t.Context(), plant(t, files), asked{})
-	same(t, shown(v.problems), ".: the tests run 50.0 % of the statements, under the floor of 55.0 %")
-	files["a_test.go"] = strings.Replace(files["a_test.go"], "Run() }", "Run(); Idle() }", 1)
-	if v := judgeTests(t.Context(), plant(t, files), asked{}); v.code() != holds {
-		t.Errorf("every statement runs, and it ended with %d: %+v", v.code(), v)
-	}
-}
-
 func TestACallThatIsCutNamesWhatRan(t *testing.T) {
 	t.Parallel()
 	began, err := net.Listen("tcp", "127.0.0.1:0")

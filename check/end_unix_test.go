@@ -52,7 +52,7 @@ func TestNothingOutlivesACallThatIsEnded(t *testing.T) {
 			var out strings.Builder
 			command := exec.CommandContext(ctx, os.Args[0])
 			command.Dir, command.Stdout = planted.root, &out
-			command.Env = append(os.Environ(), "CHECK_TEST_CALL=test")
+			command.Env = append(os.Environ(), "CHECK_TEST_CALL=test ./...")
 			if err := command.Start(); err != nil {
 				t.Fatal(err)
 			}

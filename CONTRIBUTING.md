@@ -28,6 +28,7 @@ as can one check by its name or some tests:
 ```bash
 go tool check lint
 go tool check code sql
+go tool check faults
 go tool check test -run TestName ./internal/gateway
 go tool check vulnerabilities
 ```
@@ -53,43 +54,45 @@ tests or for the whole tree.
 
 It runs on Linux and on macOS. On Windows the product does not compile, since
 the store locks its file with a call that Windows does not have, so there
-`programs`, `test` and `reference` fail whatever the change is.
+`programs`, `test`, `faults` and `reference` fail whatever the change is.
 
 Use the scripts under `scripts/contracts/` for live Docker, SQLite and
 capsule contracts; the provider contract runs from its own CI workflow
 against real credentials. Never use production credentials or targets for
 test fixtures.
 
-### Where coverage lives
+### Planted faults
 
-The hermetic percentage is not the whole picture, and chasing it is how a
-suite ends up asserting a mock instead of the system. Two rules decide
-where a behaviour is proved.
+A line that a test runs is not a line that a test looks at. So the tests are
+judged by what they refuse: `check/faults` lists faults, each one a small
+change of the code that would break a promise of the program, with the one test
+that has to fail for it. `go tool check test` plants every fault and runs its
+test, and fails with the name and the place of each one that passes. The tree
+is never touched, and `go tool check faults` runs the list alone.
 
-**Logic is covered hermetically, and the bar is high.** Anything that is a
-function of its inputs — admission arithmetic, the pressure state machine,
-the egress decision, configuration validation, the lease machine, the
-cache planner — is tested in its own package with no daemon. These are the
-packages where a gap is a real gap:
+**A new behaviour lands with its fault, and so does a correction,** whose
+fault is what it corrected. An entry names the file, the text that is there,
+the text that takes its place and the test. Both texts are inside one function,
+and the first is there once: when the code moves, the entry moves with it.
 
-| Package | Measured, 2026-08-24 |
-| --- | --- |
-| `internal/allocator`, `internal/disk` | ~95% |
-| `internal/config`, `internal/egress`, `internal/cache` | ~85-90% |
-| `internal/assignment`, `internal/credential` | ~80% |
-| `internal/store`, `internal/lease` | ~70%, limited by SQL paths a fault has to be injected to reach |
+- The test fails by itself. One that waits until the command ends it does not
+  refuse the fault. What bounds a wait is tested in `testing/synctest`, where a
+  limit of ten minutes takes no time.
+- What only a Docker engine shows goes in the second list, `Engine`.
+- The list is public. A fault that shows how to attack a published version is
+  reported as [SECURITY.md](SECURITY.md) says, and goes in the list once its
+  correction is out.
 
-Measured numbers, kept honest by re-measuring when they are touched: an
-earlier form of this table said ~100% where the tree held 57%, and a
-table nothing checks drifts into advertising. They are review
-expectations, not a gate: `go tool check test` enforces one repo-wide
-floor, 55%, against a tree that measures ~65% -- a floor twenty-five
-points under the tree lets a quarter of the covered statements go dark
-before anything trips. A
-per-package gate would fail on the mechanics packages below, which are
-deliberately thin here and proved elsewhere.
+### Where a behaviour is proved
 
-**Mechanics are covered live.** `internal/engine/docker`,
+Two rules decide it.
+
+**Logic is proved hermetically.** Anything that is a function of its inputs —
+admission arithmetic, the pressure state machine, the egress decision,
+configuration validation, the lease machine, the cache planner — is tested in
+its own package with no daemon.
+
+**Mechanics are proved live.** `internal/engine/docker`,
 `internal/githubactions`, the daemon-facing half of
 `internal/capsule` and the socket-facing half of `internal/gateway` are
 thin translations of an external API. A unit test there asserts the mock,
@@ -101,7 +104,7 @@ to be unreachable, to answer with something nobody has a name for, or to
 refuse a name that is taken — and those answers decide whether an attempt
 is settled or held for a person. `internal/capsule` holds the daemon
 through an interface it declares itself, so those refusals can be asked
-for and are covered hermetically. What still needs a daemon:
+for and are proved hermetically. What still needs a daemon:
 
 | Code | Proved by |
 | --- | --- |

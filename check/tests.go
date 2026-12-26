@@ -14,21 +14,24 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 )
 
-const (
-	// testLimit ends a package whose test hangs. It is under the limit of the
-	// call, so that the report still names the test.
-	testLimit = "4m"
-	// floor is the least part of the statements that the tests have to run.
-	floor = 55.0
-	// profile is what the job of GitHub keeps.
-	profile = "coverage.out"
-)
+// testLimit ends a package whose test hangs. It is under the limit of the call,
+// so that the report still names the test.
+const testLimit = "4m"
+
+// raced are the flags that a package is compiled with, to be tested. The driver
+// of SQLite is C translated to Go, which the race detector makes up to five
+// times slower: it is compiled without, and the job `sqlite durability` tests
+// the store with the detector in the driver too.
+var raced = []string{"-race", "-gcflags=modernc.org/...=-race=false"}
+
+// nowhere is where the tests find Docker, so that one that needs it fails on a
+// computer that has it as on one that has not.
+var nowhere = []string{"DOCKER_HOST=unix:///nowhere/docker.sock"}
 
 // waiting are the folders whose tests need what no computer has by itself. They
 // skip here, and that is said: another command runs them and lets none skip.
@@ -53,11 +56,7 @@ type suite struct {
 }
 
 // judgeTests runs the tests once, shuffled and with the race detector, and reads
-// what go test says of each. The driver of SQLite is C translated to Go, which
-// the detector makes up to five times slower: it is compiled without, and the
-// job `sqlite durability` tests the store with the detector in the driver too.
-// DOCKER_HOST leads nowhere, so a test that needs Docker fails on a computer
-// that has it as on one that has not.
+// what go test says of each.
 func judgeTests(ctx context.Context, t *tree, ask asked) verdict {
 	v := verdict{unit: "tests"}
 	suites, err := t.suites(ctx, ask.packages)
@@ -68,17 +67,13 @@ func judgeTests(ctx context.Context, t *tree, ask asked) verdict {
 	if len(suites) == 0 {
 		return v // go test with no package takes the one of the folder
 	}
-	whole := ask.pattern == "" && len(ask.packages) == 0
-	args := []string{"test", "-json", "-fullpath", "-vet=off", "-race", "-gcflags=modernc.org/...=-race=false",
-		"-shuffle=on", "-count=1", "-timeout=" + testLimit}
-	if whole {
-		args = append(args, "-covermode=atomic", "-coverprofile="+profile)
-	}
+	args := slices.Concat([]string{"test", "-json", "-fullpath", "-vet=off"}, raced,
+		[]string{"-shuffle=on", "-count=1", "-timeout=" + testLimit})
 	if ask.pattern != "" {
 		args = append(args, "-run="+ask.pattern)
 	}
 	args = slices.AppendSeq(args, maps.Keys(suites))
-	o, err := t.start(ctx, t.root, slices.Concat(offline, []string{"DOCKER_HOST=unix:///nowhere/docker.sock"}), "go", args...)
+	o, err := t.start(ctx, t.root, slices.Concat(offline, nowhere), "go", args...)
 	s, readError := readStream(o.stdout)
 	v = s.judge(t, suites, ask.pattern, err != nil)
 	v.err = errors.Join(err, readError)
@@ -93,8 +88,6 @@ func judgeTests(ctx context.Context, t *tree, ask asked) verdict {
 	case o.code != 0 && len(v.problems) == 0:
 		v.left = nil // it did not begin, and the error says why
 		v.err = fmt.Errorf("go test ended with %d: %s", o.code, o.said())
-	case whole && len(v.problems) == 0:
-		v.problems, v.err = t.covered(ctx)
 	}
 	return v
 }
@@ -159,24 +152,4 @@ func isTest(name, prefix string) bool {
 	rest, ok := strings.CutPrefix(name, prefix)
 	first, _ := utf8.DecodeRuneInString(rest)
 	return ok && (rest == "" || !unicode.IsLower(first))
-}
-
-// covered judges the floor of the coverage, over all the tests together.
-func (t *tree) covered(ctx context.Context) ([]problem, error) {
-	o, err := t.run(ctx, offline, "go", "tool", "cover", "-func="+profile)
-	if err != nil {
-		return nil, err
-	}
-	fields := strings.Fields(o.stdout)
-	if len(fields) == 0 {
-		return nil, errors.New("the profile of the coverage has no total")
-	}
-	total, err := strconv.ParseFloat(strings.TrimSuffix(fields[len(fields)-1], "%"), 64)
-	if err != nil {
-		return nil, fmt.Errorf("read the coverage: %w", err)
-	}
-	if total < floor {
-		return []problem{{path: ".", what: fmt.Sprintf("the tests run %.1f %% of the statements, under the floor of %.1f %%", total, floor)}}, nil
-	}
-	return nil, nil
 }

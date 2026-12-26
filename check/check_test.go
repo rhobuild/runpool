@@ -104,9 +104,10 @@ func TestACallNamesItsChecks(t *testing.T) {
 		{args: "code", want: "code"},
 		{args: "sql code code", want: "code sql"},
 		{args: "build", want: "programs modules sql reference"},
-		{args: "test code", want: "code test"},
+		{args: "test code", want: "code test faults"},
 		{args: "vulnerabilities", want: "vulnerabilities"},
-		{args: "test", want: "test"},
+		{args: "test", want: "test faults"},
+		{args: "faults", want: "faults"},
 		{args: "test -run TestA ./internal/gateway", want: "test", pattern: "TestA", packages: "./internal/gateway"},
 		{args: "test ./a ./b", want: "test", packages: "./a ./b"},
 		{args: "test ./a -run TestA", want: "-run goes before the packages"},
@@ -160,10 +161,10 @@ func TestAWrongModuleEndsTheCall(t *testing.T) {
 		t.Fatalf("%v: %s", err, out)
 	}
 	t.Chdir(planted.root)
-	for name, want := range map[string]code{"test": holds, "sql": broken} {
+	for call, want := range map[string]code{"test ./...": holds, "sql": broken} {
 		var out strings.Builder
-		if got := run(t.Context(), []string{name}, &out); got != want || strings.Contains(out.String(), "download") != (want == broken) {
-			t.Errorf("%s ends with %d and says\n%s", name, got, out.String())
+		if got := run(t.Context(), strings.Fields(call), &out); got != want || strings.Contains(out.String(), "download") != (want == broken) {
+			t.Errorf("%s ends with %d and says\n%s", call, got, out.String())
 		}
 	}
 }
@@ -288,6 +289,30 @@ func TestADownloadThatHangsIsTriedAgain(t *testing.T) {
 		})
 		if err != nil || tried != 2 {
 			t.Errorf("%d tries gave %v", tried, err)
+		}
+	})
+}
+
+// TestACallEndsByItsLimit: what hung is named by the call. The machine of a job
+// that is cut says nothing of it.
+func TestACallEndsByItsLimit(t *testing.T) {
+	planted := plant(t, map[string]string{"go.mod": "module example.test/a\n\ngo 1.25\n"})
+	if out, err := exec.Command("git", "init", "-q", planted.root).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	t.Chdir(planted.root)
+	all := checks
+	t.Cleanup(func() { checks = all })
+	checks = []check{{name: "hangs", judge: func(ctx context.Context, _ *tree, _ asked) verdict {
+		<-ctx.Done()
+		return verdict{err: context.Cause(ctx)}
+	}}}
+	synctest.Test(t, func(t *testing.T) {
+		var out strings.Builder
+		start := time.Now()
+		got := run(t.Context(), []string{"hangs"}, &out)
+		if took := time.Since(start); got != stopped || took != limit || !strings.Contains(out.String(), "hangs") {
+			t.Errorf("it ended with %d after %s and said %s", got, took, out.String())
 		}
 	})
 }

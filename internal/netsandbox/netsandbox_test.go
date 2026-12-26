@@ -642,7 +642,7 @@ func TestARefreshPaysItsExecBoundsInParallel(t *testing.T) {
 
 	// What is asserted is how many commands the daemon served at once,
 	// not how long the pass took. Wall-clock is a machine-speed test: it
-	// passes on an idle laptop and fails under coverage instrumentation,
+	// passes on an idle laptop and fails on a loaded one,
 	// and neither says anything about the code.
 	//
 	// Exactly the bound, in both directions: fewer means the slots are
