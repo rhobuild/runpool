@@ -48,13 +48,16 @@ const firstTicks = 5
 
 // absences runs one job for each way. Whether the job lives is what is asked,
 // so neither answer is a failure of the trial; no answer is. What was seen
-// before a failure is told with it.
+// before a failure is told with it. The silent capsule that comes last has to
+// end by itself, so there a no is a failure too.
 func (t *Trial) absences(ctx context.Context) error {
 	var failures []error
 	for _, one := range allAbsences {
 		seen, err := t.absence(ctx, one)
 		failures = append(failures, t.line(one.answer(seen, err)))
 	}
+	seen, err := t.silentAway(ctx)
+	failures = append(failures, t.line(result.Of(result.NoOrderAway, seen, err)))
 	return errors.Join(append(failures, t.clear(ctx))...)
 }
 
