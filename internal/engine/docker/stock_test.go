@@ -6,6 +6,7 @@ package docker
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -32,6 +33,18 @@ type stock struct {
 	changes    []string                           // each request that asks for one
 	refuses    func(r *http.Request) (status int) // zero lets it through
 	listed     func(kind string, r *http.Request) // once an answer is ready, before it is given
+
+	driver  string                                   // who makes its cgroups
+	logs    string                                   // the kind of log that it keeps by itself
+	closed  network.CreateRequest                    // the last network that it made
+	asked   []container.CreateRequest                // for each container that it made
+	warns   []string                                 // of each one
+	starts  func(started *container.InspectResponse) // before anybody knows
+	files   []byte                                   // the last tar
+	says    any                                      // the end or the log of a container
+	query   string                                   // of that log
+	other   func(in io.Reader, to wire)              // what is behind a connection that it hands over
+	program program
 }
 
 func (s *stock) answer(r *http.Request) (int, any, error) {
@@ -55,6 +68,9 @@ func (s *stock) answer(r *http.Request) (int, any, error) {
 			return said(status, "it says no")
 		}
 	}
+	if thing, does, ok := strings.Cut(id, "/"); ok {
+		return s.act(kind, thing, does, r)
+	}
 	if r.Method == http.MethodPost {
 		return s.make(kind, r)
 	}
@@ -70,6 +86,8 @@ func (s *stock) answer(r *http.Request) (int, any, error) {
 
 func (s *stock) make(kind string, r *http.Request) (int, any, error) {
 	switch kind {
+	case "containers":
+		return s.makeContainer(r)
 	case "networks":
 		var asked network.CreateRequest
 		if err := json.NewDecoder(r.Body).Decode(&asked); err != nil {
@@ -86,7 +104,7 @@ func (s *stock) make(kind string, r *http.Request) (int, any, error) {
 		if made.EnableIPv4 {
 			made.IPAM.Config = subnets(fmt.Sprintf("10.0.%d.0/24", number))
 		}
-		s.networks = append(s.networks, made)
+		s.networks, s.closed = append(s.networks, made), asked
 		return http.StatusCreated, network.CreateResponse{ID: made.ID}, nil
 	case "volumes":
 		var asked volume.CreateRequest
@@ -109,6 +127,8 @@ func (s *stock) find(kind, id string, take bool) (found any) {
 		found, s.networks = pick(s.networks, take, func(one network.Network) bool { return one.ID == id })
 	case "volumes":
 		found, s.volumes = pick(s.volumes, take, func(one volume.Volume) bool { return one.Name == id })
+	case "exec":
+		found = s.program.state
 	}
 	return found
 }
@@ -156,6 +176,8 @@ func (s *stock) list(kind string, query url.Values) any {
 			}
 		}
 		return all
+	case "info":
+		return map[string]any{"CgroupDriver": s.driver, "LoggingDriver": s.logs}
 	}
 	var all volume.ListResponse
 	for _, one := range s.volumes {

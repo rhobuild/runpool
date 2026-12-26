@@ -77,7 +77,8 @@ func TestAContainerIsFoundAgain(t *testing.T) {
 	}{
 		{"no name", func(c *Container) { c.Name = "" }, "it has no name"},
 		{"no owner", func(c *Container) { c.Owner = Owner{} }, `its part "" is not known`},
-		{"no instance", func(c *Container) { c.Owner.Instance = "" }, "it says no instance"},
+		{"no instance", func(c *Container) { c.Owner.Instance = "" }, `its instance is ""`},
+		{"the instance of all", func(c *Container) { c.Owner.Instance = AnyInstance }, `its instance is "*"`},
 		{"a part of version 1", func(c *Container) { c.Owner.Part = "dind-data" }, `its part "dind-data" is not known`},
 		{"the part of a volume", func(c *Container) { c.Owner.Part = PartCache }, `the part "cache" is of no container`},
 		{"a capsule of no runner", func(c *Container) { c.Owner.Runner = "" }, "a capsule says no runner"},
@@ -104,6 +105,30 @@ func TestAContainerTakesNoPlaceOfTheMachine(t *testing.T) {
 		{"a folder of the machine", capsule, func(c *Container) { c.Volumes["/cache"] = "/srv" }, `the volume "/srv" is a path`},
 	} {
 		t.Run(test.name, func(t *testing.T) { refused(t, test.from(), test.change, test.reason) })
+	}
+}
+
+// TestAContainerIsOnTheNetworkOfItsOwn, and a proof of no runner on no job's.
+func TestAContainerIsOnTheNetworkOfItsOwn(t *testing.T) {
+	job := capsule()
+	proof := job
+	proof.Owner.Part = PartProof
+	open := proof
+	open.Owner.Runner = ""
+	ofTheJob := Owner{Instance: "1a2b3c4d", Part: PartNetwork, Runner: "runpool-1a2b3c4d-7"}
+	for name, c := range map[string]struct {
+		one  Container
+		want Owner
+	}{
+		"a capsule": {job, ofTheJob}, "a proof of a runner": {proof, ofTheJob},
+		"a proof of no runner": {open, Owner{Instance: "1a2b3c4d", Part: PartUplink}},
+	} {
+		if err := c.one.Check(); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if got := c.one.NetworkOwner(); got != c.want {
+			t.Errorf("%s may be on the network of %+v; want %+v", name, got, c.want)
+		}
 	}
 }
 

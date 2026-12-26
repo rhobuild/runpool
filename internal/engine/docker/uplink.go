@@ -29,7 +29,7 @@ const (
 // Uplink reads the network back when it has made it, and judges it as one that was
 // there: the settings of the daemon may add options of their own.
 func (e *Engine) Uplink(ctx context.Context, instance string) (engine.Network, error) {
-	if instance == "" || instance == engine.AnyInstance {
+	if !engine.OneInstance(instance) {
 		return engine.Network{}, fmt.Errorf("an uplink is of one instance, and %q is none", instance)
 	}
 	owner, name := engine.Owner{Instance: instance, Part: engine.PartUplink}, "runpool-"+instance+"-uplink"

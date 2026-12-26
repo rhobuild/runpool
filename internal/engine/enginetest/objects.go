@@ -120,7 +120,7 @@ func (e *Engine) user(of *object) *container {
 
 func (e *Engine) MakeVolume(ctx context.Context, name string, o engine.Owner) error {
 	_, err := ask(ctx, e, MakeVolume, func(context.Context) (none, error) {
-		if name == "" || o.Instance == "" || o.Part == "" {
+		if name == "" || !engine.OneInstance(o.Instance) || o.Part == "" {
 			return none{}, fmt.Errorf("make the volume %q for %+v: it needs a name, an instance and a part", name, o)
 		}
 		e.mu.Lock()

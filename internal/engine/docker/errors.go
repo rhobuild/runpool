@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"syscall"
 
 	cerrdefs "github.com/containerd/errdefs"
@@ -57,19 +58,31 @@ func ofRegistry(ctx context.Context, err error) error {
 	return ofDocker(ctx, err)
 }
 
-// ofRemoval is ofDocker for what is taken away. There a conflict is a thing in
-// use, or one that is going already, and no name that is taken.
-func ofRemoval(ctx context.Context, err error) error {
+// ofObject is ofDocker for a call on what is there. There a conflict is how the
+// thing is, such as in use or going already, and no name that is taken.
+func ofObject(ctx context.Context, err error) error {
 	if cerrdefs.IsConflict(err) {
 		return err
 	}
 	return ofDocker(ctx, err)
 }
 
-// lost says whether Docker did not answer, or went away in the middle. What a
+// ofProgram is for a program that Docker began in a container, of which it knows no
+// more once the container ended or Docker itself began again. That is another thing
+// than a container that is not there.
+func ofProgram(err error) error {
+	if cerrdefs.IsNotFound(err) {
+		return fmt.Errorf("%w: it knows no more of the program", engine.ErrUnavailable)
+	}
+	return err
+}
+
+// lost says whether Docker did not answer, or went away in the middle. A connection
+// that the library hands over fails with an error of the network itself. What a
 // registry does to Docker comes as a text, so it is none of these.
 func lost(err error) bool {
-	return client.IsErrConnectionFailed(err) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET)
+	return client.IsErrConnectionFailed(err) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET) ||
+		errors.As(err, new(*net.OpError))
 }
 
 // ignoreNotFound takes what is there no more for removed, so that a cleanup which

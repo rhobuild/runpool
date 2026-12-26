@@ -135,7 +135,7 @@ func TestTheFakeRefusesWhatAnEngineCannotDo(t *testing.T) {
 			t.Fatal(err)
 		}
 		late := h.proof("late", "waits")
-		late.Network = job.ID
+		late.Owner.Runner, late.Network = "runner", job.ID
 		id := h.make(t, late)
 		if err := e.Stop(ctx, job.Gateway); err != nil {
 			t.Fatal(err)

@@ -163,7 +163,7 @@ func (e *Engine) Images(ctx context.Context) ([]engine.Image, error) {
 
 func (e *Engine) RemoveImage(ctx context.Context, id string) error {
 	if _, err := e.cli.ImageRemove(ctx, id, client.ImageRemoveOptions{}); err != nil {
-		return fmt.Errorf("remove the image %s: %w", id, ofRemoval(ctx, err))
+		return fmt.Errorf("remove the image %s: %w", id, ofObject(ctx, err))
 	}
 	return nil
 }

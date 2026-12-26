@@ -8,6 +8,8 @@ import (
 	"fmt"
 
 	"github.com/moby/moby/client"
+
+	"github.com/rhobuild/runpool/v2/internal/engine"
 )
 
 // Engine is Docker behind the port of package engine.
@@ -15,6 +17,8 @@ type Engine struct {
 	cli    *client.Client
 	mounts string // the file in which the kernel says what is mounted for this program
 }
+
+var _ engine.Engine = (*Engine)(nil)
 
 // NewEngine connects to the Docker of this machine, and gives an error if it does
 // not answer or if this program does not speak its API.

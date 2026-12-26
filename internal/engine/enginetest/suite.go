@@ -56,6 +56,7 @@ func Suite(t *testing.T, on func(t *testing.T, judge func(t *testing.T, h Host))
 		"says what is not there":                      saysWhatIsNotThere,
 		"makes one uplink for an instance":            makesOneUplink,
 		"opens the network of a job":                  opensAJobNetwork,
+		"puts a container on the network of its own":  putsEachOnItsOwn,
 		"tells the range of every network":            tellsEachRange,
 		"tells of a new network":                      tellsOfNetworks,
 		"keeps a volume that has a name":              keepsAVolume,
@@ -130,9 +131,18 @@ func (h Host) start(t *testing.T, c engine.Container) (id string) {
 	return id
 }
 
+// inTime ends what an engine that breaks a promise never would. With no limit the
+// fake stops every test of the package there, and a real engine the whole run.
+func inTime(t *testing.T) context.Context {
+	t.Helper()
+	ctx, done := context.WithTimeout(t.Context(), 5*time.Minute)
+	t.Cleanup(done)
+	return ctx
+}
+
 func (h Host) wait(t *testing.T, id string) engine.State {
 	t.Helper()
-	state, err := h.Engine.Wait(t.Context(), id)
+	state, err := h.Engine.Wait(inTime(t), id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +153,7 @@ func (h Host) wait(t *testing.T, id string) engine.State {
 // told to stop.
 func (h Host) hearsReady(t *testing.T, id string) {
 	t.Helper()
-	ctx, hear := context.WithCancel(t.Context())
+	ctx, hear := context.WithCancel(inTime(t))
 	defer hear()
 	if _, err := h.Engine.Output(ctx, id, time.Time{}, plenty, func([]byte) { hear() }); !errors.Is(err, context.Canceled) {
 		t.Fatalf("it did not say that it was ready: %v", err)
@@ -153,7 +163,7 @@ func (h Host) hearsReady(t *testing.T, id string) {
 // said is all that a container wrote from a moment on, once it ended.
 func (h Host) said(t *testing.T, id string, since time.Time) (lines []string) {
 	t.Helper()
-	dropped, err := h.Engine.Output(t.Context(), id, since, plenty, func(line []byte) { lines = append(lines, string(line)) })
+	dropped, err := h.Engine.Output(inTime(t), id, since, plenty, func(line []byte) { lines = append(lines, string(line)) })
 	if err != nil || dropped != 0 {
 		t.Fatalf("the output ended with %v, and %d bytes were dropped", err, dropped)
 	}
