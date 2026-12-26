@@ -1,0 +1,15 @@
+# The words of Docker that still stand outside its adapter: the file, the word,
+# how many times it stands there, and the work that takes it away. This list
+# only loses lines.
+internal/capsule/capsule.go          CapAdd       1  a job in GitHub's own runner image
+internal/capsule/capsule.go          Isolated     1  a job in GitHub's own runner image
+internal/capsule/capsule.go          NET_ADMIN    1  a job in GitHub's own runner image
+internal/capsule/capsule.go          Privileged   1  a job in GitHub's own runner image
+internal/doctor/doctor.go            Isolated     1  the proof of the closed network before any job
+internal/doctor/doctor.go            com.docker.  1  the proof of the closed network before any job
+internal/engine/engine.go            CapAdd       1  the controller that keeps its runners by count
+internal/engine/engine.go            Isolated     1  the controller that keeps its runners by count
+internal/engine/engine.go            NetworkMode  1  the controller that keeps its runners by count
+internal/engine/engine.go            Privileged   1  the controller that keeps its runners by count
+internal/netsandbox/netsandbox.go    NetworkMode  1  the controller that reads the networks of the host by itself
+internal/platform/platform.go        runc         3  a release with no record of one server
