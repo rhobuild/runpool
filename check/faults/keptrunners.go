@@ -244,6 +244,13 @@ var keptRunners = []Fault{
 		Test: jobLimit,
 	},
 	{
+		Name: "the labels of a job take what they want of the store",
+		File: runnerJobs,
+		Old:  "job.Labels = cutLabels(job.Labels)",
+		New:  "job.Labels = append([]string{}, job.Labels...)",
+		Test: jobLimit,
+	},
+	{
 		Name: "a scale set is deleted under its runner",
 		File: scaleSets,
 		Old:  "if stay > 0 {",

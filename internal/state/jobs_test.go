@@ -4,6 +4,7 @@
 package state
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -47,7 +48,7 @@ func TestAJobIsKeptWhateverOrderItsMessagesHave(t *testing.T) {
 // them.
 func TestTheWordsOfAJobAreHeldToALimit(t *testing.T) {
 	s, long := serving(t), strings.Repeat("a", textLimit+1)
-	update(t, s, inOrder(works("a runner", 1), completes("a runner", Job{Repository: long, Name: long, Result: long}),
+	update(t, s, inOrder(works("a runner", 1), completes("a runner", Job{Repository: long, Name: long, Result: long, Labels: slices.Repeat([]string{"gpu"}, textLimit)}),
 		func(tx *Tx) error { return tx.GatewayFailed(1, long) }, ends(1, End{Outcome: long})))
 	r := keptRunner(t, s, 1)
 	for name, text := range map[string]string{
@@ -56,6 +57,9 @@ func TestTheWordsOfAJobAreHeldToALimit(t *testing.T) {
 		if len(text) != textLimit {
 			t.Errorf("the %s has %d bytes; want %d", name, len(text), textLimit)
 		}
+	}
+	if have := len(r.Job.Labels); have != textLimit/len("gpu,") {
+		t.Errorf("it keeps %d labels; want %d", have, textLimit/len("gpu,"))
 	}
 }
 
@@ -69,6 +73,18 @@ func TestTheNamesInsideAJobAreOfTheForm(t *testing.T) {
 		t.Fatal(err)
 	}
 	same(t, "the job", have, `{"repository":"example/app","name":"test","run":1,"labels":["gpu"],"result":"failed"}`)
+	if _, err := s.db.Exec(`UPDATE runners SET job_json = '{"team":"a"}'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.View(t.Context(), func(v *View) error {
+		all, err := v.Runners()
+		if err == nil || all != nil {
+			t.Errorf("with another name in one of them the runners are %+v, and %v", all, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // TestARunnerThatEndedStillCounts until its job is named or its set settled: only
@@ -100,6 +116,7 @@ func TestARunnerThatEndedStillCounts(t *testing.T) {
 		settled("with those that ended before that moment", 3)
 		update(t.T, s, settles(1, ended.Add(time.Millisecond)))
 		settled("with those that ended by then", 1, 2, 3)
+		same(t.T, "since when it is settled", keptRunner(t.T, s, 1).Settled, now())
 		if first := keptRunner(t.T, s, 3).Settled; first != ended {
 			t.Errorf("the one that was named settled at %s, and then at %s", ended, first)
 		}

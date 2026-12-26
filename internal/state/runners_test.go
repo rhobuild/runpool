@@ -112,17 +112,17 @@ func TestWhatIsKnownOfARunnerIsGivenBack(t *testing.T) {
 	})
 }
 
-// TestARunnerHoldsItsPlaceUntilItIsGone, also a proof, since its containers are
-// there until then.
+// TestARunnerHoldsItsPlaceUntilItIsGone, in each state and also a proof, since its
+// containers are there until then.
 func TestARunnerHoldsItsPlaceUntilItIsGone(t *testing.T) {
 	s := serving(t)
 	size := forJob("").Size
 	two := Size{CPU: 2 * size.CPU, Memory: 2 * size.Memory, Swap: 2 * size.Swap}
-	adds := func(n NewRunner, want error) {
+	adds := func(n NewRunner, room Size, want error) {
 		t.Helper()
 		before := runners(t, s)
 		update(t, s, func(tx *Tx) error { // the change goes on
-			_, err := tx.AddRunner(n, two)
+			_, err := tx.AddRunner(n, room)
 			wants(t, err, want)
 			return nil
 		})
@@ -130,20 +130,21 @@ func TestARunnerHoldsItsPlaceUntilItIsGone(t *testing.T) {
 			same(t, "the runners", runners(t, s), before)
 		}
 	}
-	adds(forProof("proof"), nil)
-	adds(forJob("job"), nil)
-	for _, step := range []func(*Tx) error{
-		func(tx *Tx) error { return tx.RunnerReady(1) },
-		func(tx *Tx) error { return tx.RunnerEnded(1, End{}) },
-	} {
-		adds(forJob("another"), ErrNoRoom)
+	adds(forProof("proof"), two, nil)
+	adds(forJob("job"), two, nil)
+	for _, step := range []func(*Tx) error{readies(1), ends(1, End{}), readies(2), orders(2), ends(2, End{})} {
+		adds(forJob("another"), two, ErrNoRoom)
 		update(t, s, step)
 	}
-	adds(forJob("another"), ErrNoRoom)
-	adds(forProof("another proof"), ErrNoRoom)
-	update(t, s, func(tx *Tx) error { return tx.RunnerGone(1) })
-	adds(forJob("another"), nil)
-	adds(forJob("one more"), ErrNoRoom)
+	adds(forJob("another"), two, ErrNoRoom)
+	adds(forProof("another proof"), two, ErrNoRoom)
+	// Each part is the sum of its own, so one that lacks is enough.
+	adds(forJob("another"), Size{CPU: two.CPU, Memory: large.Memory, Swap: large.Swap}, ErrNoRoom)
+	adds(forJob("another"), Size{CPU: large.CPU, Memory: two.Memory, Swap: large.Swap}, ErrNoRoom)
+	adds(forJob("another"), Size{CPU: large.CPU, Memory: large.Memory, Swap: two.Swap}, ErrNoRoom)
+	update(t, s, goes(1))
+	adds(forJob("another"), two, nil)
+	adds(forJob("one more"), two, ErrNoRoom)
 }
 
 // TestEachPartOfASizeHasToFit, and a part that a size does not ask for limits

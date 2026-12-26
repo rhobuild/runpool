@@ -48,10 +48,23 @@ func (tx *Tx) keepJob(name string, change func(row *sqlitedb.Runner, before Job)
 	}
 	job := change(&row, before)
 	job.Repository, job.Name, job.Result = cut(job.Repository), cut(job.Name), cut(job.Result)
+	job.Labels = cutLabels(job.Labels)
 	if row.JobJSON, err = encode(job); err != nil {
 		return err
 	}
 	return tx.saveRunner(row)
+}
+
+// cutLabels holds the labels of a job to the limit of one text, all together.
+func cutLabels(labels []string) (held []string) {
+	left := textLimit
+	for _, label := range labels {
+		if left -= len(label) + 1; left < 0 {
+			break
+		}
+		held = append(held, label)
+	}
+	return held
 }
 
 // Settle is of the runners of a set that ended before a moment: the number that
