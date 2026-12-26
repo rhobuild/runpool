@@ -40,7 +40,7 @@ func TestTheLastRunIsToldOrThereIsNone(t *testing.T) {
 		"status": "completed", "conclusion": "failure", "run_started_at": "2026-12-21T06:00:00Z", "updated_at": "2027-03-24T06:00:00Z"}]}`
 	run := &Run{URL: "https://example.test/7", Commit: "2222", Conclusion: "failure", Started: "2026-12-21T06:00:00Z"}
 	const none, address = `{"total_count": 0, "workflow_runs": []}`,
-		"https://api.example.test/repos/a/b/actions/workflows/contracts-github-actions.yml/runs?branch=main&status=completed&per_page=1 Bearer t"
+		"https://api.example.test/repos/a/b/actions/workflows/github-contract-tests.yml/runs?branch=main&status=completed&per_page=1 Bearer t"
 	for name, test := range map[string]struct {
 		give  []string
 		want  *Run
@@ -52,7 +52,7 @@ func TestTheLastRunIsToldOrThereIsNone(t *testing.T) {
 		"one after an answer lost":  {[]string{"lost the network is down", "refused slow down", one}, run, 3, ""},
 		"GitHub refuses each time":  {[]string{"refused no"}, nil, 3, "after 3 tries: GitHub answers 403 Forbidden: no"},
 		"an answer without a list":  {[]string{`{"message": "moved"}`}, nil, 3, "after 3 tries: the answer of GitHub has no list of runs"},
-		"an answer that is no JSON": {[]string{"<html>"}, nil, 3, "after 3 tries: read the runs of contracts-github-actions.yml: "},
+		"an answer that is no JSON": {[]string{"<html>"}, nil, 3, "after 3 tries: read the runs of github-contract-tests.yml: "},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {

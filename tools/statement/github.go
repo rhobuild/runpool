@@ -18,7 +18,7 @@ import (
 )
 
 // contract is the workflow that runs the calls of the product against the real GitHub.
-const contract = "contracts-github-actions.yml"
+const contract = "github-contract-tests.yml"
 
 // lastRun gives the last run of the contract on main that ended, and nil when there is
 // none. An answer that says neither is an error: whoever reads a release would take

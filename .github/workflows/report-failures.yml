@@ -9,7 +9,7 @@ name: Report failures
 on:
   workflow_run:
     # Every workflow that runs on main by itself.
-    workflows: [CI, CodeQL, contracts-github-actions]
+    workflows: [CI, CodeQL, GitHub contract tests]
     types: [completed]
     branches: [main]
 
