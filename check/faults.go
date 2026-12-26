@@ -117,7 +117,7 @@ func refused(ctx context.Context, t *tree, list []faults.Fault, w where) verdict
 			turns <- true
 			defer func() { <-turns }()
 			return t.start(ctx, t.path(in), slices.Concat(offline, w.environment, []string{chosen + "=" + number}),
-				binary, "-test.v", "-test.timeout="+limit.String(), "-test.run="+pattern)
+				binary, "-test.v=test2json", "-test.timeout="+limit.String(), "-test.run="+pattern)
 		}
 		all.Go(func() {
 			found, without, err := t.unplanted(here, func(pattern string) (output, error) { return run("", w.whole, pattern) })
@@ -194,7 +194,8 @@ func exactly(name string) string {
 }
 
 // unplanted runs the tests with no fault, since one that fails by itself or
-// is not there refuses nothing. It gives the faults whose test passed.
+// is not there refuses nothing. It gives the faults whose test passed, and none
+// when the tests broke off, since one that had no turn is not one that is gone.
 func (t *tree) unplanted(here []placed, run func(pattern string) (output, error)) (found []problem, good []placed, err error) {
 	var tops []string
 	for _, p := range here {
@@ -206,11 +207,15 @@ func (t *tree) unplanted(here []placed, run func(pattern string) (output, error)
 	if err != nil {
 		return nil, nil, err
 	}
+	if !finished.MatchString(o.stdout) {
+		return []problem{{path: here[0].folder(), what: fmt.Sprintf("its tests broke off with no fault, and %d faults are not judged: the program ended with %d", len(here), o.code),
+			detail: strings.Split(strings.TrimSpace(marks.Replace(strings.TrimSpace(o.stdout)+"\n"+o.stderr)), "\n")}}, nil, nil
+	}
 	for _, p := range here {
-		switch p.ended(o) {
-		case "":
+		switch word := p.ended(o); {
+		case word == "" && p.gone(o):
 			found = append(found, p.untested())
-		case "PASS":
+		case word == "PASS":
 			good = append(good, p)
 		default:
 			found = append(found, p.problem("%s does not pass without it", p.Test))
@@ -219,14 +224,35 @@ func (t *tree) unplanted(here []placed, run func(pattern string) (output, error)
 	return found, good, nil
 }
 
+var (
+	// finished is the last word of a program that ran each test it was asked for.
+	// A panic, and an exit or a limit in the middle, leave it out. With
+	// -test.v=test2json the program puts a mark before each word of its own, so
+	// that what a test prints is not taken for one.
+	finished = regexp.MustCompile(`(?m)\x16(PASS|FAIL)$`)
+	marks    = strings.NewReplacer("\x0e", "", "\x0f", "", "\x16", "", "\x1b", "")
+)
+
 func (p placed) untested() problem {
 	return p.problem("there is no test %s in %s", p.Test, p.folder())
+}
+
+// gone says of a test with no word that it is not there. One had no turn when the
+// test above it failed or was skipped first.
+func (p placed) gone(o output) bool {
+	for at := strings.LastIndex(p.Test, "/"); at >= 0; at = strings.LastIndex(p.Test, "/") {
+		p.Test = p.Test[:at]
+		if word := p.ended(o); word != "" {
+			return word == "PASS"
+		}
+	}
+	return true
 }
 
 // ended is the word with which the test ended, and is empty when it did not say
 // one.
 func (p placed) ended(o output) string {
-	m := regexp.MustCompile(`(?m)^\s*--- (PASS|FAIL|SKIP): ` + regexp.QuoteMeta(p.Test) + ` \(`).FindStringSubmatch(o.stdout)
+	m := regexp.MustCompile(`\x16\s*--- (PASS|FAIL|SKIP): ` + regexp.QuoteMeta(p.Test) + ` \(`).FindStringSubmatch(o.stdout)
 	if m == nil {
 		return ""
 	}
