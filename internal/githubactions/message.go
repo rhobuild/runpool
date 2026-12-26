@@ -60,7 +60,7 @@ type Message struct {
 }
 
 // translate maps an upstream message. Availables come back separately
-// so Poll can acquire them before merging — never observed live (while
+// so Receive can acquire them before merging — never observed live (while
 // capacity is announced the broker assigns directly), but the protocol
 // defines the shape and silently dropping it would strand jobs.
 func translate(msg *scaleset.RunnerScaleSetMessage) (Message, []assignment.WorkloadAssignment) {

@@ -90,7 +90,7 @@ func (s *Session) SetCapacity(n int) { s.capacity.Store(int64(n)) }
 // What fails for a moment is asked again here, since the caller gives the
 // session up after a few errors.
 func (s *Session) Receive(ctx context.Context) (*Message, error) {
-	msg, err := s.next(ctx, way{limit: twoPollsLimit}, int(s.capacity.Load()))
+	msg, _, err := s.next(ctx, way{limit: twoPollsLimit}, int(s.capacity.Load()))
 	if err != nil {
 		return nil, err
 	}
@@ -120,12 +120,21 @@ func (s *Session) Receive(ctx context.Context) (*Message, error) {
 	return &out, nil
 }
 
-// next waits for one message, or for none.
-func (s *Session) next(ctx context.Context, how way, room int) (*scaleset.RunnerScaleSetMessage, error) {
-	msg, err := ask(ctx, "wait for a message", how, func(ctx context.Context) (*scaleset.RunnerScaleSetMessage, error) {
-		return s.mc.GetMessage(ctx, int(s.lastID), room)
+// next waits for one message, or for none. What was seen of it has its number, when it
+// has one.
+func (s *Session) next(ctx context.Context, how way, room int) (msg *scaleset.RunnerScaleSetMessage, seen Update, err error) {
+	msg, err = ask(ctx, "wait for a message", how, func(ctx context.Context) (*scaleset.RunnerScaleSetMessage, error) {
+		msg, err := s.mc.GetMessage(ctx, int(s.lastID), room)
+		if err != nil || msg == nil {
+			return nil, err
+		}
+		if msg.MessageID < 1 {
+			return nil, lacking("id") // by which GitHub is told to forget it
+		}
+		seen, _ = ctx.Value(callKey{}).(*call).last.message()
+		return msg, nil
 	})
-	return msg, s.failed(err)
+	return msg, seen, s.failed(err)
 }
 
 // failed gives the error of a call of the session. The client puts what a renewal
@@ -194,6 +203,15 @@ func (s *Session) Acknowledge(ctx context.Context, messageID assignment.SourceDe
 	}
 	s.lastID = messageID
 	return nil
+}
+
+// Handled tells GitHub to forget a message, and from then on the polls ask for what
+// comes after it. That stands when GitHub refuses, since the message was handled here.
+func (s *Session) Handled(ctx context.Context, id int64) error {
+	s.lastID = assignment.SourceDeliveryID(id)
+	return s.failed(tell(ctx, "acknowledge a message", func(ctx context.Context) error {
+		return s.mc.DeleteMessage(ctx, int(id))
+	}))
 }
 
 func (s *Session) Close(ctx context.Context) error { return tell(ctx, "close the session", s.mc.Close) }

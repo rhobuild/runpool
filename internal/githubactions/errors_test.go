@@ -75,7 +75,7 @@ func TestEachRefusalIsOneOfOurs(t *testing.T) {
 		"a renewal that is refused":        {"Receive", answers{poll: refused, renew: refused}, ErrRefused, http.StatusUnauthorized, 0},
 		"a renewal that comes too late":    {"Receive", answers{poll: refused, renew: says(http.StatusNotFound, "")}, ErrSessionLost, http.StatusNotFound, 0},
 		"a session for a set that is gone": {"OpenSession", answers{open: says(http.StatusNotFound, "")}, ErrNotFound, http.StatusNotFound, 0},
-		"a limit once the token is lost":   {"next", answers{poll: inTurn(refused, says(http.StatusTooManyRequests, "", "Retry-After", "30")), renew: sessionWith(t, "messageQueueAccessToken", nil)}, ErrSessionLost, http.StatusTooManyRequests, 30 * time.Second},
+		"a limit once the token is lost":   {"Poll", answers{poll: inTurn(refused, says(http.StatusTooManyRequests, "", "Retry-After", "30")), renew: sessionWith(t, "messageQueueAccessToken", nil)}, ErrSessionLost, http.StatusTooManyRequests, 30 * time.Second},
 		"a limit on closing what is bad":   {"OpenSession", answers{open: sessionWith(t, "statistics", nil), closeIt: says(http.StatusTooManyRequests, "", "Retry-After", "60")}, ErrMalformed, http.StatusOK, time.Minute},
 		"no such group":                    {"RunnerGroupID", answers{findGroup: says(http.StatusOK, `{"count":0,"value":[]}`)}, ErrNoGroup, http.StatusOK, 0},
 		"no such group, after a mark":      {"RunnerGroupID", answers{findGroup: says(http.StatusOK, "\xef\xbb\xbf"+`{"count":0,"value":[]}`)}, ErrNoGroup, http.StatusOK, 0},
