@@ -22,8 +22,9 @@ type Cell struct {
 	Architecture string `json:"architecture"` // as Go names it
 }
 
-// All is each of these machines. The job `docker` of ci.yml has a leg for each, and
-// the oldest engine is the floor of internal/engine/docker: the tests hold both.
+// All is each of these machines. The job `docker` of ci.yml has a leg for each, or the
+// release ends without a proof of it. The oldest engine is the floor of
+// internal/engine/docker, and a test holds that.
 var All = []Cell{
 	{"29.10.2", "containerd", "none", "26.04", "amd64"},
 	{"29.10.2", "containerd", "none", "26.04", "arm64"},

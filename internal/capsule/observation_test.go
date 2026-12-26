@@ -381,9 +381,7 @@ func TestAnAdoptedCapsuleIsReadInItsOwnDictionary(t *testing.T) {
 // runs inside prepare(), strictly before Start() authorizes the runner
 // to fork, so the container whose log it reads has never executed a
 // job's code. That is true of the call graph and of nothing else. There
-// is no type that distinguishes a prepared runtime from a started one,
-// and the architecture suite checks which packages may import which --
-// it has no vocabulary for which method may be called when.
+// is no type that distinguishes a prepared runtime from a started one.
 //
 // So a future diagnostic added to a path that runs after Start would
 // compile, pass every other test here, and quietly begin reading

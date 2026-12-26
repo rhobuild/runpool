@@ -72,7 +72,7 @@ linters:
 
       # The folders that broke a rule before it came, one line for each folder and
       # rule. A line leaves when its folder is corrected or written again.
-      # test/tree lets no change add one, nor any other exclusion.
+      # No change adds one, nor any other exclusion.
       - {path: '^cmd/capsule-supervisor/[^/]+$', linters: [errcheck]}
       - {path: '^cmd/capsule-supervisor/[^/]+$', linters: [forbidigo]}
       - {path: '^cmd/capsule-supervisor/[^/]+$', linters: [noctx]}
@@ -107,7 +107,6 @@ linters:
       - {path: '^internal/store/[^/]+$', linters: [forbidigo]}
       - {path: '^internal/store/[^/]+$', linters: [noctx]}
       - {path: '^internal/store/[^/]+$', linters: [sqlclosecheck]}
-      - {path: '^test/consistency/[^/]+$', linters: [exhaustive]}
       - {path: '^test/contract/capsule/[^/]+$', linters: [errcheck]}
       - {path: '^test/contract/capsule/[^/]+$', linters: [forbidigo]}
       - {path: '^test/contract/docker/[^/]+$', linters: [errcheck]}

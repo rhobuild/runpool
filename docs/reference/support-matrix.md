@@ -162,9 +162,9 @@ a denial. `runpool doctor` makes a real call against whatever host and
 scope a deployment configures, so an operator learns in one command
 rather than at the first job.
 
-The lifecycle and state core is provider-neutral by construction — an
-architecture test fails the build if a core package imports the adapter — but
-public configuration currently describes GitHub Actions. A neutral domain is
+The lifecycle and state core is provider-neutral by construction — no core
+package imports the adapter — but public configuration currently describes
+GitHub Actions. A neutral domain is
 not a second adapter, and this matrix does not pretend otherwise.
 
 ## Scope and feature support

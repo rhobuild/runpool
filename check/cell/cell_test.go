@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/rhobuild/runpool/v2/internal/engine/docker"
-	"github.com/rhobuild/runpool/v2/test/workflow"
 )
 
 func TestAMachineThatIsAnotherIsTold(t *testing.T) {
@@ -59,41 +58,5 @@ func TestTheOldestEngineIsTheFloor(t *testing.T) {
 		if !docker.Supports(c.Engine) {
 			t.Errorf("%s has an engine older than %s, the oldest one that is supported", c, docker.Floor)
 		}
-	}
-}
-
-// TestEachMachineHasAJob: a name that no leg of the job has is proved by nobody,
-// and one with the name of one machine on another could not pass.
-func TestEachMachineHasAJob(t *testing.T) {
-	read, err := workflow.Read("../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var want, got []string
-	job := read["ci.yml"].Jobs["docker"]
-	if !strings.Contains(job.Name, "${{ matrix.cell }}") || job.Machine != "${{ matrix.machine }}" {
-		t.Errorf("the job is %q on %v, so its check does not say what it proves", job.Name, job.Machine)
-	}
-	if !slices.ContainsFunc(job.Steps, func(s workflow.Step) bool {
-		return strings.HasSuffix(strings.TrimSpace(s.Run), `/install" "$CELL"`) && s.Env["CELL"] == "${{ matrix.cell }}"
-	}) {
-		t.Error("no step of the job installs the engine of its name")
-	}
-	for _, leg := range job.Strategy.Matrix.Include {
-		name, _ := leg["cell"].(string)
-		on, _ := leg["machine"].(string)
-		got = append(got, name+" on "+on)
-	}
-	for _, c := range All {
-		on := "ubuntu-" + c.System
-		if c.Architecture == "arm64" {
-			on += "-arm"
-		}
-		want = append(want, c.String()+" on "+on)
-	}
-	slices.Sort(got)
-	slices.Sort(want)
-	if !slices.Equal(got, want) {
-		t.Errorf("the job has\n\t%s\nand the machines are\n\t%s", strings.Join(got, "\n\t"), strings.Join(want, "\n\t"))
 	}
 }

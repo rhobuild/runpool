@@ -120,8 +120,7 @@ jobs:
         run: |
           # The version exists only on the tag, so this is the only gate
           # that can ask this. The step above asks the binary about its
-          # own stamp and cannot read the tree; the consistency suite
-          # reads the tree and never sees a tag. Between the two, a
+          # own stamp and cannot read the tree. Without this one, a
           # release whose newest section still reads "Unreleased"
           # publishes, at its own tag, a document denying the release
           # a reader reached it from.

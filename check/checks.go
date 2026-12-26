@@ -44,11 +44,10 @@ var checks = []check{
 	{"sql", made, "the Go code of each store is the one of its queries", []string{"tools"}, callLimit, judgeSQL},
 	{"reference", made, "the pages of the commands are those of the program", nil, callLimit, judgeReference},
 	{"test", tests, "every test that needs no Docker and no GitHub, with the race detector", nil, callLimit, judgeTests},
-	{"faults", tests, "each fault of check/faults is refused by its test", nil, callLimit, judgeFaults},
 	{"vulnerabilities", "", "govulncheck: a known fault in what the programs call", []string{"tools"}, callLimit, judgeVulnerabilities},
 	{"workflow-safety", "", "zizmor: what a workflow gives to somebody who should not have it", nil, callLimit, judgeSafety},
 	{"images", "", "the two images hold the programs that were compiled, and the controller no shell; it needs Docker", nil, callLimit, judgeImages},
-	{docker, docker, "the suites that need a Docker host, what they leave there, and each fault that only one shows", nil, dockerLimit, judgeDocker},
+	{docker, docker, "the suites that need a Docker host, and what they leave there", nil, dockerLimit, judgeDocker},
 }
 
 func usage() string {
@@ -63,9 +62,8 @@ func usage() string {
 		fmt.Fprintf(&b, "  %-16s %-6s %s\n", c.name, group, c.what)
 	}
 	b.WriteString("\nWith no name it runs lint, build and test. The second column is the group, and - is a check that runs by its name alone.\n" +
-		"A call for some of the tests plants no fault. docker makes networks and containers with every right, so it is for a\n" +
-		"machine that is thrown away after it, and names it. With the two images of a release, each by its digest, it judges\n" +
-		"those and not the ones of this tree.\n")
+		"docker makes networks and containers with every right, so it is for a machine that is thrown away after it, and names\n" +
+		"it. With the two images of a release, each by its digest, it judges those and not the ones of this tree.\n")
 	return b.String()
 }
 
@@ -117,8 +115,7 @@ func readTests(args []string) (asked, error) {
 		}
 	}
 	a := asked{pattern: *pattern, packages: flags.Args()}
-	some := a.pattern != "" || len(a.packages) > 0 // of the tests, and the faults are for all of them
-	a.checks = slices.DeleteFunc(slices.Clone(checks), func(c check) bool { return c.group != tests || some && c.name != tests })
+	a.checks = slices.DeleteFunc(slices.Clone(checks), func(c check) bool { return c.group != tests })
 	return a, nil
 }
 

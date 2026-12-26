@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 Rhobuild
 
-package tree
+package secret
 
 import (
 	"fmt"
@@ -16,6 +16,9 @@ import (
 	"strings"
 	"testing"
 )
+
+// root is the folder of the repository, from the one of this package.
+const root = "../.."
 
 // revealed is each place that takes a secret out of the type that hides it, and
 // where the text goes from there. A new one has to send it to whoever asks for

@@ -34,9 +34,8 @@ func start(t *testing.T, act string, log io.Writer) *daemon {
 }
 
 // within gives what a wait gives. One that does not end fails its test after a
-// minute, or after a sixth of the time that the tests have left. With a planted
-// fault that is little, since the test has to be what refuses it, and some of the
-// faults wait here until then.
+// minute, or after a sixth of the time that the tests have left, so that the test
+// is named before the limit of its package ends.
 func within(t *testing.T, wait func() error) error {
 	t.Helper()
 	patience := time.Minute

@@ -8,8 +8,7 @@ name: report-failures
 
 on:
   workflow_run:
-    # Every workflow that runs on main by itself. The consistency suite holds
-    # the list.
+    # Every workflow that runs on main by itself.
     workflows: [ci, codeql, contracts-github-actions]
     types: [completed]
     branches: [main]

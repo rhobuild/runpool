@@ -22,8 +22,7 @@ func TestCleanupSurvivesCancellation(t *testing.T) {
 	c.OnCleanupError(func(_ string, err error) { cleanup = err })
 
 	// The job is cancelled once its helper runs. Before that there is nothing to
-	// leave behind, and no fixed time says when it is there. The limit is under the
-	// minute that the test of a planted fault has.
+	// leave behind, and no fixed time says when it is there.
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
 	ran := make(chan bool, 1)

@@ -66,15 +66,13 @@ What version 2 is made of also stands under `internal/` before a program calls
 it. The comment of each package says what it is for, and its place in the tree
 comes with the change that connects it.
 
-Architecture tests keep `internal/qualification` and those three out of the
-product: a gate that links into what it gates is a gate measuring itself, and a
-server that accepts a known token, or a store that loses what it was told, has no
-place in a release.
+`internal/qualification` and those three stay out of the product: a gate that links
+into what it gates is a gate measuring itself, and a server that accepts a known token,
+or a store that loses what it was told, has no place in a release.
 
-The arrow never points from lifecycle or state domains to a provider. An
-architecture test enforces it: core packages may not depend on
-`internal/githubactions` or on the provider SDK, directly or
-transitively. `internal/app` is deliberately exempt because injecting the
+The arrow never points from lifecycle or state domains to a provider: core
+packages may not depend on `internal/githubactions` or on the provider SDK,
+directly or transitively. `internal/app` is deliberately exempt because injecting the
 adapter is its job -- which is why the egress policy lifecycle lives in
 `internal/netsandbox` rather than beside it: a security decision belongs
 under the rules, not in the one package that is outside them. That exemption
@@ -88,8 +86,7 @@ generic provider API that does not exist.
 provider-facing control loops; durable state transitions and resource
 lifecycle rules remain in the packages it composes. The reconciler stays at
 this boundary because adoption needs both provider bindings and neutral lease
-state. The architecture test prevents that provider dependency from moving
-into a core package.
+state, and that provider dependency may not move into a core package.
 
 ## One job, one capsule, one budget
 

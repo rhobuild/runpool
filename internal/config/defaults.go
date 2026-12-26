@@ -98,10 +98,9 @@ const (
 	MaxRetryBudget = 10
 	// DefaultRetryBudget is the budget a deployment gets without setting
 	// one. store.DefaultRetryBudget is its counterpart for maintenance
-	// commands, which open the store with no configuration to read; the
-	// consistency suite holds the two to one value, because an import in
-	// either direction would put deployment vocabulary in the store or
-	// persistence in the schema.
+	// commands, which open the store with no configuration to read. The
+	// two have one value and no import between them, which would put
+	// deployment vocabulary in the store or persistence in the schema.
 	DefaultRetryBudget = 3
 	// DefaultLeaseHistory keeps a finished lease's record for 90 days.
 	// Long enough to explain an incident from last quarter, short enough

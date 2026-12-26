@@ -1,7 +1,8 @@
 # The capsule is built from one image, named in its Dockerfile alone
 
-**Status:** implemented
+**Status:** amended
 **Date:** 2026-12-25
+**Amended by:** [A test is kept for what the program does](2026-12-26-a-test-is-kept-for-what-the-program-does.md), in the test that held the release to the platforms
 
 ## Context
 

@@ -43,8 +43,8 @@ func tagOf(name string) string { return "runpool-check:" + name }
 // work would give an image that holds the program of another machine.
 var anyPlatform = []string{"DOCKER_DEFAULT_PLATFORM="}
 
-// from is the line that names the base of an image, which test/consistency holds
-// to be one, with its digest. On Windows, Git may end the line with a return too.
+// from is the line that names the base of an image. On Windows, Git may end the line
+// with a return too.
 var from = regexp.MustCompile(`(?m)^FROM (\S+)\r?$`)
 
 // judgeImages builds the images and compares them with the programs that were

@@ -4,11 +4,14 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/rhobuild/runpool/v2/internal/githubactions"
 	"github.com/rhobuild/runpool/v2/internal/store"
@@ -284,5 +287,45 @@ func TestAbandonmentEndsWhatTheDrainLeft(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+// TestStopGracePeriodHoldsTheWholeShutdown: shutdown waits out the serve
+// loops, spends the drain window in full whenever work is in flight, and
+// then closes every message session under one shared budget — so the
+// deployment's stop grace period must exceed them all. Comparing
+// against a subset of the terms is how a bound comes to describe less
+// than the process actually does. When it does not, the platform's
+// SIGKILL lands first, the deferred closes never run, and every restart
+// with a live job leaves the broker holding a session the next start
+// waits out as a conflict.
+func TestStopGracePeriodHoldsTheWholeShutdown(t *testing.T) {
+	raw, err := os.ReadFile("../../deploy/compose/compose.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var compose struct {
+		Services map[string]struct {
+			StopGracePeriod string `yaml:"stop_grace_period"`
+		} `yaml:"services"`
+	}
+	if err := yaml.Unmarshal(raw, &compose); err != nil {
+		t.Fatal(err)
+	}
+	controller, ok := compose.Services["controller"]
+	if !ok || controller.StopGracePeriod == "" {
+		t.Fatal("deploy/compose/compose.yaml declares no stop_grace_period for the controller")
+	}
+	grace, err := time.ParseDuration(controller.StopGracePeriod)
+	if err != nil {
+		// Unreadable is a failure, not a zero: a form this cannot parse
+		// must not pass with a grace period of no seconds.
+		t.Fatalf("stop_grace_period %q is not a duration: %v", controller.StopGracePeriod, err)
+	}
+	if grace <= ShutdownBudget {
+		t.Fatalf("stop_grace_period %s does not hold the %s shutdown "+
+			"(%s waiting for the loops + %s drain + %s ending the leases + %s session close); "+
+			"the platform kills the controller before it closes its sessions",
+			grace, ShutdownBudget, LoopStopBudget, DrainTimeout, LeaseStopBudget, SessionCloseBudget)
 	}
 }

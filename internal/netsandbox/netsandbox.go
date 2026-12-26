@@ -4,10 +4,9 @@
 // force only once it has reached every gateway that could be named.
 //
 // It is its own package because that rule is a security decision, and
-// the composition root it used to live in is exempt from every
-// dependency rule the architecture suite enforces -- so the one package
-// deciding what a capsule can reach was the one package free to import
-// anything.
+// the composition root it used to live in may import anything -- so what
+// decides which addresses a capsule can reach stood where no dependency
+// rule applies.
 package netsandbox
 
 import (
