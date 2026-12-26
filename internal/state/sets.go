@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/address"
+	"github.com/rhobuild/runpool/v2/internal/labels"
 	"github.com/rhobuild/runpool/v2/internal/state/internal/sqlitedb"
 )
 
@@ -154,8 +155,9 @@ func (tx *Tx) nextSet(n NewSet, others string) (sqlitedb.ScaleSet, error) {
 		return sqlitedb.ScaleSet{}, err
 	}
 	number, err := tx.q.NextSet(tx.ctx)
+	name := labels.Name{Profile: n.Profile, Architecture: n.Architecture, Instance: instance, Number: number}
 	return sqlitedb.ScaleSet{
-		ID: number, Name: fmt.Sprintf("%s.%s.%s-%d", n.Profile, n.Architecture, instance, number),
+		ID: number, Name: name.String(),
 		Server: n.Place.Server, Scope: string(n.Place.Scope), Address: n.Place.Number, RunnerGroup: int64(n.Group.Number),
 		Profile: n.Profile, Architecture: n.Architecture, LabelsJSON: others, AskedJSON: "{}",
 		State: string(SetWanted),

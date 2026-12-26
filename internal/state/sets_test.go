@@ -13,6 +13,7 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 
 	"github.com/rhobuild/runpool/v2/internal/address"
+	"github.com/rhobuild/runpool/v2/internal/labels"
 	"github.com/rhobuild/runpool/v2/internal/state/internal/sqlitedb"
 )
 
@@ -256,6 +257,16 @@ func TestANameIsNeverGivenTwice(t *testing.T) {
 	same(t, "the sets", len(sets(t, s)), 0)
 	if next := asks(t, s, wanted); next.ID != 2 || next.Name != "standard.x64."+s.Instance()+"-2" {
 		t.Errorf("the next one is %d, %s", next.ID, next.Name)
+	}
+}
+
+// TestAnotherMachineReadsWhoseASetIs, with the instance as a store makes it.
+func TestAnotherMachineReadsWhoseASetIs(t *testing.T) {
+	s := enter(t, Open, t.TempDir())
+	set := asks(t, s, wanted)
+	want := labels.Name{Profile: "standard", Architecture: labels.X64, Instance: s.Instance(), Number: 1}
+	if name, ok := labels.ParseName(set.Name); !ok || name != want {
+		t.Errorf("%s is read as %+v, %t; want %+v", set.Name, name, ok, want)
 	}
 }
 

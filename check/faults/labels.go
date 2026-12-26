@@ -82,8 +82,8 @@ var labels = []Fault{
 	{
 		Name: "an architecture that the machine does not have is true of it",
 		File: labelWords,
-		Old:  "	if named != architecture {",
-		New:  "	if named == \"\" {",
+		Old:  "	case Architecture(architecture):",
+		New:  "	default:",
 		Test: "TestAWordOfTheMachineIsTrue",
 	},
 	{

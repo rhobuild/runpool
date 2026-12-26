@@ -55,12 +55,35 @@ func TestAWordOfTheMachineIsTrue(t *testing.T) {
 		{[]string{"large", "java", "self-hosted", "cross-arm64", "linux-x64", "ubuntu-latest", ""}, Unsaid, Unsaid},
 	} {
 		for _, word := range tc.words {
-			if got := About(word, "amd64"); got != tc.amd64 {
-				t.Errorf("%q is %q of an amd64 machine; want %q", word, got, tc.amd64)
-			}
-			if got := About(word, "arm64"); got != tc.arm64 {
-				t.Errorf("%q is %q of an arm64 machine; want %q", word, got, tc.arm64)
+			for _, machine := range []struct {
+				spellings []string
+				want      Truth
+			}{{[]string{"amd64", "x64", "x86_64"}, tc.amd64}, {[]string{"arm64", "aarch64"}, tc.arm64}} {
+				for _, architecture := range machine.spellings {
+					if got := About(word, architecture); got != machine.want {
+						t.Errorf("%q is %q of an %s machine; want %q", word, got, architecture, machine.want)
+					}
+				}
 			}
 		}
+	}
+}
+
+// TestAnArchitectureHasOneName, the one that a workflow writes. Another machine
+// reads it in the name of a scale set, and it is not the one of runtime.GOARCH.
+func TestAnArchitectureHasOneName(t *testing.T) {
+	for want, spellings := range map[string][]string{
+		"x64":   {"x64", "amd64", "X86_64", "x86-64"},
+		"arm64": {"arm64", "ARM64", "aarch64"},
+		"":      {"riscv64", "linux", "arm", ""},
+	} {
+		for _, spelling := range spellings {
+			if got := Architecture(spelling); got != want {
+				t.Errorf("%q is %q; want %q", spelling, got, want)
+			}
+		}
+	}
+	if got := About("x64", "riscv64"); got != False {
+		t.Errorf("x64 is %q of a machine of another architecture", got)
 	}
 }
