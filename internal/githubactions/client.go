@@ -11,10 +11,12 @@ package githubactions
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 
 	"github.com/actions/scaleset"
 
+	"github.com/rhobuild/runpool/v2/internal/address"
 	"github.com/rhobuild/runpool/v2/internal/credential"
 	"github.com/rhobuild/runpool/v2/internal/secret"
 	"github.com/rhobuild/runpool/v2/internal/version"
@@ -66,8 +68,10 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 	if cfg.Transport != nil {
 		httpClient.Transport = cfg.Transport
 	}
-	httpClient.Transport = shortRefusals{next: httpClient.Transport}
-	useClient := scaleset.WithHTTPClient(httpClient)
+	httpClient.Transport = observed{next: httpClient.Transport}
+	// What fails is told by our errors alone, whatever a version of the client
+	// logs by default.
+	options := []scaleset.HTTPOption{scaleset.WithHTTPClient(httpClient), scaleset.WithLogger(slog.New(slog.DiscardHandler))}
 	var c *scaleset.Client
 	var err error
 	// Both constructors refuse a credential that is empty or incomplete,
@@ -85,18 +89,28 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 				PrivateKey:     app.PrivateKey.Reveal(),
 			},
 			SystemInfo: info,
-		}, useClient)
+		}, options...)
 	} else {
 		c, err = scaleset.NewClientWithPersonalAccessToken(scaleset.NewClientWithPersonalAccessTokenConfig{
 			GitHubConfigURL:     cfg.ConfigURL,
 			PersonalAccessToken: cfg.Credential.Token.Reveal(),
 			SystemInfo:          info,
-		}, useClient)
+		}, options...)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("client of GitHub for %s: %w", cfg.ConfigURL, err)
+		return nil, unmade(cfg.ConfigURL, err)
 	}
 	return &Client{c: c, http: httpClient}, nil
+}
+
+// unmade is the refusal of a constructor, which asks GitHub nothing. It is about
+// the address, and then does not show it, or else about the credential.
+func unmade(target string, err error) *Error {
+	a, unread := address.Parse(target)
+	if unread != nil {
+		return &Error{Op: "make a client", Words: "the address of the target: " + unread.Error(), kind: ErrFailed}
+	}
+	return &Error{Op: "make a client for " + a.URL, Words: words(err.Error(), ""), kind: ErrRefused}
 }
 
 // ScaleSet is one upstream scale set this instance created or adopted.
@@ -119,16 +133,15 @@ type ScaleSet struct {
 // ScaleSetByName returns the current remote scale set without creating one.
 // The boolean distinguishes an absent set from a failed lookup.
 func (c *Client) ScaleSetByName(ctx context.Context, groupName, name string) (ScaleSet, bool, error) {
-	if groupName == "" {
-		groupName = scaleset.DefaultRunnerGroup
-	}
-	group, err := c.c.GetRunnerGroupByName(ctx, groupName)
+	group, err := c.group(ctx, groupName)
 	if err != nil {
-		return ScaleSet{}, false, fmt.Errorf("resolve runner group %q: %w", groupName, err)
+		return ScaleSet{}, false, err
 	}
-	set, err := c.c.GetRunnerScaleSet(ctx, group.ID, name)
+	set, err := ask(ctx, fmt.Sprintf("find scale set %q", name), func(ctx context.Context) (*scaleset.RunnerScaleSet, error) {
+		return c.c.GetRunnerScaleSet(ctx, group.ID, name)
+	})
 	if err != nil {
-		return ScaleSet{}, false, fmt.Errorf("get scale set %q: %w", name, err)
+		return ScaleSet{}, false, err
 	}
 	if set == nil {
 		return ScaleSet{Name: name, GroupID: group.ID, GroupName: group.Name}, false, nil
@@ -143,14 +156,20 @@ func (c *Client) ScaleSetByName(ctx context.Context, groupName, name string) (Sc
 // It creates nothing, so the doctor can prove a credential reaches its
 // target before any scale set exists.
 func (c *Client) RunnerGroupID(ctx context.Context, groupName string) (int, error) {
-	if groupName == "" {
-		groupName = scaleset.DefaultRunnerGroup
-	}
-	group, err := c.c.GetRunnerGroupByName(ctx, groupName)
+	group, err := c.group(ctx, groupName)
 	if err != nil {
 		return 0, err
 	}
 	return group.ID, nil
+}
+
+func (c *Client) group(ctx context.Context, name string) (*scaleset.RunnerGroup, error) {
+	if name == "" {
+		name = scaleset.DefaultRunnerGroup
+	}
+	return ask(ctx, fmt.Sprintf("find runner group %q", name), func(ctx context.Context) (*scaleset.RunnerGroup, error) {
+		return c.c.GetRunnerGroupByName(ctx, name)
+	})
 }
 
 // EnsureScaleSet resolves the runner group (empty means Default) and
@@ -197,11 +216,13 @@ func (c *Client) EnsureScaleSet(ctx context.Context, groupName, name string, kno
 		// and an unconditional write would put every restart's startup at
 		// the mercy of one PATCH the healthy path never needed.
 		if !existing.DisableUpdate {
-			updated, err := c.c.UpdateRunnerScaleSet(ctx, existing.ID, &scaleset.RunnerScaleSet{
-				RunnerSetting: scaleset.RunnerSetting{DisableUpdate: true},
+			updated, err := ask(ctx, fmt.Sprintf("forbid runner self-update on scale set %q", name), func(ctx context.Context) (*scaleset.RunnerScaleSet, error) {
+				return c.c.UpdateRunnerScaleSet(ctx, existing.ID, &scaleset.RunnerScaleSet{
+					RunnerSetting: scaleset.RunnerSetting{DisableUpdate: true},
+				})
 			})
 			if err != nil {
-				return ScaleSet{}, fmt.Errorf("forbid runner self-update on scale set %q: %w", name, err)
+				return ScaleSet{}, err
 			}
 			// The provider's answer is the only in-band evidence the
 			// setting took; this endpoint is an undocumented preview, and
@@ -228,13 +249,16 @@ func (c *Client) EnsureScaleSet(ctx context.Context, groupName, name string, kno
 	// capsule image pins by digest, or, under the restricted network
 	// profile, is refused by the egress policy and fails the runner
 	// before the job begins. Neither is a thing to discover at runtime.
-	created, err := c.c.CreateRunnerScaleSet(ctx, &scaleset.RunnerScaleSet{
+	wanted := &scaleset.RunnerScaleSet{
 		Name:          name,
 		RunnerGroupID: existing.GroupID,
 		RunnerSetting: scaleset.RunnerSetting{DisableUpdate: true},
+	}
+	created, err := ask(ctx, fmt.Sprintf("create scale set %q", name), func(ctx context.Context) (*scaleset.RunnerScaleSet, error) {
+		return c.c.CreateRunnerScaleSet(ctx, wanted)
 	})
 	if err != nil {
-		return ScaleSet{}, fmt.Errorf("create scale set %q: %w", name, err)
+		return ScaleSet{}, err
 	}
 	// The same proof the adoption branch demands, for the same reason:
 	// this is an undocumented preview endpoint, and a 200 that ignored
@@ -251,7 +275,9 @@ func (c *Client) EnsureScaleSet(ctx context.Context, groupName, name string, kno
 }
 
 func (c *Client) DeleteScaleSet(ctx context.Context, id int) error {
-	return c.c.DeleteRunnerScaleSet(ctx, id)
+	return tell(ctx, fmt.Sprintf("delete scale set %d", id), func(ctx context.Context) error {
+		return c.c.DeleteRunnerScaleSet(ctx, id)
+	})
 }
 
 // JITConfig registers an ephemeral runner that has not started yet.
@@ -264,52 +290,27 @@ type JITConfig struct {
 }
 
 func (c *Client) GenerateJITConfig(ctx context.Context, scaleSetID int, runnerName, workFolder string) (JITConfig, error) {
-	jit, err := c.c.GenerateJitRunnerConfig(ctx, &scaleset.RunnerScaleSetJitRunnerSetting{
-		Name:       runnerName,
-		WorkFolder: workFolder,
-	}, scaleSetID)
-	if err != nil {
-		return JITConfig{}, fmt.Errorf("generate jit config for %q: %w", runnerName, err)
-	}
-	if jit.Runner == nil || jit.EncodedJITConfig == "" {
-		return JITConfig{}, fmt.Errorf("jit config for %q came back incomplete", runnerName)
-	}
-	return JITConfig{RunnerID: jit.Runner.ID, RunnerName: jit.Runner.Name, Encoded: secret.Hide(jit.EncodedJITConfig)}, nil
+	return ask(ctx, fmt.Sprintf("register runner %q", runnerName), func(ctx context.Context) (JITConfig, error) {
+		jit, err := c.c.GenerateJitRunnerConfig(ctx, &scaleset.RunnerScaleSetJitRunnerSetting{
+			Name:       runnerName,
+			WorkFolder: workFolder,
+		}, scaleSetID)
+		if err != nil {
+			return JITConfig{}, err
+		}
+		if jit.Runner == nil || jit.EncodedJITConfig == "" {
+			return JITConfig{}, lacking("runner, or no credential for it")
+		}
+		return JITConfig{RunnerID: jit.Runner.ID, RunnerName: jit.Runner.Name, Encoded: secret.Hide(jit.EncodedJITConfig)}, nil
+	})
 }
 
-// The two refusals a deregistration can meet that mean different things.
-// They are re-exported rather than left to the caller to match against
-// the provider SDK, so the vocabulary stops at this adapter like every
-// other provider concept does.
-var (
-	// ErrRunnerNotFound: the registration is already gone. Cleanup got
-	// what it wanted.
-	ErrRunnerNotFound = scaleset.RunnerNotFoundError
-	// ErrJobStillRunning: the provider still considers this runner busy
-	// and refuses to remove it. The registration outlives the capsule.
-	ErrJobStillRunning = scaleset.JobStillRunningError
-)
-
-// RemoveRunner deregisters a runner, including one that never started —
-// the failure-cleanup path for generated-but-unlaunched JIT runners.
-//
-// The error is wrapped rather than returned bare so errors.Is reaches the
-// sentinels above: "already gone" and "the provider says it is busy" are
-// opposite outcomes, and a caller that cannot tell them apart logs the
-// same line for a successful cleanup and for a leaked registration.
+// RemoveRunner deregisters a runner, including one that never started, which is
+// how a runner that was generated and not launched is cleaned. ErrRunnerNotFound
+// and ErrJobStillRunning are opposite outcomes of it: the first is the cleanup
+// done, and the second a registration that is left.
 func (c *Client) RemoveRunner(ctx context.Context, id int) error {
-	return wrapRemoveRunner(id, c.c.RemoveRunner(ctx, int64(id)))
-}
-
-// wrapRemoveRunner adds the runner to the provider's answer without
-// flattening it: the recovery path switches on the sentinels inside, and
-// a wrap that dropped them would log a leaked registration as an
-// ordinary cleanup failure. Named so the wrap itself is what the test
-// holds -- constructed in the test, the same assertion proved only the
-// standard library.
-func wrapRemoveRunner(id int, err error) error {
-	if err != nil {
-		return fmt.Errorf("remove runner %d: %w", id, err)
-	}
-	return nil
+	return tell(ctx, fmt.Sprintf("remove runner %d", id), func(ctx context.Context) error {
+		return c.c.RemoveRunner(ctx, int64(id))
+	})
 }
