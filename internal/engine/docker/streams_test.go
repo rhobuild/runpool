@@ -193,8 +193,8 @@ func TestAProgramOfAGatewayIsAnswered(t *testing.T) {
 	})
 }
 
-// TestAProgramThatReadsNothingIsAnswered, whatever it was given: what it says is
-// heard while its input waits.
+// TestAProgramThatReadsNothingIsAnswered at once, whatever it was given: what it
+// says is heard while its input waits.
 func TestAProgramThatReadsNothingIsAnswered(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := withOne(t, engine.PartGateway, runs)
@@ -203,9 +203,10 @@ func TestAProgramThatReadsNothingIsAnswered(t *testing.T) {
 			_, _ = io.WriteString(to, frame(stdcopy.Stdout, "no"))
 			s.ends(1)
 		}
+		began := time.Now()
 		code, output, _, err := s.wired(t).Run(t.Context(), "it", []string{"/rules"}, make([]byte, 1<<20), 5)
-		if err != nil || code != 1 || string(output) != "no" {
-			t.Errorf("it gave %d, %q, %v", code, output, err)
+		if waited := time.Since(began); err != nil || code != 1 || string(output) != "no" || waited != 0 {
+			t.Errorf("after %s it gave %d, %q, %v", waited, code, output, err)
 		}
 	})
 }
