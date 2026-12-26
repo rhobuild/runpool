@@ -51,8 +51,9 @@ func told(t *testing.T, dir string) (string, error) {
 	all := s.Instance()
 	err = s.View(t.Context(), func(v *View) error {
 		h, err := v.Host()
-		all += fmt.Sprintf("\n%+v", h)
-		return err
+		images, failed := v.Images()
+		all += fmt.Sprintf("\n%+v\n%+v", h, images)
+		return errors.Join(err, failed)
 	})
 	return all, err
 }
@@ -67,6 +68,11 @@ func live(t *testing.T, s *Store) {
 			tx.CloseAdmission("disk_low", "10 GiB are free"),
 			tx.EntriesClosed([]Entry{{URL: "https://github.com/example", Trouble: Trouble{Code: "credential_refused"}}}))
 	})
+	update(t, s, inOrder(
+		func(tx *Tx) error { return tx.ProposeImage(java, "1", "", now()) }, proves("1"), putsInForce("1"),
+		func(tx *Tx) error { _, err := tx.ImageFailed(java, "1"); return err }, finishes("1"),
+		func(tx *Tx) error { return tx.ImageEnds(java, "1", now(), EndCounted) },
+		func(tx *Tx) error { return tx.ImageTrouble(java, "1", "image_missing", "the registry answers 401") }))
 }
 
 // TestEveryColumnIsWrittenAndRead asks the store for its columns, so a new one

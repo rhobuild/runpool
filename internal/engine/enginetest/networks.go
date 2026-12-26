@@ -14,7 +14,7 @@ import (
 
 func (e *Engine) Uplink(ctx context.Context, instance string) (engine.Network, error) {
 	return ask(ctx, e, Uplink, func(context.Context) (engine.Network, error) {
-		if instance == "" || instance == engine.AnyInstance {
+		if !engine.OneInstance(instance) {
 			return engine.Network{}, fmt.Errorf("an uplink is of one instance, and %q is none", instance)
 		}
 		owner := engine.Owner{Instance: instance, Part: engine.PartUplink}
@@ -48,6 +48,9 @@ func (e *Engine) OpenJobNetwork(ctx context.Context, uplink engine.Network, gate
 		out := e.find(engine.KindNetwork, uplink.ID)
 		if out == nil {
 			return engine.JobNetwork{}, fmt.Errorf("the uplink %s of the gateway %q: %w", engine.ShortID(uplink.ID), gateway.Name, engine.ErrNotFound)
+		}
+		if out.Owner != (engine.Owner{Instance: gateway.Owner.Instance, Part: engine.PartUplink}) {
+			return engine.JobNetwork{}, fmt.Errorf("the network %q is not the uplink of %s: %w", out.Name, gateway.Owner.Instance, engine.ErrForeignResource)
 		}
 		owner := engine.Owner{Instance: gateway.Owner.Instance, Part: engine.PartNetwork, Runner: gateway.Owner.Runner}
 		closed, err := e.put(engine.KindNetwork, gateway.Name, owner.Labels())

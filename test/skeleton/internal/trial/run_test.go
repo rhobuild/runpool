@@ -5,6 +5,7 @@ package trial
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -20,10 +21,13 @@ import (
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/result"
 )
 
-// TestMain lets the program of the tests be the docker that a trial asks, when
-// it is started by that name.
+// programs are those that a trial asks.
+var programs = []string{"docker", "systemctl"}
+
+// TestMain lets the program of the tests be each of them, when it is started by
+// that name.
 func TestMain(m *testing.M) {
-	if filepath.Base(os.Args[0]) == "docker" {
+	if slices.Contains(programs, filepath.Base(os.Args[0])) {
 		if err := docker(os.Getenv("TRIAL_TEST_DOCKER"), os.Args[1:]); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -33,7 +37,11 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// docker keeps what it is asked, and answers by the first word of it.
+// refused is the answer to what ends with an error.
+const refused = "refused"
+
+// docker keeps what it is asked, and answers by the last word of it, which may be
+// the name of a container, or else by the first.
 func docker(folder string, arguments []string) error {
 	asked, err := os.OpenFile(filepath.Join(folder, "asked"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
@@ -53,7 +61,14 @@ func docker(folder string, arguments []string) error {
 	if err := json.Unmarshal(text, &answers); err != nil {
 		return err
 	}
-	fmt.Println(answers[arguments[0]])
+	answer, named := answers[arguments[len(arguments)-1]]
+	if !named || answers[arguments[0]] == refused {
+		answer = answers[arguments[0]]
+	}
+	if answer == refused {
+		return errors.New("it was refused")
+	}
+	fmt.Println(answer)
 	return nil
 }
 
@@ -66,14 +81,12 @@ func stage(t *testing.T, answers map[string]string) (*Trial, func() []string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(program, filepath.Join(folder, "docker")); err != nil {
-		t.Fatal(err)
+	for _, name := range programs {
+		if err := os.Symlink(program, filepath.Join(folder, name)); err != nil {
+			t.Fatal(err)
+		}
 	}
-	text, err := json.Marshal(answers)
-	if err != nil {
-		t.Fatal(err)
-	}
-	put(t, folder, "answers", string(text))
+	answer(t, folder, answers)
 	t.Setenv("PATH", folder)
 	t.Setenv("TRIAL_TEST_DOCKER", folder)
 	t.Setenv("GORACE", "atexit_sleep_ms=0") // Each docker would end a second later.
@@ -89,6 +102,16 @@ func stage(t *testing.T, answers map[string]string) (*Trial, func() []string) {
 		}
 		return strings.Split(strings.TrimSpace(string(text)), "\n")
 	}
+}
+
+// answer gives the docker of a stage its answers, in the place of those it had.
+func answer(t *testing.T, folder string, answers map[string]string) {
+	t.Helper()
+	text, err := json.Marshal(answers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, folder, "answers", string(text))
 }
 
 // begun is a job whose journal holds some events, and whose time is long.
@@ -124,19 +147,6 @@ func TestNothingMoreIsWaitedForFromAJobThatIsDone(t *testing.T) {
 	}
 	if took := time.Since(began); took > 30*time.Second {
 		t.Errorf("it was waited for during %s", took)
-	}
-}
-
-func TestTheControllerIsStartedAgainWhenTheEngineDidNot(t *testing.T) {
-	for status, wanted := range map[string]bool{"running": false, "restarting": false, "exited": true} {
-		one, asked := stage(t, map[string]string{"inspect": status})
-		helped, err := begun(t, one).again(t.Context())
-		if err != nil || helped != wanted {
-			t.Errorf("%s: %v, %v", status, helped, err)
-		}
-		if started := slices.Contains(asked(), "start "+controller.Name("job", "controller")); started != wanted {
-			t.Errorf("%s: it was asked for %q", status, asked())
-		}
 	}
 }
 

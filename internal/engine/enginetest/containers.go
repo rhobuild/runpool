@@ -60,8 +60,8 @@ func (e *Engine) Create(ctx context.Context, c engine.Container) (string, error)
 		switch {
 		case on == nil:
 			return "", fmt.Errorf("make the container %q on the network %s: %w", c.Name, engine.ShortID(c.Network), engine.ErrNotFound)
-		case on.Owner.Part != engine.PartNetwork:
-			return "", fmt.Errorf("make the container %q on the network %q, which no job opened", c.Name, on.Name)
+		case on.Owner != c.NetworkOwner():
+			return "", fmt.Errorf("make the container %q on the network %q of %+v: %w", c.Name, on.Name, on.Owner, engine.ErrForeignResource)
 		}
 		return e.create(c, c.Network)
 	})

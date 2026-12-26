@@ -125,10 +125,10 @@ func TestTheFakeLosesAnAnswer(t *testing.T) {
 		"of a call that would go on": func(t *testing.T, e *Engine, h Host) {
 			id := h.start(t, h.proof("waiter", "waits"))
 			e.Break(Everything, Done(2, errPlayed))
-			if _, err := e.Wait(t.Context(), id); !errors.Is(err, errPlayed) {
+			if _, err := e.Wait(inTime(t), id); !errors.Is(err, errPlayed) {
 				t.Errorf("Wait gave %v", err)
 			}
-			if err := e.Changes(t.Context(), func() {}); !errors.Is(err, errPlayed) {
+			if err := e.Changes(inTime(t), func() {}); !errors.Is(err, errPlayed) {
 				t.Errorf("Changes gave %v", err)
 			}
 		},

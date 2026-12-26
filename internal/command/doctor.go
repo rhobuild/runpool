@@ -8,6 +8,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/rhobuild/runpool/v2/internal/address"
 	"github.com/rhobuild/runpool/v2/internal/config"
 	"github.com/rhobuild/runpool/v2/internal/credential"
 	"github.com/rhobuild/runpool/v2/internal/doctor"
@@ -38,7 +39,7 @@ func runDoctor(streams IO, asJSON bool) error {
 	// the composition root names an adapter.
 	if cfg != nil {
 		opts.NewCredentialProbe = newGitHubCredentialProbe
-		opts.HostedDomain = githubactions.IsHostedDomain
+		opts.HostedDomain = address.GitHubRuns
 	}
 	report := doctor.Run(ctx, opts)
 

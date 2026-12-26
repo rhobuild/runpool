@@ -32,11 +32,14 @@ type running struct {
 	deadline time.Time
 	// logs ends the reading of the logs, once it is told to.
 	logs func()
+	// sees says whether a process sees the machine's own socket of Docker.
+	sees func(pid string) (bool, error)
 }
 
 // start gives a job to a controller of its own, made as the product's is: on
 // the machine's network, with the socket, no capability and a read-only root.
-func (t *Trial) start(ctx context.Context, task controller.Task) (*running, error) {
+// The policy says when Docker starts it again by itself.
+func (t *Trial) start(ctx context.Context, task controller.Task, policy string) (*running, error) {
 	text, err := json.Marshal(task)
 	if err != nil {
 		return nil, err
@@ -59,9 +62,9 @@ func (t *Trial) start(ctx context.Context, task controller.Task) (*running, erro
 		{
 			"run", "--detach", "--name", controller.Name(task.Name, "controller"),
 			"--label", ownLabel, "--label", controller.Own,
-			"--restart", "unless-stopped", "--network", "host", "--user", "0:0",
+			"--restart", policy, "--network", "host", "--user", "0:0",
 			"--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only",
-			"--volume", "/var/run/docker.sock:/var/run/docker.sock",
+			"--volume", socket + ":" + socket,
 			"--volume", state + ":" + controller.State,
 			"--volume", taskFile + ":" + controller.TaskPath + ":ro",
 			ownImage,
@@ -71,7 +74,10 @@ func (t *Trial) start(ctx context.Context, task controller.Task) (*running, erro
 			return nil, err
 		}
 	}
-	r := &running{trial: t, name: task.Name, deadline: time.Now().Add(time.Duration(task.Limit)*time.Second + 3*time.Minute)}
+	r := &running{
+		trial: t, name: task.Name, deadline: time.Now().Add(time.Duration(task.Limit)*time.Second + 3*time.Minute),
+		sees: func(pid string) (bool, error) { return sameFile(filepath.Join("/proc", pid, "root"), socket) },
+	}
 	if r.journal, err = t.mountpoint(ctx, state); err != nil {
 		return nil, err
 	}
@@ -133,19 +139,6 @@ func (r *running) steady(ctx context.Context) error {
 		return fmt.Errorf("the controller fell %d times", count)
 	}
 	return nil
-}
-
-// again starts the controller by hand when the engine came back without it, and
-// says whether it had to. The engine takes a container that it has to end
-// while it starts for one that somebody stopped, and does not start it again.
-func (r *running) again(ctx context.Context) (bool, error) {
-	name := controller.Name(r.name, "controller")
-	status, err := r.trial.Docker(ctx, "inspect", "--format", "{{.State.Status}}", name)
-	if err != nil || status != "exited" {
-		return false, err
-	}
-	_, err = r.trial.Docker(ctx, "start", name)
-	return true, err
 }
 
 func lastOf(events []controller.Event) string {

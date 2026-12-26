@@ -23,6 +23,7 @@ cmd/runpool
         -> internal/secret       a text that is shown by nothing that prints it
         -> internal/store        all durable state: schema, migrations, queries
         -> internal/config       configuration, defaults, validation
+        -> internal/address      the address of a target, read in one place
 
 cmd/capsule-supervisor           pid 1 inside a capsule: boots the runner,
                                  and in the gateway container runs the relay

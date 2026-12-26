@@ -113,7 +113,7 @@ func (c cut) Read([]byte) (int, error) { return 0, c.why }
 // library of Go gives in its place.
 func TestACallEndsWithItsContext(t *testing.T) {
 	cache := engine.Owner{Instance: "mine", Part: engine.PartCache}
-	for name, call := range map[string]func(context.Context, *Engine) error{
+	calls := map[string]func(context.Context, *Engine) error{
 		"Facts":  func(ctx context.Context, e *Engine) error { _, err := e.Facts(ctx); return err },
 		"Self":   func(ctx context.Context, e *Engine) error { _, err := e.Self(ctx); return err },
 		"Digest": func(ctx context.Context, e *Engine) error { _, err := e.Digest(ctx, "image:1", nil); return err },
@@ -132,7 +132,11 @@ func TestACallEndsWithItsContext(t *testing.T) {
 		"Remove": func(ctx context.Context, e *Engine) error {
 			return e.Remove(ctx, engine.Object{Kind: engine.KindVolume, ID: "lane", Owner: cache})
 		},
-	} {
+	}
+	for name, one := range steps() {
+		calls[name] = one.call
+	}
+	for name, call := range calls {
 		for moment, c := range map[string]struct {
 			begun bool
 			cause error
@@ -142,6 +146,9 @@ func TestACallEndsWithItsContext(t *testing.T) {
 			"before the answer, with a cause":   {false, errors.New("the time of this step is over")},
 			"in the middle of it, with a cause": {true, errors.New("the time of this step is over")},
 		} {
+			if name == "Stop" && c.begun {
+				continue // its answer is a status alone, which has no middle
+			}
 			t.Run(name+" "+moment, func(t *testing.T) {
 				ctx, cancel := context.WithCancelCause(t.Context())
 				e := engineOf(t, func(*http.Request) (int, any, error) {

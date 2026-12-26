@@ -16,8 +16,8 @@ import (
 )
 
 // awaited is the check that a merge waits for in each workflow that a pull
-// request starts. Once the rulesets of main are in force they ask for these by
-// name and for no other.
+// request starts. The rulesets of main ask for these two by name, and for no
+// other.
 var awaited = map[string]string{"ci.yml": "ci-gate", "codeql.yml": "security analysis"}
 
 const (

@@ -91,75 +91,34 @@ func TestParseCIDR(t *testing.T) {
 	}
 }
 
+// TestParseTargetURL: how an address is read is proved in internal/address, and
+// here that each part of it arrives, and that a refusal says of what it is.
 func TestParseTargetURL(t *testing.T) {
-	repo, err := ParseTargetURL("https://github.com/acme/app")
-	if err != nil || repo.Scope != ScopeRepository || repo.Owner != "acme" || repo.Repository != "app" {
-		t.Fatalf("repository parse = %+v, %v", repo, err)
+	want := TargetRef{Scope: ScopeRepository, Owner: "acme", Host: "ghe.example.com", Repository: "app",
+		CanonicalURL: "https://ghe.example.com/acme/app"}
+	if got, err := ParseTargetURL("https://GHE.example.com/acme/app.git"); err != nil || got != want {
+		t.Errorf("ParseTargetURL = %+v, %v; want %+v", got, err, want)
 	}
-	org, err := ParseTargetURL("https://github.com/acme/")
-	if err != nil || org.Scope != ScopeOrganization || org.CanonicalURL != "https://github.com/acme" {
-		t.Fatalf("organization parse = %+v, %v", org, err)
-	}
-	invalid := []string{
-		"",
-		"http://github.com/acme",
-		"https://github.com/acme/app/tree/main",
-		"https://github.com/acme?tab=repositories",
-		"https://user@github.com/acme",
-		"https://github.com/",
-	}
-	for _, in := range invalid {
-		if _, err := ParseTargetURL(in); err == nil {
-			t.Errorf("ParseTargetURL(%q) succeeded; want error", in)
-		}
+	if got, err := ParseTargetURL("http://github.com/acme"); err == nil {
+		t.Errorf("ParseTargetURL = %+v; want an error", got)
+	} else if !strings.HasPrefix(err.Error(), "invalid target url: ") {
+		t.Errorf("the refusal is %q; want it to say what is refused", err)
 	}
 }
 
-// TestParseTargetURLCarriesTheHost: what serves the protocol is a
-// question the provider answers, so the host is carried rather than
-// checked against a name. An Enterprise Server and a data-residency host
-// speak the endpoints github.com speaks; refusing them here would refuse
-// them for being unfamiliar rather than for not working.
-func TestParseTargetURLCarriesTheHost(t *testing.T) {
-	for _, tc := range []struct {
-		in    string
-		scope TargetScope
-		canon string
-	}{
-		{"https://ghe.example.com/acme", ScopeOrganization, "https://ghe.example.com/acme"},
-		{"https://ghe.example.com/acme/app", ScopeRepository, "https://ghe.example.com/acme/app"},
-		{"https://acme.ghe.com/team", ScopeOrganization, "https://acme.ghe.com/team"},
-		{"https://GitHub.com/Acme", ScopeOrganization, "https://github.com/Acme"},
-	} {
-		got, err := ParseTargetURL(tc.in)
-		if err != nil {
-			t.Errorf("ParseTargetURL(%q): %v", tc.in, err)
-			continue
+// TestARefusedAddressIsNamedByItsField, in the file and in the variables, and
+// is not repeated by either.
+func TestARefusedAddressIsNamedByItsField(t *testing.T) {
+	const address = "https://user:s3cret@github.com/acme"
+	c := validConfig()
+	c.Targets[0].URL = address
+	_, inVariables := FromEnvironment(env(map[string]string{EnvGitHubURL: address}))
+	for field, err := range map[string]error{"targets[0].url": Validate(c), EnvGitHubURL: inVariables} {
+		if err == nil {
+			t.Errorf("%s: an address with a user passes", field)
+		} else if text := err.Error(); !strings.Contains(text, field+": invalid target url: ") || strings.Contains(text, "s3cret") {
+			t.Errorf("%s: the refusal is %q; want its field, its reason and no part of the address", field, text)
 		}
-		if got.Scope != tc.scope || got.CanonicalURL != tc.canon {
-			t.Errorf("ParseTargetURL(%q) = %s %q; want %s %q",
-				tc.in, got.Scope, got.CanonicalURL, tc.scope, tc.canon)
-		}
-	}
-}
-
-// TestParseTargetURLReadsAnEnterprise: /enterprises/<name> has two path
-// segments that both satisfy the owner and repository patterns, so
-// without a case of its own it is not refused — it is silently understood
-// as a repository named after the enterprise, owned by "enterprises".
-func TestParseTargetURLReadsAnEnterprise(t *testing.T) {
-	got, err := ParseTargetURL("https://github.com/enterprises/acme")
-	if err != nil {
-		t.Fatalf("ParseTargetURL: %v", err)
-	}
-	if got.Scope != ScopeEnterprise {
-		t.Errorf("scope = %s, want %s", got.Scope, ScopeEnterprise)
-	}
-	if got.Owner != "acme" || got.Repository != "" {
-		t.Errorf("ref = %+v; want the enterprise named, and no repository", got)
-	}
-	if got.CanonicalURL != "https://github.com/enterprises/acme" {
-		t.Errorf("canonical = %q", got.CanonicalURL)
 	}
 }
 
@@ -258,65 +217,6 @@ func TestTierImage(t *testing.T) {
 	}
 	if got := (Tier{ID: "heavy", CapsuleImage: operators}).Image(shipped); got != operators {
 		t.Errorf("a tier naming an image runs %q, want its own", got)
-	}
-}
-
-// TestParseTargetURLTranslatesTheOrgsAddress: the address a browser
-// shows for an organization has two segments that both satisfy the
-// owner and repository patterns, so without its own case it would be
-// read as a repository named after the organization and owned by
-// "orgs" — an owner that cannot exist, discovered only at the provider.
-func TestParseTargetURLTranslatesTheOrgsAddress(t *testing.T) {
-	got, err := ParseTargetURL("https://github.com/orgs/acme")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Scope != ScopeOrganization || got.Owner != "acme" ||
-		got.CanonicalURL != "https://github.com/acme" {
-		t.Errorf("orgs address = %s %q %q; want the organization it names",
-			got.Scope, got.Owner, got.CanonicalURL)
-	}
-}
-
-// TestParseTargetURLTrimsTheCloneSuffix: a clone URL's .git names no
-// repository — the API does not address one — so keeping it turns a
-// recognisable paste into a 404 against the provider long after the
-// operator has stopped looking at the URL they wrote.
-func TestParseTargetURLTrimsTheCloneSuffix(t *testing.T) {
-	got, err := ParseTargetURL("https://github.com/acme/app.git")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Repository != "app" || got.CanonicalURL != "https://github.com/acme/app" {
-		t.Errorf("clone URL = %q %q; want the repository it names", got.Repository, got.CanonicalURL)
-	}
-	// The suffix alone is not a name.
-	if _, err := ParseTargetURL("https://github.com/acme/.git"); err == nil {
-		t.Error("a bare .git parsed as a repository")
-	}
-}
-
-// TestParseTargetURLRefusesReservedRoutes: every entry in the list 404s
-// as an account, so the refusal shadows nobody — and without it a pasted
-// settings or marketplace address reads as an owner and fails much later
-// with the provider's answer instead of this one.
-func TestParseTargetURLRefusesReservedRoutes(t *testing.T) {
-	for _, in := range []string{
-		"https://github.com/settings/profile",
-		"https://github.com/marketplace",
-		"https://github.com/notifications",
-		"https://github.com/sponsors/acme",
-		"https://github.com/topics/ci",
-		"https://github.com/apps/runpool",
-	} {
-		_, err := ParseTargetURL(in)
-		if err == nil {
-			t.Errorf("ParseTargetURL(%q) succeeded; the route is the provider's, not an owner's", in)
-			continue
-		}
-		if !strings.Contains(err.Error(), "reserved route") {
-			t.Errorf("ParseTargetURL(%q) = %v; want the refusal to say why", in, err)
-		}
 	}
 }
 

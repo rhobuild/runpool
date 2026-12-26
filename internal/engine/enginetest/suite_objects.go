@@ -65,6 +65,11 @@ func opensAJobNetwork(t *testing.T, h Host) {
 	if _, err := h.Engine.OpenJobNetwork(t.Context(), engine.Network{ID: "nothing"}, h.gateway("lost")); err == nil {
 		t.Error("a gateway was given an uplink that is not there")
 	}
+	stray := h.gateway("lost")
+	stray.Owner.Instance += "-other"
+	if _, err := h.Engine.OpenJobNetwork(t.Context(), uplink, stray); !errors.Is(err, engine.ErrForeignResource) {
+		t.Errorf("a gateway of another instance was to leave by this uplink, and that gave %v", err)
+	}
 	gateway := h.gateway("runner")
 	gateway.Program, gateway.Input = []string{GuestPath, "repeats"}, true
 	job, err := h.Engine.OpenJobNetwork(t.Context(), uplink, gateway)
@@ -80,16 +85,6 @@ func opensAJobNetwork(t *testing.T, h Host) {
 	want := engine.Owner{Instance: h.Instance, Part: engine.PartNetwork, Runner: "runner"}
 	if all := h.owned(t, h.Instance, engine.KindNetwork); !slices.ContainsFunc(all, func(o engine.Object) bool { return o.ID == job.ID && o.Owner == want }) {
 		t.Errorf("among the networks %+v is not that of the job", all)
-	}
-	capsule := h.proof("capsule", "says")
-	capsule.Owner, capsule.Network = engine.Owner{Instance: h.Instance, Part: engine.PartCapsule, Runner: "runner"}, job.ID
-	capsule.Rights, capsule.Wall = engine.RightsJob, engine.WallNone
-	if state := h.wait(t, h.start(t, capsule)); state.Code != spoken {
-		t.Errorf("a capsule on that network ended with %+v", state)
-	}
-	capsule.Name, capsule.Network = capsule.Name+"-outside", uplink.ID
-	if _, err := h.Engine.Create(t.Context(), capsule); err == nil {
-		t.Error("a capsule was made beside its gateway, on the uplink")
 	}
 	// The one that was lost may have left a network too, which nothing keeps.
 	both := slices.DeleteFunc(h.owned(t, h.Instance, engine.KindNetwork), func(o engine.Object) bool { return o.ID != uplink.ID && o.ID != job.ID })
@@ -108,6 +103,40 @@ func opensAJobNetwork(t *testing.T, h Host) {
 	for _, o := range both { // what does not run is on none
 		if err := h.Engine.Remove(t.Context(), o); err != nil {
 			t.Error(err)
+		}
+	}
+}
+
+func putsEachOnItsOwn(t *testing.T, h Host) {
+	uplink, err := h.Engine.Uplink(t.Context(), h.Instance)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := h.Engine.OpenJobNetwork(t.Context(), uplink, h.gateway("runner"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	capsule := h.proof("capsule", "says")
+	capsule.Owner.Part, capsule.Owner.Runner, capsule.Network = engine.PartCapsule, "runner", job.ID
+	capsule.Rights, capsule.Wall = engine.RightsJob, engine.WallNone
+	proof, open := h.proof("proof", "says"), h.proof("open", "says")
+	proof.Owner.Runner, proof.Network, open.Network = "runner", job.ID, uplink.ID
+	for _, c := range []engine.Container{capsule, proof, open} {
+		if state := h.wait(t, h.start(t, c)); state.Code != spoken {
+			t.Errorf("on its own network %q ended with %+v", c.Name, state)
+		}
+	}
+	for whose, change := range map[string]func(*engine.Container){
+		"beside its gateway, on the uplink":  func(c *engine.Container) { c.Network = uplink.ID },
+		"on that of another instance":        func(c *engine.Container) { c.Owner.Instance += "-other" },
+		"on that of another runner":          func(c *engine.Container) { c.Owner.Runner = "another" },
+		"on that of a job, and of no runner": func(c *engine.Container) { c.Owner.Part, c.Owner.Runner = engine.PartProof, "" },
+	} {
+		one := capsule
+		one.Name += "-stray"
+		change(&one)
+		if _, err := h.Engine.Create(t.Context(), one); !errors.Is(err, engine.ErrForeignResource) {
+			t.Errorf("a container was to be made %s, and that gave %v", whose, err)
 		}
 	}
 }
@@ -186,8 +215,10 @@ func keepsAVolume(t *testing.T, h Host) {
 	if err := h.Engine.MakeVolume(t.Context(), name, other); !errors.Is(err, engine.ErrForeignResource) {
 		t.Errorf("the volume of another instance gave %v", err)
 	}
-	if err := h.Engine.MakeVolume(t.Context(), name+"-lost", engine.Owner{}); err == nil {
-		t.Error("a volume of nobody was made")
+	for _, instance := range []string{"", engine.AnyInstance} {
+		if err := h.Engine.MakeVolume(t.Context(), name+"-lost", engine.Owner{Instance: instance, Part: engine.PartCache}); err == nil {
+			t.Errorf("a volume of the instance %q was made", instance)
+		}
 	}
 	if err := h.Engine.MakeVolume(t.Context(), "", owner); err == nil {
 		t.Error("a volume with no name was made, and nobody knows which")

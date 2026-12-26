@@ -32,3 +32,30 @@ CREATE TABLE host (
     -- The entries of the configuration that are closed and have no scale set.
     entries_json      TEXT NOT NULL DEFAULT '[]'
 ) STRICT;
+
+-- The images that jobs run in, each by the name that it is asked by and by its
+-- digest. The engine keeps no word of who pulled an image, so its row alone says
+-- that Runpool did, and stays until the image is out of the engine.
+CREATE TABLE runner_images (
+    reference     TEXT NOT NULL,
+    digest        TEXT NOT NULL,
+    version       TEXT NOT NULL DEFAULT '',
+    published_at  INTEGER NOT NULL DEFAULT 0,
+
+    state         TEXT NOT NULL CHECK (state IN ('candidate', 'in_force', 'previous', 'refused', 'leaving')),
+    state_at      INTEGER NOT NULL DEFAULT 0,
+    trouble_code  TEXT NOT NULL DEFAULT '',
+    trouble_text  TEXT NOT NULL DEFAULT '',
+    trouble_since INTEGER NOT NULL DEFAULT 0,
+
+    proved_at     INTEGER NOT NULL DEFAULT 0,
+    failures      INTEGER NOT NULL DEFAULT 0,
+
+    ends_at       INTEGER NOT NULL DEFAULT 0,
+    ends_source   TEXT NOT NULL DEFAULT '',
+
+    PRIMARY KEY (reference, digest)
+) STRICT;
+
+-- A name has one image in each state, and any number that leave.
+CREATE UNIQUE INDEX runner_images_in_state ON runner_images (reference, state) WHERE state <> 'leaving';

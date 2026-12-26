@@ -55,16 +55,16 @@ var objects = []Fault{
 		Test: uplinkJudged + "and_\"a_second\"",
 	},
 	{
-		Name: "an uplink with no range stops the program that asks",
+		Name: "an uplink with no range is told as one with IPv6",
 		File: adapterUplink,
-		Old:  "	case len(rangesOf(one)) == 0:",
-		New:  "	case false:",
+		Old:  `return "has no IPv4 range"`,
+		New:  `return "has IPv6"`,
 		Test: uplinkJudged + "no_IPv4_range",
 	},
 	{
 		Name: "whoever asks for the uplink of all is given somebody's",
 		File: adapterUplink,
-		Old:  `instance == "" || instance == engine.AnyInstance`,
+		Old:  "!engine.OneInstance(instance)",
 		New:  `instance == ""`,
 		Test: "TestAnUplinkOfNobodyIsAnError",
 	},
@@ -169,7 +169,7 @@ var objects = []Fault{
 	{
 		Name: "what is in use is told as a name that is taken",
 		File: adapterRemove,
-		Old:  "ofRemoval(ctx, e.remove(ctx, found))",
+		Old:  "ofObject(ctx, e.remove(ctx, found))",
 		New:  "ofDocker(ctx, e.remove(ctx, found))",
 		Test: "TestWhatIsInUseStays",
 	},
@@ -178,6 +178,13 @@ var objects = []Fault{
 		File: adapterRemove,
 		Old:  "err == nil && made.Owner != o",
 		New:  "err == nil && made.Owner != o && false",
+		Test: "TestAVolumeIsOfWhoMadeIt",
+	},
+	{
+		Name: "a volume is marked as of every instance",
+		File: adapterRemove,
+		Old:  "!engine.OneInstance(o.Instance)",
+		New:  `o.Instance == ""`,
 		Test: "TestAVolumeIsOfWhoMadeIt",
 	},
 }

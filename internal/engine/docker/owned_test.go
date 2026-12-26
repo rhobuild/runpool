@@ -299,7 +299,10 @@ func TestAVolumeIsOfWhoMadeIt(t *testing.T) {
 		}
 	}
 	asked := len(s.changes)
-	for name, o := range map[string]engine.Owner{"": ours, "of no instance": {Part: engine.PartCache}, "of no part": {Instance: "mine"}} {
+	for name, o := range map[string]engine.Owner{
+		"": ours, "of no part": {Instance: "mine"},
+		"of no instance": {Part: engine.PartCache}, "of every instance": {Instance: engine.AnyInstance, Part: engine.PartCache},
+	} {
 		if err := e.MakeVolume(t.Context(), name, o); err == nil || len(s.changes) != asked {
 			t.Errorf("the volume %q for %+v gave %v, after %q", name, o, err, s.changes[asked:])
 		}

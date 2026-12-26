@@ -122,17 +122,18 @@ func TestTheFakeGivesNobodysNetworkForAnUplink(t *testing.T) {
 
 func TestTheFakeTellsEachChange(t *testing.T) {
 	bubble(t, Machine(), func(t *testing.T, e *Engine, _ Host) {
-		told := 0
-		go func() {
-			if err := e.Changes(t.Context(), func() { told++ }); !errors.Is(err, context.Canceled) {
-				t.Errorf("the news ended with %v", err)
-			}
-		}()
+		ctx, leave := context.WithCancel(t.Context())
+		told, ended := 0, make(chan error, 1)
+		go func() { ended <- e.Changes(ctx, func() { told++ }) }()
 		synctest.Wait()
 		e.Place(engine.KindNetwork, "one", nil)
 		e.Place(engine.KindNetwork, "two", nil)
 		if synctest.Wait(); told != 2 {
 			t.Errorf("of two networks at once it told %d times", told)
+		}
+		leave()
+		if err := <-ended; !errors.Is(err, context.Canceled) {
+			t.Errorf("the news ended with %v", err)
 		}
 	})
 }
