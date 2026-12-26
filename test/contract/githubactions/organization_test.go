@@ -4,13 +4,11 @@ import (
 	"context"
 	"testing"
 	"time"
-
-	"github.com/rhobuild/runpool/v2/internal/githubactions"
 )
 
 // TestOrganizationDefaultGroupScaleSet verifies creation and adoption in an
-// organization's Default runner group, plus the message session's initial
-// statistics snapshot.
+// organization's Default runner group, and the number that a session opens
+// with.
 func TestOrganizationDefaultGroupScaleSet(t *testing.T) {
 	url, token := target(t, envOrgURL, envOrgToken)
 	gh := newWrapper(t, url, token)
@@ -44,12 +42,8 @@ func TestOrganizationDefaultGroupScaleSet(t *testing.T) {
 		}
 	})
 
-	initial := session.Initial()
-	if initial == nil {
-		t.Fatal("session carries no initial statistics snapshot")
+	if n := session.Assigned(); n != 0 {
+		t.Errorf("a fresh scale set opens with %d assigned jobs; want none", n)
 	}
-	if *initial != (githubactions.Statistics{}) {
-		t.Errorf("fresh scale set statistics not zero: %+v", initial)
-	}
-	t.Logf("session open; initial statistics %+v", initial)
+	t.Log("session open")
 }

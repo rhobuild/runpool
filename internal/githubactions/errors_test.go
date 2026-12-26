@@ -114,6 +114,8 @@ func TestAnErrorSaysWhatFailed(t *testing.T) {
 		`remove runner 5: no answer came: EOF`: failure(t, "RemoveRunner", map[string]http.HandlerFunc{dropRunner: dies}),
 		`register runner "runner": the answer is not usable: 200 OK: it has no runner, or no credential for it`: failure(t, "GenerateJITConfig",
 			map[string]http.HandlerFunc{makeRunner: says(http.StatusOK, `{}`)}),
+		`open a session: the answer is not usable: 200 OK: it has no token; close it: it failed: 400 Bad Request`: failure(t, "OpenSession",
+			map[string]http.HandlerFunc{open: sessionWith(t, "messageQueueAccessToken", nil), closeIt: says(http.StatusBadRequest, "")}),
 		`find runner group "default": the answer is not usable: 200 OK: it is too long`: failure(t, "RunnerGroupID",
 			map[string]http.HandlerFunc{findGroup: says(http.StatusOK, strings.Repeat(" ", answerLimit+1))}),
 	} {

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rhobuild/runpool/v2/internal/githubactions"
 	"github.com/rhobuild/runpool/v2/internal/githubactions/simulator"
 )
 
@@ -150,6 +151,71 @@ func TestAnAnswerIsCutHalfWay(t *testing.T) {
 		}
 		if status, _ := s.ask(http.MethodGet, sets+"/1", nil); status != http.StatusOK {
 			t.Errorf("the set: %d; want it made", status)
+		}
+	})
+}
+
+// An answer may lack some of what it has, asked with no client. The call did its
+// work, and the next answer is whole.
+func TestAnAnswerMayLackAField(t *testing.T) {
+	bubble(t, nil, func(t *testing.T, w *world) {
+		s := w.service(repository)
+		s.make(1, "linux")
+		w.Break(simulator.Open, simulator.Without(1, "messageQueueUrl", "statistics"))
+		status, opened := s.ask(http.MethodPost, sets+"/1/sessions", map[string]any{"ownerName": "test"})
+		if status != http.StatusOK || opened["messageQueueUrl"] != nil || opened["statistics"] != nil || text(opened["messageQueueAccessToken"]) == "" {
+			t.Errorf("%d, %v; want a session with no address and no statistics alone", status, opened)
+		}
+		status, renewed := s.ask(http.MethodPatch, sets+"/1/sessions/"+text(opened["sessionId"]), nil)
+		if status != http.StatusOK || text(renewed["messageQueueUrl"]) == "" || renewed["statistics"] == nil {
+			t.Errorf("%d, %v; want the same session whole", status, renewed)
+		}
+	})
+}
+
+// A session that lacks something does not open for the product, and the next one
+// does: at once when the first had an id to be closed by, and otherwise when GitHub
+// gives it up.
+func TestTheProductOpensNoSessionThatLacksSomething(t *testing.T) {
+	for field, held := range map[string]bool{
+		"sessionId": true, "messageQueueUrl": false, "messageQueueAccessToken": false, "statistics": false,
+	} {
+		bubble(t, nil, func(t *testing.T, w *world) {
+			l := w.listen(repository, "linux")
+			if err := l.Close(w.Context()); err != nil {
+				t.Fatal(err)
+			}
+			w.Break(simulator.Open, simulator.Without(1, field))
+			if _, err := l.client.OpenSession(w.Context(), l.set, "test"); !errors.Is(err, githubactions.ErrMalformed) {
+				t.Errorf("with no %s: %v; want “%v”", field, err, githubactions.ErrMalformed)
+			}
+			if held {
+				if _, err := l.client.OpenSession(w.Context(), l.set, "test"); !errors.Is(err, githubactions.ErrSessionConflict) {
+					t.Errorf("the next one, with no %s: %v; want “%v”", field, err, githubactions.ErrSessionConflict)
+				}
+				w.pass(simulator.Measured().SessionLife)
+			}
+			w.open(l.client, l.set)
+		})
+	}
+}
+
+// A session that is renewed with no address is lost, and another one hears what the
+// first did not.
+func TestTheProductLosesASessionThatIsRenewedWithNoAddress(t *testing.T) {
+	bubble(t, nil, func(t *testing.T, w *world) {
+		l := w.listen(repository, "linux")
+		w.Break(simulator.Refresh, simulator.Without(1, "messageQueueUrl"))
+		w.ExpireQueueToken("linux")
+		if _, err := l.Receive(w.Context()); !errors.Is(err, githubactions.ErrSessionLost) {
+			t.Fatalf("a poll after the renewal: %v; want “%v”", err, githubactions.ErrSessionLost)
+		}
+		if err := l.Close(w.Context()); err != nil {
+			t.Fatal(err)
+		}
+		w.Queue(job("linux"))
+		if m := w.open(l.client, l.set).poll(1); m == nil {
+			t.Error("the job did not come to the next session")
 		}
 	})
 }

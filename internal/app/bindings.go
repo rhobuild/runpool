@@ -52,7 +52,7 @@ type providerSession interface {
 	Receive(ctx context.Context) (*githubactions.Message, error)
 	Acknowledge(ctx context.Context, messageID assignment.SourceDeliveryID) error
 	SetCapacity(n int)
-	Initial() *githubactions.Statistics
+	Assigned() int
 	Close(ctx context.Context) error
 }
 

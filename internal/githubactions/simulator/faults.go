@@ -5,6 +5,8 @@ package simulator
 
 import (
 	"bytes"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -21,6 +23,8 @@ type Fault struct {
 	does   bool
 	status int
 	form   form
+	// lacks are the fields that are taken out of the answer.
+	lacks []string
 }
 
 // form is how much of an answer arrives.
@@ -55,6 +59,9 @@ func Endless() Fault { return Fault{status: http.StatusOK, form: endless} }
 // Cut does what the next n calls ask, and ends the connection half way through
 // the answer.
 func Cut(n int) Fault { return Fault{times: n, does: true, form: half} }
+
+// Without does what the next n calls ask, and answers with no such fields.
+func Without(n int, fields ...string) Fault { return Fault{times: n, does: true, lacks: fields} }
 
 type broken struct {
 	Fault
@@ -105,8 +112,27 @@ func (f *Fault) play(do func() answer) answer {
 	if f.status != 0 {
 		a = refuse(f.status, "", "the test asked for this answer")
 	}
+	if len(f.lacks) > 0 {
+		a = a.without(f.lacks)
+	}
 	a.form = f.form
 	return a
+}
+
+// without is the answer with some of its fields taken out. A field that it has not is
+// a mistake of the test, which would go on as if there were no fault.
+func (a answer) without(fields []string) answer {
+	var left map[string]json.RawMessage
+	if err := json.NewDecoder(bytes.NewReader(a.body)).Decode(&left); err != nil {
+		panic(fmt.Sprintf("simulator: an answer of %d has no fields: %v", a.status, err))
+	}
+	for _, field := range fields {
+		if _, has := left[field]; !has {
+			panic(fmt.Sprintf("simulator: an answer of %d has no %q to take out", a.status, field))
+		}
+		delete(left, field)
+	}
+	return reply(a.status, left)
 }
 
 // write sends an answer in its form. One that is not whole ends by breaking the
