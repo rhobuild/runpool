@@ -20,7 +20,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/rhobuild/runpool/v2/internal/helper/order"
+	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 )
 
 // Socket is where Docker listens when nobody tells it another place, and where
@@ -47,8 +47,8 @@ type daemon struct {
 
 // startDaemon starts the Docker of the image, with the variables of the image
 // and no option: one that an operator's daemon.json also has would stop it.
-func startDaemon(o order.Order, log io.Writer) (*daemon, error) {
-	path := dockerPath(order.BinFolder, o.Variables)
+func startDaemon(o protocol.Order, log io.Writer) (*daemon, error) {
+	path := dockerPath(protocol.BinFolder, o.Variables)
 	program, ok := find("dockerd", path)
 	if !ok {
 		return nil, errors.New("the image has no dockerd")
@@ -179,7 +179,7 @@ func has(id identity, right os.FileMode, path string) (bool, error) {
 
 // kept is how much of what a program says is kept beside its log: as much as fits in
 // a word of the helper. Docker says why it falls twice, in its log and after it.
-const kept = order.MaxLine
+const kept = protocol.MaxLine
 
 // last keeps the end of all that is written to it. Docker may write while
 // another reads.

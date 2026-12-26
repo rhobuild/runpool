@@ -12,7 +12,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/rhobuild/runpool/v2/internal/helper/order"
+	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 )
 
 func put(t *testing.T, path, text string, mode os.FileMode) string {
@@ -186,7 +186,7 @@ func TestAnImageWithNoPathHasDockersOwn(t *testing.T) {
 
 // image is a folder with every program that an image needs, another with those
 // that Runpool brings, and the order of a capsule that is made from them.
-func image(t *testing.T) (root, bin string, o order.Order) {
+func image(t *testing.T) (root, bin string, o protocol.Order) {
 	t.Helper()
 	root, bin = t.TempDir(), t.TempDir()
 	for _, name := range []string{"dockerd", "containerd", "runc", "docker", "runner", "listener"} {
@@ -195,7 +195,7 @@ func image(t *testing.T) (root, bin string, o order.Order) {
 	for _, name := range []string{"iptables", "ip6tables"} {
 		put(t, filepath.Join(bin, name), "", 0o755)
 	}
-	return root, bin, order.Order{
+	return root, bin, protocol.Order{
 		User: "root", Folder: root, Variables: []string{"PATH=" + root},
 		Runner: []string{root + "/runner"}, Listener: root + "/listener",
 	}

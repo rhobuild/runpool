@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/rhobuild/runpool/v2/internal/helper/order"
+	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/hostnet"
 )
 
@@ -45,7 +45,7 @@ type Event struct {
 	Container string         `json:"container,omitempty"`
 	Image     string         `json:"image,omitempty"`
 	Code      *int           `json:"code,omitempty"`
-	Word      *order.Word    `json:"word,omitempty"`
+	Word      *protocol.Word `json:"word,omitempty"`
 	Links     []hostnet.Link `json:"links,omitempty"`
 	Tries     *Tries         `json:"tries,omitempty"`
 	Left      []string       `json:"left,omitempty"`

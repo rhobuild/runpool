@@ -15,7 +15,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/rhobuild/runpool/v2/internal/helper/order"
+	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 )
 
 // TestACapsuleIsToldAllOfItsImage reads the order as the helper reads it.
@@ -43,12 +43,12 @@ func TestACapsuleIsToldAllOfItsImage(t *testing.T) {
 		}
 		// The helper asks a runner to end by the name of its listener, and just ends
 		// one that has another name.
-		want := order.Order{
+		want := protocol.Order{
 			Version: 1, Gateway: netip.MustParseAddr("10.1.0.2"), User: "runner", Folder: "/home/runner",
 			Variables: []string{"PATH=/usr/bin"}, Runner: []string{"/runpool/Runner.Listener", "run"},
 			Listener: "/home/runner/bin/Runner.Listener", Cache: "/cache", Wait: 60,
 		}
-		if got, err := order.Decode(told); err != nil || !reflect.DeepEqual(got, want) {
+		if got, err := protocol.Decode(told); err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("it is told %+v, %v", got, err)
 		}
 		if files[want.Runner[0]] != 0o755 {
@@ -65,23 +65,23 @@ func TestWhyNoRunnerStartsIsToldBeforeTheEnd(t *testing.T) {
 		last   string
 		late   time.Duration
 		want   string
-		word   order.Word
+		word   protocol.Word
 	}{
 		{
 			"the image lacks something", false, `{"word":"lacks","names":["the program docker"]}`, 0,
-			began + "said:lacks ended removed done", order.Word{Word: order.Lacks, Names: []string{"the program docker"}},
+			began + "said:lacks ended removed done", protocol.Word{Word: protocol.Lacks, Names: []string{"the program docker"}},
 		},
 		{
 			"its log comes after its end", false, `{"word":"failed","why":"a reason"}`, 9 * time.Second,
-			began + "said:failed ended removed done", order.Word{Word: order.Failed, Why: "a reason"},
+			began + "said:failed ended removed done", protocol.Word{Word: protocol.Failed, Why: "a reason"},
 		},
 		{
 			"it was to get no credential", true, `{"word":"failed","why":"a reason"}`, 9 * time.Second,
-			began + "said:failed ended removed done", order.Word{Word: order.Failed, Why: "a reason"},
+			began + "said:failed ended removed done", protocol.Word{Word: protocol.Failed, Why: "a reason"},
 		},
 		{
 			"its log has no end", false, `{"word":"failed","why":"a reason"}`, time.Hour,
-			began + "ended removed done", order.Word{},
+			began + "ended removed done", protocol.Word{},
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -139,7 +139,7 @@ func TestWhatAJobWritesHasLimits(t *testing.T) {
 			switch {
 			case event.Word == nil:
 				details = append(details, event.Detail)
-			case event.Word.Word == order.Busy:
+			case event.Word.Word == protocol.Busy:
 				words++
 			}
 			if strings.Contains(event.Detail, mark) || event.Word != nil && event.Word.Why != "" {

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 Rhobuild
 
-// Package order holds what the controller and the helper of a job say to each
+// Package protocol holds what the controller and the helper of a job say to each
 // other: the order that is copied beside the helper before it starts, and the
 // words that the helper says back. It is apart from the helper, so that the
 // controller does not link the code that prepares a capsule.
-package order
+package protocol
 
 import (
 	"bytes"

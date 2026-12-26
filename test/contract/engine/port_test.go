@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 Rhobuild
 
-// Package enginesuite holds a real Docker to what the port of internal/engine
+// Package engine_test holds a real Docker to what the port of internal/engine
 // says, by the same cases that hold the fake engine of the other tests.
 //
 // It needs a Docker of the same machine: the image of its containers comes from
@@ -9,8 +9,8 @@
 // It makes networks, a container that changes the rules of its own ones and
 // containers with every right, so it runs only where it is told to:
 //
-//	RUNPOOL_DOCKER_CONTRACT=1 go test ./test/suite/engine
-package enginesuite
+//	RUNPOOL_DOCKER_CONTRACT=1 go test ./test/contract/engine
+package engine_test
 
 import (
 	"archive/tar"

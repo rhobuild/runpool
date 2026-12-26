@@ -12,8 +12,8 @@ import (
 	"time"
 )
 
-// Beside labelInstance, which both versions write, version 2 has these two. It
-// never writes labelManaged, by which version 1 chooses what it removes.
+// What Owner.Labels writes beside labelInstance. It never writes labelManaged: a
+// controller that chooses by that label would take the object for one of its own.
 const (
 	labelPart   = "io.runpool.part"
 	labelRunner = "io.runpool.runner"
@@ -52,8 +52,8 @@ func (o Owner) Labels() map[string]string {
 	return labels
 }
 
-// OwnerOf reads an owner from the labels of an object. One of version 1 has an
-// instance and no part.
+// OwnerOf reads an owner from the labels of an object. One that was
+// made before there were parts has an instance alone.
 func OwnerOf(labels map[string]string) Owner {
 	return Owner{Instance: labels[labelInstance], Part: Part(labels[labelPart]), Runner: labels[labelRunner]}
 }
@@ -71,7 +71,7 @@ type Object struct {
 	Kind     ObjectKind
 	ID, Name string // a volume has its name in both
 	Owner    Owner
-	Labels   map[string]string // all of them, for whoever tells what version 1 left
+	Labels   map[string]string // all of them, for whoever tells what has no part
 	State    State             // of a container
 	Made     time.Time
 }

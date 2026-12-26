@@ -11,7 +11,7 @@ import (
 	"time"
 
 	port "github.com/rhobuild/runpool/v2/internal/engine"
-	"github.com/rhobuild/runpool/v2/internal/helper/order"
+	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/engine"
 )
 
@@ -25,7 +25,7 @@ const (
 // voice is what a container says while it is followed.
 type voice struct {
 	// words are for whoever waits for one. All of them are in the journal.
-	words chan order.Word
+	words chan protocol.Word
 	// silent is closed when the container ended and all that it said was read.
 	silent chan struct{}
 }
@@ -34,20 +34,20 @@ type voice struct {
 // that a job may already be the one who speaks. An engine that goes away and comes
 // back is followed again, without what the container said meanwhile.
 func (c *Controller) follow(ctx context.Context, id string, since time.Time, begun bool) voice {
-	v := voice{words: make(chan order.Word, 16), silent: make(chan struct{})}
+	v := voice{words: make(chan protocol.Word, 16), silent: make(chan struct{})}
 	tell := func(event Event) {
 		event.What, event.Container = Said, id
 		if err := c.journal.Write(event); err != nil {
 			c.fail(err)
 		}
 	}
-	ear := order.NewEar(begun, func(word order.Word) {
+	ear := protocol.NewEar(begun, func(word protocol.Word) {
 		tell(Event{Word: &word})
 		select {
 		case v.words <- word:
 		default: // Nobody waits for it.
 		}
-	}, func(remark order.Remark) { tell(Event{Detail: "dropped: " + remark.String()}) })
+	}, func(remark protocol.Remark) { tell(Event{Detail: "dropped: " + remark.String()}) })
 	go func() {
 		defer close(v.silent)
 		for ctx.Err() == nil {
@@ -68,11 +68,11 @@ func (c *Controller) follow(ctx context.Context, id string, since time.Time, beg
 // listenTo gives an ear each line that a container writes, within the limits of a
 // helper, until it ends or the engine goes away. It reads to the end whatever is
 // written: a reader that stopped would stop the one who writes.
-func (c *Controller) listenTo(ctx context.Context, id string, since time.Time, ear *order.Ear) (dropped int64, err error) {
+func (c *Controller) listenTo(ctx context.Context, id string, since time.Time, ear *protocol.Ear) (dropped int64, err error) {
 	out, in := io.Pipe()
 	defer func() { _ = out.Close() }() // It ends whoever still writes.
 	go func() { _ = in.CloseWithError(c.engine.Words(ctx, id, since, in)) }()
-	return port.Lines(out, port.Bound{Line: order.MaxLine, Bytes: order.MaxHeard, Every: order.HeardIn}, ear.Line)
+	return port.Lines(out, port.Bound{Line: protocol.MaxLine, Bytes: protocol.MaxHeard, Every: protocol.HeardIn}, ear.Line)
 }
 
 func pause(ctx context.Context, long time.Duration) {
@@ -99,7 +99,7 @@ func (c *Controller) ready(ctx context.Context, id string, said voice) (*int, er
 	for {
 		select {
 		case word := <-said.words:
-			if word.Word == order.Ready {
+			if word.Word == protocol.Ready {
 				return nil, nil
 			}
 		case e := <-ended:

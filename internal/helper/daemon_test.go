@@ -20,13 +20,13 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/rhobuild/runpool/v2/internal/helper/order"
+	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 )
 
 // start gives a Docker that acts.
 func start(t *testing.T, act string, log io.Writer) *daemon {
 	t.Helper()
-	d, err := startDaemon(order.Order{Variables: []string{"PATH=" + stage(t, "dockerd"), "ACT=" + act}}, log)
+	d, err := startDaemon(protocol.Order{Variables: []string{"PATH=" + stage(t, "dockerd"), "ACT=" + act}}, log)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestDockerIsStartedAsTheImageSaysIt(t *testing.T) {
 	folder := stage(t, "dockerd")
 	variables := []string{"PATH=" + folder, "ACT=tell", "HTTPS_PROXY=http://proxy.example:3128"}
 	var log bytes.Buffer
-	d, err := startDaemon(order.Order{Variables: variables}, &log)
+	d, err := startDaemon(protocol.Order{Variables: variables}, &log)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestDockerIsStartedAsTheImageSaysIt(t *testing.T) {
 	if err := within(t, end(d)); err == nil || err.Error() != "exit status 0" {
 		t.Fatal(err)
 	}
-	want := fmt.Sprintf("%q %q\n", []string{}, append(slices.Clone(variables[1:]), "PATH="+order.BinFolder+":"+folder))
+	want := fmt.Sprintf("%q %q\n", []string{}, append(slices.Clone(variables[1:]), "PATH="+protocol.BinFolder+":"+folder))
 	if log.String() != want {
 		t.Errorf("its arguments and variables are %s, and not %s", &log, want)
 	}
@@ -104,7 +104,7 @@ func TestDockerIsStartedAsTheImageSaysIt(t *testing.T) {
 
 func TestADockerThatDoesNotStartIsAnError(t *testing.T) {
 	folder := t.TempDir()
-	o := order.Order{Variables: []string{"PATH=" + folder}}
+	o := protocol.Order{Variables: []string{"PATH=" + folder}}
 	if _, err := startDaemon(o, io.Discard); err == nil {
 		t.Error("it starts with no dockerd")
 	}

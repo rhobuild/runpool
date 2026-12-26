@@ -1,4 +1,4 @@
-package githubcontract
+package githubactions_test
 
 import (
 	"errors"

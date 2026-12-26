@@ -10,8 +10,8 @@ import (
 	"syscall"
 )
 
-// LockFile is what a controller holds in the folder of its store. Runpool 1.x
-// holds a file of the same name, so neither starts while the other runs.
+// LockFile is what a controller holds in the folder of its store. Its name
+// never changes, so two versions do not work on one folder at once.
 const LockFile = "runpool.lock"
 
 // ErrLocked is of a folder that another controller holds.

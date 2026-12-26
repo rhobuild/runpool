@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/rhobuild/runpool/v2/internal/helper/order"
+	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 )
 
 // Capsule is one capsule, from its order to its end.
@@ -46,7 +46,7 @@ func (c Capsule) Run(ctx context.Context) int {
 		// After `ready` the controller listens for `busy` alone, and the code tells it
 		// what it has to know: no job is lost.
 		c.tell("no runner started: %v", err)
-		return order.NoRunner
+		return protocol.NoRunner
 	}
 	return c.follow(ctx, runner, b.docker, c.watcher(runner.Process.Pid, b.docker.pid))
 }
@@ -54,15 +54,15 @@ func (c Capsule) Run(ctx context.Context) int {
 // Refuse says why no runner starts, and gives the exit code for it.
 func (c Capsule) Refuse(why error) int {
 	c.tell("%v", why)
-	word := order.Word{Word: order.Failed, Why: why.Error()}
+	word := protocol.Word{Word: protocol.Failed, Why: why.Error()}
 	var names lacks
 	if errors.As(why, &names) {
-		word = order.Word{Word: order.Lacks, Names: names}
+		word = protocol.Word{Word: protocol.Lacks, Names: names}
 	}
-	if err := order.Say(c.words, word); err != nil {
+	if err := protocol.Say(c.words, word); err != nil {
 		c.tell("%v", err)
 	}
-	return order.NoRunner
+	return protocol.NoRunner
 }
 
 // lacks is what the image has not and a job needs.
@@ -72,7 +72,7 @@ func (l lacks) Error() string { return "the image lacks " + strings.Join(l, ", "
 
 // booted is a capsule that waits for its credential.
 type booted struct {
-	order  order.Order
+	order  protocol.Order
 	id     identity
 	docker *daemon
 }
@@ -84,7 +84,7 @@ func (c Capsule) boot(ctx context.Context) (b booted, err error) {
 	if err != nil {
 		return b, err
 	}
-	if b.order, err = order.Decode(text); err != nil {
+	if b.order, err = protocol.Decode(text); err != nil {
 		return b, err
 	}
 	if names := lacking(c.at.bin, b.order); len(names) > 0 {
@@ -113,7 +113,7 @@ func (c Capsule) boot(ctx context.Context) (b booted, err error) {
 	if err != nil {
 		return b, err
 	}
-	return b, order.Say(c.words, order.Word{Word: order.Ready, Runner: version})
+	return b, protocol.Say(c.words, protocol.Word{Word: protocol.Ready, Runner: version})
 }
 
 // versionTime is how long the runner has to say its version.
@@ -191,7 +191,7 @@ func exitCode(how error) int {
 	switch {
 	case how == nil:
 		return 0
-	case !errors.As(how, &exit) || exit.ExitCode() == order.NoRunner:
+	case !errors.As(how, &exit) || exit.ExitCode() == protocol.NoRunner:
 		return 1
 	}
 	if status, ok := exit.Sys().(syscall.WaitStatus); ok && status.Signaled() {

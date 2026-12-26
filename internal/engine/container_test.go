@@ -79,7 +79,7 @@ func TestAContainerIsFoundAgain(t *testing.T) {
 		{"no owner", func(c *Container) { c.Owner = Owner{} }, `its part "" is not known`},
 		{"no instance", func(c *Container) { c.Owner.Instance = "" }, `its instance is ""`},
 		{"the instance of all", func(c *Container) { c.Owner.Instance = AnyInstance }, `its instance is "*"`},
-		{"a part of version 1", func(c *Container) { c.Owner.Part = "dind-data" }, `its part "dind-data" is not known`},
+		{"a part of another program", func(c *Container) { c.Owner.Part = "dind-data" }, `its part "dind-data" is not known`},
 		{"the part of a volume", func(c *Container) { c.Owner.Part = PartCache }, `the part "cache" is of no container`},
 		{"a capsule of no runner", func(c *Container) { c.Owner.Runner = "" }, "a capsule says no runner"},
 		{"no program", func(c *Container) { c.Program = nil }, "it says no program"},

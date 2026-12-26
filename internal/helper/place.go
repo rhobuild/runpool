@@ -9,7 +9,7 @@ import (
 	"os"
 	"os/exec"
 
-	"github.com/rhobuild/runpool/v2/internal/helper/order"
+	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 )
 
 // place is where a capsule finds what it works with, and what the kernel lets
@@ -30,14 +30,14 @@ type place struct {
 // inside is the place of a capsule in its container.
 func inside() place {
 	return place{
-		order: order.Path, bin: order.BinFolder, socket: Socket,
+		order: protocol.Path, bin: protocol.BinFolder, socket: Socket,
 		cgroup: "/sys/fs/cgroup", names: "/etc/resolv.conf", processes: "/proc",
 		route: route, chown: os.Chown, run: (*exec.Cmd).Run, start: (*exec.Cmd).Start,
 	}
 }
 
 // prepare does what has to be true before Docker starts.
-func (p place) prepare(o order.Order, id identity) error {
+func (p place) prepare(o protocol.Order, id identity) error {
 	if err := delegate(p.cgroup, writeFile); err != nil {
 		return err
 	}

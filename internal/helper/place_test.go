@@ -12,7 +12,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/rhobuild/runpool/v2/internal/helper/order"
+	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 )
 
 // TestTheCacheIsOfTheUserOfTheImage: a new volume is root's.
@@ -31,7 +31,7 @@ func TestTheCacheIsOfTheUserOfTheImage(t *testing.T) {
 				return nil
 			},
 		}
-		if err := p.prepare(order.Order{Cache: cache}, identity{user: 1001, group: 123}); err != nil {
+		if err := p.prepare(protocol.Order{Cache: cache}, identity{user: 1001, group: 123}); err != nil {
 			t.Error(err)
 		}
 		if !slices.Equal(got, want) {

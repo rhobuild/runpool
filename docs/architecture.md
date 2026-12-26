@@ -35,7 +35,7 @@ cmd/capsule-supervisor                 pid 1 inside a capsule: boots the runner,
 cmd/runpool-helper                     pid 1 beside a job of version 2, for Linux
                                        alone: nothing starts it yet
     -> internal/helper                 the life of a capsule, from its order to its end
-        -> internal/helper/order       what the controller and the helper say to each other
+        -> internal/helper/protocol    what the controller and the helper say to each other
 
 internal/githubactions                 the provider adapter
 internal/engine                        the container engine Runpool asks for

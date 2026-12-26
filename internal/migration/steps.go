@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 Rhobuild
 
-package version1
+package migration
 
 // Each step says what to do and, in lines of their own, what to type. The
 // names are those of the compose file of 1.x until the step that writes the

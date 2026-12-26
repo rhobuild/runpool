@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/rhobuild/runpool/v2/internal/helper/order"
+	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 )
 
 // identity is whom the runner runs as.
@@ -193,7 +193,7 @@ func runs(path string) bool {
 
 // lacking names all that the image has not and a job needs, so that whoever
 // made the image reads it once and whole. bin is the folder of Runpool's programs.
-func lacking(bin string, o order.Order) []string {
+func lacking(bin string, o protocol.Order) []string {
 	var names []string
 	path := dockerPath(bin, o.Variables)
 	for _, program := range []string{"dockerd", "containerd", "runc", "iptables", "ip6tables"} {

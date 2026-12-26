@@ -96,7 +96,7 @@ type Engine interface {
 	// name and owner serves, and one of another owner is ErrForeignResource.
 	MakeVolume(ctx context.Context, name string, o Owner) error
 	// Owned lists the containers, networks and volumes of an instance. With
-	// AnyInstance it lists those of all, and of version 1 among them. An empty one
+	// AnyInstance it lists those of all, the ones with no part too. An empty one
 	// is an error, so nobody lists the work of others by forgetting whose he asks.
 	// With any other error it gives what it could read: one that is broken hides
 	// none of the others.

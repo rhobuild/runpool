@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 
 	"github.com/rhobuild/runpool/v2/build/iptables"
-	"github.com/rhobuild/runpool/v2/internal/helper/order"
+	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/job"
 )
 
@@ -27,12 +27,12 @@ const (
 // delivery is the plain tar that a capsule is given before it starts: the
 // helper, its order, our iptables and the stand-in, all of root and none
 // that another may write.
-func delivery(root string, o order.Order, aside bool) (*bytes.Buffer, error) {
+func delivery(root string, o protocol.Order, aside bool) (*bytes.Buffer, error) {
 	text, err := o.Encode()
 	if err != nil {
 		return nil, err
 	}
-	tools := order.BinFolder
+	tools := protocol.BinFolder
 	if aside {
 		tools = job.AsideFolder
 	}
@@ -43,11 +43,11 @@ func delivery(root string, o order.Order, aside bool) (*bytes.Buffer, error) {
 			return nil, err
 		}
 	}
-	if err := add(archive, order.Path, 0o600, text); err != nil {
+	if err := add(archive, protocol.Path, 0o600, text); err != nil {
 		return nil, err
 	}
 	for from, to := range map[string]string{
-		HelperPath:                         order.HelperPath,
+		HelperPath:                         protocol.HelperPath,
 		StandInPath:                        job.StandInPath,
 		ToolsPath + "/" + iptables.Program: tools + "/" + iptables.Program,
 	} {

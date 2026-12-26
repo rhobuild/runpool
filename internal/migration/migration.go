@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 Rhobuild
 
-// Package version1 tells what Runpool 1.x left on a machine, and gives the
+// Package migration tells what Runpool 1.x left on a machine, and gives the
 // steps from it to this version. It looks at names alone, so what it refuses
 // stays as it was: it opens no store and makes no file.
-package version1
+package migration
 
 import (
 	"errors"

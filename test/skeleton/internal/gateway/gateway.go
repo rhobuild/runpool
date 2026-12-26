@@ -14,7 +14,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/rhobuild/runpool/v2/internal/helper/order"
+	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 )
 
 // dockerResolver is the server of names that Docker gives to a container of
@@ -66,7 +66,7 @@ func Run(ctx context.Context, tools string, in io.Reader, out io.Writer) error {
 	}
 	served := make(chan error, 1)
 	go func() { served <- NewRelay(dockerResolver).Serve(ctx, datagrams, streams) }()
-	if err := order.Say(out, order.Word{Word: order.Ready}); err != nil {
+	if err := protocol.Say(out, protocol.Word{Word: protocol.Ready}); err != nil {
 		return err
 	}
 	err = <-served
