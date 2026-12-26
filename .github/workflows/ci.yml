@@ -4,7 +4,7 @@
 #
 # One job, ci-gate, reads how each other one ended, so that a merge has one to
 # wait for. A new job goes in the needs of that one, or its result is unread.
-name: ci
+name: CI
 
 on:
   pull_request:
@@ -44,7 +44,6 @@ concurrency:
 
 jobs:
   dependency-review:
-    name: dependency changes
     # The one job that may be skipped. It judges what a change adds, which its
     # pull request has settled before the queue takes it.
     if: github.event_name == 'pull_request'
@@ -60,7 +59,6 @@ jobs:
   # suites of Docker, so that what hung is named, and the limit of the job is only
   # for a machine that hangs.
   test:
-    name: the tests of the Go tree
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -85,7 +83,6 @@ jobs:
         run: go tool check test
 
   lint:
-    name: the Go code, the workflows and the scripts
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -103,7 +100,6 @@ jobs:
         run: go tool check lint
 
   build:
-    name: the programs and the generated files
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -122,8 +118,8 @@ jobs:
 
   # What a contributor runs on a Mac, whole, in three parts, since one call does
   # not fit its limit on every machine of macOS when there is no cache.
-  macos:
-    name: the Go tree on macOS (${{ matrix.judge }})
+  test-macos:
+    name: test-macos (${{ matrix.judge }})
     runs-on: macos-26
     timeout-minutes: 15
     strategy:
@@ -147,7 +143,6 @@ jobs:
         run: go tool check "$JUDGE"
 
   vulnerabilities:
-    name: known vulnerabilities
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -164,7 +159,6 @@ jobs:
         run: go tool check vulnerabilities
 
   workflow-safety:
-    name: safety of the workflows
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -179,8 +173,7 @@ jobs:
       - name: Verify what the workflows allow
         run: go tool check workflow-safety
 
-  image:
-    name: the images of the controller and the capsule
+  images:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -216,7 +209,7 @@ jobs:
   # Each architecture on a machine of its own. The recipe holds the checksum of
   # what comes out, so this ends well only where the same bytes do.
   iptables:
-    name: static iptables (${{ matrix.architecture }})
+    name: iptables (${{ matrix.architecture }})
     runs-on: ${{ matrix.machine }}
     timeout-minutes: 11
     strategy:
@@ -261,7 +254,7 @@ jobs:
   # not the one that GitHub chose. tools/cell has them, and a release ends when one of
   # them is not here. It needs this job and the suites on the reference platform.
   docker:
-    name: Docker suites (${{ matrix.cell }})
+    name: docker (${{ matrix.cell }})
     runs-on: ${{ matrix.machine }}
     timeout-minutes: 24 # the engine may take seven and the call fifteen
     strategy:
@@ -308,7 +301,6 @@ jobs:
           if-no-files-found: error
 
   lifecycle:
-    name: lifecycle drills
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -323,7 +315,6 @@ jobs:
           bash internal/legacy/test/drills/remote-harness.sh "$dir"
 
   sqlite:
-    name: sqlite durability
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -356,9 +347,8 @@ jobs:
           bash "$dir/remote-harness.sh" "$dir"
 
   qualification-evidence:
-    name: hermetic evidence
     if: always()
-    needs: [test, lint, build, macos, vulnerabilities, workflow-safety, image]
+    needs: [test, lint, build, test-macos, vulnerabilities, workflow-safety, images]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -392,13 +382,12 @@ jobs:
           if-no-files-found: error
 
   ci-gate:
-    name: ci-gate
     # GitHub takes a job that was skipped for one that passed, and skips each
     # job whose need failed. So this one always runs, and needs each other one.
     if: always()
     needs:
-      [dependency-review, test, lint, build, macos, vulnerabilities, workflow-safety,
-       image, iptables, docker, lifecycle, sqlite, qualification-evidence]
+      [dependency-review, test, lint, build, test-macos, vulnerabilities, workflow-safety,
+       images, iptables, docker, lifecycle, sqlite, qualification-evidence]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

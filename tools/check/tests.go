@@ -26,7 +26,7 @@ const testLimit = 4 * time.Minute
 
 // raced are the flags that a package is compiled with, to be tested. The driver
 // of SQLite is C translated to Go, which the race detector makes up to five
-// times slower: it is compiled without, and the job `sqlite durability` tests
+// times slower: it is compiled without, and the job `sqlite` tests
 // the store with the detector in the driver too. The package that joins it to Go
 // has the detector, since it uses sync.Map: the linker keeps one copy of what
 // several packages compile, and one without the detector tells races that are none.

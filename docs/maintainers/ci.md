@@ -11,35 +11,35 @@ that is what decides which machine can run it.
 
 | Workflow | Job | Proves | Runs on |
 | --- | --- | --- | --- |
-| `ci` | `dependency changes` | No dependency change brings a known-vulnerable or unreviewed module | Hosted, pull requests only |
-| `ci` | `the tests of the Go tree` | `go tool check test`: the shuffled suite with the race detector | Hosted |
-| `ci` | `the Go code, the workflows and the scripts` | `go tool check lint`: the rules of the Go code and its form, the workflows and the shell scripts | Hosted |
-| `ci` | `the programs and the generated files` | `go tool check build`: the programs built for each platform, the configuration examples, tidy modules, and the generated persistence layer and CLI reference | Hosted |
-| `ci` | `the Go tree on macOS (test)`, `the Go tree on macOS (lint)`, `the Go tree on macOS (build)` | `go tool check`, as a contributor runs it there, one part on each machine | Hosted, macOS |
-| `ci` | `known vulnerabilities` | `go tool check vulnerabilities`: no package in the build has a known vulnerability | Hosted |
-| `ci` | `safety of the workflows` | `go tool check workflow-safety`: no workflow gives a permission, a credential or a script to somebody who should not have it, as [The safety of the workflows](#the-safety-of-the-workflows) tells | Hosted |
-| `ci` | `the images of the controller and the capsule` | The Dockerfiles lint and the reference deployment resolves. `go tool check images`: the images of the controller and of the capsule build and hold the programs that were compiled before them, and the one of the controller starts and has no other program, so no shell | Hosted; needs a daemon |
-| `ci` | `static iptables (amd64)`, `static iptables (arm64)` | `go run ./tools/build iptables`: the program that writes firewall rules compiles from its pinned sources, asks for no library and has the bytes that its recipe records | Hosted, a machine of each architecture; needs a daemon |
-| `ci` | `Docker suites` with the name of one machine | `go tool check docker`: on [the exact engine of that name](#the-engines-by-their-exact-version), the Docker adapter, its cache lanes and disk pressure, a real capsule, its credential channel and the egress sandbox; and that no test leaves a container, a network or a volume | Hosted, one leg for each name of `tools/cell`, on the engine that it installs |
-| `ci` | `lifecycle drills` | Install, backup, restore, upgrade and uninstall, end to end | Hosted daemon |
-| `ci` | `sqlite durability` | Durability on a named volume, including the disk-full case, across kills; the store of version 2 on a small disk that is filled; and no data race inside the driver in the tests of both, since the hermetic suite compiles the C of the driver without the detector | Hosted daemon |
-| `ci` | `hermetic evidence` | Every job above passed, but for `dependency changes`, `static iptables` and the three of the live Docker contracts, which are `Docker suites`, `lifecycle drills` and `sqlite durability`, and each one of Linux is a case of the qualification evidence | Hosted; uploaded for release qualification |
-| `ci` | `ci-gate` | Every other job of `ci` passed, as [What a merge waits for](#what-a-merge-waits-for) tells | Hosted |
-| `codeql` | `security analysis` | Static security analysis of the built tree | Hosted |
+| `CI` | `dependency-review` | No dependency change brings a known-vulnerable or unreviewed module | Hosted, pull requests only |
+| `CI` | `test` | `go tool check test`: the shuffled suite with the race detector | Hosted |
+| `CI` | `lint` | `go tool check lint`: the rules of the Go code and its form, the workflows and the shell scripts | Hosted |
+| `CI` | `build` | `go tool check build`: the programs built for each platform, the configuration examples, tidy modules, and the generated persistence layer and CLI reference | Hosted |
+| `CI` | `test-macos (test)`, `test-macos (lint)`, `test-macos (build)` | `go tool check`, as a contributor runs it there, one part on each machine | Hosted, macOS |
+| `CI` | `vulnerabilities` | `go tool check vulnerabilities`: no package in the build has a known vulnerability | Hosted |
+| `CI` | `workflow-safety` | `go tool check workflow-safety`: no workflow gives a permission, a credential or a script to somebody who should not have it, as [The safety of the workflows](#the-safety-of-the-workflows) tells | Hosted |
+| `CI` | `images` | The Dockerfiles lint and the reference deployment resolves. `go tool check images`: the images of the controller and of the capsule build and hold the programs that were compiled before them, and the one of the controller starts and has no other program, so no shell | Hosted; needs a daemon |
+| `CI` | `iptables (amd64)`, `iptables (arm64)` | `go run ./tools/build iptables`: the program that writes firewall rules compiles from its pinned sources, asks for no library and has the bytes that its recipe records | Hosted, a machine of each architecture; needs a daemon |
+| `CI` | `docker` with the name of one machine | `go tool check docker`: on [the exact engine of that name](#the-engines-by-their-exact-version), the Docker adapter, its cache lanes and disk pressure, a real capsule, its credential channel and the egress sandbox; and that no test leaves a container, a network or a volume | Hosted, one leg for each name of `tools/cell`, on the engine that it installs |
+| `CI` | `lifecycle` | Install, backup, restore, upgrade and uninstall, end to end | Hosted daemon |
+| `CI` | `sqlite` | Durability on a named volume, including the disk-full case, across kills; the store of version 2 on a small disk that is filled; and no data race inside the driver in the tests of both, since the hermetic suite compiles the C of the driver without the detector | Hosted daemon |
+| `CI` | `qualification-evidence` | Every job above passed, but for `dependency-review`, `iptables` and the three of the live Docker contracts, which are `docker`, `lifecycle` and `sqlite`, and each one of Linux is a case of the qualification evidence | Hosted; uploaded for release qualification |
+| `CI` | `ci-gate` | Every other job of `CI` passed, as [What a merge waits for](#what-a-merge-waits-for) tells | Hosted |
+| `CodeQL` | `codeql` | Static security analysis of the built tree | Hosted |
 | `contracts-github-actions` | `runner scale set API` | The provider adapter against the real scale-set API | Hosted; weekly and non-qualifying runs from `main` use `upstream-observation`, while qualification and branch validation use the reviewed `upstream-contracts` |
-| `report-failures` | `issue of a failing run` | Nothing about the tree: it says in an issue that a run of `main` failed, as [Runs of `main`](#runs-of-main) tells | Hosted; after each run on `main` of a workflow that it follows |
+| `Report failures` | `report` | Nothing about the tree: it says in an issue that a run of `main` failed, as [Runs of `main`](#runs-of-main) tells | Hosted; after each run on `main` of a workflow that it follows |
 | `skeleton` | `the skeleton on` one machine | Nothing about what ships yet: whether the [skeleton of version 2](../../test/skeleton/README.md) holds on that machine, with the helper of version 2 beside each job | Hosted, one leg for each of four machines; a person starts it |
 | `controller-e2e` | `real assignment, SIGKILL, cache and cleanup (portable)` | The exact controller and capsule candidates running real assignments, including crash adoption, on infrastructure that does not depend on the reference host | Hosted, protected `release-qualification` |
 | `controller-e2e` | `real assignment, SIGKILL, cache and cleanup (reference)` | The same workload on the exact release platform | Self-hosted, protected `release-qualification` |
 | `qualify-release` | `validate release inputs` | The ref is a protected tag, the images are digest-qualified, and the standalone candidate is the tag it claims | Hosted |
 | `qualify-release` | `live contracts on the reference host` | Every live suite of what ships, without skips, on the reference host | Self-hosted, protected |
 | `qualify-release` | `release-qualification record` | The evidence supports the claim the record makes | Hosted |
-| `release` | `validate release tag` | The program built from the commit is the release that the tag names, and the changelog's newest section names the tag being released | Hosted |
-| `release` | `capsule candidate`, `controller candidate` | Each platform built on a runner of its own architecture and pushed by digest; the controller also runs there, and the download is the same file as its image | Hosted, one leg per platform, protected `release-candidate` |
-| `release` | `capsule index`, `build immutable candidates` | The index serves every platform the run built, and the standalone artifacts exist by checksum | Hosted, protected `release-candidate` |
-| `release` | `gate of every change, on the candidates` | Every job of `ci`, whose `Docker suites` judge [the two images of the release](#the-images-of-a-release) and not those that the tree builds | Hosted |
-| `release` | `statement of the engines` | Each machine of `tools/cell` judged these two images, and no other; `release.json` names their engines | Hosted |
-| `release` | `attest and publish qualified artifacts` | The record covers this build, the artifacts match their checksums, and the promoted digests are the qualified ones | Hosted, protected `release` |
+| `Release` | `validate release tag` | The program built from the commit is the release that the tag names, and the changelog's newest section names the tag being released | Hosted |
+| `Release` | `capsule candidate`, `controller candidate` | Each platform built on a runner of its own architecture and pushed by digest; the controller also runs there, and the download is the same file as its image | Hosted, one leg per platform, protected `release-candidate` |
+| `Release` | `capsule index`, `build immutable candidates` | The index serves every platform the run built, and the standalone artifacts exist by checksum | Hosted, protected `release-candidate` |
+| `Release` | `gate of every change, on the candidates` | Every job of `CI`, whose jobs `docker` judge [the two images of the release](#the-images-of-a-release) and not those that the tree builds | Hosted |
+| `Release` | `statement of the engines` | Each machine of `tools/cell` judged these two images, and no other; `release.json` names their engines | Hosted |
+| `Release` | `attest and publish qualified artifacts` | The record covers this build, the artifacts match their checksums, and the promoted digests are the qualified ones | Hosted, protected `release` |
 
 The GitHub Actions workflow also runs `github_observation` probes on its
 weekly executions and on non-qualifying manual executions from `main`. They
@@ -51,12 +51,12 @@ contract. A branch that needs the live contracts before merge uses
 non-qualifying dispatch from any other branch fails closed at the observation
 environment's branch policy.
 
-`ci` and `codeql` run on each pull request, on each change in the merge queue,
+`CI` and `CodeQL` run on each pull request, on each change in the merge queue,
 on each push to `main`, and weekly on `main`. The weekly run finds what changed
 in the machines, in the daemon or in the pinned images when nobody changes the
 tree.
 
-The Docker jobs of `ci` have no list of paths. The suites depend on the compiler,
+The Docker jobs of `CI` have no list of paths. The suites depend on the compiler,
 on the modules and on the images as much as on the packages that they test, and a
 check that some changes do not get cannot be one that every merge waits for. A release
 needs them and also `qualify-release`, since none of their machines is the reference
@@ -64,9 +64,9 @@ platform.
 
 ### One command for a computer and for GitHub
 
-In `ci`, the jobs that judge the tree alone check it out, install its Go and give
+In `CI`, the jobs that judge the tree alone check it out, install its Go and give
 one command, `go tool check`, with what to judge. The job of the images gives it
-too, and `Docker suites` for what needs an engine. So a job finds what the same
+too, and `docker` for what needs an engine. So a job finds what the same
 command finds on a computer.
 [The contributor's page](../../CONTRIBUTING.md#development-prerequisites) says how
 to run it.
@@ -76,7 +76,7 @@ GitHub shows ten for a step, and the tenth says how many more the log has.
 
 The time has three limits, each under the next, so that what hung is named
 before the machine is taken away: four minutes for the tests of a package,
-twelve for the call and fifteen for the job. `Docker suites` has eight, fifteen and
+twelve for the call and fifteen for the job. `docker` has eight, fifteen and
 twenty-four, since its suites go one after the other: some measure the whole machine.
 Its job also has the seven minutes that the installation of the engine may take. The
 drills and the durability suite have two: ten minutes, which their harness gives
@@ -106,7 +106,7 @@ of macOS name the files of those of Linux.
 [zizmor](https://docs.zizmor.sh/) says what the workflow gives away when it does,
 and `go tool check workflow-safety` runs it over the workflows, over the example that
 a reader copies, over the fixture of the end-to-end suite and over `dependabot.yml`.
-The job of `ci` has `contents: read` and no secret, so it judges the change of a fork
+The job of `CI` has `contents: read` and no secret, so it judges the change of a fork
 too. A finding of any level fails it. The three fixtures of the contract with GitHub
 are left out. Each puts an input inside a script, but only somebody who may write to
 the fixture repository gives that input, and the token of the run may do nothing.
@@ -134,7 +134,7 @@ the fixture repository gives that input, and the token of the run may do nothing
   itself, and by the last two the change of a stranger comes in.
 
 Two things pass zizmor, since a release needs them: a job that may write, and a job on
-a machine of ours. Neither belongs in `ci` or `codeql`, which run what a pull request
+a machine of ours. Neither belongs in `CI` or `CodeQL`, which run what a pull request
 wrote: there only what a scan found may be written. Whoever reviews a change of the two
 looks at it.
 
@@ -163,7 +163,7 @@ they and the durability suite leave to `docker run` the images that they start.
 ### The engines by their exact version
 
 A machine of GitHub has the engine that GitHub chose for it, and it changes with no
-change here. So each job `Docker suites` installs its own first, from Docker's
+change here. So each job `docker` installs its own first, from Docker's
 repository of packages. The name of the job has five words: the version of the engine,
 where it keeps its images, what isolates a container, the Ubuntu and the architecture.
 The program then asks the engine what it is, and fails the job when a word of the name
@@ -199,7 +199,7 @@ ones that had the three suites on each machine: a pull request, the queue and `m
 ### The images of a release
 
 The suites start the capsule that the tree builds. A release publishes other bytes: two
-images that a job built before and a registry holds. So `release` calls `ci` with their
+images that a job built before and a registry holds. So `Release` calls `CI` with their
 digests and the version, and each of the machines judges those:
 
 ```bash
@@ -227,10 +227,10 @@ is the last run of `contracts-github-actions` on `main` that ended, whatever it 
 it is no condition. `simulated` is the folder of the suite that each change runs against
 the simulated GitHub, and it is empty because there is none yet.
 
-**A person who starts `release` by hand from `main` rehearses this.** The run builds the
+**A person who starts `Release` by hand from `main` rehearses this.** The run builds the
 candidates under a version that no release has, judges them on the six machines and
 writes the statement. It stops before `qualify-release`, so three things are seen only
-with a tag: that the record finds the evidence of `ci`, that the draft takes
+with a tag: that the record finds the evidence of `CI`, that the draft takes
 `release.json`, and the version of a real tag.
 
 ### Runs of `main`
@@ -240,7 +240,7 @@ the run of the one before it, and each commit is judged. The runs do not wait fo
 each other either.
 
 Nobody waits for the result of a run of `main`, whether a schedule or a landed
-change started it, and GitHub writes to one person at most. So `report-failures`
+change started it, and GitHub writes to one person at most. So `Report failures`
 keeps one issue for each workflow that fails there: the first failure opens it,
 each later one adds a comment, and it closes when the workflow passes on `main`.
 A run that ends after a newer one of its workflow changes nothing, since the newer
@@ -252,10 +252,10 @@ It is a workflow of its own because it may write issues, and no job that runs th
 code under test has that permission. It has the list of the workflows that it
 follows, and one more that `main` starts by itself goes there too.
 
-A release calls `ci`, `contracts-github-actions` and `controller-e2e` rather than
+A release calls `CI`, `contracts-github-actions` and `controller-e2e` rather than
 restating them: two definitions of one gate drift, and the one that decides a release
-must be the one every change already passed. `release` calls the first, once, and
-`qualify-release` the other two. The group of `ci` has the number of its run, so a second
+must be the one every change already passed. `Release` calls the first, once, and
+`qualify-release` the other two. The group of `CI` has the number of its run, so a second
 call in one run would share it with the first.
 
 ## Qualification evidence
@@ -287,11 +287,12 @@ there are.
 
 A merge waits for two checks, which GitHub matches by the name of the job:
 
-- **`ci-gate`,** the last job of `ci`. It needs every other job of that file,
+- **`ci-gate`,** the last job of `CI`. It needs every other job of that file,
   always runs, and fails when one of them failed, was cancelled or was skipped. It
-  names each one. Only `dependency changes` may be skipped, and only outside a
+  names each one. Only `dependency-review` may be skipped, and only outside a
   pull request, since it judges what a change adds.
-- **`security analysis`,** the one job of `codeql`, a workflow of its own.
+- **`codeql`,** the job of `CodeQL`, a workflow of its own. Until GitHub asks for that name, it
+  asks for `security analysis`, a job beside it that passes when `codeql` did.
 
 When one of the two loses its name, its check never reports, and nobody can merge, an
 administrator included.
@@ -299,9 +300,9 @@ administrator included.
 GitHub takes a job that was skipped for one that passed, and it skips a job when
 one that it needs fails. So a job that failed, with no gate that reads its
 result, could leave a green check behind. `tools/gate` reads the results of
-the jobs that `ci-gate` needs, so a new job of `ci` goes in its `needs`, and a new
-workflow does not start on a pull request. Whoever reviews a change of `ci` or
-`codeql` looks that it leaves no result unread. These would: a job that the gate does
+the jobs that `ci-gate` needs, so a new job of `CI` goes in its `needs`, and a new
+workflow does not start on a pull request. Whoever reviews a change of `CI` or
+`CodeQL` looks that it leaves no result unread. These would: a job that the gate does
 not need, a gate, another job or a step that a condition may skip,
 `continue-on-error`, an event that does not start both workflows or starts them for
 some paths alone, and a run that another one may cancel. No job there names a secret,
@@ -310,7 +311,7 @@ so a pull request from a fork runs every one.
 ### The merge queue
 
 A change lands through the queue. GitHub joins the change with the newest `main` and
-with the changes that wait ahead of it, starts `ci` and `codeql` on the result by
+with the changes that wait ahead of it, starts `CI` and `CodeQL` on the result by
 the event `merge_group`, and lands what they judged. So two changes that pass alone
 and break each other do not land together.
 
@@ -338,11 +339,15 @@ close the pull request and open it again.
 
 ## Names
 
-**A job is named for the subject its gate guards**, not for the tool that
-inspects it and not for one of the acts it performs. The name is what a reader
-sees in the checks list, next to five others, so it has to say which part of the
-tree just passed. A job id is an identifier rather than a label: it is short,
-it appears in `needs:`, and it does not have to match the name.
+**A workflow has the words of its file for a title,** with a capital, and `CI` for `ci.yml`.
+
+**A job is named for what it does, or for the tool that does it all.** Its id is that name,
+short and in lowercase, so it has no `name:`. One that runs several times has its values
+after the id, as `docker (NAME)`.
+
+Some do not follow this yet: `contracts-github-actions`, `controller-e2e`, `qualify-release`
+and `skeleton` have the name of their file for a title, and their jobs, as those of
+`release.yml`, have a sentence.
 
 **A step is named as an imperative, in Sentence case, with its article, for the
 one act it performs.** `Verify the module is tidy`, not `Module tidy check`;
