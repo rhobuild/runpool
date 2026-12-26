@@ -22,6 +22,13 @@ var itself = []Fault{
 		Test: "TestTwoPackagesOfOneNameAreJudged/both_compile",
 	},
 	{
+		Name: "a fault that does not compile is not named when another package of that name fails too",
+		File: judged,
+		Old:  "	if told != nil {\n",
+		New:  "	if unknown == nil {\n",
+		Test: "TestTwoPackagesOfOneNameAreJudged/nor_does_the_other_test",
+	},
+	{
 		Name: "a check that hangs is lost with the machine of its job",
 		File: "check/main.go",
 		Old:  `context.WithTimeoutCause(ctx, limit, fmt.Errorf("the limit of %s ended", limit))`,

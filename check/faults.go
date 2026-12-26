@@ -176,7 +176,10 @@ func (t *tree) buildPlanted(ctx context.Context, folder string, overlay map[stri
 	for in, round := range rounds {
 		together[round] = append(together[round], "./"+in)
 	}
-	var told map[string][]problem // nil when all of them build
+	var (
+		told    map[string][]problem // nil when all of them build
+		unknown error                // that of a round where no fault is what does not build
+	)
 	for round, packages := range together {
 		o, err := t.start(ctx, t.root, slices.Concat(offline, w.environment), "go",
 			slices.Concat(args, []string{apart.path(round) + string(filepath.Separator)}, packages)...)
@@ -188,14 +191,18 @@ func (t *tree) buildPlanted(ctx context.Context, folder string, overlay map[stri
 		}
 		here := uncompiled(o, byFolder)
 		if len(here) == 0 {
-			return nil, fmt.Errorf("the tests do not build with the faults: %s", o.said())
+			unknown = fmt.Errorf("the tests do not build with the faults: %s", o.said())
+			continue
 		}
 		if told == nil {
 			told = map[string][]problem{}
 		}
-		maps.Copy(told, here) // a package is in one round alone
+		maps.Copy(told, here) // two rounds say the same of a package that both import
 	}
-	return told, nil
+	if told != nil {
+		return told, nil
+	}
+	return nil, unknown
 }
 
 // uncompiled gives the faults that do not compile, by their packages.
