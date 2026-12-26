@@ -18,7 +18,7 @@ that is what decides which machine can run it.
 | `ci` | `the Go tree on macOS (test)`, `the Go tree on macOS (lint)`, `the Go tree on macOS (build)` | `go tool check`, as a contributor runs it there, one part on each machine | Hosted, macOS |
 | `ci` | `known vulnerabilities` | `go tool check vulnerabilities`: no package in the build has a known vulnerability | Hosted |
 | `ci` | `safety of the workflows` | `go tool check workflow-safety`: no workflow gives a permission, a credential or a script to somebody who should not have it, as [The safety of the workflows](#the-safety-of-the-workflows) tells | Hosted |
-| `ci` | `controller image` | The Dockerfiles lint, the reference deployment resolves, and the controller image builds, carries no shell, and runs the program that was built before it | Hosted; needs a daemon |
+| `ci` | `the images of the controller and the capsule` | The Dockerfiles lint and the reference deployment resolves. `go tool check images`: the images of the controller and of the capsule build and hold the programs that were compiled before them, and the one of the controller starts and has no other program, so no shell | Hosted; needs a daemon |
 | `ci` | `static iptables (amd64)`, `static iptables (arm64)` | `go run ./build iptables`: the program that writes firewall rules compiles from its pinned sources, asks for no library and has the bytes that its recipe records | Hosted, a machine of each architecture; needs a daemon |
 | `ci` | `Docker Engine` with the name of one machine | Nothing about what ships yet: a machine of GitHub gets the exact engine of that name, and what the engine says of itself agrees with it, as [The engines by their exact version](#the-engines-by-their-exact-version) tells | Hosted, one leg for each name of `check/cell` |
 | `ci` | `moby adapter, cache lanes and disk` | The Docker adapter, cache lanes and disk pressure against a real daemon | Hosted daemon |
@@ -63,9 +63,9 @@ qualify no release: the machine is not the reference platform.
 
 ### One command for a computer and for GitHub
 
-In `ci`, the jobs that judge the tree and not an image check it out, install its
-Go and give one command, `go tool check`, with what to judge. So a job finds what
-the same command finds on a computer.
+In `ci`, the jobs that judge the tree alone check it out, install its Go and give
+one command, `go tool check`, with what to judge. The job of the images gives it
+too. So a job finds what the same command finds on a computer.
 [The contributor's page](../../CONTRIBUTING.md#development-prerequisites) says how
 to run it.
 
@@ -150,10 +150,11 @@ reads is there once, and an action has those that it gives itself.
 Nothing else is tried again. A build, a test or a comparison can fail for a
 fault of the tree, and a second try that passes would hide it. So a step that
 builds an image first pulls its base, with three tries, and then builds once.
-`test/consistency` holds this of the commands that a step writes. It does not
-read the scripts that a step calls, and those have one try: the drills build the
-controller image with no pull before, and they and the durability suite leave to
-`docker run` the images that they start.
+`test/consistency` holds this of the commands that a step writes, and the tests of
+`check` hold it of `go tool check images`. Neither reads the scripts that a step
+calls, and those have one try: the drills build the controller image with no pull
+before, and they and the durability suite leave to `docker run` the images that
+they start.
 
 ### The engines by their exact version
 
