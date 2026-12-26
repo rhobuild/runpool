@@ -308,8 +308,9 @@ func (c *Client) NewRunner(ctx context.Context, scaleSetID int, name, workFolder
 	return c.runner(ctx, creating, scaleSetID, name, workFolder)
 }
 
-// GenerateJITConfig is NewRunner for a caller that does not try again, so what fails
-// for a moment is asked again here. GitHub gives no second runner of a name.
+// GenerateJITConfig is NewRunner for a caller that gives the job up after a few
+// errors, so what fails for a moment is asked again here. GitHub gives no second
+// runner of a name.
 func (c *Client) GenerateJITConfig(ctx context.Context, scaleSetID int, runnerName, workFolder string) (JITConfig, error) {
 	return c.runner(ctx, repeating, scaleSetID, runnerName, workFolder)
 }

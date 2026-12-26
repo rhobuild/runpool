@@ -41,7 +41,7 @@ document:
 | --- | --- | --- |
 | Disk pressure unknown or at either emergency level | `disk_pressure.level` | Admission is closed; unknown means the daemon could not be measured, hard means freeing space by hand |
 | An attempt held for manual review | `manual_review` | The product holds undecidable work for a person rather than guessing; a person who is never told defeats that |
-| A binding whose loop has stopped getting anywhere | `bindings[].last_error_at` at or after `last_contact_at` | Either it cannot reach its provider, or it can and cannot persist what it is handed; both mean nothing it is offered becomes work, and both queue CI invisibly. A provider that says nothing shows here within two minutes |
+| A binding whose loop has stopped getting anywhere | `bindings[].last_error_at` at or after `last_contact_at` | Either it cannot reach its provider, or it can and cannot persist what it is handed; both mean nothing it is offered becomes work, and both queue CI invisibly. A provider that says nothing shows here within three minutes |
 | A queue that is not draining | `scheduling.queued` above zero while `available` is too | Work is waiting with credits free, which is not a busy instance |
 | The books and the daemon disagreeing | `discrepancies` | Reconciliation found something it will not act on alone |
 | An unreadable container engine | `engine_error` | The status is being reported without the daemon's half |

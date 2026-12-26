@@ -245,6 +245,20 @@ var github = []Fault{
 		Test: "TestAPanicIsAnError",
 	},
 	{
+		Name: "an answer that broke the client does not say of which request it is",
+		File: call,
+		Old:  "e.Status, e.Request = c.last.status, c.last.request",
+		New:  "e.Status = c.last.status",
+		Test: "TestABadAnswerEndsNothing/a_group",
+	},
+	{
+		Name: "a runner has the name of its folder",
+		File: client,
+		Old:  "c.runner(ctx, creating, scaleSetID, name, workFolder)",
+		New:  "c.runner(ctx, creating, scaleSetID, workFolder, name)",
+		Test: "TestARunnerIsAskedForByItsNameAndFolder",
+	},
+	{
 		Name: "an empty answer for a runner is told as a fault of the client",
 		File: client,
 		Old:  "jit == nil || jit.Runner == nil",

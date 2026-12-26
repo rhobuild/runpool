@@ -5,6 +5,7 @@ package githubactions
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -188,8 +189,26 @@ func TestACallThatCreatesRepeatsTheRest(t *testing.T) {
 	}
 }
 
+// TestARunnerIsAskedForByItsNameAndFolder: both are words, so one could take the place
+// of the other.
+func TestARunnerIsAskedForByItsNameAndFolder(t *testing.T) {
+	for _, use := range []string{"GenerateJITConfig", "NewRunner"} {
+		var asked struct{ Name, WorkFolder string }
+		err := failure(t, use, answers{makeRunner: func(w http.ResponseWriter, r *http.Request) {
+			if err := json.NewDecoder(r.Body).Decode(&asked); err != nil {
+				t.Errorf("%s: %v", use, err)
+			}
+			usual(makeRunner)(w, r)
+		}})
+		if err != nil || asked.Name != "runner" || asked.WorkFolder != "_work" {
+			t.Errorf("%s asked for %+v: %v; want the name runner and the folder _work", use, asked, err)
+		}
+	}
+}
+
 // TestABadAnswerEndsNothing: the client below panics on the first three, and the
-// program goes on to ask by the same client.
+// program goes on to ask by the same client. The error names the request, by which
+// GitHub finds it.
 func TestABadAnswerEndsNothing(t *testing.T) {
 	const none = `{"count":1,"value":[]}`
 	for name, tc := range map[string]struct {
@@ -205,14 +224,14 @@ func TestABadAnswerEndsNothing(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				client := clientOf(t, answers{tc.request: inTurn(says(tc.status, tc.body), usual(tc.request))})
+				client := clientOf(t, answers{tc.request: inTurn(says(tc.status, tc.body, "X-GitHub-Request-Id", "E1B2:3F4A:5"), usual(tc.request))})
 				for _, u := range uses {
 					if u.name != tc.use {
 						continue
 					}
 					e := asOurs(t, u.ask(t.Context(), client))
-					if !errors.Is(e, tc.kind) || e.Status != tc.status || e.Op == "" {
-						t.Errorf("error = %v; want “%v”, on an answer of %d", e, tc.kind, tc.status)
+					if !errors.Is(e, tc.kind) || e.Status != tc.status || e.Request != "E1B2:3F4A:5" || e.Op == "" {
+						t.Errorf("error = %v, of the request %q; want “%v”, on the answer of %d to E1B2:3F4A:5", e, e.Request, tc.kind, tc.status)
 					}
 					if err := u.ask(t.Context(), client); err != nil {
 						t.Errorf("the call after it: %v", err)
