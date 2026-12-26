@@ -22,33 +22,29 @@ import (
 // wedged container is unbounded without this, and one of those is held
 // across the lock every launch waits on.
 func TestCloseOnDoneClosesTheConnection(t *testing.T) {
-	ours, theirs := net.Pipe()
-	defer theirs.Close()
-	attach := client.ExecAttachResult{HijackedResponse: client.NewHijackedResponse(ours, "")}
+	synctest.Test(t, func(t *testing.T) {
+		ours, theirs := net.Pipe()
+		defer theirs.Close()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer closeOnDone(ctx, client.ExecAttachResult{HijackedResponse: client.NewHijackedResponse(ours, "")})()
 
-	ctx, cancel := context.WithCancel(t.Context())
-	stop := closeOnDone(ctx, attach)
-	defer stop()
+		read := make(chan error, 1)
+		go func() {
+			_, err := theirs.Read(make([]byte, 1))
+			read <- err
+		}()
 
-	read := make(chan error, 1)
-	go func() {
-		buf := make([]byte, 1)
-		_, err := theirs.Read(buf)
-		read <- err
-	}()
+		synctest.Wait()
+		if len(read) != 0 {
+			t.Fatal("the read returned before the context was cancelled")
+		}
 
-	select {
-	case <-read:
-		t.Fatal("the read returned before the context was cancelled")
-	case <-time.After(50 * time.Millisecond):
-	}
-
-	cancel()
-	select {
-	case <-read:
-	case <-time.After(2 * time.Second):
-		t.Fatal("cancelling the context did not reach the connection; the read is unbounded")
-	}
+		cancel()
+		synctest.Wait()
+		if len(read) != 1 {
+			t.Fatal("cancelling the context did not reach the connection; the read is unbounded")
+		}
+	})
 }
 
 // TestCloseOnDoneStopsWatching: the watcher must not outlive the call
