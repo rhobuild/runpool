@@ -60,8 +60,8 @@ jobs:
           if-no-files-found: error
 
   # Each machine makes the image for both architectures, twice, starts the programs of
-  # its own and gives its iptables to the Docker of a capsule. With the job above and the
-  # gate it has to stay under the 30 minutes that the merge queue waits.
+  # its own and runs capsules with them. With the job above and the gate it has to stay
+  # under the 30 minutes that the merge queue waits.
   build:
     name: build (${{ matrix.architecture }})
     needs: iptables
@@ -88,5 +88,5 @@ jobs:
           path: dist/tools
       - name: Build the image
         run: go run ./tools/build image -tools dist/tools
-      - name: Verify that the image starts, writes the rules of Ubuntu's iptables and is made again the same
+      - name: Verify that the image starts, does its work in a capsule and is made again the same
         run: go tool check image

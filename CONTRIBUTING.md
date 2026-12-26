@@ -53,9 +53,9 @@ names. Where no engine of Docker answers it ends with 3.
 `image` judges the image of version 2 that `go run ./tools/build image` made: it starts
 each program, and makes the image again from a clean checkout. Each of the two builds
 starts a BuildKit in a container with every right on the engine, and removes it. On a
-machine that GitHub hosts it also starts capsules, with every right too, and compares the
-rules that its `iptables` writes with those of Ubuntu's. Elsewhere that suite is left to
-another call.
+machine that GitHub hosts it also starts capsules, with every right too: it holds the
+helper to what it promises, and compares the rules that the `iptables` writes with those of
+Ubuntu's. Elsewhere that suite is left to another call.
 
 `docker` runs the suites that need a real engine, one after the other, and fails when
 one leaves a container, a network or a volume. No test may skip there. The suites make
@@ -133,6 +133,7 @@ for and are proved hermetically. What still needs a daemon:
 | --- | --- |
 | Docker adapter, capsule lifecycle, cgroup and envelope enforcement | `go tool check docker` for each change; `scripts/contracts/docker.sh`, `scripts/contracts/capsule.sh` on a host of your own |
 | What `internal/engine` promises, by its Docker adapter | `test/contract/engine`, by `go tool check docker` for each change: the cases of `internal/engine/enginetest`, which hold the fake engine too, but for the two that only a real one can fail; and that a controller finds its own container and image however an operator started it, or says why it cannot |
+| What the helper of version 2 promises of a capsule: that a container inside has the limits that it names, that the credential reaches the runner alone, and that a capsule with no credential, or with a Docker that refuses its settings, ends and says why | `test/contract/capsule`, by `go tool check image` for each change |
 | That the `iptables` of the image of version 2 loses no rule | `test/contract/capsule`, by `go tool check image` for each change: the Docker of one capsule writes with it and that of another with Ubuntu's, both programs read both, and the same is done with the rules of a gateway |
 | Egress relay, DNS, firewall, bypass attempts | `internal/legacy/test/contract/capsule` (`bypass_test.go`, `budget_test.go`) |
 | Installing a policy into the kernel: `gateway.installPolicy`, `ApplyFirewall`, `ClassifyLegs` | `internal/legacy/test/contract/capsule/bypass_test.go` — these shell out to `iptables-restore` and read the container's own interfaces, so faking them would be simulating the platform rather than isolating a dependency. What is decidable without one — `RenderIPTables`, `Policy.Validate`, `ClassifyPolicy` — is tested hermetically. |
