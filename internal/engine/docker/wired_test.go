@@ -84,7 +84,10 @@ func (s *stock) serve(conn wire, cutIt bool) (whole bool) {
 	if err != nil {
 		return true // so did he, or Docker did
 	}
-	answer := http.Response{StatusCode: status, ProtoMajor: 1, ProtoMinor: 1, Header: http.Header{"Content-Type": {"application/json"}}}
+	// Close: as Docker does, which ends a connection that it was asked to end. By one that
+	// stays, net/http reads on after a body is closed, and waits for whoever reads it yet:
+	// in a bubble that wait has no end.
+	answer := http.Response{StatusCode: status, ProtoMajor: 1, ProtoMinor: 1, Header: http.Header{"Content-Type": {"application/json"}}, Close: r.Close}
 	switch content, ok := body.(io.Reader); {
 	case status == http.StatusSwitchingProtocols:
 		answer.Header = http.Header{"Connection": {"Upgrade"}, "Upgrade": {"tcp"}}
