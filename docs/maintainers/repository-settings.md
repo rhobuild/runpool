@@ -10,7 +10,7 @@ Protect `main` with rulesets that:
 
 - require pull requests, resolved conversations, and dismissal of stale
   approvals;
-- require the checks `ci-gate` and `security analysis`, as
+- require the checks `ci-gate` and `codeql`, as
   [What a merge waits for](ci.md#what-a-merge-waits-for) tells;
 - land each change through the merge queue;
 - require linear history, and block force pushes and branch deletion;
@@ -66,7 +66,7 @@ it.
   issue of a [failing run of `main`](ci.md#runs-of-main) is assigned to nobody, so
   it reaches only those who watch.
 - When the repository has had no activity for 60 days, GitHub turns off each
-  workflow that has a schedule. `ci` and `codeql` have one, so then no pull request
+  workflow that has a schedule. `CI` and `CodeQL` have one, so then no pull request
   gets the checks that a merge waits for. Turn them on again with
   `gh workflow enable ci.yml` and `gh workflow enable codeql.yml`.
 - Allow only GitHub-authored actions and the explicitly reviewed third-party

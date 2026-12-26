@@ -194,7 +194,7 @@ the same pull request as their source.
 One logical change in each pull request. Do not hide a meaningful design change
 inside a general cleanup.
 
-Every change runs every job of `ci` and `codeql`, the Docker suites included, and so
+Every change runs every job of `CI` and `CodeQL`, the Docker suites included, and so
 does a pull request from a fork.
 [What a merge waits for](docs/maintainers/ci.md#what-a-merge-waits-for) says how they
 are read, and which word of a description is refused.
