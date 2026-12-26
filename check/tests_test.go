@@ -24,7 +24,7 @@ func suiteOf(t *testing.T) *tree {
 			"func TestSkips(t *testing.T) { t.Skip(\"no reason\") }\n",
 		"panics/a_test.go":               head + "func TestPanics(t *testing.T) { panic(\"no way\") }\n\nfunc TestNever(t *testing.T) {}\n",
 		"exits/a_test.go":                strings.Replace(head, "import ", "import \"os\"\n\nimport ", 1) + "func TestExits(t *testing.T) { os.Exit(3) }\n",
-		"races/a_test.go":                head + "func TestRaces(t *testing.T) {\n\tx, done := 0, make(chan bool)\n\tgo func() { x++; close(done) }()\n\tx++\n\t<-done\n}\n",
+		"races/a_test.go":                head + "func TestRaces(t *testing.T) {\n\tx, done := 0, make(chan bool)\n\tgo func() { x++; close(done) }(); x++\n\t<-done\n}\n",
 		"types/a_test.go":                head + "func TestTypes(t *testing.T) { var _ int = \"x\" }\n",
 		"test/contract/docker/a_test.go": head + "func TestWaits(t *testing.T) { t.Skip(\"no Docker\") }\n",
 	})

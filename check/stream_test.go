@@ -27,7 +27,7 @@ func TestAFailingTestLosesNothingThatItSaid(t *testing.T) {
 		"logs/a_test.go":   head + "func TestLogs(t *testing.T) {\n\tt.Log(\"it answered 503\")\n\tprintln(\"a program\")\n\tt.Error(\"no start\")\n}\n",
 		"next/a_test.go":   head + "func TestNext(t *testing.T) {\n\tt.Error(\"\\ngot 1\")\n\tt.Error(\"second\\nof two\")\n}\n",
 		"panics/a_test.go": head + "func TestPanics(t *testing.T) {\n\tt.Error(\"first\")\n\tpanic(\"no way\")\n}\n",
-		"races/a_test.go": head + "func TestRaces(t *testing.T) {\n\tx, done := 0, make(chan bool)\n\tgo func() { x++; close(done) }()\n\tx++\n\t<-done\n" +
+		"races/a_test.go": head + "func TestRaces(t *testing.T) {\n\tx, done := 0, make(chan bool)\n\tgo func() { x++; close(done) }(); x++\n\t<-done\n" +
 			"\tt.Error(\"first\")\n}\n",
 	})
 	v := judgeTests(t.Context(), planted, asked{})
@@ -41,8 +41,8 @@ func TestAFailingTestLosesNothingThatItSaid(t *testing.T) {
 		"next/a_test.go:7: TestNext: second",
 		"panics/a_test.go:6: TestPanics: first",
 		"panics/a_test.go:7: TestPanics: panic: no way [recovered, repanicked]",
-		"races/a_test.go:10: TestRaces: first",
-		"races/a_test.go:7: TestRaces: a data race")
+		"races/a_test.go:7: TestRaces: a data race",
+		"races/a_test.go:9: TestRaces: first")
 	all := withDetail(v.problems)
 	for _, want := range []string{"it answered 503", "a program", "got 1", "of two"} {
 		if !strings.Contains(all, want) {
