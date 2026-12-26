@@ -102,6 +102,9 @@ var narrowDeps = map[string][]string{
 	// What the controller and the helper of a job say to each other. It is for
 	// both to link, and the helper runs beside steps that nobody trusts.
 	module + "/internal/helper/order": {},
+	// And the helper knows its order and nothing else of Runpool: what it links
+	// is what an escape finds already loaded.
+	module + "/internal/helper": {module + "/internal/helper/order"},
 	// The port names what a container engine does and holds no client.
 	module + "/internal/engine": {module + "/internal/assignment"},
 	// And its adapter translates; an adapter that learned the store would
