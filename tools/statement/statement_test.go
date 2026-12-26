@@ -143,9 +143,14 @@ func TestTheStatementNamesTheGitHubItHad(t *testing.T) {
 }
 
 // TestTheSuiteAgainstTheSimulatedGitHubIsNamed: a statement that says that there is
-// none is true only until a suite outside the simulator starts it.
+// none is true only until a suite outside the simulator starts it. The tests of what
+// asks the real GitHub start it too. They try that instrument and nothing of Runpool, so
+// they are no evidence for a release.
 func TestTheSuiteAgainstTheSimulatedGitHubIsNamed(t *testing.T) {
-	const simulator = "internal/githubactions/simulator"
+	const (
+		simulator  = "internal/githubactions/simulator"
+		instrument = "test/contract/githubactions/place/live"
+	)
 	var suites []string
 	reached := false // the simulator itself, or the walk saw another tree
 	err := filepath.WalkDir("../..", func(name string, entry fs.DirEntry, err error) error {
@@ -155,7 +160,7 @@ func TestTheSuiteAgainstTheSimulatedGitHubIsNamed(t *testing.T) {
 		text, err := os.ReadFile(name)
 		folder := strings.TrimPrefix(filepath.ToSlash(filepath.Dir(name)), "../../")
 		reached = reached || folder == simulator
-		if strings.Contains(string(text), `"github.com/rhobuild/runpool/v2/`+simulator+`"`) && folder != simulator {
+		if strings.Contains(string(text), `"github.com/rhobuild/runpool/v2/`+simulator+`"`) && folder != simulator && folder != instrument {
 			suites = append(suites, folder)
 		}
 		return err

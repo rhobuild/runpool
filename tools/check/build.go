@@ -73,7 +73,7 @@ func (t *tree) compile(ctx context.Context, platforms ...string) (read int, wron
 
 // workflows are the files that GitHub runs, or that a reader copies.
 func (t *tree) workflows() []string {
-	names := []string{"internal/legacy/test/e2e/controller/testdata/workload.yml"}
+	names := []string{"internal/legacy/test/e2e/controller/testdata/workload.yml", "test/contract/githubactions/place/live/jobs.yml"}
 	for _, folder := range []string{".github/workflows", "deploy/workflows"} {
 		names = slices.Concat(names, t.with(folder, ".yml"), t.with(folder, ".yaml"))
 	}
