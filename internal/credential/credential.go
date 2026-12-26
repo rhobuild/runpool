@@ -116,16 +116,20 @@ func checkSecretFileMetadata(path string, perm os.FileMode, ownerUID, effectiveU
 	}
 	owned := ownerUID == effectiveUID
 	narrowest := config.NarrowestCredentialFilePermissions(perm, owned)
+	closes := "chmod 600"
+	if !owned { // the mode alone would close it to a controller with no capability
+		closes = fmt.Sprintf("chown it to uid %d and chmod 600", effectiveUID)
+	}
 	if refused := perm & policy.RefusedBits; refused != 0 {
 		return fmt.Errorf("secret file %s is %s by group or other (mode %#o), which filePermissions: %s refuses; "+
-			"chmod 600, or set filePermissions: %s, the narrowest policy that accepts this file",
-			path, describeGroupOtherBits(refused), perm, policy.Name, narrowest)
+			"%s, or set filePermissions: %s, the narrowest policy that accepts this file",
+			path, describeGroupOtherBits(refused), perm, policy.Name, closes, narrowest)
 	}
 	if policy.RequiresControllerOwnership(perm) && !owned {
 		return fmt.Errorf("secret file %s is owned by uid %d, not the controller uid %d; "+
 			"filePermissions: %s trusts widened group or other permissions only on a file the controller owns: "+
-			"chown it, restrict it to mode 0600, or set filePermissions: %s, the narrowest policy that accepts this file",
-			path, ownerUID, effectiveUID, policy.Name, narrowest)
+			"%s, or set filePermissions: %s, the narrowest policy that accepts this file",
+			path, ownerUID, effectiveUID, policy.Name, closes, narrowest)
 	}
 	return nil
 }

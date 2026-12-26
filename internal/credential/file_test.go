@@ -70,6 +70,13 @@ func TestWhatIsNoSecretIsRefused(t *testing.T) {
 			return written(t, strings.Repeat("x", maxSecretFileBytes+1), 0o600)
 		}},
 		{"a folder", "not a regular file", func(t *testing.T) string { return t.TempDir() }},
+		{"a closed folder", "not a regular file", func(t *testing.T) string {
+			path := filepath.Join(t.TempDir(), "token")
+			if err := os.Mkdir(path, 0); err != nil {
+				t.Fatal(err)
+			}
+			return path
+		}},
 		{"a pipe where nobody writes", "not a regular file", func(t *testing.T) string {
 			path := filepath.Join(t.TempDir(), "token")
 			if err := syscall.Mkfifo(path, 0o600); err != nil {
@@ -86,8 +93,8 @@ func TestWhatIsNoSecretIsRefused(t *testing.T) {
 			}()
 			select {
 			case err := <-done:
-				if err == nil || !strings.Contains(err.Error(), test.says) {
-					t.Errorf("got %v; want it to say %q", err, test.says)
+				if err == nil || !strings.Contains(err.Error(), test.says) || strings.Contains(err.Error(), "sudo") {
+					t.Errorf("got %v; want it to say %q, and nothing to type", err, test.says)
 				}
 			case <-time.After(10 * time.Second): // it is reached only when the read never ends
 				t.Error("the read waits for ever")
@@ -100,7 +107,8 @@ func TestWhatIsNoSecretIsRefused(t *testing.T) {
 	}
 }
 
-// TestTheSystemClosesAFile asks the system itself, for each way to read a file.
+// TestTheSystemClosesAFile asks the system itself, for each way to read a file. A
+// link has a mode of its own, which says nothing of the file.
 func TestTheSystemClosesAFile(t *testing.T) {
 	for why, close := range map[Reason]func(path string) error{
 		ClosedFile:   func(path string) error { return os.Chmod(path, 0) },
@@ -108,6 +116,10 @@ func TestTheSystemClosesAFile(t *testing.T) {
 	} {
 		t.Run(string(why), func(t *testing.T) {
 			path := written(t, "a-made-up-token", 0o600)
+			link := path + "-by-a-link"
+			if err := os.Symlink(path, link); err != nil {
+				t.Fatal(err)
+			}
 			if err := close(path); err != nil {
 				t.Fatal(err)
 			}
@@ -121,8 +133,9 @@ func TestTheSystemClosesAFile(t *testing.T) {
 				t.Skip("this user opens a file of any mode")
 			}
 			_, byItself := Read(path, false)
+			_, byLink := Read(link, false)
 			_, byToken := Token(nil, config.Credential{ID: "gh", TokenFile: path})
-			for way, err := range map[string]error{"Read": byItself, "Token": byToken} {
+			for way, err := range map[string]error{"Read": byItself, "Read by a link": byLink, "Token": byToken} {
 				if closed, ok := errors.AsType[*Unreadable](err); !ok || closed.Why != why || closed.Owner != uint32(os.Geteuid()) {
 					t.Errorf("%s: %v; want %s, of this user", way, err, why)
 				}

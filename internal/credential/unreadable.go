@@ -40,8 +40,8 @@ type Unreadable struct {
 	// AnotherRule there is none.
 	Mode  fs.FileMode
 	Owner uint32
-	// Reader is the user that the controller runs as.
-	Reader uint32
+	// Reader and Group are those that the controller runs as.
+	Reader, Group uint32
 }
 
 func (u *Unreadable) Error() string {
@@ -70,29 +70,36 @@ func (u *Unreadable) Error() string {
 // the mounts of the container can say. There is none when no mode is the cause.
 //
 // The file gets its owner and its mode, whichever was wrong: the mode alone would
-// close it to a reader that opened it as one of the others. A folder keeps its
-// owner, and lets pass whoever knows a name in it, where each file has its mode.
+// close it to a reader that opened it as one of the others. It gets them before a
+// folder opens, since a closed folder may be all that kept a file from others.
+//
+// A folder keeps its owner and lets the group of the reader pass, in the place of
+// the group that it had. No other account gets to what else it holds.
 func (u *Unreadable) Commands(onHost string) []string {
 	if u.Why == AnotherRule {
 		return nil
 	}
-	var typed []string
-	if u.Why == ClosedFolder {
-		// Nobody has seen those that are below the closed one.
-		var folders []string
-		folder := onHost
-		for range strings.Count(strings.TrimPrefix(u.Path, u.Folder), "/") {
-			folder = filepath.Dir(folder)
-			folders = append(folders, quoted(folder))
-		}
-		slices.Reverse(folders)
-		typed = append(typed, "sudo chmod a+x "+strings.Join(folders, " "))
-	}
-	owner := "root:root"
+	owner, group := "root:root", "root"
 	if u.Reader != 0 {
 		owner = fmt.Sprint(u.Reader)
 	}
-	return append(typed, "sudo chown "+owner+" "+quoted(onHost), "sudo chmod 600 "+quoted(onHost))
+	if u.Group != 0 {
+		group = fmt.Sprint(u.Group)
+	}
+	typed := []string{"sudo chown " + owner + " " + quoted(onHost), "sudo chmod 600 " + quoted(onHost)}
+	if u.Why != ClosedFolder {
+		return typed
+	}
+	// Nobody has seen those that are below the closed one.
+	var folders []string
+	folder := onHost
+	for range strings.Count(strings.TrimPrefix(u.Path, u.Folder), "/") {
+		folder = filepath.Dir(folder)
+		folders = append(folders, quoted(folder))
+	}
+	slices.Reverse(folders)
+	way := strings.Join(folders, " ")
+	return append(typed, "sudo chgrp "+group+" "+way, "sudo chmod ug+x "+way)
 }
 
 // bare is a path that a shell takes as it is.

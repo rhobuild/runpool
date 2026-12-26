@@ -30,12 +30,13 @@ func Read(path string, othersMayRead bool) (secret.Text, error) {
 	return thisProcess().read(path, othersMayRead)
 }
 
-// reader is a user that opens files, and what it asks the system.
+// reader is a user that opens files, and what it asks the system. Its groups
+// have the one that it runs as, which is gid.
 type reader struct {
-	uid    uint32
-	groups []int
-	open   func(path string) (*os.File, error)
-	stat   func(path string) (fs.FileInfo, error)
+	uid, gid uint32
+	groups   []int
+	open     func(path string) (*os.File, error)
+	stat     func(path string) (fs.FileInfo, error)
 }
 
 func thisProcess() reader {
@@ -44,7 +45,7 @@ func thisProcess() reader {
 		groups = nil // the group that it runs as is still known
 	}
 	return reader{
-		uid: uint32(os.Geteuid()), groups: append(groups, os.Getegid()), stat: os.Stat,
+		uid: uint32(os.Geteuid()), gid: uint32(os.Getegid()), groups: append(groups, os.Getegid()), stat: os.Stat,
 		// Without O_NONBLOCK a pipe holds whoever opens it until somebody
 		// writes there. It changes nothing for a regular file.
 		open: func(path string) (*os.File, error) { return os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0) },
@@ -82,14 +83,21 @@ func (r reader) openRegular(path string) (*os.File, fs.FileInfo, error) {
 		return nil, nil, err
 	}
 	info, err := file.Stat()
-	if err == nil && !info.Mode().IsRegular() {
-		err = fmt.Errorf("secret file %s is not a regular file", path)
+	if err == nil {
+		err = regular(path, info)
 	}
 	if err != nil {
 		file.Close()
 		return nil, nil, err
 	}
 	return file, info, nil
+}
+
+func regular(path string, info fs.FileInfo) error {
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("secret file %s is not a regular file", path)
+	}
+	return nil
 }
 
 func contents(file io.Reader, path string) ([]byte, error) {
@@ -104,8 +112,9 @@ func contents(file io.Reader, path string) ([]byte, error) {
 }
 
 // whyClosed says what keeps the reader out: the first folder on the way that does
-// not let it pass, or the file itself.
-func (r reader) whyClosed(path string) *Unreadable {
+// not let it pass, or the file itself. What is there and is no file has no command:
+// the mode of a file would close a folder to its owner.
+func (r reader) whyClosed(path string) error {
 	path = filepath.Clean(path)
 	way := []string{path}
 	for at := path; at != filepath.Dir(at); at = filepath.Dir(at) {
@@ -116,8 +125,13 @@ func (r reader) whyClosed(path string) *Unreadable {
 		if err != nil {
 			break
 		}
-		if at == path && !r.may(0o4, info) {
-			return r.unreadable(path, ClosedFile, info)
+		if at == path {
+			if err := regular(path, info); err != nil {
+				return err
+			}
+			if !r.may(0o4, info) {
+				return r.unreadable(path, ClosedFile, info)
+			}
 		}
 		if at != path && !r.may(0o1, info) {
 			closed := r.unreadable(path, ClosedFolder, info)
@@ -125,7 +139,7 @@ func (r reader) whyClosed(path string) *Unreadable {
 			return closed
 		}
 	}
-	return &Unreadable{Path: path, Why: AnotherRule, Reader: r.uid}
+	return &Unreadable{Path: path, Why: AnotherRule, Reader: r.uid, Group: r.gid}
 }
 
 // may says whether a mode gives the reader what it needs, one bit of the three.
@@ -153,5 +167,5 @@ func ownership(info fs.FileInfo) (owner, group uint32) {
 
 func (r reader) unreadable(path string, why Reason, info fs.FileInfo) *Unreadable {
 	owner, _ := ownership(info)
-	return &Unreadable{Path: path, Why: why, Mode: info.Mode().Perm(), Owner: owner, Reader: r.uid}
+	return &Unreadable{Path: path, Why: why, Mode: info.Mode().Perm(), Owner: owner, Reader: r.uid, Group: r.gid}
 }

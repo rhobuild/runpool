@@ -57,6 +57,22 @@ var opening = []Fault{
 		Test: noSecret + "a_pipe_where_nobody_writes",
 	},
 	{
+		Name: "a folder that is in the place of the file gets the mode of a file",
+		File: secretFile,
+		Old: `			if err := regular(path, info); err != nil {
+				return err
+			}
+`,
+		Test: noSecret + "a_closed_folder",
+	},
+	{
+		Name: "a link is judged by a mode of its own",
+		File: secretFile,
+		Old:  "stat: os.Stat,",
+		New:  "stat: os.Lstat,",
+		Test: "TestTheSystemClosesAFile/a_closed_file",
+	},
+	{
 		Name: "the controller waits for ever for who writes to a pipe",
 		File: secretFile,
 		Old:  "os.O_RDONLY|syscall.O_NONBLOCK",
@@ -89,6 +105,20 @@ var opening = []Fault{
 		Old:  `strings.Count(strings.TrimPrefix(u.Path, u.Folder), "/")`,
 		New:  "1",
 		Test: toldToType + "a_closed_folder_with_others_below",
+	},
+	{
+		Name: "a folder opens to every account of the host",
+		File: unreadable,
+		Old:  "sudo chmod ug+x ",
+		New:  "sudo chmod a+x ",
+		Test: toldToType + "a_closed_folder",
+	},
+	{
+		Name: "an operator closes to the controller a file that he owns",
+		File: "internal/credential/credential.go",
+		Old:  "if !owned {",
+		New:  "if false {",
+		Test: "TestARefusalOfAModeSaysWhoOwnsIt",
 	},
 	{
 		Name: "the commands give the file to root when the controller is another user",
