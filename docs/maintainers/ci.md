@@ -18,11 +18,12 @@ that is what decides which machine can run it.
 | `ci` | `the Go tree on macOS (test)`, `the Go tree on macOS (lint)`, `the Go tree on macOS (build)` | `go tool check`, as a contributor runs it there, one part on each machine | Hosted, macOS |
 | `ci` | `known vulnerabilities` | `go tool check vulnerabilities`: no package in the build has a known vulnerability | Hosted |
 | `ci` | `controller image` | The Dockerfiles lint, the reference deployment resolves, and the controller image builds, carries no shell, and runs the program that was built before it | Hosted; needs a daemon |
+| `ci` | `static iptables (amd64)`, `static iptables (arm64)` | `go run ./build iptables`: the program that writes firewall rules compiles from its pinned sources, asks for no library and has the bytes that its recipe records | Hosted, a machine of each architecture; needs a daemon |
 | `ci` | `moby adapter, cache lanes and disk` | The Docker adapter, cache lanes and disk pressure against a real daemon | Hosted daemon |
 | `ci` | `outer capsule, JIT and the egress sandbox` | A real capsule, its credential channel and the egress sandbox, leaving no managed object behind | Hosted daemon |
 | `ci` | `lifecycle drills` | Install, backup, restore, upgrade and uninstall, end to end | Hosted daemon |
 | `ci` | `sqlite durability` | Durability on a named volume, including the disk-full case, across kills, and no data race inside the driver in the tests of the store, since the hermetic suite compiles it without the detector | Hosted daemon |
-| `ci` | `hermetic evidence` | Every job above passed, but for `dependency changes` and the four of the live Docker contracts, and each one of Linux is a case of the qualification evidence | Hosted; uploaded for release qualification |
+| `ci` | `hermetic evidence` | Every job above passed, but for `dependency changes`, `static iptables` and the four of the live Docker contracts, and each one of Linux is a case of the qualification evidence | Hosted; uploaded for release qualification |
 | `ci` | `ci-gate` | Every other job of `ci` passed, as [What a merge waits for](#what-a-merge-waits-for) tells | Hosted |
 | `codeql` | `security analysis` | Static security analysis of the built tree | Hosted |
 | `contracts-github-actions` | `runner scale set API` | The provider adapter against the real scale-set API | Hosted; weekly and non-qualifying runs from `main` use `upstream-observation`, while qualification and branch validation use the reviewed `upstream-contracts` |
@@ -89,8 +90,9 @@ So on macOS, as on Linux, each group of `go tool check` has a machine. `lint` an
 A command that only brings something from a service outside has three tries, ten
 seconds apart: a module, an image, the manifest of an index. A push to the
 registry has them too, since it leaves the same whether it is done once or
-twice. `go tool check` does this by itself, and a step of a workflow by
-`go tool retry COMMAND`, which ends with the code of the last try. Both take the
+twice. `go tool check` does this by itself, and so do `go run ./build iptables`
+and `go run ./build sources`. A step of a workflow does it by
+`go tool retry COMMAND`, which ends with the code of the last try. All take the
 rule from `check/again`. `docker login` has one try, since the token that it
 reads is there once, and an action has those that it gives itself.
 

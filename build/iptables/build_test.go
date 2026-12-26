@@ -38,7 +38,7 @@ func program(t *testing.T, machine elf.Machine, parts ...elf.ProgType) []byte {
 	return out.Bytes()
 }
 
-func TestOnlyAStaticProgramOfTheArchitectureIsTaken(t *testing.T) {
+func TestTheProgramIsStatic(t *testing.T) {
 	for _, test := range []struct {
 		name    string
 		content []byte
@@ -55,7 +55,9 @@ func TestOnlyAStaticProgramOfTheArchitectureIsTaken(t *testing.T) {
 			if err := os.WriteFile(path, test.content, 0o755); err != nil {
 				t.Fatal(err)
 			}
-			if err := static(path, "arm64"); (err == nil) != test.taken {
+			// Its checksum is the recorded one, so that nothing else refuses it.
+			err := judge(path, target{architecture: "arm64", machine: elf.EM_AARCH64, sha256: sumOf(test.content)})
+			if (err == nil) != test.taken {
 				t.Errorf("the error is %v", err)
 			}
 		})
@@ -100,27 +102,35 @@ func (b *builder) removed() bool {
 	return slices.ContainsFunc(b.asked, func(one []string) bool { return slices.Equal(one, []string{"rm", "--force", "made"}) })
 }
 
+// amd64 is an architecture whose recorded program has this content.
+func amd64(content []byte) target {
+	return target{architecture: "amd64", image: "image", machine: elf.EM_X86_64, sha256: sumOf(content)}
+}
+
 func TestTheBuildHasNoNetworkAndLeavesNothing(t *testing.T) {
+	right := program(t, elf.EM_X86_64, elf.PT_LOAD)
 	for _, test := range []struct {
 		name    string
 		breaks  string
-		program elf.Machine
+		program []byte
 		built   bool
 	}{
-		{"all goes well", "", elf.EM_X86_64, true},
-		{"a step breaks", "strip", elf.EM_X86_64, false},
-		{"the program is of another architecture", "", elf.EM_AARCH64, false},
-		{"the container stays", "rm", elf.EM_X86_64, false},
+		{"all goes well", "", right, true},
+		{"a step breaks", "strip", right, false},
+		{"the program is another one", "", program(t, elf.EM_X86_64, elf.PT_LOAD, elf.PT_NOTE), false},
+		{"the container stays", "rm", right, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			b := &builder{breaks: test.breaks, program: program(t, test.program, elf.PT_LOAD)}
+			b := &builder{breaks: test.breaks, program: test.program}
 			output := t.TempDir()
-			err := compile(t.Context(), b.docker, "image", "amd64", "archives", output)
+			err := compile(t.Context(), b.docker, amd64(right), "archives", output)
 			if (err == nil) != test.built {
 				t.Fatalf("the error is %v", err)
 			}
-			if !strings.Contains(b.started, "--network none") || !strings.Contains(b.started, "--cap-drop ALL") {
-				t.Errorf("the build runs with %q", b.started)
+			for _, needed := range []string{"--rm", "--network none", "--cap-drop ALL", "--security-opt no-new-privileges", "sleep 3600"} {
+				if !strings.Contains(b.started, needed) {
+					t.Errorf("the build runs with %q, and not with %s", b.started, needed)
+				}
 			}
 			if !b.removed() {
 				t.Error("the container of the build is still there")
@@ -133,8 +143,11 @@ func TestTheBuildHasNoNetworkAndLeavesNothing(t *testing.T) {
 					t.Errorf("%s points at %q, %v", name, to, err)
 				}
 			}
-			for _, s := range Sources() {
-				if _, err := os.Stat(filepath.Join(output, "licences", s.Name)); err != nil {
+			if notice, err := os.ReadFile(filepath.Join(output, "NOTICE")); err != nil || string(notice) != Notice() {
+				t.Errorf("the notice is %q, %v", notice, err)
+			}
+			for _, name := range []string{"licences/musl", "licences/libmnl", "licences/libnftnl", "licences/iptables", "licences/gcc/copyright", "licences/gcc/GPL-3"} {
+				if _, err := os.Stat(filepath.Join(output, name)); err != nil {
 					t.Error(err)
 				}
 			}
@@ -142,15 +155,59 @@ func TestTheBuildHasNoNetworkAndLeavesNothing(t *testing.T) {
 	}
 }
 
+// TestTheProgramIsTheRecordedOne: the error tells the checksum that it found,
+// which is what a person writes in the recipe when he changes it.
+func TestTheProgramIsTheRecordedOne(t *testing.T) {
+	right, other := program(t, elf.EM_X86_64, elf.PT_LOAD), program(t, elf.EM_X86_64, elf.PT_LOAD, elf.PT_LOAD)
+	b := &builder{program: other}
+	if err := compile(t.Context(), b.docker, amd64(right), "archives", t.TempDir()); err == nil || !strings.Contains(err.Error(), sumOf(other)) {
+		t.Errorf("the error is %v", err)
+	}
+}
+
 func TestABuildThatIsStoppedLeavesNothing(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	b := &builder{stop: cancel}
-	if err := compile(ctx, b.docker, "image", "amd64", "archives", t.TempDir()); !errors.Is(err, context.Canceled) {
+	if err := compile(ctx, b.docker, amd64(nil), "archives", t.TempDir()); !errors.Is(err, context.Canceled) {
 		t.Errorf("the error is %v", err)
 	}
 	if !b.removed() || !b.limited {
 		t.Errorf("Docker was asked %q, with a limit of time: %v", b.asked, b.limited)
+	}
+}
+
+// TestTheFolderIsThereWhenAllIsRight: what is found in it is delivered, so half
+// of it, or what was there before, may not be.
+func TestTheFolderIsThereWhenAllIsRight(t *testing.T) {
+	right := program(t, elf.EM_X86_64, elf.PT_LOAD)
+	source := made("part", "the archive")
+	client := &http.Client{Transport: &answers{bodies: map[string][]byte{source.URL: []byte("the archive")}}}
+	folder := t.TempDir()
+	output := filepath.Join(folder, "linux", "tools")
+	for _, test := range []struct {
+		name   string
+		breaks string
+		built  bool
+		left   int // in the folder of the output, after it
+	}{
+		{"a step breaks", "strip", false, 0},
+		{"all goes well", "", true, 1},
+		{"it is there already", "", false, 1},
+	} {
+		b := &builder{program: right, breaks: test.breaks}
+		if err := build(t.Context(), b.docker, client, []Source{source}, amd64(right), output); (err == nil) != test.built {
+			t.Errorf("%s: the error is %v", test.name, err)
+		}
+		if left, err := os.ReadDir(filepath.Dir(output)); err != nil || len(left) != test.left {
+			t.Errorf("%s: %v is there, %v", test.name, left, err)
+		}
+		if test.name == "it is there already" && len(b.asked) > 0 {
+			t.Errorf("Docker was asked %v before it was seen that the folder is there", b.asked)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(output, Program)); err != nil {
+		t.Error(err)
 	}
 }
 
