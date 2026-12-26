@@ -134,8 +134,8 @@ var state = []Fault{
 	{
 		Name: "a change stays though its caller ended it with an error",
 		File: changing,
-		Old:  "		return err\n	}\n	if err := tx.Commit()",
-		New:  "		_ = tx.Commit()\n		return err\n	}\n	if err := tx.Commit()",
+		Old:  "sqlitedb.New(given)}); err != nil {\n",
+		New:  "sqlitedb.New(given)}); err != nil {\n		_ = tx.Commit()\n",
 		Test: unended + "/an_error",
 	},
 	{

@@ -363,6 +363,15 @@ jobs:
         # call whose context can end. These packages make such calls. The
         # suite below makes none, and its writers are processes.
         run: go test -race -count=1 ./internal/store ./internal/app ./internal/lease
+      - name: Test the store of version 2 the same way, and on a disk that is full
+        # Its tests use the disk of the machine, and one of them fills this
+        # small one, which no computer has by itself.
+        run: |
+          truncate --size 16M "$RUNNER_TEMP/disk"
+          mkfs.ext4 -q -b 4096 -E root_owner="$(id -u):$(id -g)" "$RUNNER_TEMP/disk"
+          mkdir "$RUNNER_TEMP/small"
+          sudo mount -o loop "$RUNNER_TEMP/disk" "$RUNNER_TEMP/small"
+          go test -race -count=1 ./internal/state -small-disk="$RUNNER_TEMP/small"
       - name: Run the durability suite on a named volume
         # The state database lives on a named volume in production, so it is
         # tested on one here: WAL behaviour, contention, and SQLITE_FULL on a

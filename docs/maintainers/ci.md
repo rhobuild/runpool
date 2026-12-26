@@ -22,7 +22,7 @@ that is what decides which machine can run it.
 | `ci` | `moby adapter, cache lanes and disk` | The Docker adapter, cache lanes and disk pressure against a real daemon | Hosted daemon |
 | `ci` | `outer capsule, JIT and the egress sandbox` | A real capsule, its credential channel and the egress sandbox, leaving no managed object behind | Hosted daemon |
 | `ci` | `lifecycle drills` | Install, backup, restore, upgrade and uninstall, end to end | Hosted daemon |
-| `ci` | `sqlite durability` | Durability on a named volume, including the disk-full case, across kills, and no data race inside the driver in the tests of the store, since the hermetic suite compiles it without the detector | Hosted daemon |
+| `ci` | `sqlite durability` | Durability on a named volume, including the disk-full case, across kills; the store of version 2 on a small disk that is filled; and no data race inside the driver in the tests of both, since the hermetic suite compiles it without the detector | Hosted daemon |
 | `ci` | `hermetic evidence` | Every job above passed, but for `dependency changes`, `static iptables` and the four of the live Docker contracts, and each one of Linux is a case of the qualification evidence | Hosted; uploaded for release qualification |
 | `ci` | `ci-gate` | Every other job of `ci` passed, as [What a merge waits for](#what-a-merge-waits-for) tells | Hosted |
 | `codeql` | `security analysis` | Static security analysis of the built tree | Hosted |

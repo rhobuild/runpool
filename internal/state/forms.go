@@ -9,6 +9,8 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+
+	"github.com/rhobuild/runpool/v2/internal/state/internal/sqlitedb"
 )
 
 //go:embed forms/000001.sql
@@ -70,7 +72,7 @@ func change(ctx context.Context, tx *sql.Tx, has int, forms []string) error {
 
 // build makes each form that a store lacks, in the change of its caller, and
 // writes the number of the last.
-func build(ctx context.Context, tx *sql.Tx, has int, forms []string) error {
+func build(ctx context.Context, tx sqlitedb.DBTX, has int, forms []string) error {
 	for i, form := range forms[has:] {
 		if _, err := tx.ExecContext(ctx, form); err != nil {
 			return fmt.Errorf("form %d: %w", has+i+1, err)
