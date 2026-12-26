@@ -30,16 +30,21 @@ var byRight = map[string]string{
 	"internal/helper":        "it starts the Docker of a job, inside the capsule, and asks nothing of the engine",
 }
 
-// options are the names that Docker, or its API, has for what a container or a
-// network may be told. One is refused as a field, and as any other name.
-var options = []string{"CapAdd", "CapDrop", "Isolated", "NetworkMode", "Privileged", "SecurityOpt"}
+// options are the names that Docker's API has for what a container may do and
+// what it shares with the machine, and the one of version 1 for a closed bridge.
+// One is refused as a field, and as any other name, whatever its first letter.
+var options = []string{"Binds", "CapAdd", "CapDrop", "CgroupParent", "CgroupnsMode", "GroupAdd", "IpcMode", "Isolated", "MaskedPaths",
+	"NetworkMode", "PidMode", "Privileged", "ReadonlyPaths", "ReadonlyRootfs", "SecurityOpt", "Sysctls", "Tmpfs", "UTSMode", "UsernsMode"}
 
-// drivers are the words of a text, in capitals or not. A word that ends with a
-// sign is the beginning of a longer one.
+// inner is where a word begins inside a name: before the V of OpenVolume.
+var inner = regexp.MustCompile(`([a-z0-9])([A-Z])`)
+
+// drivers are the words of a text or of a name, in capitals or not. A word that
+// ends with a sign is the beginning of a longer one.
 var drivers = func() map[string]*regexp.Regexp {
-	found := map[string]*regexp.Regexp{"bridge": regexp.MustCompile(`(?i)^bridge$`)} // in a sentence it is any bridge
-	for _, word := range []string{"NET_ADMIN", "apparmor=", "com.docker.", "io.containerd.", "ipvlan", "json-file", "kata", "macvlan",
-		"no-new-privileges", "overlay2", "runc", "seccomp=", "systempaths=", "writable-cgroups"} {
+	found := map[string]*regexp.Regexp{}
+	for _, word := range []string{"NET_ADMIN", "apparmor=", "cgroupfs", "com.docker.", "crun", "io.containerd.", "ipvlan", "json-file", "kata",
+		"macvlan", "no-new-privileges", "overlay2", "runc", "runsc", "seccomp=", "systempaths=", "writable-cgroups"} {
 		end := `(?:\b|_)`
 		if strings.ContainsAny(word[len(word)-1:], ".=") {
 			end = ""
@@ -138,12 +143,22 @@ func wordsIn(name string, source []byte) (map[string]int, error) {
 		return nil, err
 	}
 	found := map[string]int{}
+	count := func(text string) {
+		for word, written := range drivers {
+			if times := len(written.FindAllStringIndex(text, -1)); times > 0 {
+				found[word] += times
+			}
+		}
+	}
 	ast.Inspect(parsed, func(node ast.Node) bool {
 		switch node := node.(type) {
 		case *ast.Ident:
-			if slices.Contains(options, node.Name) {
-				found[node.Name]++
+			for _, option := range options {
+				if strings.EqualFold(node.Name, option) {
+					found[option]++
+				}
 			}
+			count(inner.ReplaceAllString(node.Name, "$1 $2"))
 		case *ast.BasicLit:
 			if node.Kind != token.STRING {
 				break
@@ -152,11 +167,10 @@ func wordsIn(name string, source []byte) (map[string]int, error) {
 			if unquoted != nil {
 				err = unquoted
 			}
-			for word, written := range drivers {
-				if times := len(written.FindAllStringIndex(text, -1)); times > 0 {
-					found[word] += times
-				}
+			if strings.EqualFold(text, "bridge") { // in a sentence it is any bridge
+				found["bridge"]++
 			}
+			count(text)
 		}
 		return true
 	})
@@ -251,6 +265,11 @@ func TestWhatIsAWordOfDocker(t *testing.T) {
 		{"a field that is filled", `var a = b{CapAdd: c}`, map[string]int{"CapAdd": 1}},
 		{"a field that is set after", `func a() { b.NetworkMode = "host" }`, map[string]int{"NetworkMode": 1}},
 		{"a longer name", `func isIsolatedNow() {}`, nil},
+		{"a field of this package alone", `type a struct { privileged bool }`, map[string]int{"Privileged": 1}},
+		{"a driver that is a name", `type a struct { Runc string; macvlan bool }`, map[string]int{"runc": 1, "macvlan": 1}},
+		{"a driver inside a name", `func OpenMacvlan(kataRuntime string) {}`, map[string]int{"macvlan": 1, "kata": 1}},
+		{"a driver in capitals inside a name", `const byIPVLAN = 1`, map[string]int{"ipvlan": 1}},
+		{"a name that only looks like one", `var runCapsule, runCI, truncated, bridge = 1, 2, 3, 4`, nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if found, err := wordsIn("a.go", []byte("package a\n"+test.source)); err != nil || !maps.Equal(found, test.want) {
