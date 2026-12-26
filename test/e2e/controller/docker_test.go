@@ -65,7 +65,7 @@ func (d *dockerHarness) prepare(ctx context.Context) error {
 		"--mount", "type=volume,src="+d.secrets+",dst=/s",
 		d.settings.capsuleImage,
 		"-c", "umask 077 && cat > /s/provider-token")
-	write.Stdin = strings.NewReader(d.settings.token)
+	write.Stdin = strings.NewReader(d.settings.token.Reveal())
 	if out, err := write.CombinedOutput(); err != nil {
 		return fmt.Errorf("write the provider token into the secrets volume: %w (%s)", err, out)
 	}
@@ -296,7 +296,7 @@ func (d *dockerHarness) captureSecretChecks(ctx context.Context) error {
 		d.logs = append(d.logs, out)
 	}
 	for _, logs := range d.logs {
-		if strings.Contains(logs, d.settings.token) {
+		if d.settings.showsToken(logs) {
 			return errors.New("provider token appears in controller logs")
 		}
 	}
@@ -304,7 +304,7 @@ func (d *dockerHarness) captureSecretChecks(ctx context.Context) error {
 	if err != nil && !isMissingDockerObject(err) {
 		return fmt.Errorf("inspect controller environment: %w", err)
 	}
-	if strings.Contains(out, d.settings.token) {
+	if d.settings.showsToken(out) {
 		return errors.New("provider token appears in controller environment")
 	}
 	return nil

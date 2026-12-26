@@ -13,6 +13,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/rhobuild/runpool/v2/internal/secret"
 )
 
 // restClient is the minimal GitHub REST surface the harness needs:
@@ -22,12 +24,12 @@ import (
 // authentication a `gh` binary happens to carry in its environment —
 // ambient credentials are how a test quietly acts as the wrong identity.
 type restClient struct {
-	token string
+	token secret.Text
 	http  *http.Client
 }
 
 func newRESTClient(token string) *restClient {
-	return &restClient{token: token, http: &http.Client{Timeout: 30 * time.Second}}
+	return &restClient{token: secret.Hide(token), http: &http.Client{Timeout: 30 * time.Second}}
 }
 
 func (c *restClient) do(ctx context.Context, method, path string, body, out any) error {
@@ -43,7 +45,7 @@ func (c *restClient) do(ctx context.Context, method, path string, body, out any)
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Authorization", "Bearer "+c.token.Reveal())
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	resp, err := c.http.Do(req)

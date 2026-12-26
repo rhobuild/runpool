@@ -71,7 +71,7 @@ func newResourceContractFixture(t *testing.T) *resourceContractFixture {
 		LeaseID:      assignment.LeaseID(leaseID),
 		InstanceID:   "contract",
 		CapsuleImage: image,
-		JITConfig:    fakeJITConfig,
+		JITConfig:    fakeCredential,
 		Resources:    tier,
 		CgroupDriver: info.CgroupDriver,
 		Sandbox: &capsule.Sandbox{

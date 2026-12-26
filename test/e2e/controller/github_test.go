@@ -13,12 +13,14 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/rhobuild/runpool/v2/internal/secret"
 )
 
 type githubClient struct {
 	baseURL    string
 	repository string
-	token      string
+	token      secret.Text
 	http       *http.Client
 }
 
@@ -185,7 +187,7 @@ func (g *githubClient) request(ctx context.Context, method, endpoint string, inp
 		return err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("Authorization", "Bearer "+g.token)
+	req.Header.Set("Authorization", "Bearer "+g.token.Reveal())
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	if input != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -238,7 +240,7 @@ func TestGitHubRequestPreservesEscapedPathAndQuery(t *testing.T) {
 	})
 
 	client := &githubClient{
-		baseURL: "https://api.github.test", token: "test",
+		baseURL: "https://api.github.test", token: secret.Hide("test"),
 		http: &http.Client{Transport: transport},
 	}
 	endpoint := fmt.Sprintf("/users/acme/packages/container/%s/versions?per_page=100",

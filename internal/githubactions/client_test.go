@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/rhobuild/runpool/v2/internal/credential"
+	"github.com/rhobuild/runpool/v2/internal/secret"
 )
 
 // given is a transport that a test gives to the client.
@@ -30,7 +31,7 @@ func (g *given) CloseIdleConnections() { g.closed.Add(1) }
 // reaches it through what the client puts around it.
 func TestTheClientUsesTheTransportItIsGiven(t *testing.T) {
 	for name, secret := range map[string]credential.Secret{
-		"a token": {Token: "t0ken"},
+		"a token": {Token: secret.Hide("t0ken")},
 		"an app":  {App: &credential.AppKey{ClientID: "Iv1.abc", InstallationID: 42, PrivateKey: privateKey(t)}},
 	} {
 		transport := &given{}

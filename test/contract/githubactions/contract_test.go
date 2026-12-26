@@ -28,6 +28,7 @@ import (
 
 	"github.com/rhobuild/runpool/v2/internal/credential"
 	"github.com/rhobuild/runpool/v2/internal/githubactions"
+	"github.com/rhobuild/runpool/v2/internal/secret"
 )
 
 const (
@@ -135,7 +136,7 @@ func newWrapper(t *testing.T, configURL, token string) *githubactions.Client {
 	t.Helper()
 	gh, err := githubactions.NewClient(githubactions.ClientConfig{
 		ConfigURL:  configURL,
-		Credential: credential.Secret{Token: token},
+		Credential: credential.Secret{Token: secret.Hide(token)},
 		Subsystem:  "contract-test",
 	})
 	if err != nil {

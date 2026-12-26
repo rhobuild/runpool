@@ -50,6 +50,7 @@ var corePackages = []string{
 	module + "/internal/disk",
 	module + "/internal/egress",
 	module + "/internal/credential",
+	module + "/internal/secret",
 	module + "/internal/platform",
 	module + "/internal/engine",
 	module + "/internal/netsandbox",
@@ -67,19 +68,16 @@ var corePackages = []string{
 // Direct imports, not the closure: the closure is checked separately
 // where transitive weight is the point.
 var narrowDeps = map[string][]string{
-	// The four packages every other one stands on, pinned at what they
-	// hold today: the shared vocabulary, the capsule wire format, the
-	// atomic write, and the egress policy both the validator and the
-	// enforcer read. They are not narrow because an edge was removed: they
-	// are narrow because nothing has been added, and nothing states that.
-	// An edge from any of them compiles, creates no cycle, and trips no
-	// other rule here -- so the vocabulary every layer shares would learn
-	// configuration, or the clientless port would learn persistence, and
-	// the suite would say the architecture still holds.
+	// The five packages that the others stand on: the shared vocabulary,
+	// the capsule wire format, the atomic write, the egress policy both the
+	// validator and the enforcer read, and the type that hides a secret. An
+	// edge from any of them compiles, creates no cycle, and trips no other
+	// rule here, and whoever imports it would learn what it learned.
 	module + "/internal/assignment":       {},
 	module + "/internal/capsule/protocol": {},
 	module + "/internal/atomicfile":       {},
 	module + "/internal/egress":           {},
+	module + "/internal/secret":           {},
 	// What a word of runs-on means is one answer for the configuration, the
 	// scale sets and the doctor, so it learns nothing of any of them.
 	module + "/internal/labels": {},
@@ -170,6 +168,7 @@ var narrowDeps = map[string][]string{
 		module + "/internal/config",
 		module + "/internal/egress",
 		module + "/internal/engine",
+		module + "/internal/secret",
 	},
 	// qualification assembles the record a release is authorized against.
 	// It reads evidence files and the reviewed reference, and that is the

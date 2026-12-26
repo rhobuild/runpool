@@ -123,13 +123,13 @@ func TestAConfigurationStartsOneRunner(t *testing.T) {
 			return jit
 		}
 		used, removed := configure("used"), configure("removed")
-		if _, err := w.StartRunner(used.Encoded); err != nil {
+		if _, err := w.StartRunner(used.Encoded.Reveal()); err != nil {
 			t.Fatal(err)
 		}
 		if err := l.client.RemoveRunner(w.Context(), removed.RunnerID); err != nil {
 			t.Fatal(err)
 		}
-		for name, encoded := range map[string]string{"used": used.Encoded, "removed": removed.Encoded, "invented": "e30="} {
+		for name, encoded := range map[string]string{"used": used.Encoded.Reveal(), "removed": removed.Encoded.Reveal(), "invented": "e30="} {
 			if _, err := w.StartRunner(encoded); !errors.Is(err, simulator.ErrNoSuchRunner) {
 				t.Errorf("%s: %v; want it to start nothing", name, err)
 			}

@@ -11,6 +11,7 @@ import (
 	"github.com/actions/scaleset"
 
 	"github.com/rhobuild/runpool/v2/internal/credential"
+	"github.com/rhobuild/runpool/v2/internal/secret"
 	"github.com/rhobuild/runpool/v2/internal/version"
 )
 
@@ -26,7 +27,7 @@ func TestACredentialThatIsNoneIsRefusedAtBuild(t *testing.T) {
 		"no client id":       {App: &credential.AppKey{InstallationID: 42, PrivateKey: key}},
 		"no installation id": {App: &credential.AppKey{ClientID: "Iv1.abc", PrivateKey: key}},
 		"no private key":     {App: &credential.AppKey{ClientID: "Iv1.abc", InstallationID: 42}},
-		"a key that is none": {App: &credential.AppKey{ClientID: "Iv1.abc", InstallationID: 42, PrivateKey: "key"}},
+		"a key that is none": {App: &credential.AppKey{ClientID: "Iv1.abc", InstallationID: 42, PrivateKey: secret.Hide("key")}},
 	} {
 		_, err := NewClient(ClientConfig{ConfigURL: "https://github.com/acme/app", Credential: secret})
 		if err == nil {
@@ -42,7 +43,7 @@ func TestACredentialThatIsNoneIsRefusedAtBuild(t *testing.T) {
 // missing. Nothing about a token is checkable offline.
 func TestAWholeCredentialBuilds(t *testing.T) {
 	for name, secret := range map[string]credential.Secret{
-		"a token": {Token: "t0ken"},
+		"a token": {Token: secret.Hide("t0ken")},
 		"an app":  {App: &credential.AppKey{ClientID: "Iv1.abc", InstallationID: 42, PrivateKey: privateKey(t)}},
 	} {
 		if _, err := NewClient(ClientConfig{ConfigURL: "https://github.com/acme/app", Credential: secret}); err != nil {
@@ -52,13 +53,13 @@ func TestAWholeCredentialBuilds(t *testing.T) {
 }
 
 // privateKey makes a key as GitHub hands one to an App.
-func privateKey(t *testing.T) string {
+func privateKey(t *testing.T) secret.Text {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}))
+	return secret.Hide(string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})))
 }
 
 // TestIsHostedDomain mirrors the upstream client's own classification,
@@ -90,7 +91,7 @@ func TestGitHubIsToldWhichProgramCalls(t *testing.T) {
 	}
 
 	for name, secret := range map[string]credential.Secret{
-		"a token": {Token: "t0ken"},
+		"a token": {Token: secret.Hide("t0ken")},
 		"an app":  {App: &credential.AppKey{ClientID: "Iv1.abc", InstallationID: 42, PrivateKey: privateKey(t)}},
 	} {
 		c, err := NewClient(ClientConfig{ConfigURL: "https://github.com/acme/app", Subsystem: "doctor", Credential: secret})

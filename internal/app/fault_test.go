@@ -12,6 +12,7 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/capsule"
 	"github.com/rhobuild/runpool/v2/internal/config"
 	"github.com/rhobuild/runpool/v2/internal/githubactions"
+	"github.com/rhobuild/runpool/v2/internal/secret"
 	"github.com/rhobuild/runpool/v2/internal/store"
 )
 
@@ -79,9 +80,7 @@ func (f *fakeCapsule) InspectExecution(ctx context.Context, _ capsule.PreparedRu
 }
 
 // nullProvider answers every provider method with its zero value. The
-// scenario fakes embed it and override exactly the calls their scenario
-// is about, so merging the provider seams did not force every fake to
-// carry methods its test never exercises.
+// scenario fakes embed it and override the calls their scenario is about.
 type nullProvider struct{}
 
 func (nullProvider) EnsureScaleSet(context.Context, string, string, int, bool, func() error) (githubactions.ScaleSet, error) {
@@ -111,7 +110,7 @@ func (f *fakeRegistry) GenerateJITConfig(context.Context, int, string, string) (
 	if f.jitErr != nil {
 		return githubactions.JITConfig{}, f.jitErr
 	}
-	return githubactions.JITConfig{RunnerID: 5, RunnerName: "fake", Encoded: "fake-jit"}, nil
+	return githubactions.JITConfig{RunnerID: 5, RunnerName: "fake", Encoded: secret.Hide("fake-jit")}, nil
 }
 
 func (f *fakeRegistry) RemoveRunner(context.Context, int) error { return f.removeErr }

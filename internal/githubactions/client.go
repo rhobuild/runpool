@@ -17,6 +17,7 @@ import (
 	"github.com/actions/scaleset"
 
 	"github.com/rhobuild/runpool/v2/internal/credential"
+	"github.com/rhobuild/runpool/v2/internal/secret"
 	"github.com/rhobuild/runpool/v2/internal/version"
 )
 
@@ -99,14 +100,14 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 			GitHubAppAuth: scaleset.GitHubAppAuth{
 				ClientID:       app.ClientID,
 				InstallationID: app.InstallationID,
-				PrivateKey:     app.PrivateKey,
+				PrivateKey:     app.PrivateKey.Reveal(),
 			},
 			SystemInfo: info,
 		}, useClient)
 	} else {
 		c, err = scaleset.NewClientWithPersonalAccessToken(scaleset.NewClientWithPersonalAccessTokenConfig{
 			GitHubConfigURL:     cfg.ConfigURL,
-			PersonalAccessToken: cfg.Credential.Token,
+			PersonalAccessToken: cfg.Credential.Token.Reveal(),
 			SystemInfo:          info,
 		}, useClient)
 	}
@@ -277,7 +278,7 @@ func (c *Client) DeleteScaleSet(ctx context.Context, id int) error {
 type JITConfig struct {
 	RunnerID   int
 	RunnerName string
-	Encoded    string
+	Encoded    secret.Text
 }
 
 func (c *Client) GenerateJITConfig(ctx context.Context, scaleSetID int, runnerName, workFolder string) (JITConfig, error) {
@@ -291,7 +292,7 @@ func (c *Client) GenerateJITConfig(ctx context.Context, scaleSetID int, runnerNa
 	if jit.Runner == nil || jit.EncodedJITConfig == "" {
 		return JITConfig{}, fmt.Errorf("jit config for %q came back incomplete", runnerName)
 	}
-	return JITConfig{RunnerID: jit.Runner.ID, RunnerName: jit.Runner.Name, Encoded: jit.EncodedJITConfig}, nil
+	return JITConfig{RunnerID: jit.Runner.ID, RunnerName: jit.Runner.Name, Encoded: secret.Hide(jit.EncodedJITConfig)}, nil
 }
 
 // The two refusals a deregistration can meet that mean different things.

@@ -10,13 +10,14 @@ import (
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/config"
+	"github.com/rhobuild/runpool/v2/internal/secret"
 )
 
 func TestToken(t *testing.T) {
-	secret := "tok-abc123-secret"
+	const token = "tok-abc123-secret"
 	dir := t.TempDir()
 	file := filepath.Join(dir, "token")
-	if err := os.WriteFile(file, []byte(secret+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(file, []byte(token+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	empty := filepath.Join(dir, "empty")
@@ -25,7 +26,7 @@ func TestToken(t *testing.T) {
 	}
 	environ := func(name string) string {
 		if name == "MY_TOKEN" {
-			return secret
+			return token
 		}
 		return ""
 	}
@@ -34,8 +35,8 @@ func TestToken(t *testing.T) {
 		cred config.Credential
 		want string
 	}{
-		"from env":            {config.Credential{ID: "c", TokenEnv: "MY_TOKEN"}, secret},
-		"from file trims eol": {config.Credential{ID: "c", TokenFile: file}, secret},
+		"from env":            {config.Credential{ID: "c", TokenEnv: "MY_TOKEN"}, token},
+		"from file trims eol": {config.Credential{ID: "c", TokenFile: file}, token},
 		"unset env":           {config.Credential{ID: "c", TokenEnv: "OTHER"}, ""},
 		"missing file":        {config.Credential{ID: "c", TokenFile: file + ".missing"}, ""},
 		"empty file":          {config.Credential{ID: "c", TokenFile: empty}, ""},
@@ -50,13 +51,13 @@ func TestToken(t *testing.T) {
 					t.Fatal("want error")
 				}
 				// A resolution error must never leak the secret value.
-				if strings.Contains(err.Error(), secret) {
+				if strings.Contains(err.Error(), token) {
 					t.Fatalf("error leaks the secret: %v", err)
 				}
 				return
 			}
-			if err != nil || got != tc.want {
-				t.Fatalf("Token = %q, %v; want %q", got, err, tc.want)
+			if err != nil || !got.Equal(secret.Hide(tc.want)) {
+				t.Fatalf("it is not the token that was given: %v", err)
 			}
 		})
 	}
@@ -79,8 +80,8 @@ func TestTokenFileRefusesPermissiveModesByDefault(t *testing.T) {
 	if err != nil {
 		t.Fatalf("0600 token file rejected: %v", err)
 	}
-	if got != "ghs_secret" {
-		t.Errorf("token = %q; want the trimmed file contents", got)
+	if !got.Equal(secret.Hide("ghs_secret")) {
+		t.Error("the token is not the text of the file without its end of line")
 	}
 
 	// Every one of the six group/other bits is independently forbidden by
@@ -110,8 +111,8 @@ func TestTokenFileRefusesPermissiveModesByDefault(t *testing.T) {
 func TestEachRungAcceptsExactlyTheBitsItNames(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "token")
-	const secret = "ghs_secret"
-	if err := os.WriteFile(path, []byte(secret), 0o600); err != nil {
+	const written = "ghs_secret"
+	if err := os.WriteFile(path, []byte(written), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	policies := []struct {
@@ -137,10 +138,10 @@ func TestEachRungAcceptsExactlyTheBitsItNames(t *testing.T) {
 			wantErr := extra&policy.refused != 0
 			if wantErr && err == nil {
 				t.Errorf("%s accepted mode %#o; it refuses %#o", policy.name, mode, policy.refused)
-			} else if !wantErr && (err != nil || got != secret) {
-				t.Errorf("%s: mode %#o = %q, %v; want the token", policy.name, mode, got, err)
+			} else if !wantErr && (err != nil || !got.Equal(secret.Hide(written))) {
+				t.Errorf("%s: mode %#o: %v; want the token", policy.name, mode, err)
 			}
-			if err != nil && strings.Contains(err.Error(), secret) {
+			if err != nil && strings.Contains(err.Error(), written) {
 				t.Error("the error leaked the token value")
 			}
 		}
@@ -190,10 +191,7 @@ func TestOwnershipIsRequiredOnlyWhenAMiddleRungUsesWidenedBits(t *testing.T) {
 }
 
 func TestOwnerOnlyPreservesOperatorOwnedFileCompatibility(t *testing.T) {
-	err := checkSecretFileMetadata(
-		"/run/secrets/token", 0o600, 1001, 0,
-		config.CredentialFilePermissionsOwnerOnly,
-	)
+	err := checkSecretFileMetadata("/run/secrets/token", 0o600, 1001, 0, config.CredentialFilePermissionsOwnerOnly)
 	if err != nil {
 		t.Fatalf("operator-owned owner-only file: %v", err)
 	}
@@ -303,8 +301,8 @@ func TestASecretSymlinkIsJudgedByItsRegularFileTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := Token(nil, config.Credential{ID: "gh", TokenFile: link})
-	if err != nil || got != "ghs_secret" {
-		t.Fatalf("symlink target = %q, %v; want the regular target's token", got, err)
+	if err != nil || !got.Equal(secret.Hide("ghs_secret")) {
+		t.Fatalf("symlink target: %v; want the regular target's token", err)
 	}
 }
 
@@ -331,10 +329,10 @@ func TestResolveAGitHubAppCredential(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.Token != "" {
+		if !got.Token.IsZero() {
 			t.Error("an app credential resolved a token")
 		}
-		if got.App == nil || got.App.PrivateKey != pem {
+		if got.App == nil || !got.App.PrivateKey.Equal(secret.Hide(pem)) {
 			t.Fatalf("app = %+v; want the key with its surrounding whitespace trimmed", got.App)
 		}
 		if got.App.ClientID != "Iv1.abc" || got.App.InstallationID != 42 {
@@ -353,7 +351,7 @@ func TestResolveAGitHubAppCredential(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.App == nil || got.App.PrivateKey != pem {
+		if got.App == nil || !got.App.PrivateKey.Equal(secret.Hide(pem)) {
 			t.Fatalf("app = %+v; want the multi-line key intact", got.App)
 		}
 	})
@@ -389,7 +387,7 @@ func TestResolveAGitHubAppCredential(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.App == nil || got.App.PrivateKey != pem {
+		if got.App == nil || !got.App.PrivateKey.Equal(secret.Hide(pem)) {
 			t.Fatalf("app = %+v; want the key", got.App)
 		}
 	})

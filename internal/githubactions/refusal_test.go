@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/rhobuild/runpool/v2/internal/credential"
+	"github.com/rhobuild/runpool/v2/internal/secret"
 )
 
 // TestAnOutageIsReportedInALine: the error of a provider that is down goes
@@ -17,7 +18,7 @@ import (
 func TestAnOutageIsReportedInALine(t *testing.T) {
 	page := "<title>Unicorn!</title>" + strings.Repeat("<p>We are having a problem.</p>", 1000)
 	for name, secret := range map[string]credential.Secret{
-		"a token": {Token: "t0ken"},
+		"a token": {Token: secret.Hide("t0ken")},
 		"an app":  {App: &credential.AppKey{ClientID: "Iv1.abc", InstallationID: 42, PrivateKey: privateKey(t)}},
 	} {
 		err := removeRunnerRefusedWith(t, secret, http.StatusServiceUnavailable, "text/html", page)
@@ -33,7 +34,7 @@ func TestAnOutageIsReportedInALine(t *testing.T) {
 // TestALongRefusalStaysReadable: which refusal it is comes in the JSON of
 // the answer, and a cut one would be read as any other failure.
 func TestALongRefusalStaysReadable(t *testing.T) {
-	err := removeRunnerRefusedWith(t, credential.Secret{Token: "t0ken"}, http.StatusBadRequest, "application/json; charset=utf-8",
+	err := removeRunnerRefusedWith(t, credential.Secret{Token: secret.Hide("t0ken")}, http.StatusBadRequest, "application/json; charset=utf-8",
 		`{"message":"`+strings.Repeat("busy ", refusedPageLimit)+`","typeName":"JobStillRunningException"}`)
 	if !errors.Is(err, ErrJobStillRunning) {
 		t.Errorf("error = %.200q; want the runner told as busy", err)

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/rhobuild/runpool/v2/internal/credential"
+	"github.com/rhobuild/runpool/v2/internal/secret"
 )
 
 // TestARunnerMayNotUpdateItself: GitHub is asked for it when a scale set is made
@@ -50,7 +51,7 @@ func TestARunnerMayNotUpdateItself(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			client, err := NewClient(ClientConfig{ConfigURL: server.URL + "/acme/app", Credential: credential.Secret{Token: "t0ken"}})
+			client, err := NewClient(ClientConfig{ConfigURL: server.URL + "/acme/app", Credential: credential.Secret{Token: secret.Hide("t0ken")}})
 			if err != nil {
 				t.Fatal(err)
 			}

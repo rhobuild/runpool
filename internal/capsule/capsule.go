@@ -23,14 +23,14 @@ import (
 	"net/netip"
 	"strings"
 	"time"
+	"unicode/utf8"
 
+	"github.com/rhobuild/runpool/v2/internal/assignment"
 	"github.com/rhobuild/runpool/v2/internal/capsule/protocol"
 	"github.com/rhobuild/runpool/v2/internal/config"
 	"github.com/rhobuild/runpool/v2/internal/egress"
 	"github.com/rhobuild/runpool/v2/internal/engine"
-
-	"github.com/rhobuild/runpool/v2/internal/assignment"
-	"unicode/utf8"
+	"github.com/rhobuild/runpool/v2/internal/secret"
 )
 
 const (
@@ -107,7 +107,7 @@ type Spec struct {
 	// CapsuleImage is the first-party outer image: supervisor, runner
 	// and engine in one filesystem.
 	CapsuleImage string
-	JITConfig    string
+	JITConfig    secret.Text
 	// Resources is the tier envelope, applied once to the outer
 	// container: the aggregate cgroup is the whole point of it.
 	Resources config.Resources
@@ -426,7 +426,7 @@ func (m *Launcher) prepare(ctx context.Context, spec Spec, rec ResourceRecorder)
 	// The upstream runner's required --jitconfig argv boundary is inside the
 	// capsule and is documented as accepted exposure in the threat model.
 	code, out, err := m.dock.ExecWithInput(ctx, outerID,
-		[]string{supervisorPath, "deliver"}, []byte(spec.JITConfig))
+		[]string{supervisorPath, "deliver"}, []byte(spec.JITConfig.Reveal()))
 	if err != nil {
 		return "", fmt.Errorf("deliver credential: %w", err)
 	}
