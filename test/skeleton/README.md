@@ -103,10 +103,12 @@ All four cells pass, and these questions have an answer:
 are, changes the list of the kernel that all share.
 
 `host-state` compares two readings of the machine. Before the first one a network
-like the one that the gateways leave by is made and removed: a module of the
-kernel that it asks for stays loaded, with settings of its own, and both readings
-have them. The first one counts once two in a row, two seconds apart, are the same:
-the kernel tells up to a second later that the last container of a bridge has gone.
+like the one that the gateways leave by is made, with a container on it, and both are
+removed. A module of the kernel that the network asks for stays loaded, with settings
+of its own, and Docker leaves the table `raw` of the firewall, where it closes the
+address of a container, with no rule in it. So both readings have them. The first one
+counts once two in a row, two seconds apart, are the same: the kernel tells up to a
+second later that the last container of a bridge has gone.
 
 By its sources, a Docker without `live-restore` that was killed finds its
 containers alive when it starts, and ends them as `docker stop` does. So one with

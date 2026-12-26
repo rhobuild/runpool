@@ -22,7 +22,7 @@ import (
 )
 
 // programs are those that a trial asks.
-var programs = []string{"docker", "systemctl"}
+var programs = []string{"docker", "ip", "systemctl"}
 
 func put(t *testing.T, folder, name, text string) {
 	t.Helper()
@@ -221,29 +221,35 @@ func TestWhatIsLeftIsJudgedWhenSomebodyToldIt(t *testing.T) {
 	}
 }
 
-func TestTheFirstReadingComesAfterANetworkOfTheSameKind(t *testing.T) {
-	one, asked := stage(t, nil)
-	if err := one.settings(t.Context()); err != nil {
-		t.Fatal(err)
+func TestTheFirstReadingComesAfterAContainerOnANetworkOfTheSameKind(t *testing.T) {
+	one, asked := stage(t, map[string]string{ownImage: refused})
+	if err := one.jobs(t.Context()); err == nil {
+		t.Error("no controller started, and nobody says so")
 	}
 	got := asked()
-	if len(got) != 2 || !strings.HasPrefix(got[0], "network create ") || !strings.Contains(got[0], "enable_icc=false") ||
-		!strings.HasPrefix(got[1], "network rm ") || !strings.HasSuffix(got[0], strings.TrimPrefix(got[1], "network rm")) {
+	if len(got) < 4 || got[3] != "-oneline link show" { // The first that a reading asks, of `ip`.
+		t.Fatalf("%q", got)
+	}
+	name := strings.TrimPrefix(got[2], "network rm ")
+	if !strings.HasPrefix(got[0], "network create ") || !strings.Contains(got[0], "enable_icc=false") || !strings.HasSuffix(got[0], " "+name) ||
+		!strings.HasPrefix(got[1], "run --rm ") || !strings.Contains(got[1], " --network "+name+" ") {
 		t.Errorf("%q", got)
 	}
 }
 
 func TestTheJobsAreAskedOnAMachineThatWasNotRead(t *testing.T) {
-	one, asked := stage(t, map[string]string{"run": refused}) // It has no `ip`, which reads the machine.
+	one, asked := stage(t, map[string]string{ownImage: refused}) // It has no `iptables-save`, which reads the machine.
 	if err := one.jobs(t.Context()); err == nil {
 		t.Error("no controller started, and nobody says so")
 	}
-	if !slices.ContainsFunc(asked(), func(command string) bool { return strings.HasPrefix(command, "run ") }) {
+	if !slices.ContainsFunc(asked(), func(command string) bool {
+		return strings.HasPrefix(command, "run ") && strings.HasSuffix(command, " "+ownImage)
+	}) {
 		t.Errorf("no job was started: %q", asked())
 	}
 	lines, err := result.Read[result.Line](filepath.Join(one.Output, ResultFile))
 	at := slices.IndexFunc(lines, func(line result.Line) bool { return line.Name == result.HostState })
-	if err != nil || at < 0 || lines[at].Answer != result.Unjudged || !strings.Contains(lines[at].Detail, `"ip"`) {
+	if err != nil || at < 0 || lines[at].Answer != result.Unjudged || !strings.Contains(lines[at].Detail, `"iptables-save"`) {
 		t.Errorf("%+v, %v", lines, err)
 	}
 }
