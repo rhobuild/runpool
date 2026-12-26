@@ -73,7 +73,7 @@ func TestAnOpeningTellsTheNumber(t *testing.T) {
 	for _, atZero := range []bool{false, true} {
 		bubble(t, func(b *simulator.Behavior) { b.OpensAtZero = atZero }, func(t *testing.T, w *world) {
 			l := w.listen(repository, "linux")
-			if n := l.Initial().Assigned; n != 0 {
+			if n := l.Assigned(); n != 0 {
 				t.Errorf("a new set has %d jobs; want none", n)
 			}
 			w.Queue(job("linux"))
@@ -85,7 +85,7 @@ func TestAnOpeningTellsTheNumber(t *testing.T) {
 			if atZero {
 				want = 0
 			}
-			if n := w.open(l.client, l.set).Initial().Assigned; n != want {
+			if n := w.open(l.client, l.set).Assigned(); n != want {
 				t.Errorf("atZero = %t: the opening says %d; want %d", atZero, n, want)
 			}
 		})

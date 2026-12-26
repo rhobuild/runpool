@@ -667,18 +667,9 @@ func (s *bindingSupervisor) openSession(ctx context.Context, b *binding) error {
 	b.session = session
 	s.allocator.SessionOpened(b.key)
 	b.lastAdvertised = -1
-	initial := session.Initial()
-	if initial == nil {
-		// The broker opened the session without statistics, so there is
-		// no figure to publish and the allocator keeps the last one it
-		// was told. Printing a zero here would be reporting an
-		// observation nobody made.
-		s.log.Warn("message session opened without statistics; assigned demand is unchanged",
-			"binding", b.key)
-		return nil
-	}
-	s.allocator.SetAssignedDemand(b.key, initial.Assigned)
-	s.log.Warn("message session opened", "binding", b.key, "assigned_backlog", initial.Assigned)
+	assigned := session.Assigned()
+	s.allocator.SetAssignedDemand(b.key, assigned)
+	s.log.Warn("message session opened", "binding", b.key, "assigned_backlog", assigned)
 	return nil
 }
 

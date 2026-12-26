@@ -21,9 +21,9 @@ func (r *capacityRecorder) Receive(context.Context) (*githubactions.Message, err
 func (r *capacityRecorder) Acknowledge(context.Context, assignment.SourceDeliveryID) error {
 	return nil
 }
-func (r *capacityRecorder) SetCapacity(capacity int)           { r.capacity = capacity }
-func (r *capacityRecorder) Initial() *githubactions.Statistics { return nil }
-func (r *capacityRecorder) Close(context.Context) error        { return nil }
+func (r *capacityRecorder) SetCapacity(capacity int)    { r.capacity = capacity }
+func (r *capacityRecorder) Assigned() int               { return 0 }
+func (r *capacityRecorder) Close(context.Context) error { return nil }
 
 // TestCreditsRebuildFromAdoptedCapsules: after a restart the allocator
 // starts empty, and reconciliation is what puts the credits back. A

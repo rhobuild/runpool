@@ -39,7 +39,7 @@ type stubSession struct {
 	ackErr error
 
 	// backlog is what this session reports it opened holding.
-	backlog *githubactions.Statistics
+	backlog int
 
 	// polled closes on the first Receive. Waiting on it is what proves
 	// the binding is holding this session and not merely that a
@@ -74,8 +74,8 @@ func (s *stubSession) Receive(ctx context.Context) (*githubactions.Message, erro
 func (s *stubSession) Acknowledge(context.Context, assignment.SourceDeliveryID) error {
 	return s.ackErr
 }
-func (s *stubSession) SetCapacity(int)                    {}
-func (s *stubSession) Initial() *githubactions.Statistics { return s.backlog }
+func (s *stubSession) SetCapacity(int) {}
+func (s *stubSession) Assigned() int   { return s.backlog }
 
 func (s *stubSession) Close(context.Context) error {
 	s.mu.Lock()
@@ -224,9 +224,9 @@ func (s *intermittentSession) Receive(ctx context.Context) (*githubactions.Messa
 func (s *intermittentSession) Acknowledge(context.Context, assignment.SourceDeliveryID) error {
 	return nil
 }
-func (s *intermittentSession) SetCapacity(int)                    {}
-func (s *intermittentSession) Initial() *githubactions.Statistics { return nil }
-func (s *intermittentSession) Close(context.Context) error        { return nil }
+func (s *intermittentSession) SetCapacity(int)             {}
+func (s *intermittentSession) Assigned() int               { return 0 }
+func (s *intermittentSession) Close(context.Context) error { return nil }
 
 // TestAFailedReopenDoesNotKeepTheDeadSession. Recovery can fail: the
 // broker is unreachable, or still holds the session that was just closed.
@@ -348,7 +348,7 @@ func TestAReopenedSessionPublishesItsBacklog(t *testing.T) {
 	replacement := &stubSession{
 		block:   true,
 		polled:  make(chan struct{}),
-		backlog: &githubactions.Statistics{Assigned: 3},
+		backlog: 3,
 	}
 
 	h.bind.session = dead
@@ -579,7 +579,7 @@ func (s *driftingSession) Receive(context.Context) (*githubactions.Message, erro
 
 func (s *driftingSession) Acknowledge(context.Context, assignment.SourceDeliveryID) error { return nil }
 func (s *driftingSession) SetCapacity(int)                                                {}
-func (s *driftingSession) Initial() *githubactions.Statistics                             { return nil }
+func (s *driftingSession) Assigned() int                                                  { return 0 }
 func (s *driftingSession) Close(context.Context) error                                    { return nil }
 
 // TestABindingThatCannotPersistWhatItIsHandedStopsReadingAsHealthy.
