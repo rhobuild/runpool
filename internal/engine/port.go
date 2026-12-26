@@ -66,7 +66,8 @@ type Engine interface {
 	Create(ctx context.Context, c Container) (id string, err error)
 	// Copy puts the files of a plain tar in a container that never started, from
 	// its root on. A tar that can be closed is closed, so whoever writes one for it
-	// never waits for a reader that left.
+	// never waits for a reader that left. An engine that is lost while the tar gives
+	// nothing may show with its next bytes alone.
 	Copy(ctx context.Context, id string, plainTar io.Reader) error
 	// Start starts a container once. One that runs is no error, since whoever lost
 	// an answer asks again. One that ended is an error, or its work is done twice.

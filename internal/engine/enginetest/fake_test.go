@@ -31,6 +31,7 @@ func bubble(t *testing.T, machine engine.Facts, body func(t *testing.T, e *Engin
 			Image:    e.Publish(tag, engine.Image{Architecture: arch, Names: []string{tag}}, guest, nil),
 			Untagged: e.Add(engine.Image{Architecture: arch}, guest),
 			Place:    e.Place,
+			Lost:     func(*testing.T) (engine.Engine, func() func()) { return e, func() func() { return e.Down(true) } },
 		}
 		if _, err := e.Pull(t.Context(), h.Image, arch, nil); err != nil {
 			t.Fatal(err)

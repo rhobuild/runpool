@@ -8,7 +8,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -198,47 +197,6 @@ func endsWhatDoesNotEnd(t *testing.T, h Host) {
 		if err := h.Engine.Stop(t.Context(), id); err != nil {
 			t.Errorf("stop one that ended: %v", err)
 		}
-	}
-}
-
-func endsEachCall(t *testing.T, h Host) {
-	e, gateway := h.Engine, h.start(t, h.gateway("runner"))
-	id, stubborn := h.start(t, h.proof("waiter", "waits")), h.start(t, h.proof("stubborn", "refuses to end"))
-	made := h.make(t, h.proof("made", "waits"))
-	for call, ask := range map[Call]func(ctx context.Context) error{
-		Wait: func(ctx context.Context) error { _, err := e.Wait(ctx, id); return err },
-		Output: func(ctx context.Context) error {
-			_, err := e.Output(ctx, id, time.Time{}, plenty, func([]byte) {})
-			return err
-		},
-		Copy: func(ctx context.Context) error {
-			files, w := io.Pipe() // in which nobody writes
-			defer w.Close()
-			return e.Copy(ctx, made, files)
-		},
-		Changes: func(ctx context.Context) error { return e.Changes(ctx, func() {}) },
-		Stop:    func(ctx context.Context) error { return e.Stop(ctx, stubborn) },
-		Run: func(ctx context.Context) error {
-			_, _, _, err := e.Run(ctx, gateway, []string{GuestPath, "refuses to end"}, nil, 1)
-			return err
-		},
-	} {
-		ctx, leave := context.WithTimeout(t.Context(), 50*time.Millisecond)
-		if err := ask(ctx); !errors.Is(err, context.DeadlineExceeded) {
-			t.Errorf("%s ended with %v", call, err)
-		}
-		leave()
-	}
-	if state, err := e.State(t.Context(), id); err != nil || !state.Running {
-		t.Errorf("after them the container is %+v, %v", state, err)
-	}
-	ctx, leave := context.WithCancel(t.Context())
-	leave()
-	if _, err := e.Create(ctx, h.proof("late", "waits")); !errors.Is(err, context.Canceled) {
-		t.Errorf("a call whose context had ended gave %v", err)
-	}
-	if all := h.owned(t, h.Instance, engine.KindContainer); len(all) != 4 {
-		t.Errorf("it made one of %+v", all)
 	}
 }
 

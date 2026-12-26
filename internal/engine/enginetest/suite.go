@@ -29,6 +29,10 @@ type Host struct {
 	// it removes what it made.
 	Place func(kind engine.ObjectKind, name string, labels map[string]string)
 
+	// Lost gives the same engine by a way of its own, and what takes it away from
+	// there once each call of the case waits for it. What that gives brings it back.
+	Lost func(t *testing.T) (through engine.Engine, lose func() (back func()))
+
 	// These are for RealSuite alone. Checked is an image with Guest whose health
 	// check is Guest with GuestCheck, each tenth of a second. Bare runs the guest
 	// of an image by no call of the port, as the engine does when nobody says more.
@@ -49,6 +53,7 @@ func Suite(t *testing.T, on func(t *testing.T, judge func(t *testing.T, h Host))
 		"copies nothing after the start":              copiesBeforeTheStart,
 		"ends one that does not end by itself":        endsWhatDoesNotEnd,
 		"ends each call with its context":             endsEachCall,
+		"takes no loss of the engine for an end":      losesTheEngine,
 		"runs a program in a gateway alone":           runsInAGateway,
 		"ends the read of a flood":                    endsAFlood,
 		"keeps no more of an output than its limit":   keepsSomeOutput,

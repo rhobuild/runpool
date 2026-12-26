@@ -41,6 +41,7 @@ func TestDockerKeepsThePort(t *testing.T) {
 	on := func(t *testing.T, judge func(t *testing.T, h enginetest.Host)) { judge(t, forOneCase(t, machine)) }
 	t.Run("as every engine does", func(t *testing.T) { enginetest.Suite(t, on) })
 	t.Run("where only a real one can fail", func(t *testing.T) { enginetest.RealSuite(t, on) })
+	t.Run("and tells a controller its own container", func(t *testing.T) { on(t, findsItself) })
 }
 
 // prepare gives the images of the guest to Docker, and takes them away at the end.
@@ -124,7 +125,7 @@ func imported(t *testing.T, guest []byte, settings ...string) string {
 // before may have taken away.
 func forOneCase(t *testing.T, h enginetest.Host) enginetest.Host {
 	t.Helper()
-	h.Instance = "suite-" + strings.ToLower(rand.Text())
+	h.Instance, h.Lost = "suite-"+strings.ToLower(rand.Text()), lost
 	h.Place = func(kind engine.ObjectKind, name string, labels map[string]string) {
 		args := []string{string(kind), "create"}
 		for key, value := range labels {
