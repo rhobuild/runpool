@@ -13,7 +13,7 @@ type mark struct {
 	// shown is the test of this package that shows it.
 	shown string
 	// measured names what saw the real GitHub do it: a test of
-	// test/contract/githubactions, or a record of docs/adrs.
+	// test/contract/githubactions, or a record of docs/adr.
 	measured []string
 	// assumed is where the rest comes from, and what nobody has seen.
 	assumed string

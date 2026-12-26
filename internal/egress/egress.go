@@ -4,7 +4,7 @@
 // gateway's own ruleset are functions of their inputs — so the policy a
 // capsule runs under is reproducible and testable without a kernel.
 //
-// The topology this serves (see docs/adrs/2026-08-13-egress-relay.md):
+// The topology this serves (see docs/adr/2026-08-13-egress-relay.md):
 // the capsule's only network is an internal bridge in Engine 28's
 // isolated gateway mode, which makes the host kernel drop every packet
 // the capsule sends to any address outside that bridge's own subnet.

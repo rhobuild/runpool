@@ -56,7 +56,7 @@ func TestWhatMeasuredABehaviorExists(t *testing.T) {
 				if !slices.Contains(contract, by) {
 					t.Errorf("%q names %s, which is no test of the contract", m.does, by)
 				}
-			} else if _, err := os.Stat(filepath.Join(root, "docs", "adrs", by)); err != nil {
+			} else if _, err := os.Stat(filepath.Join(root, "docs", "adr", by)); err != nil {
 				t.Errorf("%q names a record: %v", m.does, err)
 			}
 		}

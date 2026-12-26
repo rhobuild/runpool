@@ -3,7 +3,7 @@
 # compiler.
 #
 # CGo is off because the SQLite driver is pure Go (see
-# docs/adrs/2026-08-11-sqlite-driver.md), so the binary is static and
+# docs/adr/2026-08-11-sqlite-driver.md), so the binary is static and
 # the image is distroless: no shell, no package manager, nothing for a
 # compromised process to reach for beyond the base image's CA
 # certificates, timezone data and passwd.

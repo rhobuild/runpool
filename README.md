@@ -190,7 +190,7 @@ colocated services. Measure that reserve before deployment. Choose
 | [Support matrix](docs/reference/support-matrix.md) | Engine compatibility, release reference, and provider scope |
 | [Runbook](docs/runbook.md) | Operations, recovery, backup, GC, and uninstall |
 | [Threat model](docs/security/threat-model.md) | Trust boundary, defences, one known weakness, and accepted exposure |
-| [ADRs](docs/adrs/README.md) | Architectural decisions and measured constraints |
+| [ADRs](docs/adr/README.md) | Architectural decisions and measured constraints |
 | [Release readiness](docs/release-readiness.md) | The objective gates a release must satisfy |
 
 ## Contributing and security

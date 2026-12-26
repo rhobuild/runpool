@@ -88,7 +88,7 @@ The programs that check, build and publish the tree have their own. A test judge
 a folder, an import, the words of a page or a workflow only when a user would lose
 something without it and nothing else would tell. Whoever reviews a change reads the rest,
 and a tool of `go tool check` tells the ones that it can.
-[The record](docs/adrs/2026-12-26-a-test-is-kept-for-what-the-program-does.md) says why.
+[The record](docs/adr/2026-12-26-a-test-is-kept-for-what-the-program-does.md) says why.
 
 **A line that a test runs is not a line that a test looks at.** So whoever reviews a
 change breaks its code in a copy, one promise at a time, and sees that a test fails for

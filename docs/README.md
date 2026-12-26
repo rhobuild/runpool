@@ -10,7 +10,7 @@ Documentation is organized by the question it answers.
   recovery, capacity, and storage.
 - [Threat model](security/threat-model.md): trust boundary, defences, one
   known weakness, and accepted exposure.
-- [Architecture decision records](adrs/README.md): decisions that constrain
+- [Architecture decision records](adr/README.md): decisions that constrain
   implementation and operations.
 
 ## Operate Runpool
