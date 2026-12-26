@@ -50,16 +50,8 @@ func thrownAway() bool {
 func judgeImage(ctx context.Context, t *tree, _ asked) verdict {
 	v := verdict{unit: "programs and tests"}
 	t = t.over(anyPlatform...)
-	image, err := oci.Open(t.path(built))
-	if errors.Is(err, fs.ErrNotExist) {
-		v.left = []string{"the image, since there is none: go run ./tools/build image makes it"}
-		return v
-	}
-	platform, none, down := t.engine(ctx)
-	if none != "" {
-		v.left = []string{"the image, since " + none}
-	}
-	if v.err = errors.Join(err, down); v.err != nil || none != "" {
+	image, architecture := t.built(ctx, &v)
+	if image == nil {
 		return v
 	}
 	commit, err := t.commit(ctx)
@@ -74,7 +66,7 @@ func judgeImage(ctx context.Context, t *tree, _ asked) verdict {
 	}
 	again := make(chan verdict, 1)
 	go func() { again <- t.remake(ctx, image.Digest()) }()
-	v.join("the programs", t.starts(ctx, image, strings.TrimPrefix(platform, "linux/"), commit))
+	v.join("the programs", t.starts(ctx, image, architecture, commit))
 	switch {
 	case v.code() != holds:
 		v.left = append(v.left, capsules+", since the programs of the image do not hold")
@@ -90,6 +82,24 @@ func judgeImage(ctx context.Context, t *tree, _ asked) verdict {
 		v.err = t.leaves(ctx, &v, capsules, before)
 	}
 	return v
+}
+
+// built gives the image that this tree made, with the architecture of the engine that it
+// is judged on. With no image, the verdict says why there is none to judge.
+func (t *tree) built(ctx context.Context, v *verdict) (image *oci.Layout, architecture string) {
+	image, err := oci.Open(t.path(built))
+	if errors.Is(err, fs.ErrNotExist) {
+		v.left = []string{"the image, since there is none: go run ./tools/build image makes it"}
+		return nil, ""
+	}
+	platform, none, down := t.engine(ctx)
+	if none != "" {
+		v.left = []string{"the image, since " + none}
+	}
+	if v.err = errors.Join(err, down); v.err != nil || none != "" {
+		return nil, ""
+	}
+	return image, strings.TrimPrefix(platform, "linux/")
 }
 
 // capsules starts capsules with the programs of the image.

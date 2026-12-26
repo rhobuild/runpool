@@ -30,7 +30,9 @@ func TestEachJobIsQueuedAsItWasAsked(t *testing.T) {
 		batch, err := p.Queue(g.Context(), place.RepositoryB,
 			place.Job{Name: "first", RunsOn: place.RunsOn{Labels: []string{"small", "arm64"}}, Lasts: 90 * time.Second},
 			place.Job{Name: "second", RunsOn: place.RunsOn{Labels: []string{"small"}, Group: "some"}, Lasts: 1500 * time.Millisecond},
-			place.Job{Name: "third", RunsOn: place.RunsOn{Labels: []string{"large"}}})
+			place.Job{Name: "third", RunsOn: place.RunsOn{Labels: []string{"large"}}},
+			place.Job{Name: "fourth", RunsOn: place.RunsOn{Labels: []string{"small"}}, Works: true},
+			place.Job{Name: "fifth", RunsOn: place.RunsOn{Labels: []string{"small"}}, Works: true, Container: "an/image", Lasts: time.Second})
 		if err != nil || batch != (place.Batch{Run: 41, In: place.RepositoryB}) {
 			g.Errorf("it gave %+v, %v; want the run 41", batch, err)
 		}
@@ -38,6 +40,8 @@ func TestEachJobIsQueuedAsItWasAsked(t *testing.T) {
 		for input, want := range map[string]string{
 			"jobs":    `[{"name":"first","labels":["small","arm64"],"lasts":90},{"name":"third","labels":["large"],"lasts":0}]`,
 			"grouped": `[{"name":"second","group":"some","labels":["small"],"lasts":1.5}]`,
+			"whole": `[{"name":"fourth","labels":["small"],"lasts":0,"container":null},` +
+				`{"name":"fifth","labels":["small"],"lasts":1,"container":{"image":"an/image"}}]`,
 		} {
 			if sent[input] != want {
 				g.Errorf("%s was %s; want %s", input, sent[input], want)
@@ -46,8 +50,24 @@ func TestEachJobIsQueuedAsItWasAsked(t *testing.T) {
 		if _, err := p.Queue(g.Context(), place.RepositoryB); err != nil {
 			g.Fatal(err)
 		}
-		if again := g.dispatched(); again["jobs"] != "[]" || again["grouped"] != "[]" || again["correlation_id"] == sent["correlation_id"] {
+		if again := g.dispatched(); again["jobs"] != "[]" || again["grouped"] != "[]" || again["whole"] != "[]" || again["correlation_id"] == sent["correlation_id"] {
 			g.Errorf("a run with no job was given %q, after %q", again, sent["correlation_id"])
+		}
+	})
+}
+
+// GitHub would take such a job and start another than the one that was asked.
+func TestAJobThatTheWorkflowLacksIsNotQueued(t *testing.T) {
+	bubble(t, func(g *github) {
+		p := g.place()
+		for name, job := range map[string]place.Job{
+			"one that works in a group":     {Name: "a", RunsOn: place.RunsOn{Labels: []string{"small"}, Group: "some"}, Works: true},
+			"one that waits in a container": {Name: "a", RunsOn: place.RunsOn{Labels: []string{"small"}}, Container: "an/image"},
+		} {
+			asked := len(g.asked)
+			if batch, err := p.Queue(g.Context(), place.RepositoryA, job); err == nil || len(g.asked) != asked {
+				g.Errorf("%s was queued as %+v", name, batch)
+			}
 		}
 	})
 }

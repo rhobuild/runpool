@@ -5,7 +5,7 @@
 // organization where an App is installed for it.
 //
 // An error of it may hold what is private, since the client of the scale sets
-// writes addresses in its own. Whoever tells one tells its kind.
+// writes addresses in its own. Whoever tells one in public gives it to Public first.
 package live
 
 import (
@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -111,6 +112,25 @@ func addresses(here rest.Installation) (map[place.Address]string, map[place.Addr
 
 func (p *Place) repository(at place.Address) rest.Repository { return rest.Repository(p.names[at]) }
 
+// Target is an address as a controller names it: its URL and the number of the
+// installation of the App. Neither goes to a public log.
+func (p *Place) Target(at place.Address) (url string, installation int64) {
+	return "https://github.com/" + p.names[at], p.installation
+}
+
+// Public takes the names of the organization and of its repositories out of a
+// text, and leaves in their place what each one is.
+func (p *Place) Public(text string) string {
+	// The name of a repository begins with that of the organization, and may come
+	// without it.
+	for _, at := range []place.Address{place.RepositoryA, place.RepositoryB, place.RepositoryC, place.Organization} {
+		for _, name := range []string{p.names[at], path.Base(p.names[at])} {
+			text = strings.ReplaceAll(text, name, "("+string(at)+")")
+		}
+	}
+	return text
+}
+
 // Client is a place.Place's.
 func (p *Place) Client(at place.Address) (*scaleset.Client, error) {
 	var options []scaleset.HTTPOption
@@ -119,9 +139,10 @@ func (p *Place) Client(at place.Address) (*scaleset.Client, error) {
 		h.Transport = p.config.Transport
 		options = append(options, scaleset.WithHTTPClient(h))
 	}
+	url, installation := p.Target(at)
 	return scaleset.NewClientWithJWTProvider(scaleset.ClientWithJWTProviderConfig{
-		GitHubConfigURL: "https://github.com/" + p.names[at],
-		InstallationID:  p.installation,
+		GitHubConfigURL: url,
+		InstallationID:  installation,
 		SystemInfo:      scaleset.SystemInfo{System: "runpool", Subsystem: "measure"},
 	}, p.config.App, options...)
 }

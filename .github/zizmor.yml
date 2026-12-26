@@ -30,6 +30,7 @@ rules:
   self-repository:
     ignore:
       - ci.yml
+      - github-jobs.yml
       - qualify-release.yml
       - release.yml
 

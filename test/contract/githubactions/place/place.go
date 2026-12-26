@@ -64,11 +64,17 @@ type Group struct {
 	Repositories []Address
 }
 
-// Job is a job to queue, which only waits.
+// Job is a job to queue. It waits as long as it says, and before that it may work.
 type Job struct {
 	Name   string
 	RunsOn RunsOn
 	Lasts  time.Duration
+	// Works says that it does what a workflow asks of a runner: a service, an
+	// action in Docker, a build, a tool, the cache and a file that is kept.
+	Works bool
+	// Container is the image that the steps of a job that works run in. With
+	// none they run in the runner, and only these build an image.
+	Container string
 }
 
 // RunsOn is what a job asks of its runner: every one of the labels, of which it
