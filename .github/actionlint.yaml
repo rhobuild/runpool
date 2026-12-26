@@ -19,3 +19,8 @@ paths:
   .github/workflows/scheduled-runs.yml:
     ignore:
       - 'unexpected key "queue" for "concurrency" section'
+
+  # Nor does it know the machines of Ubuntu 26.04 that GitHub hosts.
+  .github/workflows/skeleton.yml:
+    ignore:
+      - 'label "ubuntu-26\.04(-arm)?" is unknown'

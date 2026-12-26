@@ -319,7 +319,7 @@ func TestGeneratedPersistenceStaysInsideTheStore(t *testing.T) {
 // boundary by one convenient edit.
 func TestTheEngineSDKStaysInsideItsAdapter(t *testing.T) {
 	for importer, imports := range importGraph(t) {
-		if importer == engineAdapter {
+		if importer == engineAdapter || importer == module+"/test/skeleton/internal/engine" { // The skeleton's own, which leaves with it.
 			continue
 		}
 		for _, imported := range imports {

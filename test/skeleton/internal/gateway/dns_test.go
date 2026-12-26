@@ -1,0 +1,233 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Rhobuild
+
+package gateway
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"net"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+// echo is a resolver that gives each question back with one byte before it.
+func echo(t *testing.T) string {
+	t.Helper()
+	streams, err := new(net.ListenConfig).Listen(t.Context(), "tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	datagrams, err := new(net.ListenConfig).ListenPacket(t.Context(), "udp4", streams.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = streams.Close(), datagrams.Close() }) // They were only a stand.
+	go func() {
+		buffer := make([]byte, maxStream)
+		for {
+			size, from, err := datagrams.ReadFrom(buffer)
+			if err != nil {
+				return
+			}
+			_, _ = datagrams.WriteTo(append([]byte("!"), buffer[:size]...), from) //nolint:errcheck // a test that gets no answer fails
+		}
+	}()
+	go func() {
+		for {
+			line, err := streams.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer func() { _ = line.Close() }() // The one who asked reads one answer.
+				if question, err := message(line); err == nil {
+					_, _ = line.Write(framed(append([]byte("!"), question[2:]...))) //nolint:errcheck // a test that gets no answer fails
+				}
+			}()
+		}
+	}()
+	return streams.Addr().String()
+}
+
+func framed(text []byte) []byte {
+	return append([]byte{byte(len(text) >> 8), byte(len(text))}, text...)
+}
+
+// relay starts one and gives its address and how it ends.
+func relay(t *testing.T, resolver string) (address string, end context.CancelFunc, ended <-chan error) {
+	t.Helper()
+	streams, err := new(net.ListenConfig).Listen(t.Context(), "tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	datagrams, err := new(net.ListenConfig).ListenPacket(t.Context(), "udp4", streams.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+	out := make(chan error, 1)
+	go func() { out <- NewRelay(resolver).Serve(ctx, datagrams, streams) }()
+	return streams.Addr().String(), cancel, out
+}
+
+func dial(t *testing.T, network, address string) net.Conn {
+	t.Helper()
+	line, err := new(net.Dialer).DialContext(t.Context(), network, address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = line.Close() }) // Nothing is left in it.
+	return line
+}
+
+func TestQuestionsAndAnswersPassWhole(t *testing.T) {
+	address, _, _ := relay(t, echo(t))
+	long := bytes.Repeat([]byte("q"), maxDatagram)
+
+	datagram := dial(t, "udp4", address)
+	if _, err := datagram.Write(long); err != nil {
+		t.Fatal(err)
+	}
+	answer := make([]byte, maxStream)
+	size, err := datagram.Read(answer)
+	if err != nil || !bytes.Equal(answer[:size], append([]byte("!"), long...)) {
+		t.Errorf("%d bytes came back, %v", size, err)
+	}
+
+	stream := dial(t, "tcp4", address)
+	for _, question := range []string{"the first", "the second"} {
+		if _, err := stream.Write(framed([]byte(question))); err != nil {
+			t.Fatal(err)
+		}
+		got, err := message(stream)
+		if err != nil || string(got[2:]) != "!"+question {
+			t.Errorf("%q came back, %v", got, err)
+		}
+	}
+}
+
+// one is a listener that hears one question of some size and then ends.
+type one struct {
+	net.PacketConn
+	size int
+}
+
+func (o *one) ReadFrom(buffer []byte) (int, net.Addr, error) {
+	size := min(o.size, len(buffer))
+	if o.size = 0; size == 0 {
+		return 0, nil, io.EOF
+	}
+	return size, nil, nil
+}
+
+func TestAQuestionThatIsTooLongIsNotCarried(t *testing.T) {
+	// A resolver that never answers holds the place of whoever asks it.
+	silent, err := new(net.ListenConfig).ListenPacket(t.Context(), "udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = silent.Close() }) // It was only a stand.
+	for size, taken := range map[int]int{maxDatagram: 1, maxDatagram + 1: 0} {
+		r := NewRelay(silent.LocalAddr().String())
+		if err := r.datagrams(t.Context(), &one{size: size}); !errors.Is(err, io.EOF) {
+			t.Fatal(err)
+		}
+		if len(r.places) != taken {
+			t.Errorf("a question of %d bytes took %d places", size, len(r.places))
+		}
+	}
+}
+
+func TestTheRelayEndsWhole(t *testing.T) {
+	address, end, ended := relay(t, echo(t))
+	end()
+	if err := <-ended; err == nil {
+		t.Error("it ended and says nothing")
+	}
+	if line, err := new(net.Dialer).DialContext(t.Context(), "tcp4", address); err == nil {
+		_ = line.Close() // That it opened is the fault.
+		t.Error("it still listens")
+	}
+}
+
+func TestQuestionsHaveALimit(t *testing.T) {
+	r := NewRelay("")
+	for range maxQuestions {
+		if !r.enter() {
+			t.Fatal("there is no place before the limit")
+		}
+	}
+	if r.enter() {
+		t.Error("there is a place over the limit")
+	}
+	if r.leave(); !r.enter() {
+		t.Error("a place that was left is not free")
+	}
+}
+
+func TestNobodyWaitsForAPlace(t *testing.T) {
+	streams, err := new(net.ListenConfig).Listen(t.Context(), "tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := NewRelay(echo(t))
+	for r.enter() {
+	}
+	ended := make(chan error, 1)
+	go func() { ended <- r.streams(t.Context(), streams) }()
+	line := dial(t, "tcp4", streams.Addr().String())
+	_, _ = line.Write(framed([]byte("one more"))) //nolint:errcheck // the relay may have closed it already
+	if got, err := message(line); err == nil {
+		t.Errorf("a question over the limit is answered with %q", got)
+	}
+	if err := streams.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-ended; !errors.Is(err, net.ErrClosed) {
+		t.Errorf("the relay ended with %v", err)
+	}
+}
+
+func TestWhoSaysNothingIsLetGo(t *testing.T) {
+	for name, said := range map[string][]byte{"nothing": nil, "half a question": {0, 9, 'q'}} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				down, asker := net.Pipe()
+				defer func() { _ = asker.Close() }() // The relay is gone already.
+				ended := make(chan error, 1)
+				began := time.Now()
+				go func() { ended <- NewRelay("").carry(t.Context(), down) }()
+				if len(said) > 0 {
+					if _, err := asker.Write(said); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := <-ended; err == nil || time.Since(began) != answerTime {
+					t.Errorf("it ended after %s with %v", time.Since(began), err)
+				}
+			})
+		})
+	}
+}
+
+func FuzzMessage(f *testing.F) {
+	f.Add([]byte{0, 1, 'q'})
+	f.Add([]byte{0, 0})
+	f.Add([]byte{255, 255, 'q'})
+	f.Fuzz(func(t *testing.T, text []byte) {
+		from := bytes.NewReader(text)
+		got, err := message(from)
+		if err != nil {
+			return
+		}
+		rest, err := io.ReadAll(from)
+		if err != nil || !bytes.Equal(append(got, rest...), text) || len(got) < 3 {
+			t.Errorf("%q was read out of %q, %v", got, text, err)
+		}
+	})
+}

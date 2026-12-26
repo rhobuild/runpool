@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Rhobuild
+
+package main
+
+import (
+	"bytes"
+	"io"
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+)
+
+// The helper runs beside steps that nobody trusts, so what it links is what
+// has to be judged with it.
+func TestTheHelperLinksTheStandardLibraryAlone(t *testing.T) {
+	list := exec.CommandContext(t.Context(), "go", "list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", ".")
+	list.Env = append(os.Environ(), "GOOS=linux", "CGO_ENABLED=0")
+	out, err := list.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := 0
+	for path := range strings.FieldsSeq(string(out)) {
+		if !strings.HasPrefix(path, "github.com/rhobuild/runpool/v2/test/skeleton/") {
+			t.Errorf("it links %s", path)
+		}
+		own++
+	}
+	if own == 0 {
+		t.Error("no package was listed")
+	}
+}
+
+func TestAWrongOrderIsNoRun(t *testing.T) {
+	for _, test := range []struct {
+		name, input string
+		arguments   []string
+		code        int
+	}{
+		{"none", "", nil, 2},
+		{"one that is not known", "", []string{"more"}, 2},
+		{"a gateway with no tools", "", []string{"gateway"}, 2},
+		{"a gateway with no policy", "", []string{"gateway", "/nowhere"}, 2},
+		{"a call with no list", "", []string{"call"}, 2},
+		{"a call with an empty list", "[]\n", []string{"call"}, 0},
+	} {
+		var log bytes.Buffer
+		code := run(t.Context(), test.arguments, strings.NewReader(test.input), io.Discard, &log)
+		if code != test.code || (log.Len() > 0) != (code != 0) {
+			t.Errorf("%s: it ends with %d and says %q", test.name, code, log.String())
+		}
+	}
+}
