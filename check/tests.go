@@ -15,13 +15,14 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
 
 // testLimit ends a package whose test hangs. It is under the limit of the call,
 // so that the report still names the test.
-const testLimit = "4m"
+const testLimit = 4 * time.Minute
 
 // raced are the flags that a package is compiled with, to be tested. The driver
 // of SQLite is C translated to Go, which the race detector makes up to five
@@ -43,6 +44,19 @@ var waiting = map[string]string{
 	"test/e2e/controller":         "GitHub and a Docker host",
 }
 
+// where is what the tests of a call run with. A fault is planted where its test
+// runs, so the two have one.
+type where struct {
+	flags       []string          // that a package is compiled with
+	environment []string          // over the one of the call, in the build too
+	waiting     map[string]string // the folders whose tests may skip, with what they need
+	whole       time.Duration     // the limit of the tests of a package
+	each        time.Duration     // the limit of the test of one fault
+}
+
+// anywhere is any computer, with no Docker and no GitHub.
+var anywhere = where{flags: raced, environment: nowhere, waiting: waiting, whole: testLimit, each: faultLimit}
+
 // place is where a test is written.
 type place struct {
 	path string
@@ -55,11 +69,15 @@ type suite struct {
 	tests  map[string]place
 }
 
-// judgeTests runs the tests once, shuffled and with the race detector, and reads
-// what go test says of each.
+// judgeTests runs what needs no more than a computer.
 func judgeTests(ctx context.Context, t *tree, ask asked) verdict {
+	return t.tested(ctx, ask, anywhere)
+}
+
+// tested runs the tests once and shuffled, and reads what go test says of each.
+func (t *tree) tested(ctx context.Context, ask asked, w where) verdict {
 	v := verdict{unit: "tests"}
-	suites, err := t.suites(ctx, ask.packages)
+	suites, err := t.suites(ctx, ask.packages, w)
 	if err != nil {
 		v.err = err
 		return v
@@ -67,15 +85,15 @@ func judgeTests(ctx context.Context, t *tree, ask asked) verdict {
 	if len(suites) == 0 {
 		return v // go test with no package takes the one of the folder
 	}
-	args := slices.Concat([]string{"test", "-json", "-fullpath", "-vet=off"}, raced,
-		[]string{"-shuffle=on", "-count=1", "-timeout=" + testLimit})
+	args := slices.Concat([]string{"test", "-json", "-fullpath", "-vet=off"}, w.flags,
+		[]string{"-shuffle=on", "-count=1", "-timeout=" + w.whole.String()})
 	if ask.pattern != "" {
 		args = append(args, "-run="+ask.pattern)
 	}
 	args = slices.AppendSeq(args, maps.Keys(suites))
-	o, err := t.start(ctx, t.root, slices.Concat(offline, nowhere), "go", args...)
+	o, err := t.start(ctx, t.root, slices.Concat(offline, w.environment), "go", args...)
 	s, readError := readStream(o.stdout)
-	v = s.judge(t, suites, ask.pattern, err != nil)
+	v = s.judge(t, suites, w.waiting, ask.pattern, err != nil)
 	v.err = errors.Join(err, readError)
 	switch {
 	case v.err != nil:
@@ -92,9 +110,12 @@ func judgeTests(ctx context.Context, t *tree, ask asked) verdict {
 	return v
 }
 
-// suites gives the packages of a call by their import path.
-func (t *tree) suites(ctx context.Context, patterns []string) (map[string]suite, error) {
-	args := []string{"--"}
+// suites gives the packages of a call by their import path, with the tests that
+// are in them where they run: a tag brings some files and hides others. Of the
+// flags it takes that one alone, since go test says better what -race lacks.
+func (t *tree) suites(ctx context.Context, patterns []string, w where) (map[string]suite, error) {
+	args := slices.DeleteFunc(slices.Clone(w.flags), func(flag string) bool { return !strings.HasPrefix(flag, "-tags=") })
+	args = append(args, "--")
 	for _, pattern := range patterns {
 		if strings.HasPrefix(pattern, ".") { // it is from the folder of the call
 			whole, err := filepath.Abs(pattern)
@@ -108,7 +129,7 @@ func (t *tree) suites(ctx context.Context, patterns []string) (map[string]suite,
 	if len(patterns) == 0 {
 		args = append(args, "./...")
 	}
-	list, err := t.packages(ctx, nil, args...)
+	list, err := t.packages(ctx, w.environment, args...)
 	if err != nil {
 		return nil, err
 	}

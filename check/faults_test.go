@@ -48,6 +48,13 @@ func wrong(name string, change func(*faults.Fault)) faults.Fault {
 	return f
 }
 
+// given is any computer, with another limit for the test of a fault.
+func given(each time.Duration) where {
+	w := anywhere
+	w.each = each
+	return w
+}
+
 func TestEachWayInWhichAFaultPasses(t *testing.T) {
 	t.Setenv("DOCKER_HOST", "unix:///var/run/docker.sock") // of a computer that has it
 	list := []faults.Fault{
@@ -70,7 +77,7 @@ func TestEachWayInWhichAFaultPasses(t *testing.T) {
 		wrong("a test that skips", func(f *faults.Fault) { f.Test = "TestSkips" }),
 		wrong("a value", nil),
 	}
-	v := refused(t.Context(), small(t), list, time.Minute)
+	v := refused(t.Context(), small(t), list, given(time.Minute))
 	if v.err != nil {
 		t.Fatal(v.err)
 	}
@@ -105,7 +112,7 @@ func TestAFaultThatDoesNotCompile(t *testing.T) {
 		{Name: "elsewhere", File: "b/b.go", Old: "return 1", New: "return 2", Test: "TestOne"},
 		{Name: "elsewhere too", File: "b/b.go", Old: "return 1", New: "return 2", Test: "TestTwo"},
 	}
-	v := refused(t.Context(), small(t), list, time.Minute)
+	v := refused(t.Context(), small(t), list, given(time.Minute))
 	if v.err != nil {
 		t.Fatal(v.err)
 	}
@@ -125,7 +132,7 @@ func TestAFaultThatDoesNotCompile(t *testing.T) {
 func TestATestThatHangsRefusesNothing(t *testing.T) {
 	t.Parallel()
 	hangs := wrong("for ever", func(f *faults.Fault) { f.New = "select {}" })
-	v := refused(t.Context(), small(t), []faults.Fault{hangs}, time.Second)
+	v := refused(t.Context(), small(t), []faults.Fault{hangs}, given(time.Second))
 	same(t, shown(v.problems),
 		"a/a.go:6: the fault “for ever”: TestHalf/of_four does not end with it, and a test has to fail by itself")
 }
@@ -157,7 +164,7 @@ func TestAListThatIsCutIsNotJudged(t *testing.T) {
 					one.Close()
 				}
 			}()
-			v := refused(ctx, planted, []faults.Fault{{Name: "it is cut", File: "a/a.go", Old: test.is, New: test.becomes, Test: "TestAsk"}}, time.Minute)
+			v := refused(ctx, planted, []faults.Fault{{Name: "it is cut", File: "a/a.go", Old: test.is, New: test.becomes, Test: "TestAsk"}}, given(time.Minute))
 			if v.code() != stopped || v.read != 0 || !strings.Contains(v.err.Error(), "a person stopped it") {
 				t.Errorf("it judged %d and ended with %d: %v", v.read, v.code(), v.err)
 			}
@@ -191,6 +198,43 @@ func TestAFaultOfAnotherSystemWaits(t *testing.T) {
 	same(t, shown(v.problems),
 		"a/a.go: the fault “of "+runtime.GOOS+"”: its old text is gone",
 		"a/a.go: the fault “of Linux”: no machine of GitHub has the system \"Linux\"")
+}
+
+// runsIn is a program with one fault, whose test looks at it in that place alone:
+// with its tag, its Docker, which comes first, and its two limits.
+func runsIn(t *testing.T, tag string, w where) (*tree, []faults.Fault) {
+	return plant(t, map[string]string{
+		"go.mod": "module example.test/a\n\ngo 1.25\n",
+		"a/a.go": "package a\n\nfunc One() int { return 1 }\n",
+		"a/a_test.go": "//go:build " + tag + "\n\npackage a\n\nimport (\n\t\"flag\"\n\t\"os\"\n\t\"testing\"\n)\n\n" +
+			"func TestOne(t *testing.T) {\n\tlimit := \"" + w.whole.String() + "\"\n\tif os.Getenv(\"" + chosen + "\") != \"\" {\n\t\tlimit = \"" + w.each.String() + "\"\n\t}\n" +
+			"\tif flag.Lookup(\"test.timeout\").Value.String() != limit || \"DOCKER_HOST=\"+os.Getenv(\"DOCKER_HOST\") != \"" + w.environment[0] + "\" {\n\t\tt.Skip()\n\t}\n" +
+			"\tif One() != 1 {\n\t\tt.Error(\"it is not\")\n\t}\n}\n",
+	}), []faults.Fault{{Name: "another", File: "a/a.go", Old: "return 1", New: "return 2", Test: "TestOne"}}
+}
+
+// TestAFaultIsJudgedWhereItsTestRuns: with the flags and the environment of the
+// place, in the build and in the run, and with its two limits.
+func TestAFaultIsJudgedWhereItsTestRuns(t *testing.T) {
+	t.Parallel()
+	engine := where{flags: []string{"-tags=engine"}, environment: []string{"DOCKER_HOST=unix:///an/engine.sock", "CGO_ENABLED=0"},
+		whole: 7 * time.Minute, each: 3 * time.Minute}
+	planted, list := runsIn(t, "engine && !cgo", engine)
+	if v := refused(t.Context(), planted, list, engine); v.code() != holds || v.read != 1 {
+		t.Errorf("it judged %d and ended with %d: %v %q", v.read, v.code(), v.err, shown(v.problems))
+	}
+}
+
+// TestTheListIsJudgedWhereTheTestsRun, which is on any computer.
+func TestTheListIsJudgedWhereTheTestsRun(t *testing.T) {
+	t.Setenv("DOCKER_HOST", "unix:///var/run/docker.sock") // of a computer that has it
+	list := faults.List
+	t.Cleanup(func() { faults.List = list })
+	var planted *tree
+	planted, faults.List = runsIn(t, "race", anywhere)
+	if v := judgeFaults(t.Context(), planted, asked{}); v.code() != holds || v.read != 1 {
+		t.Errorf("it judged %d and ended with %d: %v %q", v.read, v.code(), v.err, shown(v.problems))
+	}
 }
 
 // TestTheTreeIsNotTouched: a fault lives in the files of the call alone.

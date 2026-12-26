@@ -26,6 +26,7 @@ type report struct {
 	out    io.Writer
 	start  time.Time
 	github bool
+	limit  time.Duration // of the call
 	code   code
 	read   int               // what all the checks read together
 	by     map[code][]string // the checks that ended with each code
@@ -35,8 +36,8 @@ type report struct {
 	more   int               // the problems that have none
 }
 
-func newReport(out io.Writer, github bool) *report {
-	return &report{out: out, start: time.Now(), github: github, by: map[code][]string{}, told: map[string]string{}}
+func newReport(out io.Writer, github bool, limit time.Duration) *report {
+	return &report{out: out, start: time.Now(), github: github, limit: limit, by: map[code][]string{}, told: map[string]string{}}
 }
 
 func (r *report) add(name string, v verdict, took time.Duration) {
@@ -105,8 +106,8 @@ func (r *report) close() code {
 		}
 	}
 	ended, what := r.ended()
-	if took := time.Since(r.start); took > slow {
-		late := fmt.Sprintf("it took %s, more than half of the %s that a call has", took.Round(time.Second), limit)
+	if took := time.Since(r.start); took > r.limit/2 { // a sign, which fails nothing
+		late := fmt.Sprintf("it took %s, more than half of the %s that a call has", took.Round(time.Second), r.limit)
 		if r.github {
 			r.line("::warning title=check::%s", late)
 		}

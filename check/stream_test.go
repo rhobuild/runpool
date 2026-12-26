@@ -96,10 +96,10 @@ func TestTheStreamOfACallThatIsCut(t *testing.T) {
 		t.Fatal(err)
 	}
 	same(t, s.running(), "p TestP/hangs")
-	if v := s.judge(planted, suites, "", true); len(v.problems) > 0 || len(v.left) > 0 {
+	if v := s.judge(planted, suites, waiting, "", true); len(v.problems) > 0 || len(v.left) > 0 {
 		t.Errorf("a call that was cut says %+v", v)
 	}
-	v := s.judge(planted, suites, "", false)
+	v := s.judge(planted, suites, waiting, "", false)
 	same(t, shown(v.problems), "a_test.go:3: TestP/hangs: the program of its package ended while it ran")
 	same(t, v.left, ".: 2 tests never ran: TestLater, TestWaits")
 }

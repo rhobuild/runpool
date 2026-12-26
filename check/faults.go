@@ -48,7 +48,7 @@ func judgeFaults(ctx context.Context, t *tree, _ asked) verdict {
 			here = append(here, f)
 		}
 	}
-	v := refused(ctx, t, here, faultLimit)
+	v := refused(ctx, t, here, anywhere)
 	v.add(unjudged...)
 	for _, system := range systems {
 		if count := elsewhere[system]; count > 0 {
@@ -62,9 +62,8 @@ func judgeFaults(ctx context.Context, t *tree, _ asked) verdict {
 }
 
 // refused builds each package once, with all of its faults, and then runs each
-// test alone, as many at a time as there are processors. The flags are those of
-// the tests, so that the two share what neither changes.
-func refused(ctx context.Context, t *tree, list []faults.Fault, limit time.Duration) verdict {
+// test alone, as many at a time as there are processors.
+func refused(ctx context.Context, t *tree, list []faults.Fault, w where) verdict {
 	v := verdict{unit: "faults"}
 	folder, err := os.MkdirTemp("", "runpool-check-")
 	if err != nil {
@@ -85,7 +84,7 @@ func refused(ctx context.Context, t *tree, list []faults.Fault, limit time.Durat
 	for _, p := range good {
 		byFolder[p.folder()] = append(byFolder[p.folder()], p)
 	}
-	told, err := t.buildPlanted(ctx, folder, overlay, byFolder)
+	told, err := t.buildPlanted(ctx, folder, overlay, byFolder, w)
 	if err != nil {
 		v.err = err
 		return v
@@ -114,21 +113,21 @@ func refused(ctx context.Context, t *tree, list []faults.Fault, limit time.Durat
 			mu.Unlock()
 			continue
 		}
-		run := func(number, limit, pattern string) (output, error) {
+		run := func(number string, limit time.Duration, pattern string) (output, error) {
 			turns <- true
 			defer func() { <-turns }()
-			return t.start(ctx, t.path(in), slices.Concat(offline, nowhere, []string{chosen + "=" + number}),
-				binary, "-test.v", "-test.timeout="+limit, "-test.run="+pattern)
+			return t.start(ctx, t.path(in), slices.Concat(offline, w.environment, []string{chosen + "=" + number}),
+				binary, "-test.v", "-test.timeout="+limit.String(), "-test.run="+pattern)
 		}
 		all.Go(func() {
-			found, without, err := t.unplanted(here, run)
+			found, without, err := t.unplanted(here, func(pattern string) (output, error) { return run("", w.whole, pattern) })
 			mu.Lock()
 			v.add(found...)
 			v.err = cmp.Or(v.err, err) // one that ends the list ends each run
 			mu.Unlock()
 			for _, p := range without {
 				all.Go(func() {
-					o, err := run(strconv.Itoa(p.number), limit.String(), exactly(p.Test))
+					o, err := run(strconv.Itoa(p.number), w.each, exactly(p.Test))
 					mu.Lock()
 					defer mu.Unlock()
 					if err != nil {
@@ -148,8 +147,9 @@ func refused(ctx context.Context, t *tree, list []faults.Fault, limit time.Durat
 }
 
 // buildPlanted compiles the tests of each package, with every fault in them,
-// and gives what is wrong with those that did not compile.
-func (t *tree) buildPlanted(ctx context.Context, folder string, overlay map[string]string, byFolder map[string][]placed) (map[string][]problem, error) {
+// and gives what is wrong with those that did not compile. It builds as the tests
+// are built, so that the two share what no fault changes.
+func (t *tree) buildPlanted(ctx context.Context, folder string, overlay map[string]string, byFolder map[string][]placed, w where) (map[string][]problem, error) {
 	apart := &tree{root: folder}
 	body, err := json.Marshal(map[string]any{"Replace": overlay})
 	if err == nil {
@@ -158,11 +158,11 @@ func (t *tree) buildPlanted(ctx context.Context, folder string, overlay map[stri
 	if err != nil {
 		return nil, err
 	}
-	args := slices.Concat([]string{"test", "-c", "-vet=off"}, raced, []string{"-overlay=" + apart.path("overlay.json"), "-o", folder + string(filepath.Separator)})
+	args := slices.Concat([]string{"test", "-c", "-vet=off"}, w.flags, []string{"-overlay=" + apart.path("overlay.json"), "-o", folder + string(filepath.Separator)})
 	for in := range byFolder {
 		args = append(args, "./"+in)
 	}
-	o, err := t.start(ctx, t.root, offline, "go", args...)
+	o, err := t.start(ctx, t.root, slices.Concat(offline, w.environment), "go", args...)
 	if err != nil || o.code == 0 {
 		return nil, err
 	}
@@ -195,14 +195,14 @@ func exactly(name string) string {
 
 // unplanted runs the tests with no fault, since one that fails by itself or
 // is not there refuses nothing. It gives the faults whose test passed.
-func (t *tree) unplanted(here []placed, run func(number, limit, pattern string) (output, error)) (found []problem, good []placed, err error) {
+func (t *tree) unplanted(here []placed, run func(pattern string) (output, error)) (found []problem, good []placed, err error) {
 	var tops []string
 	for _, p := range here {
 		top, _, _ := strings.Cut(p.Test, "/")
 		tops = append(tops, regexp.QuoteMeta(top))
 	}
 	slices.Sort(tops)
-	o, err := run("", testLimit, "^("+strings.Join(slices.Compact(tops), "|")+")$")
+	o, err := run("^(" + strings.Join(slices.Compact(tops), "|") + ")$")
 	if err != nil {
 		return nil, nil, err
 	}
