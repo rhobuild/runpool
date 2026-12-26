@@ -42,6 +42,7 @@ type Runner struct {
 	// ID is the number of its row. Among those that are there, the newest has
 	// the highest.
 	ID      int64
+	Size    Size
 	Purpose Purpose
 	State   State
 	// Ordered, Busy and Ended are when it got its order, when it said that it

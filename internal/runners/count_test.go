@@ -73,6 +73,26 @@ func TestAClockThatIsPutBackHidesNoJob(t *testing.T) {
 	}
 }
 
+// TestTheCountSaysWhenAJobIsDue: who settles hides a job until enough of them
+// have settled, and one that is hidden by an older end alone has no time.
+func TestTheCountSaysWhenAJobIsDue(t *testing.T) {
+	set := []Runner{over(1, 100), over(2, 90), over(3, 80), working(4, 0)}
+	for assigned, want := range map[int]time.Time{
+		1: {},
+		2: at(160).Add(tick),
+		3: at(150).Add(tick),
+		4: at(140).Add(tick),
+		5: at(140).Add(tick),
+	} {
+		if c := Count(at(105), Number{Assigned: assigned, At: at(104)}, set); !c.Due.Equal(want) {
+			t.Errorf("with %d assigned: %+v; want one due at %s", assigned, c, want)
+		}
+		if c := Count(at(105), Number{Assigned: assigned, At: at(10)}, set); !c.Due.IsZero() {
+			t.Errorf("with %d assigned and a number of before: %+v; want none due", assigned, c)
+		}
+	}
+}
+
 // TestAFinishedJobStartsNoCapsule: two jobs change runners, so one ends whose
 // own job, by the order in which they came, still runs.
 func TestAFinishedJobStartsNoCapsule(t *testing.T) {
