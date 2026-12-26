@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rhobuild/runpool/v2/internal/egress"
+	"github.com/rhobuild/runpool/v2/internal/legacy/egress"
 )
 
 // FieldError locates one defect by its configuration path.

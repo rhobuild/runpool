@@ -14,7 +14,7 @@ cmd/runpool
         -> internal/legacy/allocator   admission credits
         -> internal/legacy/capsule     prepare, start, inspect one execution capsule
         -> internal/legacy/lease       the lease machine, the cleanup saga, disposition
-        -> internal/egress             pure egress policy: deny sets and decisions
+        -> internal/legacy/egress      pure egress policy: deny sets and decisions
         -> internal/legacy/netsandbox  the egress policy lifecycle: discovery, snapshot, fan-out
         -> internal/legacy/cache       cache lanes and their garbage collection
         -> internal/disk               the disk-pressure state machine
@@ -30,7 +30,7 @@ cmd/runpool
 cmd/capsule-supervisor                 pid 1 inside a capsule: boots the runner,
                                        and in the gateway container runs the relay
     -> internal/legacy/gateway         the egress relay's server, proxy, DNS and firewall
-    -> internal/egress
+    -> internal/legacy/egress
 
 cmd/runpool-helper                     pid 1 beside a job of version 2, for Linux
                                        alone: nothing starts it yet
@@ -38,6 +38,8 @@ cmd/runpool-helper                     pid 1 beside a job of version 2, for Linu
         -> internal/helper/protocol    what the controller and the helper say to each other
 
 internal/githubactions                 the provider adapter
+internal/egress                        what a job of version 2 may reach: nothing
+                                       that ships asks it yet
 internal/engine                        the container engine Runpool asks for
 internal/engine/docker                 the Moby adapter
 ```

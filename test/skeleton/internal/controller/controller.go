@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/engine"
+	"github.com/rhobuild/runpool/v2/test/skeleton/internal/hostnet"
 )
 
 // JournalName is the file of the journal in the state folder.
@@ -47,6 +48,8 @@ type Controller struct {
 	journal *Journal
 	engine  containers
 	own     engine.Container
+	// links reads the networks of the machine.
+	links func() ([]hostnet.Link, error)
 	// root is where the controller's own image holds what it gives to a job.
 	root  string
 	stand *stand
@@ -71,7 +74,7 @@ func Serve(ctx context.Context, aloud io.Writer) error {
 		return err
 	}
 	defer func() { _ = e.Close() }() // Nothing is left unasked.
-	c := &Controller{task: task, journal: journal, engine: e, root: "/", broken: make(chan error, 1)}
+	c := &Controller{task: task, journal: journal, engine: e, links: hostnet.Links, root: "/", broken: make(chan error, 1)}
 	if c.own, err = self(ctx, e); err != nil {
 		return errors.Join(err, journal.Write(Event{What: Failed, Detail: err.Error()}))
 	}

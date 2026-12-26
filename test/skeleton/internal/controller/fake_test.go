@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/engine"
+	"github.com/rhobuild/runpool/v2/test/skeleton/internal/hostnet"
 )
 
 // docker is an engine in memory. A container is known by its name, which is
@@ -164,7 +165,7 @@ func (d *docker) ClosedNetwork(_ context.Context, name string, labels map[string
 
 func (d *docker) Uplink(_ context.Context, name string, labels map[string]string) (netip.Prefix, error) {
 	d.makes(name, labels)
-	return netip.MustParsePrefix("10.2.0.0/24"), nil
+	return netip.MustParsePrefix("51.2.0.0/24"), nil
 }
 
 func (d *docker) makes(network string, labels map[string]string) {
@@ -178,8 +179,13 @@ func (d *docker) Join(_ context.Context, name, container string) error {
 	return nil
 }
 
+// machine is a machine with one network, which is not private.
+func machine() ([]hostnet.Link, error) {
+	return []hostnet.Link{{Name: "eth0", Addresses: []netip.Prefix{netip.MustParsePrefix("51.5.0.7/24")}}}, nil
+}
+
 func (d *docker) Ranges(context.Context) ([]netip.Prefix, error) {
-	return []netip.Prefix{netip.MustParsePrefix("10.4.0.0/16")}, nil
+	return []netip.Prefix{netip.MustParsePrefix("51.4.0.0/16")}, nil
 }
 
 func (d *docker) Volume(context.Context, string, map[string]string) error { return nil }

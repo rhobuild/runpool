@@ -7,11 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rhobuild/runpool/v2/internal/egress"
 	"github.com/rhobuild/runpool/v2/internal/engine"
 	"github.com/rhobuild/runpool/v2/internal/engine/docker"
 	"github.com/rhobuild/runpool/v2/internal/legacy/capsule"
 	"github.com/rhobuild/runpool/v2/internal/legacy/config"
+	"github.com/rhobuild/runpool/v2/internal/legacy/egress"
 
 	"github.com/rhobuild/runpool/v2/internal/assignment"
 )
