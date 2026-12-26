@@ -35,7 +35,9 @@ remove, and 2.0.0 could only guess which of what it finds is whose.
   volume.
 - **The configuration is told by its text,** since both versions name the file
   `config.yaml`. It is read and never written. Any other `apiVersion` that 2.0.0
-  does not know is a wrong file, and not one of 1.x.
+  does not know is a wrong file, and not one of 1.x. The steps that it gives are
+  those that suit the volume: when only the store of 2.0.0 is there, the file of
+  2.0.0 goes back and nothing is taken out.
 - **Both stores in one volume** mean that 1.x was started on a volume of 2.0.0.
   That is refused too. The steps then remove the files of 1.x, and never the
   volume.
@@ -47,12 +49,18 @@ remove, and 2.0.0 could only guess which of what it finds is whose.
 - **The compose file of 2.0.0 keeps the name of the project, `runpool`, and that
   of the volume, `runpool-state`.** Docker's name for the volume is made of the
   two. With another one 2.0.0 would meet an empty volume, refuse nothing, and
-  start beside what 1.x left.
+  start beside what 1.x left. A platform that gives the project a name of its own
+  has to keep that name too.
+- **It names its own image, and does not read `RUNPOOL_IMAGE`.** The first step
+  puts that variable back to the image of 1.x, and no later one changes it.
 - The history of 1.x leaves with its `uninstall`. Whoever wants it saves the
   volume before, which is one of the steps, and 2.0.0 does not read what was
   saved. The caches fill again with the first jobs.
-- No job of 1.x has to be cut: its controller stops first and takes no other, and
-  the steps wait for those that run before they remove anything.
+- No job that runs has to be cut: the controller of 1.x stops first and takes no
+  other, and the steps wait for those that run before they remove anything. A job
+  that 1.x took and did not begin leaves with its records. Its `uninstall` counts
+  those before it deletes anything, and the steps say that each may have to be run
+  again.
 - **This is for the step from 1.x alone.** A later version moves the state of
   2.0.0 forward.
 
@@ -71,4 +79,5 @@ remove, and 2.0.0 could only guess which of what it finds is whose.
 
 The steps come from the runbook and the code of 1.x, and nobody has run them from
 the first to the last. They are rehearsed on a machine with 1.3.0 that has run a
-job before 2.0.0 is published.
+job before 2.0.0 is published. Whether GitHub gives a job that 1.x took and did
+not begin to the scale set of 2.0.0 is seen there too.

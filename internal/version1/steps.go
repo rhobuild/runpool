@@ -8,16 +8,21 @@ package version1
 // one of version 2.
 const (
 	putBack = `If RUNPOOL_IMAGE, compose.yaml or config.yaml is already that of version 2, put
-   back the one of 1.x: the next steps need the three.`
+   back the one of 1.x: the next steps need the three. A platform may run the
+   project under a name of its own: this says which, and each docker compose below
+   then needs -p with that name:
+
+       docker compose ls --all`
 
 	stop = `Stop the controller. It takes no new job, and those that run go on:
 
        docker compose stop controller`
 
 	wait = `Wait until this prints nothing. Each line is a job that still runs, or a runner
-   that has none yet. The step that takes 1.x out ends whatever is left:
+   that has none. Such a runner may never end by itself: when GitHub shows no job
+   that runs on this machine, go on, and the step that takes 1.x out ends it:
 
-       docker ps --quiet --filter label=io.runpool.role=capsule`
+       docker ps --filter label=io.runpool.role=capsule --format '{{.Names}}  {{.Status}}'`
 
 	find = `Read the name of the volume, which the next steps call VOLUME:
 
@@ -31,7 +36,10 @@ const (
 
 	uninstall = `Take 1.x out. The first command deletes nothing: it says what would go, and
    prints ID. The second deletes the containers, the networks, the caches, the
-   scale sets at GitHub and the history of 1.x:
+   scale sets at GitHub and the history of 1.x. An attempt that waits for a lease
+   is a job that 1.x took and did not begin: it may have to be run again at GitHub.
+   Go on only when the second command says "uninstall complete". Until then type it
+   again, since the volume alone knows what is left:
 
        docker compose run --rm controller uninstall --delete-scale-sets
        docker compose run --rm controller uninstall --confirm=ID --delete-scale-sets`
@@ -69,8 +77,9 @@ const (
 // Steps gives, in their order, the steps from 1.x to version 2. Beside is for a
 // volume that has a store of version 2 as well, which has to stay.
 func Steps(beside bool) []string {
+	takeOut := []string{putBack, stop, wait, find, save, uninstall}
 	if beside {
-		return []string{putBack, stop, wait, find, save, uninstall, removeFile, goOn}
+		return append(takeOut, removeFile, goOn)
 	}
-	return []string{putBack, stop, wait, find, save, uninstall, removeVolume, remap, write, start}
+	return append(takeOut, removeVolume, remap, write, start)
 }

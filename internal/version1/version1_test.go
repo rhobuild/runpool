@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -68,7 +69,7 @@ func TestAVolumeOfVersionOneIsLeftAsItIs(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			before := held(t, dir)
-			if r := refused(t, Volume(dir)); r.Beside || !strings.Contains(r.Error(), dir) {
+			if r := refused(t, Volume(dir)); !slices.Equal(r.Steps, Steps(false)) || !strings.Contains(r.Error(), dir) {
 				t.Errorf("it says %q", r.Error())
 			}
 			if after := held(t, dir); !maps.Equal(after, before) {
@@ -104,37 +105,63 @@ func TestAFolderThatCannotBeReadIsNoNewOne(t *testing.T) {
 }
 
 func TestAFileOfVersionOneIsRefused(t *testing.T) {
-	inOrder(t, refused(t, Config("runpool.rhobuild.com/v1")).Error(), Steps(false)...)
+	inOrder(t, refused(t, Config("runpool.rhobuild.com/v1", t.TempDir())).Error(), Steps(false)...)
 	for _, other := range []string{"runpool.rhobuild.com/v2", "runpool.rhobuild.com/v10", "v1", ""} {
-		if err := Config(other); err != nil {
+		if err := Config(other, t.TempDir()); err != nil {
 			t.Errorf("%q is said to be of 1.x: %v", other, err)
 		}
 	}
 }
 
-// Each step takes away what an earlier one needs.
+// takeOut is what each refusal says first, in this order: each step takes away
+// what an earlier one needs.
+var takeOut = []string{
+	"\n\n1. If RUNPOOL_IMAGE, compose.yaml or config.yaml",
+	"docker compose ls --all",
+	"docker compose stop controller",
+	"docker ps --filter label=io.runpool.role=capsule --format",
+	"docker volume ls --quiet --filter name=runpool-state",
+	"docker run --rm -v VOLUME:/state:ro busybox tar -czf - -C /state . > runpool-1.x.tgz",
+	"tar -tzf runpool-1.x.tgz | grep runpool.db",
+	`Go on only when the second command says "uninstall complete"`,
+	"docker compose run --rm controller uninstall --delete-scale-sets\n",
+	"docker compose run --rm controller uninstall --confirm=ID --delete-scale-sets\n",
+}
+
 func TestTheHistoryIsSavedBeforeItIsPurged(t *testing.T) {
-	inOrder(t, refused(t, Volume(volume(t, map[string]string{File: ""}))).Error(),
-		"docker compose stop controller",
-		"docker ps --quiet --filter label=io.runpool.role=capsule",
-		"docker volume ls --quiet --filter name=runpool-state",
-		"docker run --rm -v VOLUME:/state:ro busybox tar -czf - -C /state . > runpool-1.x.tgz",
-		"tar -tzf runpool-1.x.tgz | grep runpool.db",
-		"docker compose run --rm controller uninstall --confirm=ID --delete-scale-sets",
+	inOrder(t, refused(t, Volume(volume(t, map[string]string{File: ""}))).Error(), append(slices.Clone(takeOut),
 		"docker compose down --remove-orphans",
 		"docker volume rm VOLUME",
 		"userns-remap",
 		"docker compose run --rm runpool doctor --config-only",
-		"docker compose up -d")
+		"docker compose up -d")...)
 }
 
 func TestAStoreOfVersionTwoIsNeverToldToGo(t *testing.T) {
-	r := refused(t, Volume(volume(t, map[string]string{File: "", current: ""})))
-	inOrder(t, r.Error(),
-		"docker compose stop controller",
-		"docker compose run --rm controller uninstall --confirm=ID --delete-scale-sets",
-		"rm -f /state/runpool.db /state/runpool.db-wal /state/runpool.db-shm",
-		"docker compose up -d")
+	for name, err := range map[string]error{
+		"both stores":              Volume(volume(t, map[string]string{File: "", current: ""})),
+		"both stores and the file": Config(APIVersion, volume(t, map[string]string{File: "", current: ""})),
+	} {
+		t.Run(name, func(t *testing.T) {
+			keepsIt(t, refused(t, err), append(slices.Clone(takeOut),
+				"rm -f /state/runpool.db /state/runpool.db-wal /state/runpool.db-shm")...)
+		})
+	}
+	t.Run("the file alone", func(t *testing.T) {
+		r := refused(t, Config(APIVersion, volume(t, map[string]string{current: ""})))
+		if len(r.Steps) != 1 {
+			t.Errorf("nothing of 1.x is in the volume, and it gives %d steps", len(r.Steps))
+		}
+		keepsIt(t, r)
+	})
+}
+
+// keepsIt asks that a refusal names the store of version 2, has these parts and
+// starts it again, and that no step takes it away.
+func keepsIt(t *testing.T, r *Refusal, parts ...string) {
+	t.Helper()
+	inOrder(t, r.Error(), append(append([]string{current + ", the state of version 2"}, parts...),
+		"docker compose up -d --remove-orphans")...)
 	for _, never := range []string{"docker volume rm", "/state/" + current, "userns-remap"} {
 		if strings.Contains(r.Error(), never) {
 			t.Errorf("it says %q", never)

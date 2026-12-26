@@ -26,7 +26,7 @@ func TestWhatVersionOneWritesIsRefused(t *testing.T) {
 	}
 	for name, err := range map[string]error{
 		"its volume":        version1.Volume(dir),
-		"its configuration": version1.Config(config.APIVersion),
+		"its configuration": version1.Config(config.APIVersion, dir),
 	} {
 		if r := (*version1.Refusal)(nil); !errors.As(err, &r) {
 			t.Errorf("%s is not refused: %v", name, err)
