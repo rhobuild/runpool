@@ -18,6 +18,7 @@ import (
 const (
 	everyChange = "./.github/workflows/ci.yml"
 	qualifies   = "./.github/workflows/qualify-release.yml"
+	drafts      = "softprops/action-gh-release@"
 )
 
 // TestARunOfAReleaseProvesWhatItPublishes holds the order of the jobs of a release,
@@ -41,20 +42,16 @@ func unproved(read map[string]workflow.Workflow) (found []string) {
 		}
 		return ids[0]
 	}
-	runs := func(what string) func(workflow.Job) bool {
-		return func(job workflow.Job) bool {
-			return slices.ContainsFunc(job.Steps, func(step workflow.Step) bool {
-				return strings.Contains(step.Run, what) || strings.HasPrefix(step.Uses, what)
-			})
-		}
+	does := func(what string) func(workflow.Job) bool {
+		return func(job workflow.Job) bool { return stepOf(job, what).Name != "" }
 	}
 	calls := func(file string) func(workflow.Job) bool {
 		return func(job workflow.Job) bool { return job.Uses == file }
 	}
 	proves := only("the gate of every change", calls(everyChange))
 	qualified := only("the qualification", calls(qualifies))
-	states := only("the statement", runs("go run ./internal/ci/statement "))
-	publishes := only("the publication", runs("softprops/action-gh-release@"))
+	states := only("the statement", does("go run ./internal/ci/statement "))
+	publishes := only("the publication", does(drafts))
 	if len(found) > 0 {
 		return found
 	}
@@ -75,10 +72,43 @@ func unproved(read map[string]workflow.Workflow) (found []string) {
 			say("the job %s has the condition %q, so a rehearsal may not show it", id, jobs[id].If)
 		}
 	}
-	for input, from := range map[string]string{"controller": "candidate.outputs.controller_image",
-		"capsule": "candidate.outputs.capsule_image", "version": "version.outputs.version"} {
-		if got, want := jobs[proves].With[input], "${{ needs."+from+" }}"; got != want {
-			say("the job %s gives %q as %s and not %q, so the engines judge something else", proves, got, input, want)
+	// With always() in its condition a job begins after one that failed.
+	for _, id := range []string{qualified, publishes} {
+		if got, want := jobs[id].If, "github.event_name == 'push'"; got != want {
+			say("the job %s has the condition %q and not %q", id, got, want)
+		}
+	}
+	promotes := stepOf(jobs[publishes], "imagetools create")
+	for _, each := range []struct {
+		id, name string
+		gets     map[string]string
+		from     string
+	}{
+		{proves, "controller", jobs[proves].With, "candidate.outputs.controller_image"},
+		{proves, "capsule", jobs[proves].With, "candidate.outputs.capsule_image"},
+		{proves, "version", jobs[proves].With, "version.outputs.version"},
+		{qualified, "controller_image", jobs[qualified].With, "candidate.outputs.controller_image"},
+		{qualified, "capsule_image", jobs[qualified].With, "candidate.outputs.capsule_image"},
+		{publishes, "CONTROLLER_CANDIDATE", promotes.Env, "candidate.outputs.controller_image"},
+		{publishes, "CAPSULE_CANDIDATE", promotes.Env, "candidate.outputs.capsule_image"},
+	} {
+		if got, want := each.gets[each.name], "${{ needs."+each.from+" }}"; got != want {
+			say("the job %s takes %q as %s and not %q, so what is judged is not what is published", each.id, got, each.name, want)
+		}
+	}
+	if files := stepOf(jobs[publishes], drafts).With["files"]; !slices.Contains(strings.Fields(files), "statement/release.json") {
+		say("the job %s leaves the statement out of the release", publishes)
+	}
+	// Go writes in each program the version of its tree, which it takes from the tags
+	// and the history of the clone. The machines compare the supervisor of the capsule
+	// with the one that they compile, so both clones have to be the same.
+	builds := only("the capsule", does("docker build -f build/capsule/Dockerfile "))
+	for id, job := range map[string]workflow.Job{builds: jobs[builds], "docker": read["ci.yml"].Jobs["docker"]} {
+		if clone := stepOf(job, "actions/checkout@"); !maps.Equal(clone.With, map[string]string{"persist-credentials": "false"}) {
+			say("the job %s takes another clone, with %v, so its supervisor may have another version", id, clone.With)
+		}
+		if step := stepOf(job, "git "); step.Name != "" {
+			say("the job %s changes its clone in the step %q, so its supervisor may have another version", id, step.Name)
 		}
 	}
 	// The group of the gate has the number of the run, so a second call of it in one
@@ -93,6 +123,17 @@ func unproved(read map[string]workflow.Workflow) (found []string) {
 	return found
 }
 
+// stepOf gives the first step of a job that runs a command or an action, and none
+// when no step does.
+func stepOf(job workflow.Job, what string) (none workflow.Step) {
+	for _, step := range job.Steps {
+		if strings.Contains(step.Run, what) || strings.HasPrefix(step.Uses, what) {
+			return step
+		}
+	}
+	return none
+}
+
 // waitsFor says whether a job begins only once another one passed.
 func waitsFor(jobs map[string]workflow.Job, id, other string) bool {
 	return slices.ContainsFunc(jobs[id].Needs, func(need string) bool { return need == other || waitsFor(jobs, need, other) })
@@ -100,7 +141,7 @@ func waitsFor(jobs map[string]workflow.Job, id, other string) bool {
 
 func TestAReleaseThatIsNotProvedIsTold(t *testing.T) {
 	texts := map[string]string{}
-	for _, name := range []string{"release.yml", "qualify-release.yml"} {
+	for _, name := range []string{"release.yml", "qualify-release.yml", "ci.yml"} {
 		text, err := os.ReadFile(filepath.Join(repoPath(".github", "workflows"), name))
 		if err != nil {
 			t.Fatal(err)
@@ -122,7 +163,18 @@ func TestAReleaseThatIsNotProvedIsTold(t *testing.T) {
 		"a rehearsal proves nothing": {release, "    uses: " + everyChange, "    if: github.event_name == 'push'\n    uses: " + everyChange,
 			`the job prove has the condition "github.event_name == 'push'", so a rehearsal may not show it`},
 		"the engines get no capsule": {release, "      capsule: ${{ needs.candidate.outputs.capsule_image }}\n", "",
-			`the job prove gives "" as capsule and not "${{ needs.candidate.outputs.capsule_image }}", so the engines judge something else`},
+			`the job prove takes "" as capsule and not "${{ needs.candidate.outputs.capsule_image }}", so what is judged is not what is published`},
+		"another capsule is published": {release, "CAPSULE_CANDIDATE: ${{ needs.candidate.outputs.capsule_image }}", "CAPSULE_CANDIDATE: a",
+			`the job publish takes "a" as CAPSULE_CANDIDATE and not "${{ needs.candidate.outputs.capsule_image }}", so what is judged is not what is published`},
+		"it is published after an engine refused": {release, "validate, version]\n    if: ", "validate, version]\n    if: always() && ",
+			`the job publish has the condition "always() && github.event_name == 'push'" and not "github.event_name == 'push'"`},
+		"the statement stays in the run": {release, "            statement/release.json\n", "", "the job publish leaves the statement out of the release"},
+		"the capsule has the tag of a rehearsal": {release, "      - name: Build the programs\n", "      - *rehearsal\n\n      - name: Build the programs\n",
+			`the job capsule changes its clone in the step "Tag the rehearsal", so its supervisor may have another version`},
+		"the capsule has the history": {release, "          persist-credentials: false\n", "          persist-credentials: false\n          fetch-depth: 0\n",
+			"the job capsule takes another clone, with map[fetch-depth:0 persist-credentials:false], so its supervisor may have another version"},
+		"the machines have each tag": {"ci.yml", `run: go build -o "$RUNNER_TEMP/install"`, `run: git fetch --tags && go build -o "$RUNNER_TEMP/install"`,
+			`the job docker changes its clone in the step "Build the program that installs the engine", so its supervisor may have another version`},
 		"the gate runs twice": {"qualify-release.yml", "  live:\n", "  gate:\n    uses: " + everyChange + "\n  live:\n",
 			"qualify-release.yml calls the gate of every change in its job gate, and a release already does"},
 	} {

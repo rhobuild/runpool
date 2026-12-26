@@ -60,7 +60,7 @@ func ask(ctx context.Context, client *http.Client, address, token string) (*Run,
 			URL        string `json:"html_url"`
 			Commit     string `json:"head_sha"`
 			Conclusion string `json:"conclusion"`
-			Updated    string `json:"updated_at"`
+			Started    string `json:"run_started_at"`
 		} `json:"workflow_runs"`
 	}
 	switch err := json.NewDecoder(strings.NewReader(string(text))).Decode(&got); {
@@ -72,5 +72,5 @@ func ask(ctx context.Context, client *http.Client, address, token string) (*Run,
 		return nil, nil
 	}
 	one := got.Runs[0]
-	return &Run{URL: one.URL, Commit: one.Commit, Conclusion: one.Conclusion, Ended: one.Updated}, nil
+	return &Run{URL: one.URL, Commit: one.Commit, Conclusion: one.Conclusion, Started: one.Started}, nil
 }

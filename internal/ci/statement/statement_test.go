@@ -121,8 +121,8 @@ func TestAStatementIsOfTwoImagesByTheirDigest(t *testing.T) {
 }
 
 func TestTheStatementNamesTheGitHubItHad(t *testing.T) {
-	last := &Run{URL: "https://example.test/runs/1", Commit: "2222", Conclusion: "failure", Ended: "2026-12-21T06:00:00Z"}
-	run := map[string]any{"url": last.URL, "commit": last.Commit, "conclusion": last.Conclusion, "ended": last.Ended}
+	last := &Run{URL: "https://example.test/runs/1", Commit: "2222", Conclusion: "failure", Started: "2026-12-21T06:00:00Z"}
+	run := map[string]any{"url": last.URL, "commit": last.Commit, "conclusion": last.Conclusion, "started": last.Started}
 	for name, test := range map[string]struct {
 		had  GitHub
 		want map[string]any

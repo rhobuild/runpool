@@ -37,8 +37,8 @@ func (a *answers) RoundTrip(request *http.Request) (*http.Response, error) {
 // statement with no run says that there is none.
 func TestTheLastRunIsToldOrThereIsNone(t *testing.T) {
 	const one = `{"total_count": 9, "workflow_runs": [{"id": 7, "html_url": "https://example.test/7", "head_sha": "2222",
-		"status": "completed", "conclusion": "failure", "updated_at": "2026-12-21T06:00:00Z"}]}`
-	run := &Run{URL: "https://example.test/7", Commit: "2222", Conclusion: "failure", Ended: "2026-12-21T06:00:00Z"}
+		"status": "completed", "conclusion": "failure", "run_started_at": "2026-12-21T06:00:00Z", "updated_at": "2027-03-24T06:00:00Z"}]}`
+	run := &Run{URL: "https://example.test/7", Commit: "2222", Conclusion: "failure", Started: "2026-12-21T06:00:00Z"}
 	const none, address = `{"total_count": 0, "workflow_runs": []}`,
 		"https://api.example.test/repos/a/b/actions/workflows/contracts-github-actions.yml/runs?branch=main&status=completed&per_page=1 Bearer t"
 	for name, test := range map[string]struct {

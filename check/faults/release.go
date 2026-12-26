@@ -55,6 +55,13 @@ var releases = []Fault{
 		In:   "check",
 	},
 	{
+		Name: "a right release is refused where its commit was compiled before its tag",
+		File: "check/build.go",
+		Old:  `"GOPROXY=direct"`,
+		New:  `"GOPROXY=off"`,
+		Test: "TestAProgramHasTheTagOfItsCommit",
+	},
+	{
 		Name: "a controller with a shell is published",
 		File: judgesReleases,
 		Old:  "range others {",

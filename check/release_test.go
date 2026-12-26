@@ -4,6 +4,7 @@
 package main
 
 import (
+	"debug/buildinfo"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -42,6 +43,58 @@ func published(but map[string]string) map[string]string {
 	files := maps.Clone(says)
 	maps.Copy(files, but)
 	return files
+}
+
+// The programs of an image have the version of its tag. A computer that compiled the
+// commit before the tag was there has another version of it in its cache.
+func TestAProgramHasTheTagOfItsCommit(t *testing.T) {
+	t.Setenv("GOMODCACHE", t.TempDir())
+	const builder = `// Command build puts one program in dist/.
+package main
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+)
+
+func main() {
+	out, err := exec.Command("go", "build", "-buildvcs=true", "-o", "dist/a", "./a").CombinedOutput()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%s", out)
+		os.Exit(1)
+	}
+}
+`
+	planted := plant(t, map[string]string{".gitignore": "dist\n", "go.mod": "module example.test/a\n\ngo 1.27\n",
+		"build/main.go": builder, "a/main.go": "package main\n\nfunc main() {}\n"})
+	git := func(args ...string) {
+		if _, err := planted.run(t.Context(), []string{"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
+			"GIT_AUTHOR_NAME=test", "GIT_AUTHOR_EMAIL=test@example.com", "GIT_COMMITTER_NAME=test", "GIT_COMMITTER_EMAIL=test@example.com",
+		}, "git", args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	version := func() string {
+		if _, wrong, err := planted.compile(t.Context()); len(wrong) > 0 || err != nil {
+			t.Fatal(wrong, err)
+		}
+		is, err := buildinfo.ReadFile(planted.path("dist/a"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return is.Main.Version
+	}
+	git("init", "--quiet")
+	git("add", "--all")
+	git("commit", "--quiet", "--message", "a release")
+	if before := version(); !strings.HasPrefix(before, "v0.0.0-") {
+		t.Errorf("with no tag the version is %s", before)
+	}
+	git("tag", "v1.0.0")
+	if after := version(); after != "v1.0.0" {
+		t.Errorf("at the tag v1.0.0 the version is %s", after)
+	}
 }
 
 func TestAnImageOfAReleaseIsOfThisTree(t *testing.T) {

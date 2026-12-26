@@ -21,8 +21,8 @@ type Statement struct {
 	GitHub  GitHub       `json:"github"`
 }
 
-// GitHub says with which of the two the calls to GitHub were tried. The simulated one
-// is asked in each change, and the real one once a week, which decides no release.
+// GitHub says with which of the two the calls to GitHub were tried, beside what the
+// qualification of the release tries by itself. It decides no release.
 type GitHub struct {
 	Simulated string `json:"simulated"` // the folder of the suite that ran against it; empty for none
 	Real      *Run   `json:"real"`      // the last one on main that ended, whatever it found; null for none
@@ -33,7 +33,7 @@ type Run struct {
 	URL        string `json:"url"`
 	Commit     string `json:"commit"`
 	Conclusion string `json:"conclusion"`
-	Ended      string `json:"ended"`
+	Started    string `json:"started"` // GitHub gives no time of its end
 }
 
 // simulated is the folder of the suite that each change runs against the simulated
