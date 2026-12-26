@@ -13,6 +13,7 @@
 
 # Durable identity, state, schema, and generated persistence.
 /internal/assignment/         @rhobuild/runpool-maintainers
+/internal/state/              @rhobuild/runpool-maintainers
 /internal/store/              @rhobuild/runpool-maintainers
 /internal/version1/           @rhobuild/runpool-maintainers
 /sqlc.yaml                    @rhobuild/runpool-maintainers

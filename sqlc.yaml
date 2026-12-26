@@ -19,7 +19,7 @@ sql:
         emit_interface: false
         emit_json_tags: false
         emit_prepared_queries: false
-        initialisms:
+        initialisms: &initialisms
           - acl
           - api
           - ascii
@@ -56,3 +56,21 @@ sql:
           - xmpp
           - xsrf
           - xss
+  # The store of version 2. The program runs these same files to make its
+  # tables, so nothing is projected. What sqlc writes ends in .sql.go, since the
+  # comment of the package is in a doc.go that a person wrote beside it.
+  - engine: "sqlite"
+    schema: "internal/state/forms"
+    queries: "internal/state/query"
+    gen:
+      go:
+        package: "sqlitedb"
+        out: "internal/state/internal/sqlitedb"
+        output_db_file_name: "db.sql.go"
+        output_models_file_name: "models.sql.go"
+        sql_package: "database/sql"
+        emit_empty_slices: true
+        emit_interface: false
+        emit_json_tags: false
+        emit_prepared_queries: false
+        initialisms: *initialisms

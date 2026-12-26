@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Rhobuild
+
+package state
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/rhobuild/runpool/v2/internal/state/internal/sqlitedb"
+)
+
+// limit ends a call on a store that does not answer, its wait included.
+const limit = 5 * time.Second
+
+// View is one look at the store: all that it reads is of one moment. It is good
+// until the function that it was given to returns.
+type View struct {
+	ctx context.Context
+	tx  *sql.Tx
+	q   *sqlitedb.Queries
+}
+
+// Tx is one change of the store, and reads what a View does. Only a Tx can
+// write, so nothing is written outside a transaction.
+type Tx struct{ View }
+
+// View gives do a look at the store. It waits for nobody who writes by another
+// Store, and for whatever goes on by this one.
+func (s *Store) View(ctx context.Context, do func(*View) error) error {
+	return s.transact(ctx, true, func(v View) error { return do(&v) })
+}
+
+// Update gives do a change of the store, which stays whole or not at all. An
+// error, of do or of the store, says that nothing of it stayed, and the one of
+// do is given as it is. One case is open: when the disk fails as the change is
+// kept, and the program is killed before the next one, the next start may find
+// it there.
+//
+// While do runs it has the only connection, so it calls neither Update nor View:
+// they would wait until the limit had ended this change, and then make their own.
+// It does not call Close, which waits for do.
+func (s *Store) Update(ctx context.Context, do func(*Tx) error) error {
+	return s.transact(ctx, false, func(v View) error { return do(&Tx{v}) })
+}
+
+func (s *Store) transact(ctx context.Context, readOnly bool, do func(View) error) error {
+	if !s.running.TryRLock() {
+		return errors.New("the store is being closed")
+	}
+	defer s.running.RUnlock()
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: readOnly})
+	if err != nil {
+		return fmt.Errorf("begin a transaction: %w", err)
+	}
+	// Before the answer, also after a panic: the end of the context would do it
+	// too, but a moment later.
+	defer tx.Rollback() //nolint:errcheck // after a commit there is nothing to undo, and that is its error
+	if err := do(View{ctx, tx, sqlitedb.New(tx)}); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		if ended := context.Cause(ctx); ended != nil {
+			err = ended // it says why, where database/sql says only that the transaction is over
+		}
+		return fmt.Errorf("commit: %w", err)
+	}
+	return nil
+}
