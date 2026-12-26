@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rhobuild/runpool/v2/internal/helper/order"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/controller"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/hostnet"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/job"
-	"github.com/rhobuild/runpool/v2/test/skeleton/internal/order"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/result"
 )
 
@@ -112,9 +112,9 @@ func heard(events []controller.Event, address netip.Addr) (string, error) {
 }
 
 // word finds the first word of a kind after a moment.
-func word(events []controller.Event, kind string, after time.Time) (controller.Event, bool) {
+func word(events []controller.Event, kind order.Kind, after time.Time) (controller.Event, bool) {
 	for _, event := range events {
-		if event.What == controller.Said && event.Word != nil && event.Word.Word == kind && event.Word.Word != "" && !event.At.Before(after) {
+		if event.What == controller.Said && event.Word != nil && event.Word.Word == kind && !event.At.Before(after) {
 			return event, true
 		}
 	}
@@ -203,5 +203,22 @@ func failure(events []controller.Event) error {
 	if failed, ok := controller.Find(events, controller.Failed); ok {
 		return errors.New(failed.Detail)
 	}
+	for _, event := range events {
+		if event.Word != nil && (event.Word.Word == order.Lacks || event.Word.Word == order.Failed) {
+			return fmt.Errorf("no runner started, and the helper says %s", spoken(*event.Word))
+		}
+	}
 	return fmt.Errorf("the journal does not tell it, and ends with %s", lastOf(events))
+}
+
+// spoken is a word of the helper with what it tells beside it.
+func spoken(word order.Word) string {
+	switch word.Word {
+	case order.Lacks:
+		return "lacks " + strings.Join(word.Names, ", ")
+	case order.Failed:
+		return "failed: " + word.Why
+	case order.Ready, order.Busy: // They tell nothing more.
+	}
+	return string(word.Word)
 }

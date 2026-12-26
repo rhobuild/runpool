@@ -13,11 +13,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"testing/synctest"
-	"time"
 
 	"github.com/rhobuild/runpool/v2/build/iptables"
-	"github.com/rhobuild/runpool/v2/test/skeleton/internal/order"
+	"github.com/rhobuild/runpool/v2/internal/helper/order"
+	"github.com/rhobuild/runpool/v2/test/skeleton/internal/job"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/witness"
 )
 
@@ -113,7 +112,7 @@ func FuzzOwnID(f *testing.F) {
 func ownRoot(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	for _, path := range []string{HelperPath, StandInPath, ToolsPath + "/" + iptables.Program} {
+	for _, path := range []string{HelperPath, GatewayPath, StandInPath, ToolsPath + "/" + iptables.Program} {
 		if err := os.MkdirAll(filepath.Dir(root+path), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -130,7 +129,7 @@ func TestWhatACapsuleIsGivenIsRootsAlone(t *testing.T) {
 		Runner: []string{"/run"}, Listener: "/listener", Wait: 1,
 	}
 	for _, aside := range []bool{false, true} {
-		folder, another := order.BinFolder, order.AsideFolder
+		folder, another := order.BinFolder, job.AsideFolder
 		if aside {
 			folder, another = another, folder
 		}
@@ -164,58 +163,11 @@ func TestWhatACapsuleIsGivenIsRootsAlone(t *testing.T) {
 				t.Errorf("%s/%s is %+v", folder, name, got)
 			}
 		}
-		for _, path := range []string{order.HelperPath, order.StandInPath, folder + "/" + iptables.Program} {
+		for _, path := range []string{order.HelperPath, job.StandInPath, folder + "/" + iptables.Program} {
 			if got := found[path]; got == nil || got.Mode != 0o755 {
 				t.Errorf("%s is %+v", path, got)
 			}
 		}
-	}
-}
-
-func TestTheWordsOfACapsuleHaveLimits(t *testing.T) {
-	busy := `{"word":"busy"}` + "\n"
-	long := strings.Repeat("x", order.MaxLine) + "\n"
-	for _, test := range []struct {
-		name  string
-		given []string
-		words int
-		told  int
-	}{
-		{"in pieces", []string{busy[:5], busy[5:] + busy[:1], busy[1:]}, 2, 0},
-		{"a line over the limit", []string{long, busy}, 1, 1},
-		{"a line over the limit in pieces", []string{long[:3000], long[3000:], busy}, 1, 1},
-		{"a line with no end", []string{long[:3000], long[:3000], long[:3000]}, 0, 1},
-		{"no word", []string{"hello\n", busy}, 1, 1},
-		{"a word that is not known", []string{`{"word":"more"}` + "\n"}, 0, 1},
-		{"without end", []string{strings.Repeat(busy, wordBytes/len(busy)), strings.Repeat(busy, 9000)}, wordBytes / len(busy), 1},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				words, told := 0, 0
-				e := &ear{word: func(order.Word) { words++ }, tell: func(string) { told++ }}
-				give := func(text string) {
-					t.Helper()
-					if size, err := e.Write([]byte(text)); size != len(text) || err != nil {
-						t.Fatalf("it took %d of %d bytes, %v", size, len(text), err)
-					}
-				}
-				for _, piece := range test.given {
-					give(piece)
-					if len(e.line) > order.MaxLine {
-						t.Errorf("it keeps a line of %d bytes", len(e.line))
-					}
-				}
-				if words != test.words || told != test.told {
-					t.Errorf("%d words and %d remarks", words, told)
-				}
-				// A new time begins, and it hears again from the next line on.
-				time.Sleep(wordWindow) //nolint:forbidigo // the time is that of the bubble, and what is tried is that it goes by
-				give("\n" + busy)
-				if words != test.words+1 {
-					t.Errorf("%d words after a new time began", words)
-				}
-			})
-		})
 	}
 }
 

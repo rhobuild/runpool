@@ -48,6 +48,13 @@ var live = []Fault{
 		In:   ofDocker,
 	},
 	{
+		Name: "a command in a container goes on after whoever asked for it",
+		File: "internal/engine/docker/exec.go",
+		Old:  "	defer closeOnDone(ctx, attach)()\n",
+		Test: "TestExecHonoursItsContext",
+		In:   ofDocker,
+	},
+	{
 		Name: "an isolated network has a gateway",
 		File: "internal/engine/docker/network.go",
 		Old:  "		opts.Options = isolatedGatewayOptions()\n",

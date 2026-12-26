@@ -78,8 +78,8 @@ var shippedImages = []Fault{
 	{
 		Name: "an image is built for the platform that a person set",
 		File: judgesImages,
-		Old:  `t.run(ctx, anyPlatform, "docker", append(args, "--output",`,
-		New:  `t.run(ctx, nil, "docker", append(args, "--output",`,
+		Old:  `t.run(ctx, anyPlatform, "docker", append(build, "--output",`,
+		New:  `t.run(ctx, nil, "docker", append(build, "--output",`,
 		Test: itHolds + "both_are_what_they_have_to_be",
 	},
 	{
@@ -113,8 +113,8 @@ var shippedImages = []Fault{
 	{
 		Name: "a base that the registry refuses once is not asked for again",
 		File: judgesImages,
-		Old:  "err := again.Do(ctx, func(string) {}, func(ctx context.Context) error {",
-		New: "err := func(_ func(string), one func(context.Context) error) error { _ = again.Do; return one(ctx) }(" +
+		Old:  "return again.Do(ctx, func(string) {}, func(ctx context.Context) error {",
+		New: "return func(_ func(string), one func(context.Context) error) error { _ = again.Do; return one(ctx) }(" +
 			"func(string) {}, func(ctx context.Context) error {",
 		Test: "TestABaseIsBroughtBeforeItsBuild",
 	},

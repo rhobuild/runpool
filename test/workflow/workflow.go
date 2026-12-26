@@ -43,6 +43,8 @@ type Job struct {
 		Matrix struct{ Include []map[string]any }
 	}
 	Steps []Step
+	Uses  string            // the workflow that it calls, in place of steps
+	With  map[string]string // what it gives to that one
 }
 
 // Step is one step of a job.

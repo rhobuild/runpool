@@ -11,15 +11,16 @@ import (
 )
 
 const addRunner = `-- name: AddRunner :one
-INSERT INTO runners (name, purpose, scale_set, profile, image, cpu, memory, swap, state, created_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'creating', ?9)
+INSERT INTO runners (id, name, purpose, scale_set, profile, image, cpu, memory, swap, state, created_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'creating', ?10)
 RETURNING id, name, purpose, scale_set, profile, image, cpu, memory, swap, state, created_at, ready_at, ordered_at, deadline_at, busy_at, ended_at, gone_at, runner_number, settled_at, left_at, exit_code, outcome, gateway_error, gateway_since, job_json
 `
 
 type AddRunnerParams struct {
+	ID        int64
 	Name      string
 	Purpose   string
-	ScaleSet  sql.NullInt64
+	ScaleSet  int64
 	Profile   string
 	Image     string
 	CPU       int64
@@ -30,6 +31,7 @@ type AddRunnerParams struct {
 
 func (q *Queries) AddRunner(ctx context.Context, arg AddRunnerParams) (Runner, error) {
 	row := q.db.QueryRowContext(ctx, addRunner,
+		arg.ID,
 		arg.Name,
 		arg.Purpose,
 		arg.ScaleSet,
@@ -69,6 +71,37 @@ func (q *Queries) AddRunner(ctx context.Context, arg AddRunnerParams) (Runner, e
 		&i.JobJSON,
 	)
 	return i, err
+}
+
+const forget = `-- name: Forget :execrows
+DELETE FROM runners WHERE id IN (
+    SELECT old.id FROM runners AS old
+    WHERE old.state = 'gone' AND old.settled_at <> 0 AND old.left_at <> 0 AND old.gone_at <= ?1
+    LIMIT ?2)
+`
+
+type ForgetParams struct {
+	GoneBy int64
+	Most   int64
+}
+
+func (q *Queries) Forget(ctx context.Context, arg ForgetParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, forget, arg.GoneBy, arg.Most)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const nextRunner = `-- name: NextRunner :one
+UPDATE host SET runners_made = runners_made + 1 WHERE id = 1 RETURNING runners_made
+`
+
+func (q *Queries) NextRunner(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, nextRunner)
+	var runners_made int64
+	err := row.Scan(&runners_made)
+	return runners_made, err
 }
 
 const openRunners = `-- name: OpenRunners :many
@@ -202,10 +235,13 @@ func (q *Queries) RunnerNamed(ctx context.Context, name string) (Runner, error) 
 }
 
 const runnersThatStay = `-- name: RunnersThatStay :one
-SELECT count(*) FROM runners WHERE scale_set = ?1 AND (state <> 'gone' OR left_at = 0)
+SELECT count(*) FROM runners WHERE (state <> 'gone' OR settled_at = 0 OR left_at = 0)
+    AND scale_set = ?1 AND (state <> 'gone' OR left_at = 0)
 `
 
-func (q *Queries) RunnersThatStay(ctx context.Context, scaleSet sql.NullInt64) (int64, error) {
+// The first condition leaves nobody out. It is that of the index runners_open,
+// which SQLite does not find by the last one.
+func (q *Queries) RunnersThatStay(ctx context.Context, scaleSet int64) (int64, error) {
 	row := q.db.QueryRowContext(ctx, runnersThatStay, scaleSet)
 	var count int64
 	err := row.Scan(&count)
@@ -231,7 +267,7 @@ type SaveRunnerParams struct {
 	ID           int64
 	Name         string
 	Purpose      string
-	ScaleSet     sql.NullInt64
+	ScaleSet     int64
 	Profile      string
 	Image        string
 	CPU          int64
@@ -293,7 +329,7 @@ WHERE settled_at = 0 AND scale_set = ?2 AND state IN ('ended', 'gone') AND ended
 
 type SettleParams struct {
 	Now         int64
-	ScaleSet    sql.NullInt64
+	ScaleSet    int64
 	EndedBefore int64
 }
 

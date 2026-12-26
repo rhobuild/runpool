@@ -95,8 +95,16 @@ func (t *tree) engine(ctx context.Context) (platform, none string, err error) {
 	return said, "", nil
 }
 
-// image builds one and tells what is wrong in it. Its base is brought before, with
-// more than one try, because a build has one: it can fail for a fault of the tree.
+// pull brings an image with more than one try, since what then uses it has one: a
+// build can fail for a fault of the tree.
+func (t *tree) pull(ctx context.Context, image string) error {
+	return again.Do(ctx, func(string) {}, func(ctx context.Context) error {
+		_, err := t.run(ctx, anyPlatform, "docker", "pull", "--quiet", image)
+		return err
+	})
+}
+
+// image builds one, whose base is brought before, and tells what is wrong in it.
 func (t *tree) image(ctx context.Context, platform string, one shipped) ([]problem, error) {
 	file := "build/" + one.name + "/Dockerfile"
 	text, err := os.ReadFile(t.path(file))
@@ -107,10 +115,7 @@ func (t *tree) image(ctx context.Context, platform string, one shipped) ([]probl
 	if base == nil {
 		return nil, fmt.Errorf("%s names no base", file)
 	}
-	if err := again.Do(ctx, func(string) {}, func(ctx context.Context) error {
-		_, err := t.run(ctx, anyPlatform, "docker", "pull", "--quiet", string(base[1]))
-		return err
-	}); err != nil {
+	if err := t.pull(ctx, string(base[1])); err != nil {
 		return nil, err
 	}
 	found, builds, err := t.dockerfile(ctx, file)
@@ -195,28 +200,41 @@ func (t *tree) dockerfile(ctx context.Context, file string) (found []problem, bu
 // writes its files beside it. The other is asked itself, for it has more than 1 GB.
 func (t *tree) contents(ctx context.Context, file string, one shipped) (id string, program []byte, others []string, err error) {
 	args := []string{"build", "--quiet", "--file", file, "--tag", tagOf(one.name), "--output", "type=docker"}
-	if !one.alone {
-		o, err := t.run(ctx, anyPlatform, "docker", append(args, ".")...)
-		if err != nil {
-			return "", nil, nil, err
-		}
-		id = strings.TrimSpace(o.stdout)
-		o, err = t.inside(ctx, "--entrypoint", "cat", id, one.program)
-		switch {
-		case err != nil || o.code == 1: // the code of cat for a file that is not there
-			return id, nil, nil, err
-		case o.code != 0:
-			return id, nil, nil, fmt.Errorf("cat in the image of %s ended with %d: %s", file, o.code, o.said())
-		}
-		return id, []byte(o.stdout), nil, nil
+	if one.alone {
+		return t.unpacked(ctx, one.program, ".", args...)
 	}
+	o, err := t.run(ctx, anyPlatform, "docker", append(args, ".")...)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	id = strings.TrimSpace(o.stdout)
+	program, err = t.cat(ctx, file, id, one.program)
+	return id, program, nil, err
+}
+
+// cat asks an image for one of its files, which is nil when it has none. The first
+// name is the one by which a person knows the image.
+func (t *tree) cat(ctx context.Context, named, image, file string) ([]byte, error) {
+	o, err := t.inside(ctx, "--entrypoint", "cat", image, file)
+	switch {
+	case err != nil || o.code == 1: // the code of cat for a file that is not there
+		return nil, err
+	case o.code != 0:
+		return nil, fmt.Errorf("cat in the image of %s ended with %d: %s", named, o.code, o.said())
+	}
+	return []byte(o.stdout), nil
+}
+
+// unpacked makes one build of a folder, has Docker write the files of the image beside
+// it, and reads them as programs does.
+func (t *tree) unpacked(ctx context.Context, at, from string, build ...string) (id string, program []byte, others []string, err error) {
 	folder, err := os.MkdirTemp("", "runpool-check-")
 	if err != nil {
 		return "", nil, nil, err
 	}
 	defer func() { _ = os.RemoveAll(folder) }() // what stays is in the temporary folder
 	files := filepath.Join(folder, "files.tar")
-	o, err := t.run(ctx, anyPlatform, "docker", append(args, "--output", "type=tar,dest="+files, ".")...)
+	o, err := t.run(ctx, anyPlatform, "docker", append(build, "--output", "type=tar,dest="+files, from)...)
 	if err != nil {
 		return "", nil, nil, err
 	}
@@ -225,7 +243,7 @@ func (t *tree) contents(ctx context.Context, file string, one shipped) (id strin
 		return "", nil, nil, err
 	}
 	defer archive.Close()
-	program, others, err = programs(archive, one.program)
+	program, others, err = programs(archive, at)
 	return strings.TrimSpace(o.stdout), program, others, err
 }
 

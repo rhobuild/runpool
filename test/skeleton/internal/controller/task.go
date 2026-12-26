@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/job"
-	"github.com/rhobuild/runpool/v2/test/skeleton/internal/order"
+	"github.com/rhobuild/runpool/v2/test/skeleton/internal/strict"
 )
 
 // Where the controller finds what it is given, and keeps what it must not
@@ -67,7 +67,7 @@ func ReadTask(path string) (Task, error) {
 		return Task{}, err
 	}
 	var t Task
-	if err := order.Strict(text, &t); err != nil {
+	if err := strict.Decode(text, &t); err != nil {
 		return Task{}, fmt.Errorf("%s: %w", path, err)
 	}
 	if t.Name == "" || t.Image == "" || t.Lane == "" || t.Patience <= 0 || t.Limit <= 0 {

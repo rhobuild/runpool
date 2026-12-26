@@ -15,15 +15,15 @@ import (
 
 // Cell is one machine with its engine. Its words make its name, in this order.
 type Cell struct {
-	Engine       string // the version of Docker Engine
-	Store        string // where the engine keeps its images: containerd or overlay2
-	Isolation    string // what the engine puts between a container and the machine: none or userns
-	System       string // the version of Ubuntu
-	Architecture string // as Go names it
+	Engine       string `json:"engine"`       // the version of Docker Engine
+	Store        string `json:"store"`        // where the engine keeps its images: containerd or overlay2
+	Isolation    string `json:"isolation"`    // what the engine puts between a container and the machine: none or userns
+	System       string `json:"system"`       // the version of Ubuntu
+	Architecture string `json:"architecture"` // as Go names it
 }
 
-// All is each of these machines. The jobs of ci.yml are the same ones, and the
-// oldest engine is the floor of internal/engine/docker: the tests hold both.
+// All is each of these machines. The job `docker` of ci.yml has a leg for each, and
+// the oldest engine is the floor of internal/engine/docker: the tests hold both.
 var All = []Cell{
 	{"29.10.2", "containerd", "none", "26.04", "amd64"},
 	{"29.10.2", "containerd", "none", "26.04", "arm64"},

@@ -1,0 +1,156 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Rhobuild
+
+# Every field, for an x64 machine of 8 processors and 24 GiB. The names, the
+# addresses and the image are made up: put your own.
+apiVersion: runpool.rhobuild.com/v2
+
+# The wall between a job and this machine. `none` is the only value so far, and
+# with it a job is as strong as root here.
+isolation: none
+
+# What jobs never get.
+reserve:
+  cpu: 2
+  memory: 4GiB
+  swap: 0B
+  freeDisk: 30GiB
+
+# What every profile has, beside its own. Labels and addresses add up. For a
+# variable or a file, the one of the profile wins.
+everyProfile:
+  # Words that are true of the whole machine: its system, its architecture, its
+  # place.
+  labels: [linux, x64, office]
+  # Variables of the job. Any job can print them: put no secret here.
+  env:
+    HTTP_PROXY: http://proxy.example.internal:3128
+    HTTPS_PROXY: http://proxy.example.internal:3128
+    NO_PROXY: localhost,127.0.0.1,.example.internal
+    NODE_EXTRA_CA_CERTS: /etc/ssl/certs/ca-certificates.crt
+  # Where a file goes in the job, and its name in the folder `files` that is
+  # beside this one. No secret goes here either.
+  files:
+    /etc/ssl/certs/ca-certificates.crt: ca-certificates.crt
+    /etc/docker/daemon.json: docker-daemon.json
+    /etc/apt/apt.conf.d/90proxy: apt-proxy.conf
+    /home/runner/.docker/config.json: docker-client.json
+  # Private addresses that a job may reach. All the others are closed.
+  allowPrivateCIDRs: [10.0.8.20/31]
+
+# `name` is the exact word of a profile: it gets this one and no other. `labels`
+# are words that are true of it, and others may have them too. A job goes to any
+# profile that has all the words that it writes: here [java, large] gets one, and
+# `java` alone gets either of two.
+profiles:
+  - name: runpool-standard
+    labels: [standard, team-a]
+    cpu: 2
+    memory: 6GiB
+    swap: 0B
+    pids: 1024
+    # The longest life of a job here. It has to pass the longest
+    # `timeout-minutes` of the workflows.
+    jobTimeout: 8h
+
+  - name: runpool-large
+    labels: [large]
+    cpu: 6
+    memory: 16GiB
+
+  - name: runpool-java
+    labels: [java]
+    cpu: 2
+    memory: 8GiB
+    # An image of the operator, and who may pull it.
+    image: ghcr.io/example-company/ci-java:21
+    imageCredential: images
+
+  - name: runpool-java-large
+    labels: [java, large]
+    cpu: 6
+    memory: 16GiB
+    image: ghcr.io/example-company/ci-java:21
+    imageCredential: images
+
+  - name: runpool-deploy
+    labels: [deploy, db]
+    cpu: 1
+    memory: 2GiB
+    # The database, for the jobs of this profile alone.
+    allowPrivateCIDRs: [10.0.5.10/32]
+    env:
+      # GitHub's own variable for a program before each job.
+      ACTIONS_RUNNER_HOOK_JOB_STARTED: /opt/company/before.sh
+    files:
+      /opt/company/before.sh: before.sh
+
+  # The word `standard` again, with another size. No repository sees both.
+  - name: site-standard
+    labels: [standard]
+    cpu: 1
+    memory: 3GiB
+
+targets:
+  # An organization. Its runner group decides which repositories may ask, and not
+  # this list.
+  - urls: [https://github.com/example-company]
+    runnerGroup: Linux builders
+    credential: company
+    profiles: [runpool-standard, runpool-large, runpool-java, runpool-java-large]
+    # `true` lets the pull request of any stranger run on this machine.
+    unsafePublicRepositories: false
+
+  # Another group, which GitHub opens only to the repositories that deploy.
+  - urls: [https://github.com/example-company]
+    runnerGroup: Deploy
+    credential: company
+    profiles: [runpool-deploy]
+
+  # Repositories, each with a volume of its own that stays between its jobs. It is
+  # not where GitHub's `actions/cache` keeps its files.
+  - urls:
+      - https://github.com/example-person/app
+      - https://github.com/example-person/site
+    credential: person
+    profiles: [site-standard]
+    cacheVolume: true
+
+# Each has one of three forms: `githubTokenFile`, `githubApp` or `registry`.
+credentials:
+  - name: company
+    githubApp:
+      clientID: Iv1.0123456789abcdef
+      installationID: 12345678
+      privateKeyFile: /run/secrets/runpool/company.pem
+
+  - name: person
+    githubTokenFile: /run/secrets/runpool/person-token
+    # `true` accepts a file that other accounts of this machine can read.
+    unsafeFilePermissions: false
+
+  # A registry of images, for `imageCredential` alone.
+  - name: images
+    registry:
+      username: example-bot
+      passwordFile: /run/secrets/runpool/registry
+
+cacheVolumes:
+  maxSize: 150GiB
+  maxSizePerRepository: 15GiB
+  unusedFor: 720h
+
+# How long the record of a job that ended is kept.
+history:
+  maxAge: 2160h
+
+log:
+  level: info
+  format: json
+
+network:
+  # What no job reaches, whatever its profile allows.
+  denyCIDRs: []
+  # `true` lets a job reach this machine and its private network, but for
+  # `denyCIDRs`.
+  unsafePrivateNetworks: false

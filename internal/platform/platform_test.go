@@ -72,8 +72,8 @@ func TestAPendingReferenceQualifiesNothing(t *testing.T) {
 	}
 }
 
-// TestAPlatformWithNoEntryIsNotAFailedOne: a host nobody has run the
-// suites on and a host that ran them and differed are different answers,
+// TestAPlatformWithNoEntryIsNotAFailedOne: a host that nobody has
+// qualified and one that ran the suites and differed are different answers,
 // and the file's shape used to make only the second expressible.
 func TestAPlatformWithNoEntryIsNotAFailedOne(t *testing.T) {
 	// Two entries this test owns, rather than whatever the lock holds. An

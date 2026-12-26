@@ -14,7 +14,7 @@ const (
 func init() { List = append(List, skeleton...) }
 
 // skeleton is what would have the trial of version 2 tell of a restart policy
-// what Docker did not do.
+// what Docker did not do, or its relay tell an end that has not come.
 var skeleton = []Fault{
 	{
 		Name: "a controller that Docker starts late is told as one that stayed down",
@@ -127,5 +127,12 @@ var skeleton = []Fault{
 		Old:  `"--restart", policy,`,
 		New:  `"--restart", unlessStopped,`,
 		Test: wholeWay,
+	},
+	{
+		Name: "a relay ends before the port that it had is free",
+		File: "test/skeleton/internal/gateway/dns.go",
+		Old:  "	<-closed //",
+		New:  "	_ = closed //",
+		Test: "TestTheRelayEndsWhole",
 	},
 }

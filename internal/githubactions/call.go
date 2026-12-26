@@ -125,6 +125,7 @@ func (c *call) broke(op string, fault any) *Error {
 	e := &Error{Op: op, Words: words(fmt.Sprint(fault), ""), kind: ErrBroken}
 	if c.last != nil {
 		e.Status, e.Request = c.last.status, c.last.request
+		e.message, _ = c.last.message()
 	}
 	return e
 }
@@ -137,7 +138,8 @@ func (c *call) failed(op string, err error) *Error {
 	}
 	exception, text := last.refusal()
 	limit, limited := errors.AsType[*scaleset.RateLimitError](err)
-	e := &Error{Op: op, Request: last.request, kind: kindOf(c, limited, exception)}
+	message, of := last.message()
+	e := &Error{Op: op, Request: last.request, kind: kindOf(c, limited, exception), message: message}
 	switch lacks, ours := errors.AsType[lacking](err); {
 	case !last.came():
 		e.Words = words(last.broken.Error(), "")
@@ -146,6 +148,12 @@ func (c *call) failed(op string, err error) *Error {
 		text = lacks.Error()
 	case last.good() && last.broken != nil:
 		text = "it is too long"
+	case of != "":
+		text = "its content cannot be read, and its type is " + of
+	case message.ID != 0:
+		text = "its content cannot be read, and it has no type"
+	case last.good() && last.place == queue:
+		text = "its content cannot be read, and it has no id"
 	}
 	e.Status, e.Exception, e.Words = last.status, words(exception, ""), words(text, last.request)
 	e.RetryAfter = last.pause

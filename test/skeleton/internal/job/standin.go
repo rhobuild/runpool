@@ -13,7 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/rhobuild/runpool/v2/test/skeleton/internal/helper"
+	"github.com/rhobuild/runpool/v2/internal/helper"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/result"
 )
 

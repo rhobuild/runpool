@@ -13,6 +13,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/actions/scaleset"
 )
 
 // The client reads each answer whole before it looks at it, so these are what an
@@ -32,6 +34,7 @@ const (
 	groups          // the runner groups of the target
 	opening         // of a session
 	session         // one that is open: its renewal and its close
+	queue           // of the messages of a session: a poll
 )
 
 var sessions = regexp.MustCompile(`/_apis/runtime/runnerscalesets/\d+/sessions(/[^/]+)?$`)
@@ -57,7 +60,7 @@ type answer struct {
 	status  int // zero when none came
 	request string
 	pause   time.Duration
-	body    bytes.Buffer // of a refusal, and of the runner groups
+	body    bytes.Buffer // of a refusal, of the runner groups and of a message
 	broken  error        // what ended it before its end
 }
 
@@ -70,11 +73,14 @@ func (a *answer) came() bool {
 	return a.status != 0 && (a.broken == nil || long || !a.good())
 }
 
-// read takes from the body the fields that v has. GitHub sends others too, and
-// may put the mark of the order of the bytes before all.
-func (a *answer) read(v any) bool {
-	return json.UnmarshalRead(bytes.NewReader(bytes.TrimPrefix(a.body.Bytes(), []byte("\xef\xbb\xbf"))), v) == nil
+// text is the body with no mark of the order of the bytes, which GitHub may put
+// before all.
+func (a *answer) text() *bytes.Buffer {
+	return bytes.NewBuffer(bytes.TrimPrefix(a.body.Bytes(), []byte("\xef\xbb\xbf")))
 }
+
+// read takes from the body the fields that v has. GitHub sends others too.
+func (a *answer) read(v any) bool { return json.UnmarshalRead(a.text(), v) == nil }
 
 // refusal gives the name that GitHub gives to it, without its space, and its
 // words. A page of another form is its own words.
@@ -115,6 +121,9 @@ func (o observed) CloseIdleConnections() {
 
 func (o observed) RoundTrip(req *http.Request) (*http.Response, error) {
 	a := &answer{place: placeOf(req.URL.Path)}
+	if req.Header.Get(scaleset.HeaderScaleSetMaxCapacity) != "" {
+		a.place = queue // whose address is any that GitHub gives
+	}
 	c, asked := req.Context().Value(callKey{}).(*call)
 	if asked {
 		c.last, c.spent = a, req.Method == c.how.once && a.place != exchange
@@ -145,7 +154,7 @@ type heard struct {
 
 func (h *heard) Read(p []byte) (int, error) {
 	n, err := h.ReadCloser.Read(p)
-	if !h.of.good() || h.of.place == groups {
+	if !h.of.good() || h.of.place == groups || h.of.place == queue {
 		h.of.body.Write(p[:n])
 	}
 	if err != nil && !errors.Is(err, io.EOF) {

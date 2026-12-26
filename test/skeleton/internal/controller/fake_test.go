@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/engine"
-	"github.com/rhobuild/runpool/v2/test/skeleton/internal/order"
 )
 
 // docker is an engine in memory. A container is known by its name, which is
@@ -40,8 +39,13 @@ type docker struct {
 	architecture string
 	jobTime      time.Duration
 	jobCode      int
-	// mute are the containers that end with a code and never are ready.
+	// mute are the containers that end with a code and never are ready. last is the
+	// last line of one of them, which is read some time after its end.
 	mute map[string]int
+	last string
+	late time.Duration
+	// says are the lines of a job that has its credential.
+	says []string
 	// stuck is why nothing can be removed.
 	stuck error
 	// awayAt is when the engine goes away, and awayFor for how long.
@@ -104,6 +108,18 @@ func (d *docker) box(name string) (*box, error) {
 	return nil, absent{errors.New(name + " is not there")}
 }
 
+// say writes lines in the log of a container. A timer may be older than the container
+// that it names, and then nothing but the lock orders the two.
+func (d *docker) say(name string, lines ...string) {
+	one, err := d.box(name)
+	if err != nil {
+		panic(err)
+	}
+	for _, line := range lines {
+		one.said <- line
+	}
+}
+
 func (d *docker) end(one *box, code int) {
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
@@ -142,13 +158,19 @@ func (d *docker) Container(_ context.Context, name string) (engine.Container, er
 
 func (d *docker) ClosedNetwork(_ context.Context, name string, labels map[string]string) (netip.Prefix, error) {
 	err := d.asks("network " + name)
-	d.made[name] = labels
+	d.makes(name, labels)
 	return netip.MustParsePrefix("10.1.0.0/24"), err
 }
 
 func (d *docker) Uplink(_ context.Context, name string, labels map[string]string) (netip.Prefix, error) {
-	d.made[name] = labels
+	d.makes(name, labels)
 	return netip.MustParsePrefix("10.2.0.0/24"), nil
+}
+
+func (d *docker) makes(network string, labels map[string]string) {
+	d.mutex.Lock()
+	defer d.mutex.Unlock()
+	d.made[network] = labels
 }
 
 func (d *docker) Join(_ context.Context, name, container string) error {
@@ -217,7 +239,9 @@ func (d *docker) Input(_ context.Context, id, line string) error {
 		}
 		return nil
 	}
-	one.said <- `{"word":"` + order.Busy + `"}`
+	for _, line := range append([]string{`{"word":"busy"}`}, d.says...) {
+		one.said <- line
+	}
 	time.AfterFunc(d.jobTime, func() { d.end(one, d.jobCode) })
 	return nil
 }
@@ -243,7 +267,13 @@ func (d *docker) Words(ctx context.Context, id string, _ time.Time, to io.Writer
 				return err
 			}
 		case <-one.ended:
-			return nil
+			if pause(ctx, d.late); ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if _, mute := d.mute[id]; mute && d.last != "" {
+				_, err = io.WriteString(to, d.last+"\n")
+			}
+			return err
 		case <-gone:
 			return errAway
 		case <-ctx.Done():

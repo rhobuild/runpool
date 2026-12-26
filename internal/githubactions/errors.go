@@ -76,6 +76,8 @@ type Error struct {
 	Request string
 
 	kind error
+	// message is what serves of a message that could not be read, for Poll.
+	message Update
 }
 
 // Unwrap gives which of the errors above it is.

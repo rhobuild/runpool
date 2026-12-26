@@ -8,6 +8,18 @@ import (
 	"database/sql"
 )
 
+type CacheVolume struct {
+	Name       string
+	Server     string
+	Address    string
+	URL        string
+	Runner     int64
+	UsedAt     int64
+	Leaving    int64
+	Bytes      int64
+	MeasuredAt int64
+}
+
 type Host struct {
 	ID              int64
 	Instance        string
@@ -26,13 +38,21 @@ type Host struct {
 	AdmissionSince  int64
 	EntriesJSON     string
 	SetsMade        int64
+	RunnersMade     int64
+}
+
+type Loop struct {
+	Name       string
+	BeatAt     int64
+	Error      string
+	ErrorSince int64
 }
 
 type Runner struct {
 	ID           int64
 	Name         string
 	Purpose      string
-	ScaleSet     sql.NullInt64
+	ScaleSet     int64
 	Profile      string
 	Image        string
 	CPU          int64

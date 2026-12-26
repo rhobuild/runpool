@@ -2,6 +2,7 @@ package githubactions
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync/atomic"
 
@@ -20,25 +21,59 @@ import (
 // itself.
 type Session struct {
 	mc       *scaleset.MessageSessionClient
-	initial  *Statistics
+	assigned int
 	capacity atomic.Int64
 	lastID   assignment.SourceDeliveryID
 }
 
+// OpenSession opens the one session that a scale set may have. One that lacks what it
+// needs is closed again, or it would keep the set from the next one.
 func (c *Client) OpenSession(ctx context.Context, scaleSetID int, owner string) (*Session, error) {
-	mc, err := ask(ctx, "open a session", creating, func(ctx context.Context) (*scaleset.MessageSessionClient, error) {
-		return c.c.MessageSessionClient(ctx, scaleSetID, owner)
+	var mc *scaleset.MessageSessionClient
+	opened, err := ask(ctx, "open a session", creating, func(ctx context.Context) (_ *Session, err error) {
+		if mc, err = c.c.MessageSessionClient(ctx, scaleSetID, owner); err != nil {
+			return nil, err
+		}
+		got := mc.Session()
+		if err := lackOf(got); err != nil {
+			return nil, err
+		}
+		return &Session{mc: mc, assigned: got.Statistics.TotalAssignedJobs}, nil
 	})
-	if err != nil {
-		return nil, err
+	if e, ours := errors.AsType[*Error](err); ours && mc != nil && mc.Session().SessionID != noID {
+		if left := tell(ctx, "close it", mc.Close); left != nil {
+			e.Words = words(e.Words+"; "+left.Error(), "")
+			if limit, ours := errors.AsType[*Error](left); ours {
+				e.RetryAfter = limit.RetryAfter
+			}
+		}
 	}
-	return &Session{mc: mc, initial: fromStatistics(mc.Session().Statistics)}, nil
+	return opened, err
 }
 
-// Initial is the statistics snapshot taken when the session opened; on
-// restart it already carries the assigned backlog this instance must
-// serve before granting capacity elsewhere.
-func (s *Session) Initial() *Statistics { return s.initial }
+// noID is the id of a session that has none.
+var noID = scaleset.RunnerScaleSetSession{}.SessionID
+
+// lackOf says what a session needs and has not. The client takes one whatever it lacks.
+func lackOf(s scaleset.RunnerScaleSetSession) error {
+	switch {
+	case s.SessionID == noID:
+		return lacking("id")
+	case s.MessageQueueURL == "":
+		return lacking("address")
+	case s.MessageQueueAccessToken == "":
+		return lacking("token")
+	case s.Statistics == nil:
+		return lacking("statistics")
+	default:
+		return nil
+	}
+}
+
+// Assigned is how many jobs GitHub said that the scale set had when the session was
+// opened. After a restart these are the ones to serve first. Later numbers come with
+// the messages: what a renewal says is not read.
+func (s *Session) Assigned() int { return s.assigned }
 
 // SetCapacity changes the free capacity announced on the next poll.
 // Zero announces no room: the broker stops assigning new work.
@@ -55,7 +90,7 @@ func (s *Session) SetCapacity(n int) { s.capacity.Store(int64(n)) }
 // What fails for a moment is asked again here, since the caller gives the
 // session up after a few errors.
 func (s *Session) Receive(ctx context.Context) (*Message, error) {
-	msg, err := s.next(ctx, way{limit: twoPollsLimit}, int(s.capacity.Load()))
+	msg, _, err := s.next(ctx, way{limit: twoPollsLimit}, int(s.capacity.Load()))
 	if err != nil {
 		return nil, err
 	}
@@ -85,18 +120,45 @@ func (s *Session) Receive(ctx context.Context) (*Message, error) {
 	return &out, nil
 }
 
-// next waits for one message, or for none.
-func (s *Session) next(ctx context.Context, how way, room int) (*scaleset.RunnerScaleSetMessage, error) {
-	return ask(ctx, "wait for a message", how, func(ctx context.Context) (*scaleset.RunnerScaleSetMessage, error) {
-		return s.mc.GetMessage(ctx, int(s.lastID), room)
+// next waits for one message, or for none. What was seen of it has its number, when it
+// has one.
+func (s *Session) next(ctx context.Context, how way, room int) (msg *scaleset.RunnerScaleSetMessage, seen Update, err error) {
+	msg, err = ask(ctx, "wait for a message", how, func(ctx context.Context) (*scaleset.RunnerScaleSetMessage, error) {
+		msg, err := s.mc.GetMessage(ctx, int(s.lastID), room)
+		if err != nil || msg == nil {
+			return nil, err
+		}
+		if msg.MessageID < 1 {
+			return nil, lacking("id") // by which GitHub is told to forget it
+		}
+		seen, _ = ctx.Value(callKey{}).(*call).last.message()
+		return msg, nil
 	})
+	return msg, seen, s.failed(err)
+}
+
+// failed gives the error of a call of the session. The client puts what a renewal
+// brought in the place of the session, whatever it lacks, and with no address or no
+// token nothing more is heard. The error keeps what GitHub answered to the call.
+func (s *Session) failed(err error) error {
+	e, ours := errors.AsType[*Error](err)
+	switch now := s.mc.Session(); {
+	case !ours:
+		return err
+	case now.MessageQueueURL == "":
+		e.kind, e.Words = ErrSessionLost, "its renewal gave no address"
+	case now.MessageQueueAccessToken == "":
+		e.kind, e.Words = ErrSessionLost, "its renewal gave no token"
+	}
+	return e
 }
 
 // acquire takes jobs that a message offered, and gives those that GitHub granted.
 func (s *Session) acquire(ctx context.Context, how way, ids []int64) ([]int64, error) {
-	return ask(ctx, fmt.Sprintf("acquire %d offered jobs", len(ids)), how, func(ctx context.Context) ([]int64, error) {
+	granted, err := ask(ctx, fmt.Sprintf("acquire %d offered jobs", len(ids)), how, func(ctx context.Context) ([]int64, error) {
 		return s.mc.AcquireJobs(ctx, ids)
 	})
+	return granted, s.failed(err)
 }
 
 // offerable decides which availables may be offered for acquisition, and
@@ -133,14 +195,23 @@ func offerable(available []assignment.WorkloadAssignment) ([]int64, map[int64]as
 // the cursor. Until it is called the same message is redelivered, which
 // is what makes the persist-then-acknowledge order crash-safe.
 func (s *Session) Acknowledge(ctx context.Context, messageID assignment.SourceDeliveryID) error {
-	err := tell(ctx, fmt.Sprintf("acknowledge message %d", messageID), func(ctx context.Context) error {
+	err := s.failed(tell(ctx, fmt.Sprintf("acknowledge message %d", messageID), func(ctx context.Context) error {
 		return s.mc.DeleteMessage(ctx, int(messageID))
-	})
+	}))
 	if err != nil {
 		return err
 	}
 	s.lastID = messageID
 	return nil
+}
+
+// Handled tells GitHub to forget a message, and from then on the polls ask for what
+// comes after it. That stands when GitHub refuses, since the message was handled here.
+func (s *Session) Handled(ctx context.Context, id int64) error {
+	s.lastID = assignment.SourceDeliveryID(id)
+	return s.failed(tell(ctx, "acknowledge a message", func(ctx context.Context) error {
+		return s.mc.DeleteMessage(ctx, int(id))
+	}))
 }
 
 func (s *Session) Close(ctx context.Context) error { return tell(ctx, "close the session", s.mc.Close) }

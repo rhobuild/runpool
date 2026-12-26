@@ -99,12 +99,13 @@ builds for both.
 one entry per platform whose suites were run and whose host facts were
 reviewed and frozen. It records `amd64` today and nothing else.
 
-So `linux/arm64` is **buildable and unverified**: the build produces it —
-the capsule image and the controller binary both compile for it — and
-nobody has run the suites there. That is a different sentence from
-unsupported, and the gate says which it is: a host with no entry fails as
-*not qualified on this platform*, naming the ones that are, rather than
-as an architecture mismatch.
+So `linux/arm64` is **built and unqualified**: the build produces the
+capsule image and the controller binary for it, and
+[each change runs the Docker suites there](../maintainers/ci.md#the-engines-by-their-exact-version),
+on a machine that GitHub hosts and that no entry names. That is a different
+sentence from unsupported, and the gate says which it is: a host with no
+entry fails as *not qualified on this platform*, naming the ones that are,
+rather than as an architecture mismatch.
 
 A release publishes an index per image covering both, and a standalone
 binary per platform. Each platform is built on a runner of its own

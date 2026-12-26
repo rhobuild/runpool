@@ -162,8 +162,7 @@ func (c *Controller) run(ctx context.Context, past []Event) (int, error) {
 	if _, sent := Find(past, Sent); !sent {
 		return 0, errUnsent
 	}
-	c.follow(ctx, made.Container, time.Now())
-	return c.end(ctx, made.Container)
+	return c.end(ctx, made.Container, c.follow(ctx, made.Container, time.Now(), true))
 }
 
 // clear removes all that goes with the job, and tells what is left.

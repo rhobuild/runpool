@@ -38,7 +38,7 @@ func engined(t *testing.T, but map[string]string) *tree {
 	maps.DeleteFunc(files, func(_, text string) bool { return text == "-" })
 	planted := plant(t, files)
 	bin := t.TempDir()
-	for _, name := range []string{"go", "docker"} {
+	for _, name := range []string{"go", "git", "docker"} {
 		if err := standAs(filepath.Join(bin, name), ""); err != nil {
 			t.Fatal(err)
 		}

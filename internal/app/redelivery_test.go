@@ -444,7 +444,7 @@ func (s *replaySession) Receive(ctx context.Context) (*githubactions.Message, er
 
 func (s *replaySession) Acknowledge(context.Context, assignment.SourceDeliveryID) error { return nil }
 func (s *replaySession) SetCapacity(int)                                                {}
-func (s *replaySession) Initial() *githubactions.Statistics                             { return nil }
+func (s *replaySession) Assigned() int                                                  { return 0 }
 func (s *replaySession) Close(context.Context) error                                    { return nil }
 
 // cancellingSession hands over one message and cancels the loop from
@@ -475,9 +475,9 @@ func (s *cancellingSession) Acknowledge(context.Context, assignment.SourceDelive
 	s.cancel()
 	return nil
 }
-func (s *cancellingSession) SetCapacity(int)                    {}
-func (s *cancellingSession) Initial() *githubactions.Statistics { return nil }
-func (s *cancellingSession) Close(context.Context) error        { return nil }
+func (s *cancellingSession) SetCapacity(int)             {}
+func (s *cancellingSession) Assigned() int               { return 0 }
+func (s *cancellingSession) Close(context.Context) error { return nil }
 
 // TestACancellationIsDurableBeforeTheMessageIsAcknowledged: everything a
 // message carries is written down before the message is given up.

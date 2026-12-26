@@ -8,6 +8,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/rhobuild/runpool/v2/internal/address"
 	"github.com/rhobuild/runpool/v2/internal/state"
 	"github.com/rhobuild/runpool/v2/internal/state/statetest"
 )
@@ -57,25 +58,34 @@ func TestALentStoreFailsInTheMiddleOfARead(t *testing.T) {
 // them would make the others again, and would leave the other runners to nobody.
 func TestAListThatIsCutEndsItsChange(t *testing.T) {
 	errDisk := errors.New("the disk failed")
-	for name, list := range map[string]func(*state.View) (int, error){
-		"sets":    func(v *state.View) (int, error) { all, err := v.Sets(); return len(all), err },
-		"runners": func(v *state.View) (int, error) { all, err := v.Runners(); return len(all), err },
+	for name, one := range map[string]struct {
+		list func(*state.View) (int, error)
+		has  int
+	}{
+		"sets":    {func(v *state.View) (int, error) { all, err := v.Sets(); return len(all), err }, 3},
+		"runners": {func(v *state.View) (int, error) { all, err := v.Runners(); return len(all), err }, 3},
+		"volumes": {func(v *state.View) (int, error) { all, err := v.Volumes(); return len(all), err }, 3},
+		"loops":   {func(v *state.View) (int, error) { all, err := v.Loops(); return len(all), err }, 5},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := statetest.New(t)
 			if err := s.Update(t.Context(), func(tx *state.Tx) error {
 				for _, profile := range []string{"small", "standard", "large"} {
-					set, err := tx.AddSet(state.NewSet{Place: state.Place{Number: "41"}, Profile: profile, Architecture: "x64"})
+					set, err := tx.AddSet(state.NewSet{Place: state.Place{Scope: address.Repository, Number: "71"}, Profile: profile, Architecture: "x64"})
 					if err != nil {
 						return err
 					}
 					size := state.Size{CPU: 1, Memory: 1}
-					if _, err := tx.AddRunner(state.NewRunner{Name: profile, Purpose: state.ForJob, Set: set.ID, Profile: profile, Image: "sha256:1", Size: size},
-						state.Size{CPU: 3, Memory: 3}); err != nil {
+					r, err := tx.AddRunner(state.NewRunner{Name: profile, Purpose: state.ForJob, Set: set.ID, Profile: profile, Image: "sha256:1", Size: size},
+						state.Size{CPU: 3, Memory: 3})
+					if err != nil {
+						return err
+					}
+					if _, err := tx.TakeVolume(r.ID); err != nil {
 						return err
 					}
 				}
-				return nil
+				return errors.Join(tx.Beat(state.LoopSessions, ""), tx.Beat(state.LoopCount, ""))
 			}); err != nil {
 				t.Fatal(err)
 			}
@@ -84,7 +94,7 @@ func TestAListThatIsCutEndsItsChange(t *testing.T) {
 				if err := tx.DisksUnmeasured("before"); err != nil {
 					t.Error(err)
 				}
-				if has, err := list(&tx.View); has != 0 || !errors.Is(err, errDisk) {
+				if has, err := one.list(&tx.View); has != 0 || !errors.Is(err, errDisk) {
 					t.Errorf("it has %d, and %v", has, err)
 				}
 				return nil
@@ -93,8 +103,8 @@ func TestAListThatIsCutEndsItsChange(t *testing.T) {
 			}
 			if err := s.View(t.Context(), func(v *state.View) error {
 				host, err := v.Host()
-				has, failed := list(v)
-				if host.DisksError != "" || has != 3 {
+				has, failed := one.list(v)
+				if host.DisksError != "" || has != one.has {
 					t.Errorf("the store has %q, and %d", host.DisksError, has)
 				}
 				return errors.Join(err, failed)

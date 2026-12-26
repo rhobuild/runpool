@@ -46,7 +46,7 @@ func main() {
 	// is that host being qualified.
 	//
 	// A platform with no entry is not a host that failed. It is one
-	// nobody has run the suites on, and it says so rather than reporting
+	// that nobody has qualified, and it says so rather than reporting
 	// an architecture mismatch against whichever entry came first.
 	qualified, ok := reference.For(observed.Arch)
 	if !ok {

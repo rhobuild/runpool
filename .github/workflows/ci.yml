@@ -16,9 +16,14 @@ on:
     # Weekly, so that what changed in the machines, the daemon or the pinned
     # images is found when nobody changes the tree.
     - cron: "17 5 * * 1"
-  # Release qualification runs this same gate and no copy of it, since the one
-  # that decides a release must be the one every change already passed.
+  # A release runs this same gate and no copy of it, since the one that decides it
+  # must be the one every change already passed. It gives the two images that it
+  # would publish, and then each engine judges those and not what the tree builds.
   workflow_call:
+    inputs:
+      controller: {type: string, default: "", description: The image of the controller by its digest}
+      capsule: {type: string, default: "", description: The image of the capsule by its digest}
+      version: {type: string, default: "", description: The tag of the release}
 
 defaults:
   run:
@@ -78,7 +83,6 @@ jobs:
           cache-dependency-path: &key-of-test |
             go.sum
             check/tests.go
-
       - name: Test the Go tree
         run: go tool check test
 
@@ -101,7 +105,6 @@ jobs:
             tools/go.sum
             tools/golangci/go.sum
             check/lint.go
-
       - name: Lint the tree
         run: go tool check lint
 
@@ -121,7 +124,6 @@ jobs:
             tools/golangci/go.sum
             build/main.go
             check/build.go
-
       - name: Build what the tree makes
         run: go tool check build
 
@@ -136,12 +138,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - judge: test
-            key: *key-of-test
-          - judge: lint
-            key: *key-of-lint
-          - judge: build
-            key: *key-of-build
+          - {judge: test, key: *key-of-test }
+          - {judge: lint, key: *key-of-lint }
+          - {judge: build, key: *key-of-build }
     steps:
       - *checkout-with-parent
       - name: Set up Go
@@ -149,7 +148,6 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: ${{ matrix.key }}
-
       - name: Check the tree
         env:
           JUDGE: ${{ matrix.judge }}
@@ -169,7 +167,6 @@ jobs:
             go.sum
             tools/go.sum
             check/vulnerabilities.go
-
       - name: Scan for known vulnerabilities
         run: go tool check vulnerabilities
 
@@ -186,7 +183,6 @@ jobs:
           cache-dependency-path: |
             go.sum
             check/safety.go
-
       - name: Verify what the workflows allow
         run: go tool check workflow-safety
 
@@ -204,7 +200,6 @@ jobs:
             go.sum
             build/main.go
             check/images.go
-
       - name: Lint the Dockerfiles
         uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
         with:
@@ -236,10 +231,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - architecture: amd64
-            machine: ubuntu-24.04
-          - architecture: arm64
-            machine: ubuntu-24.04-arm
+          - {architecture: amd64, machine: ubuntu-24.04}
+          - {architecture: arm64, machine: ubuntu-24.04-arm}
     steps:
       - *checkout
       - &go
@@ -270,61 +263,25 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-  # Machines of GitHub, each with the engine that its name says and not the one that
-  # GitHub chose. check/cell has them, and its tests hold that each one is here or
-  # in the job below.
-  engine:
-    name: Docker Engine (${{ matrix.cell }})
-    runs-on: ${{ matrix.machine }}
-    timeout-minutes: 10
-    strategy:
-      # Each one says what it found, whatever the others did.
-      fail-fast: false
-      matrix:
-        include:
-          - cell: 29.10.2-containerd-none-26.04-amd64
-            machine: ubuntu-26.04
-          - cell: 29.10.2-containerd-none-26.04-arm64
-            machine: ubuntu-26.04-arm
-          - cell: 29.10.2-overlay2-none-24.04-arm64
-            machine: ubuntu-24.04-arm
-          - cell: 29.10.1-overlay2-none-24.04-amd64
-            machine: ubuntu-24.04
-          - cell: 29.10.1-overlay2-none-24.04-arm64
-            machine: ubuntu-24.04-arm
-    steps:
-      - *checkout
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          # The program needs no module. A cache with nothing in it would take the
-          # key of the jobs that do.
-          cache: false
-
-      # `go run` would give 1 for every code but 0, and compile as root.
-      - &installer
-        name: Build the program that installs the engine
-        run: go build -o "$RUNNER_TEMP/install" ./check/cell/install
-      - &installed
-        name: Install the engine and compare it with its name
-        env:
-          CELL: ${{ matrix.cell }}
-        run: sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT "$RUNNER_TEMP/install" "$CELL"
-
   # The suites that only an engine and a kernel can answer, which the job `test`
-  # skips, on the machines that the job above does not have. Neither this job nor
-  # the two below qualify a release: no machine here is the reference platform.
+  # skips, on machines of GitHub. Each one gets the engine that its name says, and
+  # not the one that GitHub chose. check/cell has them, and its tests hold that each
+  # one is here. A release needs this job and the suites on the reference platform.
   docker:
     name: Docker suites (${{ matrix.cell }})
     runs-on: ${{ matrix.machine }}
     timeout-minutes: 24 # the engine may take seven and the call fifteen
     strategy:
+      # Each one says what it found, whatever the others did.
       fail-fast: false
       matrix:
         include:
-          - cell: 29.10.2-overlay2-none-24.04-amd64
-            machine: ubuntu-24.04
+          - {cell: 29.10.2-containerd-none-26.04-amd64, machine: ubuntu-26.04}
+          - {cell: 29.10.2-containerd-none-26.04-arm64, machine: ubuntu-26.04-arm}
+          - {cell: 29.10.2-overlay2-none-24.04-amd64, machine: ubuntu-24.04}
+          - {cell: 29.10.2-overlay2-none-24.04-arm64, machine: ubuntu-24.04-arm}
+          - {cell: 29.10.1-overlay2-none-24.04-amd64, machine: ubuntu-24.04}
+          - {cell: 29.10.1-overlay2-none-24.04-arm64, machine: ubuntu-24.04-arm}
     steps:
       - *checkout
       - name: Set up Go
@@ -334,12 +291,28 @@ jobs:
           cache-dependency-path: |
             go.sum
             check/docker.go
-      - *installer
-      - *installed
+      # `go run` would give 1 for every code but 0, and compile as root.
+      - name: Build the program that installs the engine
+        run: go build -o "$RUNNER_TEMP/install" ./check/cell/install
+      - name: Install the engine and compare it with its name
+        env:
+          CELL: ${{ matrix.cell }}
+        run: sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT "$RUNNER_TEMP/install" "$CELL"
       - name: Run each suite, and plant what only an engine shows
         env:
           CELL: ${{ matrix.cell }}
-        run: go tool check docker -cell "$CELL"
+          CONTROLLER: ${{ inputs.controller }}
+          CAPSULE: ${{ inputs.capsule }}
+          VERSION: ${{ inputs.version }}
+        run: go tool check docker -cell "$CELL" -controller "$CONTROLLER" -capsule "$CAPSULE" -version "$VERSION"
+      # Only what held leaves it. A release reads the six, and says who judged it.
+      - name: Keep what this engine judged
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engine-${{ matrix.cell }}
+          path: dist/engine.json
+          retention-days: 7
+          if-no-files-found: error
 
   lifecycle:
     name: lifecycle drills
@@ -432,7 +405,7 @@ jobs:
     if: always()
     needs:
       [dependency-review, test, lint, build, macos, vulnerabilities, workflow-safety,
-       image, iptables, engine, docker, lifecycle, sqlite, qualification-evidence]
+       image, iptables, docker, lifecycle, sqlite, qualification-evidence]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

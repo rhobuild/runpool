@@ -47,13 +47,16 @@ func judgePrograms(ctx context.Context, t *tree, _ asked) verdict {
 }
 
 // compile puts the programs of some platforms in dist/ and gives how many of them
-// it did, or what the compiler refuses.
+// it did, or what the compiler refuses. It asks nothing of the network, since the
+// modules are there. But its GOPROXY is not the one of offline: with off, Go gives a
+// commit the version that an earlier build left in the cache of the modules, and not
+// the one of its tag.
 func (t *tree) compile(ctx context.Context, platforms ...string) (read int, wrong []problem, err error) {
 	args := []string{"run", "./build"}
 	for _, platform := range platforms {
 		args = append(args, "-platform", platform)
 	}
-	o, err := t.start(ctx, t.root, offline, "go", args...)
+	o, err := t.start(ctx, t.root, []string{"GOPROXY=direct", "GOFLAGS=-mod=readonly", "GOWORK=off"}, "go", args...)
 	read = len(strings.Fields(o.stdout))
 	if err != nil || o.code == 0 {
 		return read, nil, err

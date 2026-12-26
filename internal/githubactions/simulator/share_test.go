@@ -106,8 +106,8 @@ func TestTheLastNumberIsTheRoom(t *testing.T) {
 		if err := l.Close(w.Context()); err != nil {
 			t.Fatal(err)
 		}
-		if n := w.open(l.client, l.set); n.Initial().Assigned != 2 {
-			t.Errorf("assigned = %d after a lower number; want 2 still", n.Initial().Assigned)
+		if n := w.open(l.client, l.set); n.Assigned() != 2 {
+			t.Errorf("assigned = %d after a lower number; want 2 still", n.Assigned())
 		}
 	})
 }

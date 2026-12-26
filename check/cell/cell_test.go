@@ -62,29 +62,27 @@ func TestTheOldestEngineIsTheFloor(t *testing.T) {
 	}
 }
 
-// TestEachMachineHasAJob: a name that no job has is proved by nobody, and a job
-// with the name of one machine on another could not pass.
+// TestEachMachineHasAJob: a name that no leg of the job has is proved by nobody,
+// and one with the name of one machine on another could not pass.
 func TestEachMachineHasAJob(t *testing.T) {
 	read, err := workflow.Read("../..")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var want, got []string
-	for _, id := range []string{"engine", "docker"} { // the second one runs the suites too
-		job := read["ci.yml"].Jobs[id]
-		if !strings.Contains(job.Name, "${{ matrix.cell }}") || job.Machine != "${{ matrix.machine }}" {
-			t.Errorf("the job %s is %q on %v, so its check does not say what it proves", id, job.Name, job.Machine)
-		}
-		if !slices.ContainsFunc(job.Steps, func(s workflow.Step) bool {
-			return strings.HasSuffix(strings.TrimSpace(s.Run), `/install" "$CELL"`) && s.Env["CELL"] == "${{ matrix.cell }}"
-		}) {
-			t.Errorf("no step of the job %s installs the engine of its name", id)
-		}
-		for _, leg := range job.Strategy.Matrix.Include {
-			name, _ := leg["cell"].(string)
-			on, _ := leg["machine"].(string)
-			got = append(got, name+" on "+on)
-		}
+	job := read["ci.yml"].Jobs["docker"]
+	if !strings.Contains(job.Name, "${{ matrix.cell }}") || job.Machine != "${{ matrix.machine }}" {
+		t.Errorf("the job is %q on %v, so its check does not say what it proves", job.Name, job.Machine)
+	}
+	if !slices.ContainsFunc(job.Steps, func(s workflow.Step) bool {
+		return strings.HasSuffix(strings.TrimSpace(s.Run), `/install" "$CELL"`) && s.Env["CELL"] == "${{ matrix.cell }}"
+	}) {
+		t.Error("no step of the job installs the engine of its name")
+	}
+	for _, leg := range job.Strategy.Matrix.Include {
+		name, _ := leg["cell"].(string)
+		on, _ := leg["machine"].(string)
+		got = append(got, name+" on "+on)
 	}
 	for _, c := range All {
 		on := "ubuntu-" + c.System
@@ -96,6 +94,6 @@ func TestEachMachineHasAJob(t *testing.T) {
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
-		t.Errorf("the jobs have\n\t%s\nand the machines are\n\t%s", strings.Join(got, "\n\t"), strings.Join(want, "\n\t"))
+		t.Errorf("the job has\n\t%s\nand the machines are\n\t%s", strings.Join(got, "\n\t"), strings.Join(want, "\n\t"))
 	}
 }

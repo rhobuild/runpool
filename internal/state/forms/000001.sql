@@ -34,7 +34,10 @@ CREATE TABLE host (
 
     -- How many scale sets it ever had. The next one takes the next number, since
     -- GitHub may still have one whose row is gone.
-    sets_made         INTEGER NOT NULL DEFAULT 0
+    sets_made         INTEGER NOT NULL DEFAULT 0,
+    -- And how many runners, so that a late word about one whose row is gone never
+    -- reaches another. SQLite's own count is lost when a move makes a table again.
+    runners_made      INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 
 -- The scale sets, each from before GitHub is asked for it until it is deleted
@@ -112,8 +115,10 @@ CREATE TABLE runners (
     id            INTEGER PRIMARY KEY,
     name          TEXT NOT NULL UNIQUE,
     purpose       TEXT NOT NULL CHECK (purpose IN ('job', 'proof')),
-    -- NULL for a proof that is of no set, and once its set is deleted.
-    scale_set     INTEGER REFERENCES scale_sets (id) ON DELETE SET NULL,
+    -- The id of its set, or 0 for a proof that is of none. No other set ever has it,
+    -- so it stays once the set is deleted. A foreign key would empty it, and write
+    -- each row of a long history again.
+    scale_set     INTEGER NOT NULL,
     profile       TEXT NOT NULL,
     image         TEXT NOT NULL,
     cpu           INTEGER NOT NULL,
@@ -144,3 +149,34 @@ CREATE TABLE runners (
 
 -- What is still open, beside a history that is much longer.
 CREATE INDEX runners_open ON runners (id) WHERE state <> 'gone' OR settled_at = 0 OR left_at = 0;
+
+-- The cache volumes, each from before the engine makes it until it is out of the
+-- engine. One that leaves is given to nobody, and goes once no runner has it.
+CREATE TABLE cache_volumes (
+    -- It is drawn, and no count gives it: with a former copy of the store the count
+    -- would begin again, and the engine still has what was made since.
+    name          TEXT NOT NULL PRIMARY KEY,
+    -- The one repository whose jobs use it, by GitHub's number of it.
+    server        TEXT NOT NULL,
+    address       TEXT NOT NULL,
+    url           TEXT NOT NULL,
+
+    -- The one that has it, which is never gone, or 0 while it is free.
+    runner        INTEGER NOT NULL,
+    used_at       INTEGER NOT NULL,
+    leaving       INTEGER NOT NULL DEFAULT 0 CHECK (leaving IN (0, 1)),
+
+    bytes         INTEGER NOT NULL DEFAULT 0,
+    measured_at   INTEGER NOT NULL DEFAULT 0
+) STRICT;
+
+CREATE UNIQUE INDEX cache_volumes_taken ON cache_volumes (runner) WHERE runner <> 0;
+
+-- The last sign of life of each loop of the controller, and since when its passes
+-- fail. A new loop needs no new form.
+CREATE TABLE loops (
+    name          TEXT NOT NULL PRIMARY KEY,
+    beat_at       INTEGER NOT NULL,
+    error         TEXT NOT NULL DEFAULT '',
+    error_since   INTEGER NOT NULL DEFAULT 0
+) STRICT;

@@ -13,12 +13,14 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/rhobuild/runpool/v2/check/again"
 	"github.com/rhobuild/runpool/v2/internal/assignment"
 	"github.com/rhobuild/runpool/v2/internal/capsule"
 	"github.com/rhobuild/runpool/v2/internal/config"
@@ -269,4 +271,18 @@ func TestCapsuleLifecycle(t *testing.T) {
 				"before the credential is parsed proves nothing about delivery", marker)
 		}
 	}
+}
+
+// pullInside gives an image to the engine of a capsule. Its registry is outside, so
+// a pull that fails once says nothing of the limits that the test measures.
+func (f *resourceContractFixture) pullInside(t *testing.T, reference string) error {
+	t.Helper()
+	tell := func(what string) { t.Log(what) }
+	return again.Do(f.ctx, tell, func(context.Context) error {
+		code, out, err := f.innerDocker("pull", reference)
+		if err == nil && code != 0 {
+			err = fmt.Errorf("exit %d: %s", code, out)
+		}
+		return err
+	})
 }

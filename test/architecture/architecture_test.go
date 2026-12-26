@@ -57,8 +57,11 @@ var corePackages = []string{
 	module + "/internal/netsandbox",
 	module + "/internal/engine/docker",
 	module + "/internal/config",
+	module + "/internal/config/document",
 	module + "/internal/address",
 	module + "/internal/doctor",
+	module + "/internal/config/scalar",
+	module + "/internal/config/version2",
 }
 
 // narrowDeps pins the internal packages each listed package may import
@@ -83,6 +86,9 @@ var narrowDeps = map[string][]string{
 	// What a word of runs-on means is one answer for the configuration, the
 	// scale sets and the doctor, so it learns nothing of any of them.
 	module + "/internal/labels": {},
+	// What a number says is the same in every field and in every version of the
+	// file, so the reader of one knows neither.
+	module + "/internal/config/scalar": {},
 	// How many runners a scale set needs is decided from what its caller
 	// knows. A rule that could ask GitHub, the engine or the store by itself
 	// would have another answer for the same state.
@@ -148,6 +154,16 @@ var narrowDeps = map[string][]string{
 		module + "/internal/egress",
 	},
 	module + "/internal/address": {},
+	// A file is read in the same way whatever its format is: the names of its
+	// fields come from the caller, and a new version asks for no change here.
+	module + "/internal/config/document": {},
+	// The configuration of version 2 knows its fields, and asks a leaf what each
+	// text says. It knows nothing of version 1, which leaves without it.
+	module + "/internal/config/version2": {
+		module + "/internal/address",
+		module + "/internal/config/document",
+		module + "/internal/config/scalar",
+	},
 	// The lease machine settles attempts. It must never need a container
 	// runtime to do it — cleanup that depends on one stops working
 	// exactly when the runtime is the thing that failed.
@@ -379,16 +395,16 @@ func TestReleaseToolingStaysOutOfTheProduct(t *testing.T) {
 	}
 }
 
-// TestTheToolsLinkTheStandardLibraryAlone: the command that judges this tree
-// also judges its modules, another fetches them, the gate runs when a job failed,
-// and a job that installs an engine has none. So each has to start when a module
+// TestTheToolsLinkTheStandardLibraryAlone: the command that judges this tree also
+// judges its modules, another fetches them, the gate runs when a job failed, and what
+// installs an engine or states a proof has none. So each has to start when a module
 // is missing or wrong, and fast, since a call compiles what changed of it.
 func TestTheToolsLinkTheStandardLibraryAlone(t *testing.T) {
-	out, err := exec.Command("go", "list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", "tool", module+"/internal/ci/gate", module+"/check/cell/install").Output()
+	out, err := exec.Command("go", "list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", "tool", module+"/internal/ci/gate", module+"/internal/ci/statement", module+"/check/cell/install").Output()
 	if err != nil {
 		t.Fatalf("go list -deps tool: %v", err)
 	}
-	want := "check check/again check/cell check/cell/install check/faults internal/atomicfile internal/ci/gate internal/ci/retry"
+	want := "check check/again check/cell check/cell/install check/faults internal/atomicfile internal/ci/gate internal/ci/retry internal/ci/statement"
 	if got := strings.Join(slices.Sorted(strings.FieldsSeq(strings.ReplaceAll(string(out), module+"/", ""))), " "); got != want {
 		t.Errorf("the tools are made of %v; want %v and the standard library", got, want)
 	}

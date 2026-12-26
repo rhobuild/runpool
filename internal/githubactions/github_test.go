@@ -125,11 +125,15 @@ var uses = []usage{
 		}
 		return m.AcquireError
 	})},
-	{"next", poll, during(func(ctx context.Context, s *Session) error { _, err := s.next(ctx, polling, 1); return err })},
-	{"acquire", takeJobs, during(func(ctx context.Context, s *Session) error {
-		_, err := s.acquire(ctx, creating, []int64{11})
-		return err
+	{"Poll", poll, during(func(ctx context.Context, s *Session) error { _, err := s.Poll(ctx, 1); return err })},
+	{"Poll, with an offer", takeJobs, during(func(ctx context.Context, s *Session) error {
+		u, err := s.Poll(ctx, 1)
+		if err != nil {
+			return err
+		}
+		return u.AcquireError
 	})},
+	{"Handled", acknowledge, during(func(ctx context.Context, s *Session) error { return s.Handled(ctx, 3) })},
 	{"Acknowledge", acknowledge, during(func(ctx context.Context, s *Session) error { return s.Acknowledge(ctx, 3) })},
 	{"Close", closeIt, during(func(ctx context.Context, s *Session) error { return s.Close(ctx) })},
 }

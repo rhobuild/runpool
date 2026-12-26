@@ -25,10 +25,10 @@ type NewRunner struct {
 // Runner is one runner, from before its containers are made. A time is zero
 // until its step.
 type Runner struct {
-	ID      int64 // among those that are there, the newest has the highest
+	ID      int64 // which no other runner ever has
 	Name    string
 	Purpose Purpose
-	Set     int64 // 0 for a proof that is of none, and once its set is deleted
+	Set     int64 // the row of its scale set, which may be deleted by now, or 0 as in NewRunner
 	Profile string
 	Image   string
 	Size    Size
@@ -92,7 +92,7 @@ func (v *View) Runners() ([]Runner, error) {
 
 func runnerOf(row sqlitedb.Runner) (Runner, error) {
 	r := Runner{
-		ID: row.ID, Name: row.Name, Purpose: Purpose(row.Purpose), Set: row.ScaleSet.Int64,
+		ID: row.ID, Name: row.Name, Purpose: Purpose(row.Purpose), Set: row.ScaleSet,
 		Profile: row.Profile, Image: row.Image, Size: Size{CPU: row.CPU, Memory: row.Memory, Swap: row.Swap},
 		State: RunnerState(row.State), Created: moment(row.CreatedAt), Ready: moment(row.ReadyAt),
 		Ordered: moment(row.OrderedAt), Deadline: moment(row.DeadlineAt), Busy: moment(row.BusyAt),
@@ -132,8 +132,12 @@ func (tx *Tx) AddRunner(n NewRunner, room Size) (Runner, error) {
 	if !fits(n.Size, Size(taken), room) {
 		return Runner{}, fmt.Errorf("%w: it takes %+v, the others %+v, and all may take %+v", ErrNoRoom, n.Size, Size(taken), room)
 	}
+	number, err := tx.q.NextRunner(tx.ctx)
+	if err != nil {
+		return Runner{}, err
+	}
 	row, err := tx.q.AddRunner(tx.ctx, sqlitedb.AddRunnerParams{
-		Name: n.Name, Purpose: string(n.Purpose), ScaleSet: inSet(n.Set), Profile: n.Profile, Image: n.Image,
+		ID: number, Name: n.Name, Purpose: string(n.Purpose), ScaleSet: n.Set, Profile: n.Profile, Image: n.Image,
 		CPU: n.Size.CPU, Memory: n.Size.Memory, Swap: n.Size.Swap, CreatedAt: stamp(tx.now)})
 	if err != nil {
 		return Runner{}, err
@@ -153,9 +157,6 @@ func fits(size, taken, room Size) bool {
 	}
 	return true
 }
-
-// inSet is a set in the row of a runner, where 0 is none.
-func inSet(id int64) sql.NullInt64 { return sql.NullInt64{Int64: id, Valid: id != 0} }
 
 // runnerError is that of a query for one runner, by its row or by its name.
 func runnerError(which any, err error) error {

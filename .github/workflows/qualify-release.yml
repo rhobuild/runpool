@@ -91,13 +91,6 @@ jobs:
             exit 1
           fi
 
-  # Its Docker suites run on GitHub's machines, as for every change, and give no
-  # evidence. The ones that qualify a release are those of the job `live`.
-  gate:
-    name: gate of every change
-    needs: validate-ref
-    uses: ./.github/workflows/ci.yml
-
   live:
     name: live contracts on the reference host
     needs: validate-ref
@@ -275,7 +268,7 @@ jobs:
 
   record:
     name: release-qualification record
-    needs: [gate, live, upstream, controller-e2e]
+    needs: [live, upstream, controller-e2e]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
@@ -301,6 +294,9 @@ jobs:
           path: evidence/live
 
       - name: Download the hermetic evidence
+        # The gate of every change left it, which release.yml runs before this
+        # workflow. Two calls of that gate in one run would share its group, and
+        # GitHub would hold back one of them.
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: hermetic-evidence

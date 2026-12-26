@@ -68,7 +68,7 @@ func TestACallEndsInItsTime(t *testing.T) {
 	for _, u := range uses {
 		limit, said := 30*time.Second, "it took more than 30s"
 		switch u.name {
-		case "next":
+		case "Poll":
 			limit, said = 90*time.Second, "it took more than 1m30s"
 		case "Receive":
 			limit, said = 140*time.Second, "it took more than 2m20s"
@@ -138,7 +138,7 @@ func TestALimitIsToldAtOnce(t *testing.T) {
 // and would be done twice. An answer that is cut half way is asked for again in a
 // poll alone, so only what is sent once has that case.
 func TestWhatFailsForAMomentIsAskedAgain(t *testing.T) {
-	once := map[string]bool{"EnsureScaleSet, of a new one": true, "NewRunner": true, "OpenSession": true, "acquire": true, "next": true}
+	once := map[string]bool{"EnsureScaleSet, of a new one": true, "NewRunner": true, "OpenSession": true, "Poll, with an offer": true, "Poll": true}
 	for _, u := range uses {
 		for name, tc := range map[string]struct {
 			answer http.HandlerFunc
@@ -176,7 +176,7 @@ func TestACallThatCreatesRepeatsTheRest(t *testing.T) {
 		times        int32
 	}{
 		"the exchange of the credential": {"NewRunner", connecting, answers{connecting: inTurn(refused, failed, usual(connecting))}, 3},
-		"a renewal": {"acquire", takeJobs,
+		"a renewal": {"Poll, with an offer", takeJobs,
 			answers{takeJobs: inTurn(refused, usual(takeJobs)), renew: inTurn(failed, usual(renew))}, 2},
 	} {
 		t.Run(name, func(t *testing.T) {

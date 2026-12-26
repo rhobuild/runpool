@@ -74,7 +74,7 @@ func told(events []Event) string {
 	for _, event := range events {
 		text := event.What
 		if event.Word != nil {
-			text += ":" + event.Word.Word
+			text += ":" + string(event.Word.Word)
 		}
 		all = append(all, text)
 	}
@@ -161,8 +161,12 @@ func TestAnEngineThatGoesAwayDoesNotEndTheJob(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d := newDocker()
 		d.awayAt, d.awayFor = time.Now().Add(time.Minute), 30*time.Second
+		// What the capsule says after that is heard too, and still as a job's.
+		time.AfterFunc(2*time.Minute, func() {
+			d.say(capsuleName, `{"word":"busy"}`, `{"word":"failed","why":"what a job says"}`)
+		})
 		events := life(t, t.Context(), d, nil, nil)
-		if want := "began said:ready routes made said:ready sent said:busy lost back ended removed done"; told(events) != want {
+		if want := "began said:ready routes made said:ready sent said:busy lost back said:busy said ended removed done"; told(events) != want {
 			t.Errorf("the journal tells %s", told(events))
 		}
 		if ended, _ := Find(events, Ended); ended.Code == nil || *ended.Code != 23 {
@@ -179,7 +183,7 @@ func TestAControllerThatBeginsAgain(t *testing.T) {
 		end  string
 		want string
 	}{
-		{"goes on with a job that has its credential", []Event{{What: Began}, made, {What: Sent}}, Ended, "resumed said:ready ended removed done"},
+		{"goes on with a job that has its credential", []Event{{What: Began}, made, {What: Sent}}, Ended, "resumed said:busy said ended removed done"},
 		{"takes away one that has none", []Event{{What: Began}, made}, Failed, "resumed failed removed done"},
 		{"takes away one that was never made", []Event{{What: Began}}, Failed, "resumed failed removed done"},
 	} {
@@ -193,6 +197,8 @@ func TestAControllerThatBeginsAgain(t *testing.T) {
 					t.Fatal(err)
 				}
 				one := d.boxes[capsuleName]
+				one.said <- `{"word":"busy"}`
+				one.said <- `{"word":"lacks","names":["what a job says"]}`
 				time.AfterFunc(time.Minute, func() { d.end(one, 23) })
 				events := life(t, t.Context(), d, test.past, nil)
 				if told(events) != test.want {
