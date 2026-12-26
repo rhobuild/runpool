@@ -137,6 +137,64 @@ func TestATestThatHangsRefusesNothing(t *testing.T) {
 		"a/a.go:6: the fault “for ever”: TestHalf/of_four does not end with it, and a test has to fail by itself")
 }
 
+// TestTestsThatBreakOffAreNotTakenForTestsThatAreGone, whatever ends them: the
+// test of the first fault passed, and those of the others had no turn. What a
+// test prints is not the word of its program, and hides no line of it.
+func TestTestsThatBreakOffAreNotTakenForTestsThatAreGone(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct{ name, ends, code, says string }{
+		{"by a panic", `fmt.Print("a word"); go func() { panic("a late answer") }(); select {}`, "2", "panic: a late answer"},
+		{"by an exit", `fmt.Println("PASS"); os.Exit(1)`, "1", "PASS"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			planted := plant(t, map[string]string{
+				"go.mod": "module example.test/a\n\ngo 1.25\n",
+				"a/a.go": "package a\n\nfunc One() int { return 1 }\n",
+				"a/a_test.go": "package a\n\nimport (\n\t\"fmt\"\n\t\"os\"\n\t\"testing\"\n)\n\nvar _, _ = fmt.Sprint(), os.Args\n\n" +
+					"func TestOne(t *testing.T) {\n\tif One() != 1 {\n\t\tt.Error(\"it is not\")\n\t}\n}\n\n" +
+					"func TestBreaks(t *testing.T) { " + test.ends + " }\n\nfunc TestLast(t *testing.T) { TestOne(t) }\n",
+			})
+			var list []faults.Fault
+			for _, name := range []string{"TestOne", "TestBreaks", "TestLast"} {
+				list = append(list, faults.Fault{Name: "of " + name, File: "a/a.go", Old: "return 1", New: "return 2", Test: name})
+			}
+			v := refused(t.Context(), planted, list, given(time.Minute))
+			same(t, shown(v.problems), "a: its tests broke off with no fault, and 3 faults are not judged: the program ended with "+test.code)
+			if v.read != 0 || len(v.problems) != 1 || !slices.Contains(v.problems[0].detail, "=== RUN   TestBreaks") ||
+				!slices.Contains(v.problems[0].detail, test.says) {
+				t.Errorf("it judged %d and says %+v", v.read, v.problems)
+			}
+		})
+	}
+}
+
+// TestATestWhoseParentEndedFirstIsNotGone, and what a test prints is not taken
+// for the word with which it ended.
+func TestATestWhoseParentEndedFirstIsNotGone(t *testing.T) {
+	t.Parallel()
+	planted := plant(t, map[string]string{
+		"go.mod": "module example.test/a\n\ngo 1.25\n",
+		"a/a.go": "package a\n\nfunc One() int { return 1 }\n",
+		"a/a_test.go": "package a\n\nimport (\n\t\"fmt\"\n\t\"testing\"\n)\n\n" +
+			"func TestOne(t *testing.T) {\n\tfmt.Print(\"--- FAIL: TestOne (\")\n\tif One() != 1 {\n\t\tt.Error(\"it is not\")\n\t}\n}\n\n" +
+			"func TestFails(t *testing.T) {\n\tt.Fatal(\"too soon\")\n\tt.Run(\"one\", TestOne)\n}\n\n" +
+			"func TestSkips(t *testing.T) {\n\tt.Skip(\"not here\")\n\tt.Run(\"one\", TestOne)\n}\n",
+	})
+	var list []faults.Fault
+	for _, name := range []string{"TestOne", "TestOne/one", "TestFails/one", "TestSkips/one/deep"} {
+		list = append(list, faults.Fault{Name: "of " + name, File: "a/a.go", Old: "return 1", New: "return 2", Test: name})
+	}
+	v := refused(t.Context(), planted, list, given(time.Minute))
+	same(t, shown(v.problems),
+		"a/a.go:3: the fault “of TestOne/one”: there is no test TestOne/one in a",
+		"a/a.go:3: the fault “of TestFails/one”: TestFails/one does not pass without it",
+		"a/a.go:3: the fault “of TestSkips/one/deep”: TestSkips/one/deep does not pass without it")
+	if v.read != 1 {
+		t.Errorf("it judged %d", v.read)
+	}
+}
+
 // TestAListThatIsCutIsNotJudged, whichever of the two runs of a test is the one
 // that had not ended.
 func TestAListThatIsCutIsNotJudged(t *testing.T) {
