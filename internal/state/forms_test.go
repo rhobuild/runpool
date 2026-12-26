@@ -4,6 +4,7 @@
 package state
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"testing"
@@ -47,7 +48,25 @@ func told(t *testing.T, dir string) (string, error) {
 		return "", err
 	}
 	defer s.Close()
-	return s.Instance(), nil
+	all := s.Instance()
+	err = s.View(t.Context(), func(v *View) error {
+		h, err := v.Host()
+		all += fmt.Sprintf("\n%+v", h)
+		return err
+	})
+	return all, err
+}
+
+// live writes all that a store can keep, by its own functions. What goes wrong
+// goes last, since a column that says why has its default when all is well.
+func live(t *testing.T, s *Store) {
+	t.Helper()
+	update(t, s, func(tx *Tx) error {
+		return errors.Join(tx.DisksMeasured(disks), tx.DisksUnmeasured("the disk does not answer"),
+			tx.NetworksProven(networks), tx.EngineSeen(engine), tx.Proved([]string{"memory"}),
+			tx.CloseAdmission("disk_low", "10 GiB are free"),
+			tx.EntriesClosed([]Entry{{URL: "https://github.com/example", Trouble: Trouble{Code: "credential_refused"}}}))
+	})
 }
 
 // TestEveryColumnIsWrittenAndRead asks the store for its columns, so a new one
@@ -55,7 +74,9 @@ func told(t *testing.T, dir string) (string, error) {
 // row, and one that nobody reads can change without a sign.
 func TestEveryColumnIsWrittenAndRead(t *testing.T) {
 	dir := t.TempDir()
-	closed(t, enter(t, Open, dir))
+	s := enter(t, Open, dir)
+	live(t, s)
+	closed(t, s)
 	want, err := told(t, dir)
 	if err != nil {
 		t.Fatal(err)
