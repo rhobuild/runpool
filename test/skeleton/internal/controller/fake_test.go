@@ -108,6 +108,18 @@ func (d *docker) box(name string) (*box, error) {
 	return nil, absent{errors.New(name + " is not there")}
 }
 
+// say writes lines in the log of a container. A timer calls it while the controller
+// makes others, so it looks for the container as each question does.
+func (d *docker) say(name string, lines ...string) {
+	one, err := d.box(name)
+	if err != nil {
+		panic(err)
+	}
+	for _, line := range lines {
+		one.said <- line
+	}
+}
+
 func (d *docker) end(one *box, code int) {
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
@@ -146,13 +158,19 @@ func (d *docker) Container(_ context.Context, name string) (engine.Container, er
 
 func (d *docker) ClosedNetwork(_ context.Context, name string, labels map[string]string) (netip.Prefix, error) {
 	err := d.asks("network " + name)
-	d.made[name] = labels
+	d.makes(name, labels)
 	return netip.MustParsePrefix("10.1.0.0/24"), err
 }
 
 func (d *docker) Uplink(_ context.Context, name string, labels map[string]string) (netip.Prefix, error) {
-	d.made[name] = labels
+	d.makes(name, labels)
 	return netip.MustParsePrefix("10.2.0.0/24"), nil
+}
+
+func (d *docker) makes(network string, labels map[string]string) {
+	d.mutex.Lock()
+	defer d.mutex.Unlock()
+	d.made[network] = labels
 }
 
 func (d *docker) Join(_ context.Context, name, container string) error {
