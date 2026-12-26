@@ -268,7 +268,8 @@ var besideRunner = []Fault{
 	{
 		Name: "a job that ended is said to run",
 		File: watcherCode,
-		Old:  " && one.state != zombie",
+		Old:  "one.name == WorkerName && one.state != zombie",
+		New:  "one.name == WorkerName",
 		Test: saysBusy,
 	},
 	{

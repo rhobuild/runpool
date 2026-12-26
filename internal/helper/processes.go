@@ -75,3 +75,9 @@ func parseStat(text string) (process, error) {
 	}
 	return process{pid: pid, name: text[open+1 : end], state: rest[0], parent: parent}, nil
 }
+
+// reap takes the end of a process that was left to PID 1. One that is not taken
+// is asked again at the next look.
+func reap(pid int) {
+	_, _ = syscall.Wait4(pid, nil, syscall.WNOHANG, nil) //nolint:errcheck // the next look sees whether it is gone
+}

@@ -1,5 +1,6 @@
-// Command build compiles the programs that Runpool ships, the controller
-// and the supervisor of its capsule, into dist/OS/ARCH/. The Dockerfiles
+// Command build compiles the programs that Runpool ships, the controller,
+// the supervisor of its capsule and, for Linux alone, the helper that runs
+// beside a job, into dist/OS/ARCH/. The Dockerfiles
 // of this folder copy them from there, so a program is compiled once and
 // by the Go of go.mod, and no image has a compiler of its own.
 //
@@ -92,8 +93,8 @@ func build(ctx context.Context, root, platform, capsuleImage string) error {
 		flags += " -X main.capsuleImage=" + capsuleImage
 	}
 	out := filepath.Join("dist", goos, goarch)
-	command := exec.CommandContext(ctx, "go", "build", "-trimpath", "-buildvcs=true", "-ldflags", flags,
-		"-o", out+string(filepath.Separator), "./cmd/runpool", "./cmd/capsule-supervisor")
+	command := exec.CommandContext(ctx, "go", append([]string{"build", "-trimpath", "-buildvcs=true", "-ldflags", flags,
+		"-o", out + string(filepath.Separator)}, packages(goos)...)...)
 	command.Dir = root
 	command.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS="+goos, "GOARCH="+goarch)
 	command.Stdout, command.Stderr = os.Stderr, os.Stderr
@@ -102,4 +103,14 @@ func build(ctx context.Context, root, platform, capsuleImage string) error {
 	}
 	fmt.Println(filepath.ToSlash(out))
 	return nil
+}
+
+// packages are those of the programs that ship for a system. A capsule is a
+// container of Linux, so a helper of another system would serve nobody.
+func packages(goos string) []string {
+	every := []string{"./cmd/runpool", "./cmd/capsule-supervisor"}
+	if goos == "linux" {
+		every = append(every, "./cmd/runpool-helper")
+	}
+	return every
 }

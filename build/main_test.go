@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -102,6 +103,18 @@ func TestAWordThatIsNoFlagIsRefused(t *testing.T) {
 	}
 }
 
+func TestTheHelperIsBuiltForLinuxAlone(t *testing.T) {
+	const controller, supervisor, helper = "./cmd/runpool", "./cmd/capsule-supervisor", "./cmd/runpool-helper"
+	for goos, want := range map[string][]string{
+		"linux":  {controller, supervisor, helper},
+		"darwin": {controller, supervisor},
+	} {
+		if got := packages(goos); !slices.Equal(got, want) {
+			t.Errorf("for %s it builds %q, and not %q", goos, got, want)
+		}
+	}
+}
+
 // buildHere compiles the tree in root for this machine and gives the path
 // of the controller.
 func buildHere(t *testing.T, root string) string {
@@ -110,8 +123,10 @@ func buildHere(t *testing.T, root string) string {
 		t.Fatal(err)
 	}
 	out := filepath.Join(root, "dist", runtime.GOOS, runtime.GOARCH)
-	if _, err := os.Stat(filepath.Join(out, "capsule-supervisor")); err != nil {
-		t.Error(err)
+	for _, name := range packages(runtime.GOOS) {
+		if _, err := os.Stat(filepath.Join(out, filepath.Base(name))); err != nil {
+			t.Error(err)
+		}
 	}
 	return filepath.Join(out, "runpool")
 }
