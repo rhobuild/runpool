@@ -8,6 +8,7 @@
 /internal/lease/              @rhobuild/runpool-maintainers
 /internal/engine/             @rhobuild/runpool-maintainers
 /cmd/capsule-supervisor/      @rhobuild/runpool-maintainers
+/cmd/runpool-helper/          @rhobuild/runpool-maintainers
 /build/                       @rhobuild/runpool-maintainers
 /deploy/                      @rhobuild/runpool-maintainers
 

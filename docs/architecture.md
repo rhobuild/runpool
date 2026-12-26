@@ -29,6 +29,11 @@ cmd/capsule-supervisor           pid 1 inside a capsule: boots the runner,
     -> internal/gateway          the egress relay's server, proxy, DNS and firewall
     -> internal/egress
 
+cmd/runpool-helper               pid 1 beside a job of version 2, for Linux
+                                 alone: nothing starts it yet
+    -> internal/helper           the life of a capsule, from its order to its end
+        -> internal/helper/order what the controller and the helper say to each other
+
 internal/githubactions           the provider adapter
 internal/engine                  the container engine Runpool asks for
 internal/engine/docker           the Moby adapter
@@ -43,8 +48,8 @@ controller's part is computing the policy and handing it over.
 everything that Runpool may ask of an engine, by its property and never by the
 name of a driver. Nothing asks through it yet.
 
-The tree above is what hangs off the two binaries. Seven things under
-`internal/` hang off neither, and are not meant to. Four run through `go run`:
+The tree above is what hangs off the three binaries. Seven things under
+`internal/` hang off none, and are not meant to. Four run through `go run`:
 `internal/command/gen` and `internal/store/schema/gen`, which write generated
 files, `internal/qualification`, which assembles and checks the record a
 release is authorized against, and `internal/ci`, which a workflow runs and

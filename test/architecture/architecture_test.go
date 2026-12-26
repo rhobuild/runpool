@@ -109,7 +109,8 @@ var narrowDeps = map[string][]string{
 	module + "/internal/helper/order": {},
 	// And the helper knows its order and nothing else of Runpool: what it links
 	// is what an escape finds already loaded.
-	module + "/internal/helper": {module + "/internal/helper/order"},
+	module + "/internal/helper":    {module + "/internal/helper/order"},
+	module + "/cmd/runpool-helper": {module + "/internal/helper"},
 	// The port names what a container engine does and holds no client.
 	module + "/internal/engine": {
 		module + "/internal/assignment",

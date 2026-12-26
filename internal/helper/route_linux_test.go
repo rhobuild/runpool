@@ -46,6 +46,15 @@ func TestAServerOfNamesThatWasNotWrittenIsAnError(t *testing.T) {
 	}
 }
 
+// TestALimitThatWasNotWrittenIsAnError, on the same file and on none.
+func TestALimitThatWasNotWrittenIsAnError(t *testing.T) {
+	for path, want := range map[string]error{"/dev/full": syscall.ENOSPC, "/none/file": syscall.ENOENT} {
+		if err := writeFile(path, "+memory"); !errors.Is(err, want) {
+			t.Errorf("the error of %s is %v", path, err)
+		}
+	}
+}
+
 func TestTheKernelsAnswerIsRead(t *testing.T) {
 	answer := func(kind uint16, number int32) []byte {
 		out := binary.NativeEndian.AppendUint32(nil, syscall.NLMSG_HDRLEN+4)

@@ -4,6 +4,7 @@
 package helper
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"os/exec"
@@ -14,12 +15,13 @@ import (
 
 // acts are the programs that these tests start, each by the name that the binary
 // of the tests was started by. The variable ACT, which is one of the order, says
-// what the program does.
+// what the program does, or the one with its own name where one order has several.
 var acts = map[string]func(act string) int{"dockerd": dockerd, "Runner.Listener": listener, "run.sh": runOnce}
 
 func TestMain(m *testing.M) {
-	if program, ok := acts[filepath.Base(os.Args[0])]; ok {
-		os.Exit(program(os.Getenv("ACT")))
+	name := filepath.Base(os.Args[0])
+	if program, ok := acts[name]; ok {
+		os.Exit(program(cmp.Or(os.Getenv("ACT"), os.Getenv(name))))
 	}
 	os.Exit(m.Run())
 }
@@ -68,6 +70,8 @@ func dockerd(act string) int {
 		write("")
 	case "stay":
 		write(logged)
+	case "serve":
+		serve()
 	}
 	return 1
 }
