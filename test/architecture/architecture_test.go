@@ -47,6 +47,7 @@ var corePackages = []string{
 	module + "/internal/cache",
 	module + "/internal/allocator",
 	module + "/internal/labels",
+	module + "/internal/runners",
 	module + "/internal/disk",
 	module + "/internal/egress",
 	module + "/internal/credential",
@@ -81,6 +82,10 @@ var narrowDeps = map[string][]string{
 	// What a word of runs-on means is one answer for the configuration, the
 	// scale sets and the doctor, so it learns nothing of any of them.
 	module + "/internal/labels": {},
+	// How many runners a scale set needs is decided from what its caller
+	// knows. A rule that could ask GitHub, the engine or the store by itself
+	// would have another answer for the same state.
+	module + "/internal/runners": {},
 	// The capsule supervisor is PID 1 beside the job, and the gateway it
 	// starts is the process that decides what that job reaches. What it
 	// links is what an escape finds already loaded: the engine adapter

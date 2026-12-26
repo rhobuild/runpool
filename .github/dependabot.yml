@@ -36,6 +36,16 @@ updates:
       golangci-lint:
         patterns: ["*"]
 
+  # What judges the workflows is a package of Python.
+  - package-ecosystem: pip
+    directory: /tools/zizmor
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      zizmor:
+        patterns: ["*"]
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

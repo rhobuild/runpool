@@ -41,16 +41,21 @@ type Engine interface {
 	RemoveImage(ctx context.Context, id string) error
 
 	// Uplink gives the network by which the gateways of an instance leave the
-	// machine, and on which none reaches another. The first call makes it.
+	// machine, and on which none reaches another. The first call makes it. One of
+	// the instance that is made in another way is an error, and stays: gateways may
+	// be on it. When its name is of somebody else, that is ErrForeignResource.
 	Uplink(ctx context.Context, instance string) (Network, error)
 	// OpenJobNetwork makes a network that reaches its own containers alone, and
 	// starts on it and on the uplink the gateway, whose instance and runner it
 	// takes. The policy of a gateway names both ranges, so Input gives it after.
 	OpenJobNetwork(ctx context.Context, uplink Network, gateway Container) (JobNetwork, error)
-	// Ranges are those of every network of the engine, whoever made it.
+	// Ranges are the IPv4 ones of every network of the engine, whoever made it. A
+	// network whose addresses come from outside the engine has none.
 	Ranges(ctx context.Context) ([]netip.Prefix, error)
 	// Changes tells each time that a network comes or goes, until its context
-	// ends or the engine is lost. Both are errors: it never ends well.
+	// ends or the engine is lost. Both are errors: it never ends well. What changes
+	// before the engine listens is told by nobody, and neither is that moment. So
+	// whoever listens reads Ranges again when he begins and from time to time.
 	Changes(ctx context.Context, changed func()) error
 
 	// Create makes a container that Check accepts, and does not start it.
@@ -58,9 +63,12 @@ type Engine interface {
 	// Copy puts the files of a plain tar in a container that never started, from
 	// its root on.
 	Copy(ctx context.Context, id string, plainTar io.Reader) error
+	// Start starts a container once. One that runs is no error, since whoever lost
+	// an answer asks again. One that ended is an error, or its work is done twice.
 	Start(ctx context.Context, id string) error
 	// Input writes one line and closes the input of the container. With no error
-	// the line was written, which does not say that anybody read it.
+	// the line was written, which does not say that anybody read it. A second one
+	// may be lost, and that is no error.
 	Input(ctx context.Context, id, line string) error
 	// Output gives by Lines what a container wrote on its standard output from a
 	// moment on, or from its start with a zero one, until it ends. With no error
@@ -83,6 +91,8 @@ type Engine interface {
 	// Owned lists the containers, networks and volumes of an instance. With
 	// AnyInstance it lists those of all, and of version 1 among them. An empty one
 	// is an error, so nobody lists the work of others by forgetting whose he asks.
+	// With any other error it gives what it could read: one that is broken hides
+	// none of the others.
 	Owned(ctx context.Context, instance string) ([]Object, error)
 	// Remove takes an object away: a container also while it runs, and with the
 	// volumes that go with it. It reads the labels again before. One with no part,

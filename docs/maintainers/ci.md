@@ -17,12 +17,14 @@ that is what decides which machine can run it.
 | `ci` | `the programs and the generated files` | `go tool check build`: the programs built for each platform, the configuration examples, tidy modules, and the generated persistence layer and CLI reference | Hosted |
 | `ci` | `the Go tree on macOS (test)`, `the Go tree on macOS (lint)`, `the Go tree on macOS (build)` | `go tool check`, as a contributor runs it there, one part on each machine | Hosted, macOS |
 | `ci` | `known vulnerabilities` | `go tool check vulnerabilities`: no package in the build has a known vulnerability | Hosted |
+| `ci` | `safety of the workflows` | `go tool check workflow-safety`: no workflow gives a permission, a credential or a script to somebody who should not have it, as [The safety of the workflows](#the-safety-of-the-workflows) tells | Hosted |
 | `ci` | `controller image` | The Dockerfiles lint, the reference deployment resolves, and the controller image builds, carries no shell, and runs the program that was built before it | Hosted; needs a daemon |
+| `ci` | `static iptables (amd64)`, `static iptables (arm64)` | `go run ./build iptables`: the program that writes firewall rules compiles from its pinned sources, asks for no library and has the bytes that its recipe records | Hosted, a machine of each architecture; needs a daemon |
 | `ci` | `moby adapter, cache lanes and disk` | The Docker adapter, cache lanes and disk pressure against a real daemon | Hosted daemon |
 | `ci` | `outer capsule, JIT and the egress sandbox` | A real capsule, its credential channel and the egress sandbox, leaving no managed object behind | Hosted daemon |
 | `ci` | `lifecycle drills` | Install, backup, restore, upgrade and uninstall, end to end | Hosted daemon |
-| `ci` | `sqlite durability` | Durability on a named volume, including the disk-full case, across kills, and no data race inside the driver in the tests of the store, since the hermetic suite compiles it without the detector | Hosted daemon |
-| `ci` | `hermetic evidence` | Every job above passed, but for `dependency changes` and the four of the live Docker contracts, and each one of Linux is a case of the qualification evidence | Hosted; uploaded for release qualification |
+| `ci` | `sqlite durability` | Durability on a named volume, including the disk-full case, across kills; the store of version 2 on a small disk that is filled; and no data race inside the driver in the tests of both, since the hermetic suite compiles it without the detector | Hosted daemon |
+| `ci` | `hermetic evidence` | Every job above passed, but for `dependency changes`, `static iptables` and the four of the live Docker contracts, and each one of Linux is a case of the qualification evidence | Hosted; uploaded for release qualification |
 | `ci` | `ci-gate` | Every other job of `ci` passed, as [What a merge waits for](#what-a-merge-waits-for) tells | Hosted |
 | `codeql` | `security analysis` | Static security analysis of the built tree | Hosted |
 | `contracts-github-actions` | `runner scale set API` | The provider adapter against the real scale-set API | Hosted; weekly and non-qualifying runs from `main` use `upstream-observation`, while qualification and branch validation use the reviewed `upstream-contracts` |
@@ -84,13 +86,63 @@ the limit stays.
 So on macOS, as on Linux, each group of `go tool check` has a machine. `lint` and
 `build` share next to no work.
 
+A job never replaces a cache that is there, so the key of each cache names what
+the job needs and no other job has. It has the sums of the modules that the job
+brings, or a new version of one would be brought in every run and never kept. And
+it has one file of its own, or the job that ends first would leave another one
+without the rest: the one with the flags that its objects are built with, since with
+other flags none of them serves. The action puts the system in the key, so the jobs
+of macOS name the files of those of Linux. The tests of `check` hold the sums and
+that no two jobs have one key.
+
+### The safety of the workflows
+
+`actionlint`, in `go tool check lint`, says whether GitHub can run a workflow.
+[zizmor](https://docs.zizmor.sh/) says what the workflow gives away when it does,
+and `go tool check workflow-safety` runs it over the workflows, over the example that
+a reader copies, over the fixture of the end-to-end suite and over `dependabot.yml`.
+The job of `ci` has `contents: read` and no secret, so it judges the change of a fork
+too. A finding of any level fails it. The three fixtures of the contract with GitHub
+are left out. Each puts an input inside a script, but only somebody who may write to
+the fixture repository gives that input, and the token of the run may do nothing.
+
+- **It is one program on a computer and on GitHub.** `tools/zizmor/requirements.txt`
+  has its version and the checksum of each of its files, and Dependabot moves them.
+  The check brings it with `pip` to `dist/zizmor`, which git ignores, and takes
+  no other version. Without `python3` and its `pip` it ends with 2 and says so.
+- **It asks the network for nothing else,** so one tree always has one answer. That
+  leaves out what it would ask GitHub about an action: whether its commit is of
+  its repository, has a tag, is the one of the version beside it, goes by a name that
+  means two things, or has a known vulnerability. Nothing here judges that, so
+  whoever reviews an update does.
+- **It runs in its form `pedantic`.** The usual one lets a workflow of one job ask for
+  every permission, and lets an expression inside a script pass when it takes it for
+  harmless.
+- **`.github/zizmor.yml` has each rule that is off, and each file that a rule leaves,
+  with the reason.** A finding that is right is corrected in the workflow and has no
+  line there.
+- **Each run plants six faults,** in workflows of its own and under those settings, and
+  fails when one of them passes: a token that may write everything, a credential
+  that the checkout leaves on the disk, a cache that a release trusts, an action named
+  by a tag, the title of a pull request inside a script, and `pull_request_target`.
+  The list is `check/exposed.go`. The first four are what a workflow leaves open by
+  itself, and by the last two the change of a stranger comes in.
+
+Two things pass zizmor, since a release needs them: a job that may write, and a job on
+a machine of ours. `test/tree` refuses both in `ci` and `codeql`, which run what a pull
+request wrote. There only what a scan found may be written.
+
+A release takes no cache, by `cache-mode: none` in `release.yml`. GitHub then gives
+none to the workflows that it calls either.
+
 ### What is tried again
 
 A command that only brings something from a service outside has three tries, ten
 seconds apart: a module, an image, the manifest of an index. A push to the
 registry has them too, since it leaves the same whether it is done once or
-twice. `go tool check` does this by itself, and a step of a workflow by
-`go tool retry COMMAND`, which ends with the code of the last try. Both take the
+twice. `go tool check` does this by itself, and so do `go run ./build iptables`
+and `go run ./build sources`. A step of a workflow does it by
+`go tool retry COMMAND`, which ends with the code of the last try. All take the
 rule from `check/again`. `docker login` has one try, since the token that it
 reads is there once, and an action has those that it gives itself.
 

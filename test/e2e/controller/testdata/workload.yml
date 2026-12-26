@@ -29,15 +29,19 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
   workload:
     runs-on: ${{ inputs.runner_label }}
     timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
     steps:
       - name: Check out the fixture
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Verify the cache contract
         env:

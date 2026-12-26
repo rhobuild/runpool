@@ -33,6 +33,8 @@ const (
 	// own is what follows the name of a workflow in its group, so that nothing
 	// but a push to a pull request cancels a run.
 	own = "-${{ " + condition + " && github.ref || github.run_id }}"
+	// scans is what a job of codeql writes: what it found, and no code.
+	scans = "security-events"
 )
 
 // always is the condition of a job that is never skipped.
@@ -150,7 +152,39 @@ func judgeJobs(one workflow.Workflow, check string, say sayer) {
 		if namesSecret(jobs[id]) {
 			say("job %s names a secret, which a fork does not have", id)
 		}
+		for _, what := range slices.Concat(one.Permissions.Written(), job.Permissions.Written()) {
+			if what != scans {
+				say("job %s may write %s, and it runs what a pull request wrote", id, what)
+			}
+		}
+		if label, ok := hosted(job); !ok {
+			say("job %s runs on %v, and only a machine that GitHub hosts is gone after what a pull request ran there", id, label)
+		}
 	}
+}
+
+var (
+	ofGitHub = regexp.MustCompile(`^(ubuntu|macos)-[0-9.]+(-arm)?$`)
+	column   = regexp.MustCompile(`^\$\{\{ matrix\.([a-z-]+) \}\}$`)
+)
+
+// hosted says whether each machine of a job is one that GitHub hosts, and gives
+// the label that is of no such machine.
+func hosted(job workflow.Job) (label any, ok bool) {
+	labels := []any{job.Machine}
+	text, _ := job.Machine.(string)
+	if named := column.FindStringSubmatch(text); named != nil && len(job.Strategy.Matrix.Include) > 0 {
+		labels = nil
+		for _, leg := range job.Strategy.Matrix.Include {
+			labels = append(labels, leg[named[1]])
+		}
+	}
+	for _, label := range labels {
+		if text, _ := label.(string); !ofGitHub.MatchString(text) {
+			return label, false
+		}
+	}
+	return nil, true
 }
 
 // asks says whether a step that nothing skips gives the command of the gate the
@@ -211,19 +245,24 @@ env: {A: a}
 jobs:
   dependency-review:
     if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps: [{name: Review, uses: review}]
   test:
     timeout-minutes: 10
+    runs-on: ${{ matrix.machine }}
+    strategy: {matrix: {include: [{machine: macos-26}, {machine: ubuntu-24.04-arm}]}}
     steps: [{name: Test, run: echo secrets, env: {TOKEN: "${{ github.token }}"}}]
   evidence:
     if: always()
     needs: test
+    runs-on: ubuntu-24.04
     timeout-minutes: 9
     steps: [{name: Require, run: go run ./internal/ci/gate, env: {NEEDS: "${{ toJSON(needs) }}"}}]
   ci-gate:
     if: always()
     needs: [dependency-review, test, evidence]
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - {name: Check out, uses: checkout}
@@ -239,6 +278,8 @@ concurrency:
 jobs:
   analyze:
     name: security analysis
+    permissions: {contents: read, security-events: write}
+    runs-on: ubuntu-24.04
     timeout-minutes: 29
     steps: [{name: Analyze, uses: analyze}]
 `,

@@ -8,6 +8,7 @@
 package iptables
 
 import (
+	"debug/elf"
 	"fmt"
 	"strings"
 )
@@ -85,21 +86,66 @@ func Names() []string {
 // Program is the file that the names point at.
 const Program = "xtables-nft-multi"
 
-// builders are the images that hold the compiler, one for each architecture:
-// buildpack-deps of Debian 13, by the digest of its own manifest. The digest
-// fixes the version of the compiler and of every other package in it.
-var builders = map[string]string{
-	"amd64": "public.ecr.aws/docker/library/buildpack-deps@sha256:12b4d0a69e0002629fb1cafcbee44d46724901150c1c48730c80a7c3fc301032",
-	"arm64": "public.ecr.aws/docker/library/buildpack-deps@sha256:a556c52e488a47b88cdde6468674482a942fdfa64fe73c759999e62ec7e021e7",
+// target is what one architecture has of its own.
+type target struct {
+	architecture string
+	// image holds the compiler: buildpack-deps of Debian 13, by the digest of
+	// its own manifest. The digest fixes the version of the compiler and of
+	// every other package in it.
+	image string
+	// sha256 is the checksum of the finished program. A change of the recipe
+	// gives another one, which is written here once two machines agree on it.
+	sha256 string
+	// machine is the name that ELF gives to the architecture, and triplet the
+	// one that Debian gives to it.
+	machine elf.Machine
+	triplet string
 }
+
+var targets = []target{
+	{
+		architecture: "amd64",
+		image:        "public.ecr.aws/docker/library/buildpack-deps@sha256:12b4d0a69e0002629fb1cafcbee44d46724901150c1c48730c80a7c3fc301032",
+		sha256:       "0038f6a19dec820df5a6dcb68a5f1232c008ccec21744af01a00b0c69334b200",
+		machine:      elf.EM_X86_64, triplet: "x86_64-linux-gnu",
+	},
+	{
+		architecture: "arm64",
+		image:        "public.ecr.aws/docker/library/buildpack-deps@sha256:a556c52e488a47b88cdde6468674482a942fdfa64fe73c759999e62ec7e021e7",
+		sha256:       "8c974ed5079621b9611728f9dfa58ee185cb77512bd0c5cd7fa0323f813914ac",
+		machine:      elf.EM_AARCH64, triplet: "aarch64-linux-gnu",
+	},
+}
+
+func targetOf(architecture string) (target, bool) {
+	for _, t := range targets {
+		if t.architecture == architecture {
+			return t, true
+		}
+	}
+	return target{}, false
+}
+
+// Checksum is the SHA-256 that the program has to have wherever it is found,
+// and says whether there is a program for the architecture.
+func Checksum(architecture string) (sum string, ok bool) {
+	t, ok := targetOf(architecture)
+	return t.sha256, ok
+}
+
+// support are the texts, in the build image, of the licence of the one part
+// that comes from it: the code that GCC puts in what it links.
+var support = []string{"/usr/share/doc/gcc-14-base/copyright", "/usr/share/common-licenses/GPL-3"}
 
 // Notice is the text that travels with the program: what it is made of, under
 // which licence, and where the source of each part is.
 func Notice() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s is linked from the parts below and from nothing else but the start and\n", Program)
-	b.WriteString("support code of the compiler, GCC, whose runtime library exception covers it.\n")
+	b.WriteString("support code of the compiler, GCC, which is GPL-3.0-or-later and whose runtime\n")
+	b.WriteString("library exception covers this use. The texts of both are in licences/gcc.\n\n")
 	b.WriteString("Each part is unmodified. Its source is the archive at the address, by its checksum.\n")
+	fmt.Fprintf(&b, "The four and the recipe are in %s, which is given with this program.\n", PackName)
 	for _, s := range Sources() {
 		fmt.Fprintf(&b, "\n%s %s\n  licence: %s, in licences/%s\n  source:  %s\n  sha256:  %s\n",
 			s.Name, s.Version, s.Licence, s.Name, s.URL, s.SHA256)

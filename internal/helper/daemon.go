@@ -31,7 +31,7 @@ const Socket = "/var/run/docker.sock"
 const daemonTime = 2 * time.Minute
 
 // errNoTime is why the wait for Docker ends when no one told it to.
-var errNoTime = fmt.Errorf("it had %v", daemonTime)
+var errNoTime = had(daemonTime)
 
 // daemon is the Docker of a job.
 type daemon struct {
@@ -73,18 +73,21 @@ func startDaemon(o order.Order, log io.Writer) (*daemon, error) {
 		_ = reader.Close()
 		close(d.read)
 	}()
-	go func() {
-		// A job counts on Docker, so an end is an error whatever its code.
-		d.err = cmp.Or(cmd.Wait(), errors.New("exit status 0"))
-		// Its last words are read first. That does not end while a program that
-		// Docker left holds the pipe, or while the log takes nothing.
-		select {
-		case <-d.read:
-		case <-time.After(time.Second):
-		}
-		close(d.done)
-	}()
+	go func() { d.ended(cmd.Wait()) }()
 	return d, nil
+}
+
+// ended tells that Docker ended, once its last words are read. Their reading has
+// no end while a program that Docker left holds the pipe, or while the log takes
+// nothing, so it is not waited for longer than a second.
+func (d *daemon) ended(how error) {
+	// A job counts on Docker, so an end is an error whatever its code.
+	d.err = cmp.Or(how, errors.New("exit status 0"))
+	select {
+	case <-d.read:
+	case <-time.After(time.Second):
+	}
+	close(d.done)
 }
 
 // answers waits until Docker answers on its socket. When Docker ends before, or
@@ -174,7 +177,7 @@ func has(id identity, right os.FileMode, path string) (bool, error) {
 	}
 }
 
-// kept is how much of what Docker says is kept beside its log: as much as fits in
+// kept is how much of what a program says is kept beside its log: as much as fits in
 // a word of the helper. Docker says why it falls twice, in its log and after it.
 const kept = order.MaxLine
 

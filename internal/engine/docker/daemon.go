@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Rhobuild
+
+package docker
+
+import (
+	"context"
+	"fmt"
+	"slices"
+
+	"github.com/moby/moby/client"
+	"github.com/moby/moby/client/pkg/security"
+
+	"github.com/rhobuild/runpool/v2/internal/engine"
+)
+
+// Facts asks two questions, since only the answer about the version has the
+// architecture in the words of Go.
+func (e *Engine) Facts(ctx context.Context) (engine.Facts, error) {
+	asked, err := e.cli.Info(ctx, client.InfoOptions{})
+	if err != nil {
+		// Of an answer that ends in the middle the library keeps the text alone, so a
+		// Docker that goes away there is not told as one that does not answer.
+		return engine.Facts{}, fmt.Errorf("ask Docker about this machine: %w", ofDocker(ctx, err))
+	}
+	version, err := e.cli.ServerVersion(ctx, client.ServerVersionOptions{})
+	if err != nil {
+		return engine.Facts{}, fmt.Errorf("ask Docker for its version: %w", ofDocker(ctx, err))
+	}
+	info := asked.Info
+	facts := engine.Facts{
+		Name: "docker", Version: version.Version, ID: info.ID, Kernel: info.KernelVersion, Architecture: version.Arch,
+		Processors: int64(info.NCPU) * engine.Processor, Memory: info.MemTotal,
+		Rootless: hasOption(info.SecurityOptions, "rootless"), Remapped: hasOption(info.SecurityOptions, "userns"),
+		Outlives: info.LiveRestoreEnabled, Supported: Supports(version.Version), Floor: Floor,
+	}
+	switch info.CgroupVersion {
+	case "1":
+		facts.Cgroups = 1
+	case "2":
+		facts.Cgroups = 2
+	default:
+		return engine.Facts{}, fmt.Errorf("this machine has the cgroups %q by what Docker says, and they are 1 or 2", info.CgroupVersion)
+	}
+	if info.FirewallBackend != nil {
+		facts.Firewall = info.FirewallBackend.Driver
+	}
+	// Docker gives every right to no container whose users it remaps, and a job with
+	// no wall has them all.
+	if !facts.Remapped {
+		facts.Walls = []engine.Wall{engine.WallNone}
+	}
+	return facts, nil
+}
+
+// hasOption says whether a daemon runs with one of its options of security. Each
+// is a name with values beside it, and one of those may be a path.
+func hasOption(options []string, name string) bool {
+	return slices.ContainsFunc(security.DecodeOptions(options), func(one security.Option) bool { return one.Name == name })
+}

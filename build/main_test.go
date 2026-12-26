@@ -94,9 +94,11 @@ func TestAProgramStatesTheTagThatItWasBuiltFrom(t *testing.T) {
 // TestAWordThatIsNoFlagIsRefused: a platform with no -platform before it
 // would leave the build to the default one.
 func TestAWordThatIsNoFlagIsRefused(t *testing.T) {
-	out, err := exec.Command("go", "run", ".", "linux/riscv64").CombinedOutput()
-	if err == nil || !strings.Contains(string(out), "unexpected argument") {
-		t.Errorf("go run ./build linux/riscv64: %v\n%s", err, out)
+	for _, words := range [][]string{{"linux/riscv64"}, {"iptables", "arm64"}, {"sources", "here.tar.gz"}} {
+		out, err := exec.Command("go", append([]string{"run", "."}, words...)...).CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "unexpected argument") {
+			t.Errorf("go run ./build %s: %v\n%s", strings.Join(words, " "), err, out)
+		}
 	}
 }
 

@@ -18,6 +18,10 @@ defaults:
 permissions:
   contents: read
 
+# What is published comes from the commit alone. A cache comes from another run,
+# and nothing compares it with anything. The workflows called here get none too.
+cache-mode: none
+
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
@@ -247,10 +251,11 @@ jobs:
       - name: Build the programs
         run: go run ./build
 
-      - name: Authenticate to GHCR
+      - &login
+        name: Authenticate to GHCR
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+        run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 
       - name: Build and push this platform's capsule
         env:
@@ -321,10 +326,7 @@ jobs:
           merge-multiple: true
           path: digests
 
-      - name: Authenticate to GHCR
-        env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - *login
 
       - name: Assemble the capsule index
         id: index
@@ -446,10 +448,7 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-      - name: Authenticate to GHCR
-        env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - *login
 
       - name: Build and push this platform's image
         env:
@@ -520,10 +519,7 @@ jobs:
           merge-multiple: true
           path: release-artifacts
 
-      - name: Authenticate to GHCR
-        env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - *login
 
       - name: Assemble the controller index
         id: index
@@ -598,7 +594,9 @@ jobs:
     with:
       capsule_image: ${{ needs.candidate.outputs.capsule_image }}
       controller_image: ${{ needs.candidate.outputs.controller_image }}
-    secrets: inherit
+    secrets:
+      RUNPOOL_CONTRACT_APP_PRIVATE_KEY: ${{ secrets.RUNPOOL_CONTRACT_APP_PRIVATE_KEY }}
+      RUNPOOL_E2E_APP_PRIVATE_KEY: ${{ secrets.RUNPOOL_E2E_APP_PRIVATE_KEY }}
 
   publish:
     name: attest and publish qualified artifacts
@@ -651,10 +649,7 @@ jobs:
           go run ./internal/qualification/cmd/verify-platform \
             -observed qualification/evidence/live/platform-facts.json
 
-      - name: Authenticate to GHCR
-        env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - *login
 
       - name: Promote the qualified images
         id: promote

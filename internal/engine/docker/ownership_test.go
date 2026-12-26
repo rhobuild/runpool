@@ -23,7 +23,8 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/engine"
 )
 
-// daemon answers the requests of a client with no network between the two.
+// daemon answers the requests of a client with no network between the two. A body
+// that is a reader goes as it is, and any other one as JSON.
 type daemon func(*http.Request) (status int, body any, err error)
 
 func (d daemon) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -31,25 +32,34 @@ func (d daemon) RoundTrip(r *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	encoded, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
+	content, ok := body.(io.Reader)
+	if !ok {
+		encoded, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+		content = bytes.NewReader(encoded)
 	}
 	return &http.Response{
 		StatusCode: status,
 		Header:     http.Header{"Content-Type": {"application/json"}},
-		Body:       io.NopCloser(bytes.NewReader(encoded)),
+		Body:       io.NopCloser(content),
 		Request:    r,
 	}, nil
 }
 
 func clientOf(t *testing.T, d daemon) *Client {
 	t.Helper()
-	cli, err := client.New(client.WithHTTPClient(&http.Client{Transport: d}), client.WithAPIVersion("1.50"))
+	return &Client{cli: speaking(t, d, "1.50"), onCleanupError: func(string, error) {}}
+}
+
+func speaking(t *testing.T, d daemon, version string) *client.Client {
+	t.Helper()
+	cli, err := client.New(client.WithHTTPClient(&http.Client{Transport: d}), client.WithAPIVersion(version))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &Client{cli: cli, onCleanupError: func(string, error) {}}
+	return cli
 }
 
 // object is what the daemon holds, of any kind.

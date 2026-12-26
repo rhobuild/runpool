@@ -4,7 +4,6 @@
 package helper
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -34,16 +33,22 @@ func start(t *testing.T, act string, log io.Writer) *daemon {
 	return d
 }
 
-// within gives what a wait gives. One that does not end is told after 5 s.
+// within gives what a wait gives. One that does not end fails its test after a
+// minute, or after half of the time that the tests have left: they are given
+// little of it when a fault is planted, and the test has to be what refuses it.
 func within(t *testing.T, wait func() error) error {
 	t.Helper()
+	patience := time.Minute
+	if end, ok := t.Deadline(); ok {
+		patience = min(patience, time.Until(end)/2)
+	}
 	got := make(chan error, 1)
 	go func() { got <- wait() }()
 	select {
 	case err := <-got:
 		return err
-	case <-time.After(5 * time.Second):
-		t.Fatal("it still waits after 5 s")
+	case <-time.After(patience):
+		t.Fatalf("it still waits after %v", patience)
 		return nil
 	}
 }
@@ -53,6 +58,15 @@ func end(d *daemon) func() error {
 	return func() error {
 		<-d.done
 		return d.err
+	}
+}
+
+// heard waits until all that a Docker said is read. The product gives that one
+// second after its end, and a slow machine may take longer.
+func heard(t *testing.T, d *daemon) {
+	t.Helper()
+	if err := within(t, func() error { <-d.read; return nil }); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -78,6 +92,7 @@ func TestDockerIsStartedAsTheImageSaysIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	heard(t, d)
 	if err := within(t, end(d)); err == nil || err.Error() != "exit status 0" {
 		t.Fatal(err)
 	}
@@ -102,6 +117,7 @@ func TestADockerThatDoesNotStartIsAnError(t *testing.T) {
 func TestWhatDockerRefusesIsNamed(t *testing.T) {
 	var log bytes.Buffer
 	d := start(t, "refuse", &log)
+	heard(t, d)
 	err := within(t, func() error { return d.answers(t.Context(), "none.sock") })
 	if want := "Docker ended before it answered: exit status 1: " + refusal; err == nil || err.Error() != want {
 		t.Errorf("%v", err)
@@ -131,32 +147,32 @@ func TestTheFallOfDockerIsHeard(t *testing.T) {
 	}
 }
 
-// slow is a log that takes nothing until the program has ended, which it tells
-// it to do. It has the number of that program.
-type slow chan int
-
-func (s slow) Write(text []byte) (int, error) {
-	pid := <-s
-	s <- pid
-	again := time.NewTicker(10 * time.Millisecond)
-	defer again.Stop()
-	for syscall.Kill(pid, syscall.SIGTERM) == nil {
-		<-again.C
-	}
-	<-again.C // Who tells the end before the last words has told it by now.
-	return len(text), nil
-}
-
-func TestTheLastWordsAreReadBeforeTheEndIsTold(t *testing.T) {
-	log := make(slow, 1)
-	d := start(t, "refuse when told", log)
-	log <- d.pid
-	if err := within(t, end(d)); err == nil || d.said.words() != refusal {
-		t.Errorf("%v, and it said %q", err, d.said.words())
-	}
-	// Nothing holds its pipe any more, so its log has an end.
-	if err := within(t, func() error { <-d.read; return nil }); err != nil {
-		t.Error(err)
+func TestTheEndOfDockerIsToldAfterItsLastWords(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		read, told time.Duration
+	}{
+		{"which are read already", 0, 0},
+		{"which come after it", 999 * time.Millisecond, 999 * time.Millisecond},
+		{"which have no end", time.Hour, time.Second},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				d := &daemon{done: make(chan struct{}), read: make(chan struct{})}
+				begun := time.Now()
+				time.AfterFunc(test.read, func() { close(d.read) })
+				go d.ended(nil)
+				<-d.done
+				if told := time.Since(begun); told != test.told || d.err == nil || d.err.Error() != "exit status 0" {
+					t.Errorf("it is told after %v: %v", told, d.err)
+				}
+				select {
+				case <-d.done:
+				default:
+					t.Error("whoever looks later does not see it")
+				}
+			})
+		})
 	}
 }
 
@@ -166,8 +182,17 @@ func TestTheFallOfDockerIsHeardBesideALogThatTakesNothing(t *testing.T) {
 	reader, log := io.Pipe()
 	defer func() { _ = reader.Close() }() // From then on the log fails, and nobody waits for it.
 	d := start(t, "refuse", log)
+	again := time.NewTicker(time.Millisecond)
+	defer again.Stop()
+	alive := time.Now()
+	for ; syscall.Kill(d.pid, 0) == nil; <-again.C {
+		alive = time.Now()
+	}
 	if err := within(t, end(d)); err == nil || err.Error() != "exit status 1" {
 		t.Errorf("%v", err)
+	}
+	if waited := time.Since(alive); waited < time.Second {
+		t.Errorf("its last words had %v", waited)
 	}
 }
 
@@ -194,30 +219,47 @@ func TestDockerIsNotWaitedForWithoutEnd(t *testing.T) {
 	}
 }
 
+// told is a log that counts what it is given. Whoever looks at the count tells
+// Docker nothing, so the race detector sees what the two do at once.
+type told struct{ times atomic.Int64 }
+
+func (l *told) Write(text []byte) (int, error) {
+	l.times.Add(1)
+	return len(text), nil
+}
+
+// more waits until the log is given something so many times more.
+func (l *told) more(t *testing.T, times int64) {
+	t.Helper()
+	want := l.times.Load() + times
+	again := time.NewTicker(time.Millisecond)
+	defer again.Stop()
+	if err := within(t, func() error {
+		for l.times.Load() < want {
+			<-again.C
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestAStopIsHeardWhileDockerAnswersNothing, as when it has its socket already
 // and is not ready. The stop ends the wait, and Docker lives on.
 func TestAStopIsHeardWhileDockerAnswersNothing(t *testing.T) {
 	socket := listen(t).Addr().String()
-	reader, log := io.Pipe()
-	d := start(t, "stay", log)
-	lines := bufio.NewReader(reader)
-	if _, err := lines.ReadString('\n'); err != nil {
-		t.Fatal(err)
-	}
+	var log told
+	d := start(t, "stay", &log)
+	log.more(t, 1)
 	stopped := errors.New("stopped")
 	ctx, stop := context.WithCancelCause(t.Context())
 	stop(stopped)
 	err := within(t, func() error { return d.answers(ctx, socket) })
-	if !errors.Is(err, stopped) || !strings.HasSuffix(err.Error(), ": it starts") {
+	if !errors.Is(err, stopped) || !strings.HasSuffix(err.Error(), ": "+logged) {
 		t.Errorf("%v", err)
 	}
-	if _, err := lines.ReadString('\n'); err != nil {
-		t.Errorf("Docker says no more: %v", err)
-	}
+	log.more(t, 2) // The first may have been said before the stop.
 	if err := syscall.Kill(d.pid, syscall.SIGKILL); err != nil {
-		t.Fatal(err)
-	}
-	if err := reader.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if err := within(t, end(d)); err == nil || err.Error() != "signal: killed" {

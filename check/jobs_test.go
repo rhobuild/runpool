@@ -26,6 +26,13 @@ func gate(t *testing.T) map[string]workflow.Job {
 
 const command = "go tool check "
 
+// judged gives what a step asks the command for, and each is true when every leg
+// of the matrix asks for its own.
+func judged(step workflow.Step) (name string, each, ok bool) {
+	name, ok = strings.CutPrefix(strings.TrimSpace(step.Run), command)
+	return name, name == `"$JUDGE"` && step.Env["JUDGE"] == "${{ matrix.judge }}", ok
+}
+
 // What hung is named only while each limit is under the next: the one of a
 // package, the one of the call and the one of the job.
 func TestEachLimitIsUnderTheNext(t *testing.T) {
@@ -52,10 +59,10 @@ func TestEachGroupHasAJob(t *testing.T) {
 	var linux, macos []string
 	for _, job := range gate(t) {
 		for _, step := range job.Steps {
-			name, ok := strings.CutPrefix(strings.TrimSpace(step.Run), command)
+			name, each, ok := judged(step)
 			switch {
 			case !ok:
-			case name == "${{ matrix.judge }}":
+			case each:
 				for _, one := range job.Strategy.Matrix.Include {
 					judge, _ := one["judge"].(string)
 					macos = append(macos, judge)
@@ -110,9 +117,9 @@ func keys(t *testing.T) (linux, macos map[string][]string) {
 			if strings.HasPrefix(step.Uses, "actions/setup-go@") {
 				key = step.With["cache-dependency-path"]
 			}
-			judged, ok := strings.CutPrefix(strings.TrimSpace(step.Run), command)
-			if ok && judged != "${{ matrix.judge }}" {
-				linux[judged] = strings.Fields(key)
+			name, each, ok := judged(step)
+			if ok && !each {
+				linux[name] = strings.Fields(key)
 			} else if ok && key == "${{ matrix.key }}" {
 				for _, one := range job.Strategy.Matrix.Include {
 					judge, _ := one["judge"].(string)

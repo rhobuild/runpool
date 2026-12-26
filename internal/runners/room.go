@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Rhobuild
+
+package runners
+
+import (
+	"fmt"
+	"io/fs"
+	"strconv"
+	"strings"
+)
+
+// Size is a part of the machine: billionths of a processor, and bytes of memory
+// and of swap. That of a runner is all that it takes, its gateway included.
+type Size struct{ CPU, Memory, Swap int64 }
+
+func (s Size) less(t Size) Size {
+	return Size{s.CPU - t.CPU, s.Memory - t.Memory, s.Swap - t.Swap}
+}
+
+// Fit is how many runners of this size fit in what is free. What a size does
+// not ask for does not limit it, though the machine has less than none left.
+func (s Size) Fit(free Size) int {
+	most := int64(-1)
+	for _, part := range [...]struct{ takes, free int64 }{
+		{s.CPU, free.CPU}, {s.Memory, free.Memory}, {s.Swap, free.Swap},
+	} {
+		if part.takes <= 0 {
+			continue
+		}
+		if n := max(0, part.free/part.takes); most < 0 || n < most {
+			most = n
+		}
+	}
+	return int(max(0, most))
+}
+
+// Free is what the machine has for more runners. Whatever is not gone holds its
+// place, also a proof and one that has ended, since its containers are there.
+// It is less than none when the reserve grew while runners were at work.
+func Free(whole, reserve Size, all []Runner) Size {
+	free := whole.less(reserve)
+	for _, r := range all {
+		if r.State != Gone {
+			free = free.less(r.Size)
+		}
+	}
+	return free
+}
+
+// Never says why a runner of this size can never start on this machine, and is
+// empty when it can. swap is why the swap of the machine could not be read.
+func Never(size, whole, reserve Size, swap error) string {
+	switch {
+	case swap != nil && size.Swap > 0:
+		return fmt.Sprintf("it asks for swap, and how much this machine has could not be read: %v", swap)
+	case swap != nil && reserve.Swap > 0:
+		return fmt.Sprintf("the reserve asks for swap, and how much this machine has could not be read: %v", swap)
+	}
+	room := Free(whole, reserve, nil)
+	if size.Fit(room) > 0 {
+		return ""
+	}
+	var over []string
+	if size.CPU > room.CPU {
+		over = append(over, fmt.Sprintf("%s processors, and jobs may have %s", processors(size.CPU), processors(room.CPU)))
+	}
+	if size.Memory > room.Memory {
+		over = append(over, fmt.Sprintf("%d MiB of memory, and jobs may have %d MiB", up(size.Memory), down(room.Memory)))
+	}
+	if size.Swap > 0 && size.Swap > room.Swap {
+		over = append(over, fmt.Sprintf("%d MiB of swap, and jobs may have %d MiB", up(size.Swap), down(room.Swap)))
+	}
+	return "it takes " + strings.Join(over, "; ")
+}
+
+func processors(billionths int64) string {
+	return strconv.FormatFloat(float64(max(0, billionths))/1e9, 'f', -1, 64)
+}
+
+// up and down give whole MiB, so that what is over never reads as equal.
+func up(bytes int64) int64   { return (bytes + 1<<20 - 1) >> 20 }
+func down(bytes int64) int64 { return max(0, bytes) >> 20 }
+
+// ReadSwap reads how much swap the machine has from its /proc, since the engine
+// does not say it.
+func ReadSwap(proc fs.FS) (int64, error) {
+	const name = "meminfo"
+	text, err := fs.ReadFile(proc, name)
+	if err != nil {
+		return 0, err
+	}
+	for line := range strings.Lines(string(text)) {
+		fields := strings.Fields(line)
+		if len(fields) != 3 || fields[0] != "SwapTotal:" || fields[2] != "kB" {
+			continue
+		}
+		// With 52 bits the bytes fit in an int64.
+		kib, err := strconv.ParseUint(fields[1], 10, 52)
+		if err != nil {
+			return 0, fmt.Errorf("the swap of %s: %w", name, err)
+		}
+		return int64(kib) << 10, nil
+	}
+	return 0, fmt.Errorf("%s does not say how much swap there is", name)
+}

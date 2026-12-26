@@ -12,6 +12,12 @@
 //
 //	go run ./build
 //	go run ./build -platform linux/amd64 -platform linux/arm64
+//
+// A verb makes what goes beside the programs: the static iptables, or the pack
+// of its sources that a release gives with it.
+//
+//	go run ./build iptables -architecture arm64
+//	go run ./build sources
 package main
 
 import (
@@ -28,29 +34,51 @@ import (
 )
 
 func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM) //nolint:forbidigo // the first context of the program
+	defer stop()
+	verb, arguments := programs, os.Args[1:]
+	if len(arguments) > 0 {
+		switch arguments[0] {
+		case "iptables":
+			verb, arguments = tools, arguments[1:]
+		case "sources":
+			verb, arguments = sources, arguments[1:]
+		}
+	}
+	if err := verb(ctx, arguments); err != nil {
+		fmt.Fprintln(os.Stderr, "build:", err)
+		os.Exit(1)
+	}
+}
+
+// parse takes the flags of a verb, and ends the program at a word that is none.
+func parse(flags *flag.FlagSet, arguments []string) {
+	if err := flags.Parse(arguments); err != nil || flags.NArg() > 0 {
+		fmt.Fprintf(os.Stderr, "build: unexpected argument %q\n", flags.Arg(0))
+		os.Exit(2)
+	}
+}
+
+// programs compiles the programs of the module, for each platform that is asked.
+func programs(ctx context.Context, arguments []string) error {
+	flags := flag.NewFlagSet("build", flag.ExitOnError)
 	var platforms []string
-	flag.Func("platform", "a platform to build for, as OS/ARCH; repeat it for more (default linux on this machine's architecture)",
+	flags.Func("platform", "a platform to build for, as OS/ARCH; repeat it for more (default linux on this machine's architecture)",
 		func(value string) error {
 			platforms = append(platforms, value)
 			return nil
 		})
-	capsuleImage := flag.String("capsule-image", "", "the capsule that the controller launches, by its digest (default: the one of a development build)")
-	flag.Parse()
-	if flag.NArg() != 0 {
-		fmt.Fprintf(os.Stderr, "build: unexpected argument %q\n", flag.Arg(0))
-		os.Exit(2)
-	}
+	capsuleImage := flags.String("capsule-image", "", "the capsule that the controller launches, by its digest (default: the one of a development build)")
+	parse(flags, arguments)
 	if len(platforms) == 0 {
 		platforms = []string{"linux/" + runtime.GOARCH}
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM) //nolint:forbidigo // the first context of the program
-	defer stop()
 	for _, platform := range platforms {
 		if err := build(ctx, ".", platform, *capsuleImage); err != nil {
-			fmt.Fprintln(os.Stderr, "build:", err)
-			os.Exit(1)
+			return err
 		}
 	}
+	return nil
 }
 
 // build compiles the programs of the module in root for one platform.
