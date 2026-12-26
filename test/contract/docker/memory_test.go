@@ -38,18 +38,23 @@ func TestOOMState(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 	t.Cleanup(func() { mustRemoveContainer(t, c, t.Context(), id) })
+	// An adapter that always says it would pass all the rest.
+	if state, err := c.ContainerStatus(t.Context(), id); err != nil || state != (engine.ContainerState{Status: engine.StatusCreated}) {
+		t.Fatalf("before it starts it is %+v: %v", state, err)
+	}
 	if err := c.StartContainer(t.Context(), id); err != nil {
 		t.Fatalf("start: %v", err)
 	}
 
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
-	var state engine.ContainerState
+	var state engine.ContainerState // the last one that the engine gave
 	in := func(want engine.ContainerState) bool {
 		return until(ctx, func() bool {
-			var err error
-			state, err = c.ContainerStatus(ctx, id)
-			return err == nil && state == want
+			if now, err := c.ContainerStatus(ctx, id); err == nil {
+				state = now
+			}
+			return state == want
 		})
 	}
 	if !in(engine.ContainerState{Status: engine.StatusRunning, OOMKilled: true}) {

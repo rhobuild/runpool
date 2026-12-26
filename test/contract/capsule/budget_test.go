@@ -311,13 +311,16 @@ func TestCapsuleSwapAndOOMStayWithinTheLeaseEnvelope(t *testing.T) {
 	// to the capsule's cgroup. Mark the pressure process as the preferred OOM
 	// victim so the property under test is deterministic: the workload dies,
 	// while supervisor and daemon remain available to report the hierarchical
-	// memory.events counter. The memory is that of the process, so it is free
-	// again when the process is killed, and the kernel looks for no second one.
+	// memory.events counter. The memory is that of a process and not of a folder,
+	// which would stay full when the process is killed. It has no zeros: the kernel
+	// gives those of a huge page back and counts nothing. It may also look for a
+	// second victim before the memory of the first is back, so the workload has
+	// eight more processes that it prefers to those of the capsule.
 	oomBefore := readCgroupCounter(f.ctx, t, f.dock, f.capsuleID, "memory.events", "oom_kill")
 	totalMiB := (f.capsuleLimits.memory + f.capsuleLimits.swap) >> 20
 	code, out, err = f.innerDocker("run", "--rm",
 		pressureImage, "sh", "-c",
-		"echo 1000 > /proc/self/oom_score_adj && exec dd if=/dev/zero of=/dev/null count=1 bs="+
+		"echo 1000 > /proc/self/oom_score_adj && for i in 1 2 3 4 5 6 7 8; do sleep 60 & done; dd if=/dev/urandom of=/dev/null count=1 bs="+
 			strconv.FormatInt(totalMiB+128, 10)+"M")
 	if err != nil {
 		t.Fatalf("drive the inner OOM boundary: %v", err)
