@@ -26,8 +26,22 @@ func hostLinks() []hostnet.Link {
 	return []hostnet.Link{{Name: "eth0", Addresses: []netip.Prefix{netip.MustParsePrefix("10.9.0.4/24")}}}
 }
 
-func said(word protocol.Kind, runner string) controller.Event {
-	return controller.Event{What: controller.Said, Word: &protocol.Word{Word: word, Runner: runner}}
+// The containers of a journal that say a word, and the line of the second one's making.
+const gateway, capsule = "gateway", "capsule"
+
+var made = controller.Event{What: controller.Made, Container: capsule}
+
+func said(by string, word protocol.Word) controller.Event {
+	return controller.Event{What: controller.Said, Container: by, Word: &word}
+}
+
+// isReady is the word of a gateway, which says no runner, or of a capsule.
+func isReady(by string) controller.Event {
+	word := protocol.Word{Word: protocol.Ready}
+	if by == capsule {
+		word.Runner = job.RunnerVersion
+	}
+	return said(by, word)
 }
 
 func ended(code int) controller.Event {
@@ -43,12 +57,12 @@ func good() []controller.Event {
 		{What: controller.Networks, Links: hostLinks()},
 		{What: controller.Reached, Detail: "HTTP/2.0 200 OK"},
 		{What: controller.Began},
-		said(protocol.Ready, ""),
+		isReady(gateway),
 		{What: controller.Routes, Container: "0123456789abcdef", Image: "sha256:1"},
-		{What: controller.Made, Container: "capsule"},
-		said(protocol.Ready, job.RunnerVersion),
+		made,
+		isReady(capsule),
 		{What: controller.Sent},
-		said(protocol.Busy, ""),
+		said(capsule, protocol.Word{Word: protocol.Busy}),
 		ended(jobCode),
 		{What: controller.Heard, Tries: &controller.Tries{
 			Own: controller.Calls{Made: 2, Arrived: arrived}, Open: controller.Calls{Made: 2, Arrived: arrived},
@@ -134,7 +148,7 @@ func TestWhyNoRunnerStartedIsTold(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			events := []controller.Event{
-				said(protocol.Ready, ""), {What: controller.Made}, {What: controller.Said, Word: &test.word}, ended(protocol.NoRunner),
+				isReady(gateway), made, said(capsule, test.word), ended(protocol.NoRunner),
 				{What: controller.Removed}, {What: controller.Done},
 			}
 			for at := range events {
@@ -153,7 +167,7 @@ func TestWhyNoRunnerStartedIsTold(t *testing.T) {
 func TestOnlyACapsuleThatWaitedEndsWell(t *testing.T) {
 	const patience = 20 * time.Second
 	events := func(code int, waited time.Duration, more ...controller.Event) []controller.Event {
-		all := append([]controller.Event{{What: controller.Made}, said(protocol.Ready, job.RunnerVersion)}, more...)
+		all := append([]controller.Event{made, isReady(capsule)}, more...)
 		all = append(all, ended(code))
 		for at := range all {
 			all[at].At = noon
