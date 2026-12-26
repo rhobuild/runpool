@@ -59,8 +59,10 @@ type Tally struct {
 	Live, Busy int
 	// Settling are those that ended and whose job may still be in the number.
 	Settling int
-	// Needed is how many to start.
+	// Needed is how many to start. Due is when time alone makes it more, and zero
+	// if it never does: until then a job may be here that this count hides.
 	Needed int
+	Due    time.Time
 	// Settle is a moment: who ended before it counts no more, and the store is
 	// told so.
 	Settle time.Time
@@ -86,6 +88,7 @@ func Count(now time.Time, said Number, set []Runner) Tally {
 		t.Settle = heard
 	}
 	var idle []Runner
+	var ended []time.Time
 	for _, r := range set {
 		if r.Purpose != Job {
 			continue
@@ -106,11 +109,16 @@ func Count(now time.Time, said Number, set []Runner) Tally {
 			}
 			t.Settling++
 			if r.Ended.Before(heard) {
+				ended = append(ended, r.Ended.Add(settles+tick))
 				t.Again = sooner(t.Again, r.Ended.Add(settles+tick))
 			}
 		}
 	}
 	t.Needed = max(0, said.Assigned-t.Live-t.Settling)
+	slices.SortFunc(ended, time.Time.Compare)
+	if hides := max(0, t.Live+t.Settling-said.Assigned); hides < len(ended) {
+		t.Due = ended[hides]
+	}
 	t.back(now, said, idle)
 	return t
 }
