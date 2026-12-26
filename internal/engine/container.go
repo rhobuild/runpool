@@ -69,7 +69,9 @@ type Limits struct {
 var networkID = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // State is how a container is, or how it ended. One that never started has no
-// time in Started.
+// time in Started. OutOfMemory says that the kernel ended a process of it for want
+// of memory, in its own limit or in the whole machine. When it is false nobody
+// knows: the engine may lose that notice when the container ends whole.
 type State struct {
 	Running        bool
 	Code           int
