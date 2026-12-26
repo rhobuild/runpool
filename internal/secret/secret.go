@@ -3,8 +3,9 @@
 
 // Package secret holds a text that is shown by nothing that prints it. A log, an
 // error or a document that has a Text, alone or inside another value, says
-// [hidden] in its place. What sends one calls Reveal, and test/tree has the list
-// of the places that do.
+// [hidden] in its place, or has an address or nothing where the field is not
+// exported. What sends one calls Reveal, and test/tree has the list of the places
+// that do.
 package secret
 
 import (

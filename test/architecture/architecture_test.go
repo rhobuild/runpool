@@ -77,10 +77,10 @@ var narrowDeps = map[string][]string{
 	module + "/internal/capsule/protocol": {},
 	module + "/internal/atomicfile":       {},
 	module + "/internal/egress":           {},
+	module + "/internal/secret":           {},
 	// What a word of runs-on means is one answer for the configuration, the
 	// scale sets and the doctor, so it learns nothing of any of them.
 	module + "/internal/labels": {},
-	module + "/internal/secret":           {},
 	// The capsule supervisor is PID 1 beside the job, and the gateway it
 	// starts is the process that decides what that job reaches. What it
 	// links is what an escape finds already loaded: the engine adapter

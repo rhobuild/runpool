@@ -37,8 +37,9 @@ var apart = map[string]string{
 	"internal/ci/":                      "a workflow runs it, and it shares nothing with the product",
 }
 
-// TestSecretsAreHidden: a secret has the type that hides it from where it is read
-// to where it is sent, so no structure that is printed on the way shows it.
+// TestSecretsAreHidden: a secret has the type that hides it from where the
+// controller reads it to where it sends it, so no structure that is printed on the
+// way shows it.
 func TestSecretsAreHidden(t *testing.T) {
 	var found []string
 	err := filepath.WalkDir(root, func(file string, entry fs.DirEntry, err error) error {
@@ -120,6 +121,8 @@ func called(function *ast.FuncDecl) string {
 	return strings.TrimPrefix(types.ExprString(function.Recv.List[0].Type), "*") + "." + function.Name.Name
 }
 
+// namesASecret knows a secret by the end of its field's name. A field of another
+// name, a map, a parameter and a local are for whoever reviews the change.
 func namesASecret(field string) bool {
 	return slices.ContainsFunc([]string{"token", "password", "privatekey", "secret", "jitconfig", "encoded"}, func(end string) bool {
 		return strings.HasSuffix(strings.ToLower(field), end)
