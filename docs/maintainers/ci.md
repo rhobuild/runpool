@@ -144,9 +144,9 @@ A command that only brings something from a service outside has three tries, ten
 seconds apart: a module, an image, the manifest of an index. A push to the
 registry has them too, since it leaves the same whether it is done once or
 twice. `go tool check` does this by itself, and so do `go run ./build iptables`,
-`go run ./build sources` and `check/cell/install`. A step of a workflow does it by
-`go tool retry COMMAND`, which ends with the code of the last try. All take the
-rule from `check/again`. `docker login` has one try, since the token that it
+`go run ./build sources`, `check/cell/install` and the test that pulls an image inside
+a capsule. A step of a workflow does it by `go tool retry COMMAND`, which ends with the
+code of the last try. All take the rule from `check/again`. `docker login` has one try, since the token that it
 reads is there once, and an action has those that it gives itself.
 
 Nothing else is tried again. A build, a test or a comparison can fail for a

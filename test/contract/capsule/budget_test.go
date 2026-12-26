@@ -271,8 +271,8 @@ func TestLeaseResourceEnvelopeAndGatewayPIDRecovery(t *testing.T) {
 // egress or whether the kernel accounts swap and OOM to this capsule.
 func TestCapsuleSwapAndOOMStayWithinTheLeaseEnvelope(t *testing.T) {
 	f := newResourceContractFixture(t)
-	if code, out, err := f.innerDocker("pull", pressureImage); err != nil || code != 0 {
-		t.Fatalf("pull the locked memory-pressure image through the inner daemon: exit %d, %v: %s", code, err, out)
+	if err := f.pullInside(t, pressureImage); err != nil {
+		t.Fatalf("pull the locked memory-pressure image through the inner daemon: %v", err)
 	}
 
 	// Limits written into cgroup files are configuration evidence. Force

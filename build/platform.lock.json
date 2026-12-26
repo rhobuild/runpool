@@ -10,8 +10,8 @@
     "no-skip qualification run; it does not invalidate historical records.",
     "",
     "One entry per platform qualified. A platform with no entry is not a",
-    "failure of that platform; it is a platform nobody has run the suites",
-    "on, and the two are reported differently. Adding one is an added",
+    "failure of that platform; it is a platform that nobody has qualified,",
+    "and the two are reported differently. Adding one is an added",
     "entry rather than a change to this file's shape."
   ],
   "schema_version": 2,

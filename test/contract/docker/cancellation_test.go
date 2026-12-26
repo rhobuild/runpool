@@ -10,7 +10,6 @@ import (
 
 	"github.com/rhobuild/runpool/v2/internal/assignment"
 	"github.com/rhobuild/runpool/v2/internal/engine"
-	"github.com/rhobuild/runpool/v2/internal/engine/docker"
 )
 
 // TestCleanupSurvivesCancellation is why RunTask holds its own deadline:
@@ -29,7 +28,10 @@ func TestCleanupSurvivesCancellation(t *testing.T) {
 	defer cancel()
 	ran := make(chan bool, 1)
 	go func() {
-		ran <- helperRuns(ctx, c, assignment.InstanceID(instance))
+		ran <- until(ctx, func() bool {
+			all, err := c.ListOwnedContainers(ctx, assignment.InstanceID(instance))
+			return err == nil && len(all) == 1 && all[0].Running
+		})
 		cancel()
 	}()
 	_, _, err := c.RunTask(ctx, engine.ContainerSpec{
@@ -59,10 +61,67 @@ func TestCleanupSurvivesCancellation(t *testing.T) {
 	}
 }
 
-// helperRuns waits until the one container of an instance runs, or the job ends.
-func helperRuns(ctx context.Context, c *docker.Client, instance assignment.InstanceID) bool {
+// TestExecHonoursItsContext: an exec ends when its context ends.
+//
+// Nothing in the Docker API cancels a running exec. The command keeps
+// running inside the container, and the client's only lever is the
+// hijacked connection it is reading from — so the deadline is honoured
+// by closing that connection, not by the daemon. Compilation cannot say
+// whether that wiring survived, and the callers that depend on it are
+// the ones nothing else proceeds past: the launch goroutine the drain
+// counts, and the reconciliation pass every later pass queues behind. An
+// exec that outlives its context there is an unbounded shutdown.
+func TestExecHonoursItsContext(t *testing.T) {
+	c, instance := client(t)
+	id, err := c.CreateContainer(t.Context(), engine.ContainerSpec{
+		Name:   instance + "-exec-ctx",
+		Image:  busybox,
+		Cmd:    []string{"sleep", "300"},
+		Labels: labels(instance, "lease-exec-ctx", "task", "helper"),
+	})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	t.Cleanup(func() { mustRemoveContainer(t, c, t.Context(), id) })
+	if err := c.StartContainer(t.Context(), id); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+
+	// The context ends once the command runs. Before that there is no connection to
+	// close, and an exec that never began says nothing of one that did.
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+	ended := make(chan time.Time, 1)
+	go func() {
+		defer close(ended)
+		if until(ctx, func() bool {
+			code, _, err := c.Exec(ctx, id, []string{"test", "-e", "/began"})
+			return err == nil && code == 0
+		}) {
+			ended <- time.Now()
+		}
+		cancel()
+	}()
+	_, _, err = c.Exec(ctx, id, []string{"sh", "-c", "touch /began && exec sleep 30"})
+	cancel()
+	at, began := <-ended
+	if !began {
+		t.Fatalf("the command never ran, so nothing was cut short: %v", err)
+	}
+	if err == nil {
+		t.Error("exec returned no error after its context ended; the caller cannot tell it was cut short")
+	}
+	// Ten seconds is a third of the command. A looser window would let a return
+	// that owes nothing to the context pass for one that does.
+	if elapsed := time.Since(at); elapsed > 10*time.Second {
+		t.Fatalf("exec returned %v after its context ended; it is bounded by the command, not the caller", elapsed)
+	}
+}
+
+// until asks until it is so, or the context ends.
+func until(ctx context.Context, so func() bool) bool {
 	for ctx.Err() == nil {
-		if all, err := c.ListOwnedContainers(ctx, instance); err == nil && len(all) == 1 && all[0].Running {
+		if so() {
 			return true
 		}
 		select {

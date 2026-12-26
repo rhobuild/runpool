@@ -17,7 +17,7 @@ import (
 )
 
 // outside is a public site. A machine of GitHub has reached this one before a suite
-// begins, so no other site has to answer for these tests to pass.
+// begins, so no other site has to answer for the test of this file to pass.
 const outside = "github.com"
 
 // TestNetworkSandboxBypass is the egress bypass suite, run against a
