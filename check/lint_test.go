@@ -141,16 +141,16 @@ func TestTheWorkflowsHaveTwoSuffixes(t *testing.T) {
 		".github/workflows/a.yml": "", ".github/workflows/b.yaml": "", ".github/actionlint.yaml": "",
 		"deploy/workflows/c.yml": "", "deploy/compose/compose.yaml": "",
 	})
-	same(t, planted.workflows(), "test/e2e/controller/testdata/workload.yml",
+	same(t, planted.workflows(), "internal/legacy/test/e2e/controller/testdata/workload.yml",
 		".github/workflows/a.yml", ".github/workflows/b.yaml", "deploy/workflows/c.yml")
 }
 
 // The check runs the generator itself, so that it writes out of the tree. The
 // command that it gives to a person goes by this line.
 func TestTheReferenceHasItsDirective(t *testing.T) {
-	source, err := os.ReadFile("../internal/command/generate.go")
+	source, err := os.ReadFile("../internal/legacy/command/generate.go")
 	if err != nil || !strings.Contains(string(source), "\n//go:generate go run ./gen\n") {
-		t.Errorf("go generate ./internal/command/... does not run ./internal/command/gen: %v", err)
+		t.Errorf("go generate ./internal/legacy/command/... does not run ./internal/legacy/command/gen: %v", err)
 	}
 }
 

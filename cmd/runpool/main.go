@@ -4,7 +4,7 @@ package main
 import (
 	"os"
 
-	"github.com/rhobuild/runpool/v2/internal/command"
+	"github.com/rhobuild/runpool/v2/internal/legacy/command"
 	"github.com/rhobuild/runpool/v2/internal/version"
 )
 

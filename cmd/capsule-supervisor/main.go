@@ -61,12 +61,12 @@ import (
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/atomicfile"
-	"github.com/rhobuild/runpool/v2/internal/capsule/protocol"
+	"github.com/rhobuild/runpool/v2/internal/legacy/capsule/protocol"
 )
 
 const (
 	// The shared control-surface vocabulary lives in
-	// internal/capsule/protocol — one declaration for both sides.
+	// internal/legacy/capsule/protocol — one declaration for both sides.
 	protocolVersion = protocol.Version
 	exitAborted     = protocol.AbortedExitCode
 	controlDir      = "/run/runpool"

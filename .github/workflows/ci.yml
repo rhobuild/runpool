@@ -320,8 +320,8 @@ jobs:
         # The runbook's procedures, against the real image and a volume.
         run: |
           dir=$(mktemp -d)
-          bash test/drills/pack.sh "$dir"
-          bash test/drills/remote-harness.sh "$dir"
+          bash internal/legacy/test/drills/pack.sh "$dir"
+          bash internal/legacy/test/drills/remote-harness.sh "$dir"
 
   sqlite:
     name: sqlite durability
@@ -336,7 +336,7 @@ jobs:
         # needs two goroutines, and the driver starts one for a call whose
         # context can end. These packages make such calls, and the suite below
         # makes none.
-        run: go test -race -count=1 ./internal/store ./internal/app ./internal/lease
+        run: go test -race -count=1 ./internal/legacy/store ./internal/legacy/app ./internal/legacy/lease
       - name: Test the store of version 2 the same way, and on a disk that is full
         # Its tests use the disk of the machine, and one of them fills this
         # small one, which no computer has by itself.
@@ -352,8 +352,8 @@ jobs:
         # capped filesystem.
         run: |
           dir=$(mktemp -d)
-          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go test -c -o "$dir/sqlite-contract.test" ./test/contract/sqlite
-          cp test/contract/sqlite/testdata/remote-harness.sh "$dir/"
+          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go test -c -o "$dir/sqlite-contract.test" ./internal/legacy/test/contract/sqlite
+          cp internal/legacy/test/contract/sqlite/testdata/remote-harness.sh "$dir/"
           bash "$dir/remote-harness.sh" "$dir"
 
   qualification-evidence:
@@ -376,7 +376,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           observed=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-          go run ./internal/qualification/cmd/suite-evidence \
+          go run ./internal/legacy/qualification/cmd/suite-evidence \
             -suite hermetic -commit "$GITHUB_SHA" -run "$RUN_URL" \
             -started-at "$observed" -completed-at "$observed" \
             -environment github-hosted -runner ubuntu-24.04 -log-format cases \

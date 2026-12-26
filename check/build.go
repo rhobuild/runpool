@@ -13,7 +13,7 @@ import (
 )
 
 // examples are the configurations that a reader copies.
-var examples = []string{"internal/config/testdata/example.yaml", "deploy/compose/config.example.yaml"}
+var examples = []string{"internal/legacy/config/testdata/example.yaml", "deploy/compose/config.example.yaml"}
 
 // judgePrograms builds the programs as a release does, for each platform that it
 // ships and for the ones that a contributor writes on: a build tag that breaks
@@ -73,7 +73,7 @@ func (t *tree) compile(ctx context.Context, platforms ...string) (read int, wron
 
 // workflows are the files that GitHub runs, or that a reader copies.
 func (t *tree) workflows() []string {
-	names := []string{"test/e2e/controller/testdata/workload.yml"}
+	names := []string{"internal/legacy/test/e2e/controller/testdata/workload.yml"}
 	for _, folder := range []string{".github/workflows", "deploy/workflows"} {
 		names = slices.Concat(names, t.with(folder, ".yml"), t.with(folder, ".yaml"))
 	}

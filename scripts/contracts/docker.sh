@@ -9,7 +9,7 @@ set -euo pipefail
 #   RUNPOOL_CONTRACT_HOST     default for <ssh-host>
 #   RUNPOOL_CONTRACT_QUALIFY  non-empty: qualification mode — the suite
 #                             additionally requires the exact platform
-#                             named in build/platform.lock.json.
+#                             named in internal/legacy/platform/platform.lock.json.
 #
 # The expectation comes from the reviewed manifest, never from the host under
 # test.
@@ -27,12 +27,12 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 
 echo "== cross-compile linux/amd64 (CGO_ENABLED=0) =="
-GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go test -c -o "$out/docker-contract.test" ./test/contract/docker
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go test -c -o "$out/docker-contract.test" ./internal/legacy/test/contract/docker
 
 echo "== host under test =="
 ssh "$host" 'docker version --format "engine {{.Server.Version}} api {{.Server.APIVersion}}"; docker info --format "cgroup {{.CgroupVersion}} driver {{.CgroupDriver}} security {{.SecurityOptions}}"'
-echo "== release-qualification reference (build/platform.lock.json) =="
-grep -E '"(engine|api|os|os_version|arch|cgroup_driver)"' build/platform.lock.json
+echo "== release-qualification reference (internal/legacy/platform/platform.lock.json) =="
+grep -E '"(engine|api|os|os_version|arch|cgroup_driver)"' internal/legacy/platform/platform.lock.json
 
 echo "== contract suite on $host =="
 # The remote directory is run-scoped: a fixed path lets two runs — or
@@ -43,7 +43,7 @@ remote_dir_q=$(printf '%q' "$remote_dir")
 trap 'rm -rf "$out"; ssh "$host" "rm -rf $remote_dir_q" || true' EXIT
 # The harness goes with it: the deadline the suite is allowed lives there,
 # so this driver and the release gate give it the same one.
-scp -q "$out/docker-contract.test" test/contract/docker/remote-harness.sh "$host":"$remote_dir/"
+scp -q "$out/docker-contract.test" internal/legacy/test/contract/docker/remote-harness.sh "$host":"$remote_dir/"
 qualify_env=""
 if [ -n "${RUNPOOL_CONTRACT_QUALIFY:-}" ]; then
   # No expected version travels from here: the suite embeds the

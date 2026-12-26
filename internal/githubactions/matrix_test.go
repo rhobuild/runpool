@@ -41,6 +41,6 @@ func TestMatrixJobsAreDistinct(t *testing.T) {
 	// What the scheduler does with two distinct identities -- and with a
 	// repeated one -- is the store's dedup, proved where it lives: the
 	// delivery fingerprint and the open-attempt uniqueness in
-	// internal/store. A copy of that loop here asserted its own logic,
+	// internal/legacy/store. A copy of that loop here asserted its own logic,
 	// which no production change could fail.
 }

@@ -8,13 +8,13 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/rhobuild/runpool/v2/internal/capsule/protocol"
-	"github.com/rhobuild/runpool/v2/internal/gateway"
+	"github.com/rhobuild/runpool/v2/internal/legacy/capsule/protocol"
+	"github.com/rhobuild/runpool/v2/internal/legacy/gateway"
 )
 
 // The gateway runs from this same binary in a different container, so
 // the capsule image carries one executable. The behaviour lives in
-// internal/gateway, where it can be tested without a container; what
+// internal/legacy/gateway, where it can be tested without a container; what
 // remains here is the process shell: signals, the control directory,
 // and the supervisor's state protocol.
 

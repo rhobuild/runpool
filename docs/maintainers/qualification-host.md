@@ -19,8 +19,9 @@ production as the canary.
 
 ## The platform
 
-[`build/platform.lock.json`](../../build/platform.lock.json) states the
-selection policy, and `internal/platform` refuses anything else:
+[`internal/legacy/platform/platform.lock.json`](../../internal/legacy/platform/platform.lock.json)
+states the selection policy, and `internal/legacy/platform` refuses anything
+else:
 
 ```
 debian 13 trixie · amd64
@@ -128,13 +129,13 @@ a privileged daemon.
 
 ## Capturing and freezing the reference
 
-[The typed platform-facts collector](../../internal/qualification/hostfacts/collect.go)
+[The typed platform-facts collector](../../internal/legacy/qualification/hostfacts/collect.go)
 reports what the host is and decides nothing. The comparison lives elsewhere on
 purpose — a collector that also judged would be free to judge in favour of
 whatever it found.
 
 ```bash
-go run ./internal/qualification/cmd/platform-facts
+go run ./internal/legacy/qualification/cmd/platform-facts
 ```
 
 `go run` needs a Go toolchain and one `go mod download`, and the
@@ -145,7 +146,7 @@ copying it over, which needs no toolchain and no network on the host:
 
 ```bash
 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o platform-facts \
-  ./internal/qualification/cmd/platform-facts
+  ./internal/legacy/qualification/cmd/platform-facts
 scp platform-facts <host>:/tmp/ && ssh <host> /tmp/platform-facts
 ```
 
@@ -154,11 +155,9 @@ formality: engine patches, cgroup drivers, storage drivers and backing
 filesystems all change container behaviour, which is why each is recorded
 rather than summarised.
 
-Then write them into `build/platform.lock.json` with `status` set to `frozen`
-and `recorded` set to the review date, copy the file byte for byte to
-`internal/platform/platform.lock.json`, and commit. A frozen manifest missing
-any fact is rejected, and the embedded and reviewed copies are compared by a
-test.
+Then write them into `internal/legacy/platform/platform.lock.json` with
+`status` set to `frozen` and `recorded` set to the review date, and commit. A
+frozen manifest missing any fact is rejected.
 
 ## The run, and after it
 

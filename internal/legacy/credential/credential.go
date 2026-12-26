@@ -14,8 +14,8 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/rhobuild/runpool/v2/internal/config"
 	"github.com/rhobuild/runpool/v2/internal/credential"
+	"github.com/rhobuild/runpool/v2/internal/legacy/config"
 	"github.com/rhobuild/runpool/v2/internal/secret"
 )
 

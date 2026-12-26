@@ -79,7 +79,7 @@ jobs:
 
       - name: Record the execution platform
         if: ${{ matrix.profile == 'reference' }}
-        run: go run ./internal/qualification/cmd/platform-facts > platform-facts.json
+        run: go run ./internal/legacy/qualification/cmd/platform-facts > platform-facts.json
 
       - name: Verify the fixture configuration is complete
         env:
@@ -158,7 +158,7 @@ jobs:
           mkdir -p "$evidence_dir"
           started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           go test -count=1 -v -timeout 60m -run '^TestControllerEndToEnd$' \
-            ./test/e2e/controller/... 2>&1 | tee "$evidence_dir/controller-e2e.log"
+            ./internal/legacy/test/e2e/controller/... 2>&1 | tee "$evidence_dir/controller-e2e.log"
           completed=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           evidence_args=(
             -suite "$SUITE" -commit "$QUALIFICATION_COMMIT" -run "$QUALIFICATION_RUN_URL"
@@ -170,7 +170,7 @@ jobs:
           if [ "$PROFILE" = reference ]; then
             evidence_args+=(-platform-facts platform-facts.json)
           fi
-          go run ./internal/qualification/cmd/suite-evidence "${evidence_args[@]}" > "$evidence_dir/suite.json"
+          go run ./internal/legacy/qualification/cmd/suite-evidence "${evidence_args[@]}" > "$evidence_dir/suite.json"
 
       - name: Refuse credential-bearing evidence
         id: evidence-check

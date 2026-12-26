@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rhobuild/runpool/v2/internal/config"
+	"github.com/rhobuild/runpool/v2/internal/legacy/config"
 	"github.com/rhobuild/runpool/v2/internal/secret"
 )
 

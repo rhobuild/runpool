@@ -22,11 +22,11 @@ func suiteOf(t *testing.T) *tree {
 		"good/a_test.go": head + "func TestGood(t *testing.T) {}\n",
 		"bad/a_test.go": head + "func TestBad(t *testing.T) {\n\tt.Log(\"before\")\n\tt.Run(\"in\", func(t *testing.T) { t.Error(\"it is 2\") })\n}\n\n" +
 			"func TestSkips(t *testing.T) { t.Skip(\"no reason\") }\n",
-		"panics/a_test.go":               head + "func TestPanics(t *testing.T) { panic(\"no way\") }\n\nfunc TestNever(t *testing.T) {}\n",
-		"exits/a_test.go":                strings.Replace(head, "import ", "import \"os\"\n\nimport ", 1) + "func TestExits(t *testing.T) { os.Exit(3) }\n",
-		"races/a_test.go":                head + "func TestRaces(t *testing.T) {\n\tx, done := 0, make(chan bool)\n\tgo func() { x++; close(done) }(); x++\n\t<-done\n}\n",
-		"types/a_test.go":                head + "func TestTypes(t *testing.T) { var _ int = \"x\" }\n",
-		"test/contract/docker/a_test.go": head + "func TestWaits(t *testing.T) { t.Skip(\"no Docker\") }\n",
+		"panics/a_test.go": head + "func TestPanics(t *testing.T) { panic(\"no way\") }\n\nfunc TestNever(t *testing.T) {}\n",
+		"exits/a_test.go":  strings.Replace(head, "import ", "import \"os\"\n\nimport ", 1) + "func TestExits(t *testing.T) { os.Exit(3) }\n",
+		"races/a_test.go":  head + "func TestRaces(t *testing.T) {\n\tx, done := 0, make(chan bool)\n\tgo func() { x++; close(done) }(); x++\n\t<-done\n}\n",
+		"types/a_test.go":  head + "func TestTypes(t *testing.T) { var _ int = \"x\" }\n",
+		"internal/legacy/test/contract/docker/a_test.go": head + "func TestWaits(t *testing.T) { t.Skip(\"no Docker\") }\n",
 	})
 }
 
@@ -48,7 +48,7 @@ func TestEachWayInWhichATestEnds(t *testing.T) {
 	// The order is shuffled, so what follows the panic has run or has not.
 	left := slices.DeleteFunc(v.left, func(line string) bool { return strings.HasPrefix(line, "panics: ") })
 	same(t, left, "bad/a_test.go:10: TestSkips was skipped: no reason")
-	same(t, v.waits, "1 tests of test/contract/docker, which need a Docker host")
+	same(t, v.waits, "1 tests of internal/legacy/test/contract/docker, which need a Docker host")
 	if v.code() != broken {
 		t.Errorf("ended with %d", v.code())
 	}
@@ -69,7 +69,7 @@ func TestACallForSomeTests(t *testing.T) {
 		{"a subtest that is not there", "TestGood/gone", []string{"example.test/a/good"}, partial, 0},
 		{"a test beside a subtest that is not there", "TestGood/gone|TestGood", []string{"example.test/a/good"}, holds, 1},
 		{"folders with no package", "", []string{"example.test/a/gone/..."}, partial, 0},
-		{"a folder whose tests wait", "", []string{"example.test/a/test/contract/docker"}, holds, 0},
+		{"a folder whose tests wait", "", []string{"example.test/a/internal/legacy/test/contract/docker"}, holds, 0},
 		{"a package that is not there", "", []string{"example.test/a/gone"}, stopped, 0},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -86,7 +86,7 @@ func TestACallForSomeTests(t *testing.T) {
 // and only what waits there may skip.
 func TestTheTestsRunWhereTheyAreAskedTo(t *testing.T) {
 	t.Parallel()
-	const folder = "test/contract/docker"
+	const folder = "internal/legacy/test/contract/docker"
 	planted := plant(t, map[string]string{
 		"go.mod":             "module example.test/a\n\ngo 1.25\n",
 		folder + "/with.go":  "//go:build engine\n\npackage a\n\nconst Built = \"with it\"\n",

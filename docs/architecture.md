@@ -8,83 +8,93 @@ retained separately as [ADRs](adrs/README.md).
 
 ```text
 cmd/runpool
-    -> internal/command          the CLI tree (Cobra), argument and exit-code contracts
-    -> internal/app              composition, process lifecycle, the controller loops
-        -> internal/assignment   deliveries, attempts, lifecycle vocabulary
-        -> internal/allocator    admission credits
-        -> internal/capsule      prepare, start, inspect one execution capsule
-        -> internal/lease        the lease machine, the cleanup saga, disposition
-        -> internal/egress       pure egress policy: deny sets and decisions
-        -> internal/netsandbox   the egress policy lifecycle: discovery, snapshot, fan-out
-        -> internal/cache        cache lanes and their garbage collection
-        -> internal/disk         the disk-pressure state machine
-        -> internal/doctor       host preflight
-        -> internal/credential   what a credential is, and the file of its secret
+    -> internal/legacy/command         the CLI tree (Cobra), argument and exit-code contracts
+    -> internal/legacy/app             composition, process lifecycle, the controller loops
+        -> internal/assignment         deliveries, attempts, lifecycle vocabulary
+        -> internal/legacy/allocator   admission credits
+        -> internal/legacy/capsule     prepare, start, inspect one execution capsule
+        -> internal/legacy/lease       the lease machine, the cleanup saga, disposition
+        -> internal/egress             pure egress policy: deny sets and decisions
+        -> internal/legacy/netsandbox  the egress policy lifecycle: discovery, snapshot, fan-out
+        -> internal/legacy/cache       cache lanes and their garbage collection
+        -> internal/disk               the disk-pressure state machine
+        -> internal/legacy/doctor      host preflight
+        -> internal/credential         what a credential is, and the file of its secret
         -> internal/legacy/credential
-                                 what a configuration of version 1 says of them
-        -> internal/secret       a text that is shown by nothing that prints it
-        -> internal/store        all durable state: schema, migrations, queries
-        -> internal/config       configuration, defaults, validation
-        -> internal/address      the address of a target, read in one place
+                                       what a configuration of version 1 says of them
+        -> internal/secret             a text that is shown by nothing that prints it
+        -> internal/legacy/store       all durable state: schema, migrations, queries
+        -> internal/legacy/config      configuration, defaults, validation
+        -> internal/address            the address of a target, read in one place
 
-cmd/capsule-supervisor           pid 1 inside a capsule: boots the runner,
-                                 and in the gateway container runs the relay
-    -> internal/gateway          the egress relay's server, proxy, DNS and firewall
+cmd/capsule-supervisor                 pid 1 inside a capsule: boots the runner,
+                                       and in the gateway container runs the relay
+    -> internal/legacy/gateway         the egress relay's server, proxy, DNS and firewall
     -> internal/egress
 
-cmd/runpool-helper               pid 1 beside a job of version 2, for Linux
-                                 alone: nothing starts it yet
-    -> internal/helper           the life of a capsule, from its order to its end
-        -> internal/helper/order what the controller and the helper say to each other
+cmd/runpool-helper                     pid 1 beside a job of version 2, for Linux
+                                       alone: nothing starts it yet
+    -> internal/helper                 the life of a capsule, from its order to its end
+        -> internal/helper/order       what the controller and the helper say to each other
 
-internal/githubactions           the provider adapter
-internal/engine                  the container engine Runpool asks for
-internal/engine/docker           the Moby adapter
+internal/githubactions                 the provider adapter
+internal/engine                        the container engine Runpool asks for
+internal/engine/docker                 the Moby adapter
 ```
 
-`internal/gateway` hangs off the second binary, not the controller: the relay
-runs inside the gateway container, and `internal/app` does not import it. The
-controller's part is computing the policy and handing it over.
+`internal/legacy` has the product of version 1 with its tests, and the first
+two programs are that product. What version 1 uses outside it is shared with
+version 2, but for `internal/assignment`, which stands there because the
+adapters still take its types. Version 2 imports nothing of `internal/legacy`
+but in tests that ask version 1 itself. The folder leaves whole when version 2
+takes its place.
+
+`internal/legacy/gateway` hangs off the second binary, not the controller: the
+relay runs inside the gateway container, and `internal/legacy/app` does not
+import it. The controller's part is computing the policy and handing it over.
 
 `internal/engine` has two vocabularies. The controller speaks the one of
 `engine.go`. The interface `Engine`, with the types in the files beside it, is
 everything that Runpool may ask of an engine, by its property and never by the
 name of a driver. Nothing asks through it yet.
 
-The tree above is what hangs off the three binaries. Seven things under
+The tree above is what hangs off the three binaries. Eight things under
 `internal/` hang off none, and are not meant to. Four run through `go run`:
-`internal/command/gen` and `internal/store/schema/gen`, which write generated
-files, `internal/qualification`, which assembles and checks the record a
-release is authorized against, and `internal/ci`, which a workflow runs and
-which shares nothing with the product. Of the last, `internal/ci/retry` is a
-tool of `go.mod` instead, so that its code and the signals that it gets are
-kept. The first three live beside the packages whose types they drive. Tests
-alone import the other three: `internal/githubactions/simulator`, which answers
-over HTTP as GitHub does, `internal/engine/enginetest`, which is an engine in
-memory, and `internal/state/statetest`, whose store is a real one that fails
-when a test asks for it.
+`internal/legacy/command/gen` and `internal/legacy/store/schema/gen`, which
+write generated files, `internal/legacy/qualification`, which assembles and
+checks the record a release is authorized against, and `internal/ci`, which a
+workflow runs and which shares nothing with the product. Of the last,
+`internal/ci/retry` is a tool of `go.mod` instead, so that its code and the
+signals that it gets are kept. The first three live beside the packages whose
+types they drive. Tests alone import three more:
+`internal/githubactions/simulator`, which answers over HTTP as GitHub does,
+`internal/engine/enginetest`, which is an engine in memory, and
+`internal/state/statetest`, whose store is a real one that fails when a test
+asks for it. The last is `internal/legacy/test`, the live suites and the drills
+of version 1, with the program that seeds the state of a drill.
 
 What version 2 is made of also stands under `internal/` before a program calls
 it. The comment of each package says what it is for, and its place in the tree
 comes with the change that connects it.
 
-`internal/qualification` and those three stay out of the product: a gate that links
-into what it gates is a gate measuring itself, and a server that accepts a known token,
-or a store that loses what it was told, has no place in a release.
+`internal/legacy/qualification` and those three stay out of the product: a gate
+that links into what it gates is a gate measuring itself, and a server that
+accepts a known token, or a store that loses what it was told, has no place in
+a release.
 
 The arrow never points from lifecycle or state domains to a provider: core
 packages may not depend on `internal/githubactions` or on the provider SDK,
-directly or transitively. `internal/app` is deliberately exempt because injecting the
-adapter is its job -- which is why the egress policy lifecycle lives in
-`internal/netsandbox` rather than beside it: a security decision belongs
-under the rules, not in the one package that is outside them. That exemption
-is for the adapter alone. Two packages import the provider SDK: the adapter,
-and the live contracts of the provider, which ask GitHub what the SDK does.
-The configuration schema names GitHub scale-set settings
-because GitHub Actions is the only supported provider; it does not claim a
-generic provider API that does not exist.
+directly or transitively. `internal/legacy/app` is deliberately exempt because
+injecting the adapter is its job -- which is why the egress policy lifecycle
+lives in `internal/legacy/netsandbox` rather than beside it: a security
+decision belongs under the rules, not in the one package that is outside them.
+That exemption is for the adapter alone. Two packages import the provider SDK:
+the adapter, and the live contracts of the provider, which ask GitHub what the
+SDK does. The configuration schema names GitHub scale-set settings because
+GitHub Actions is the only supported provider; it does not claim a generic
+provider API that does not exist.
 
-`internal/app` is the composition boundary. It owns process lifecycle and
+`internal/legacy/app` is the composition boundary. It owns process lifecycle and
 provider-facing control loops; durable state transitions and resource
 lifecycle rules remain in the packages it composes. The reconciler stays at
 this boundary because adoption needs both provider bindings and neutral lease

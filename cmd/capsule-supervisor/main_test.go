@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/rhobuild/runpool/v2/internal/capsule/protocol"
+	"github.com/rhobuild/runpool/v2/internal/legacy/capsule/protocol"
 	"go/ast"
 	"go/parser"
 	"go/token"

@@ -58,12 +58,12 @@ A reviewer should treat these as claims to test, not as answers:
   is proved
 - [Architecture](../architecture.md) — package boundaries, identity, recovery
   and capacity semantics
-- The live contract suites under `test/contract/` — Docker, capsule, egress,
-  cache, SQLite and lifecycle properties, run without skips on the reference
-  platform during qualification
-- The controller end-to-end suite under `test/e2e/controller/` — a real
-  assignment through a real provider, including the sentinel assertions that
-  unrelated resources survive cleanup
+- The live contract suites under `internal/legacy/test/contract/` — Docker,
+  capsule, egress, cache, SQLite and lifecycle properties, run without skips on
+  the reference platform during qualification
+- The controller end-to-end suite under `internal/legacy/test/e2e/controller/`
+  — a real assignment through a real provider, including the sentinel
+  assertions that unrelated resources survive cleanup
 - Provenance and SBOM attestations produced at publication for both images and
   the standalone artifacts
 

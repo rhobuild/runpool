@@ -1,8 +1,9 @@
 # CLI reference
 
-Generated from the command tree itself — `go generate ./internal/command/...`
-— so it cannot drift from what the binary does. Every page below is the
-same help text `runpool <command> --help` prints.
+Generated from the command tree itself —
+`go generate ./internal/legacy/command/...` — so it cannot drift from what the
+binary does. Every page below is the same help text `runpool <command> --help`
+prints.
 
 | Command | What it does |
 | --- | --- |
@@ -75,6 +76,6 @@ database snapshot held across CLI invocations.
 
 ## Completions
 
-`go generate ./internal/command/...` writes bash, zsh and fish
+`go generate ./internal/legacy/command/...` writes bash, zsh and fish
 completions to `dist/completions/`. They are generated, not committed:
 a release publishes them, and a working tree regenerates them.

@@ -150,21 +150,23 @@ func TestNothingIsMadeOnAnotherMachine(t *testing.T) {
 // to another call skips in every call, and none of them fails.
 func TestEachSuiteThatAsksForAnEngineIsRun(t *testing.T) {
 	var ask, run []string
-	err := filepath.WalkDir("../test", func(name string, _ fs.DirEntry, err error) error {
-		if err != nil || !strings.HasSuffix(name, "_test.go") {
-			return err
-		}
-		text, err := os.ReadFile(name)
-		for _, one := range besideDocker.environment {
-			variable, _, _ := strings.Cut(one, "=")
-			if strings.Contains(string(text), "os.Getenv(\""+variable+"\")") {
-				ask = append(ask, strings.TrimPrefix(filepath.ToSlash(filepath.Dir(name)), "../"))
+	for _, root := range []string{"../test", "../internal/legacy/test"} {
+		err := filepath.WalkDir(root, func(name string, _ fs.DirEntry, err error) error {
+			if err != nil || !strings.HasSuffix(name, "_test.go") {
+				return err
 			}
+			text, err := os.ReadFile(name)
+			for _, one := range besideDocker.environment {
+				variable, _, _ := strings.Cut(one, "=")
+				if strings.Contains(string(text), "os.Getenv(\""+variable+"\")") {
+					ask = append(ask, strings.TrimPrefix(filepath.ToSlash(filepath.Dir(name)), "../"))
+				}
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 	for folder, needs := range waiting {
 		if needs == aDocker {

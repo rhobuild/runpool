@@ -13,8 +13,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rhobuild/runpool/v2/internal/config"
-	"github.com/rhobuild/runpool/v2/internal/store"
+	"github.com/rhobuild/runpool/v2/internal/legacy/config"
+	"github.com/rhobuild/runpool/v2/internal/legacy/store"
 )
 
 // volume makes a folder with these files in it.

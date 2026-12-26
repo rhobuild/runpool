@@ -43,12 +43,12 @@ const aDocker = "a Docker host"
 // waiting are the folders whose tests need what no computer has by itself. They
 // skip here, and that is said: another command runs them and lets none skip.
 var waiting = map[string]string{
-	"test/contract/capsule":       aDocker,
-	"test/contract/docker":        aDocker,
-	"test/contract/githubactions": "GitHub",
-	"test/contract/sqlite":        "a disk of a host",
-	"test/e2e/controller":         "GitHub and a Docker host",
-	"test/suite/engine":           aDocker,
+	"internal/legacy/test/contract/capsule": aDocker,
+	"internal/legacy/test/contract/docker":  aDocker,
+	"test/contract/githubactions":           "GitHub",
+	"internal/legacy/test/contract/sqlite":  "a disk of a host",
+	"internal/legacy/test/e2e/controller":   "GitHub and a Docker host",
+	"test/suite/engine":                     aDocker,
 }
 
 // where is what the tests of a call run with.

@@ -33,8 +33,9 @@ Documentation is organized by the question it answers.
 
 - [Release readiness](release-readiness.md): the objective gates a release
   must satisfy.
-- [`build/platform.lock.json`](../build/platform.lock.json): reviewed platform
-  selection and, once frozen, exact facts required by qualification.
+- [`internal/legacy/platform/platform.lock.json`](../internal/legacy/platform/platform.lock.json):
+  reviewed platform selection and, once frozen, exact facts required by
+  qualification.
 - [Continuous integration](maintainers/ci.md): what each gate proves, where it
   runs, and the names the workflows use.
 - [Repository settings](maintainers/repository-settings.md): GitHub rulesets,

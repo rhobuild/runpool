@@ -266,14 +266,14 @@ and environment, lists the expected and observed cases, and includes candidate
 image digests where that suite consumes them. Reference-host suites embed the
 full observed platform facts; hosted suites name the pinned runner image.
 
-The expected case inventory lives in `internal/qualification`. A test of that
-package compares each Go suite with that inventory and checks every shell drill
-marker, so adding a test without adding it to qualification fails CI. The
+The expected case inventory lives in `internal/legacy/qualification`. A test of
+that package compares each Go suite with that inventory and checks every shell
+drill marker, so adding a test without adding it to qualification fails CI. The
 assembler rejects a missing or duplicate suite, zero executed cases, any skip
-or failure, a missing or unexpected case, inconsistent counters, another
-commit or run, another candidate digest, and reference-host facts that differ
-between jobs. Publication validates the downloaded record again before it
-compares the release build.
+or failure, a missing or unexpected case, inconsistent counters, another commit
+or run, another candidate digest, and reference-host facts that differ between
+jobs. Publication validates the downloaded record again before it compares the
+release build.
 
 Verbose logs remain in the evidence artifact for diagnosis. A non-empty log is
 not proof that a suite ran and is never accepted in place of its manifest.
@@ -362,7 +362,7 @@ command, which is why `scripts/qualification/start-jit-runner.sh` keeps its verb
 
 **A pair of scripts splits by machine.** The driver you run from your own
 machine lives under `scripts/`; the half it ships to the host under test lives
-beside its suite under `test/`, named `remote-harness.sh`.
+beside its suite under `internal/legacy/test/`, named `remote-harness.sh`.
 
 In a gate there is no ship: the runner *is* the host under test, so the workflow
 cross-compiles the suite and runs that same harness directly. That is what keeps

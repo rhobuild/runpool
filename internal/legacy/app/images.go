@@ -1,0 +1,40 @@
+package app
+
+import (
+	"fmt"
+
+	"github.com/rhobuild/runpool/v2/internal/legacy/config"
+)
+
+// defaultCapsuleImage is what a development build runs when nothing
+// overrides it, and the reason an unstamped build cannot fail to
+// resolve: it is substituted before any check, and it passes all of
+// them.
+const defaultCapsuleImage = "runpool-capsule:dev"
+
+// CapsuleImage resolves the outer capsule image the controller creates.
+// Exported because two surfaces must give the same answer: serve, which
+// launches it, and status, which reports it — a report resolved by any
+// other rule describes an image the controller does not run.
+// A release binary carries the exact digest that passed release qualification;
+// an environment value cannot replace it. Development builds may use an
+// explicit local image through RUNPOOL_CAPSULE_IMAGE.
+func CapsuleImage(environ func(string) string, buildDefault string) (string, error) {
+	if buildDefault == "" {
+		buildDefault = defaultCapsuleImage
+	}
+	override := environ("RUNPOOL_CAPSULE_IMAGE")
+	if config.IsDigestQualifiedImage(buildDefault) {
+		if override != "" && override != buildDefault {
+			return "", fmt.Errorf("RUNPOOL_CAPSULE_IMAGE cannot override the release capsule %q", buildDefault)
+		}
+		return buildDefault, nil
+	}
+	if buildDefault != defaultCapsuleImage {
+		return "", fmt.Errorf("release capsule image %q is not digest-qualified", buildDefault)
+	}
+	if override != "" {
+		return override, nil
+	}
+	return buildDefault, nil
+}

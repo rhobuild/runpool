@@ -87,7 +87,7 @@ it.
   verify the protected SemVer tag plus both image digests before approval.
 - In `release-qualification`, configure a dedicated private E2E fixture
   repository whose own `runpool-e2e.yml` workflow is byte-for-byte equal to
-  `test/e2e/controller/testdata/workload.yml`. Set
+  `internal/legacy/test/e2e/controller/testdata/workload.yml`. Set
   `RUNPOOL_E2E_ORGANIZATION`, `RUNPOOL_E2E_REPOSITORY`,
   `RUNPOOL_E2E_GIT_REVISION`, and
   `RUNPOOL_E2E_APP_CLIENT_ID` as Environment variables and

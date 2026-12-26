@@ -26,12 +26,12 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 
 echo "== build the controller and the seed helper (linux/amd64) =="
-test/drills/pack.sh "$out"
+internal/legacy/test/drills/pack.sh "$out"
 
 echo "== ship them =="
 remote_dir=$(ssh "$host" 'mktemp -d /tmp/runpool-drills.XXXXXX')
 remote_dir_q=$(printf '%q' "$remote_dir")
 trap 'rm -rf "$out"; ssh "$host" "rm -rf $remote_dir_q" || true' EXIT
-scp -q "$out/src.tgz" "$out/drill-seed" test/drills/remote-harness.sh "$host":"$remote_dir/"
+scp -q "$out/src.tgz" "$out/drill-seed" internal/legacy/test/drills/remote-harness.sh "$host":"$remote_dir/"
 # shellcheck disable=SC2029 # client-side expansion is intended: remote_dir comes from the remote mktemp above
 ssh "$host" "bash '$remote_dir/remote-harness.sh' '$remote_dir'"

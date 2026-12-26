@@ -497,7 +497,7 @@ jobs:
         # checksums each runner produced are joined into the one file the
         # publication verifies against.
         run: |
-          go generate ./internal/command/...
+          go generate ./internal/legacy/command/...
           git diff --exit-code docs/reference/cli
           tar -C dist/completions -czf release-artifacts/runpool-completions.tar.gz .
           cd release-artifacts
@@ -625,10 +625,10 @@ jobs:
           COMMIT: ${{ github.sha }}
           CONTROLLER_IMAGE: ${{ needs.candidate.outputs.controller_image }}
         run: |
-          go run ./internal/qualification/cmd/verify-record \
+          go run ./internal/legacy/qualification/cmd/verify-record \
             -record qualification/release-qualification.json
           (cd dist && sha256sum -c checksums.txt)
-          go run ./internal/qualification/cmd/verify-platform \
+          go run ./internal/legacy/qualification/cmd/verify-platform \
             -observed qualification/evidence/live/platform-facts.json
 
       - *login

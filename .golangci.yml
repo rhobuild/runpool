@@ -68,7 +68,7 @@ linters:
       - path: _test\.go$
         linters: [noctx]
       # sqlc writes no comment for the package.
-      - {path: '^internal/store/sqlitedb/[^/]+$', linters: [staticcheck], text: ^ST1000}
+      - {path: '^internal/legacy/store/sqlitedb/[^/]+$', linters: [staticcheck], text: ^ST1000}
 
       # The folders that broke a rule before it came, one line for each folder and
       # rule. A line leaves when its folder is corrected or written again.
@@ -76,46 +76,46 @@ linters:
       - {path: '^cmd/capsule-supervisor/[^/]+$', linters: [errcheck]}
       - {path: '^cmd/capsule-supervisor/[^/]+$', linters: [forbidigo]}
       - {path: '^cmd/capsule-supervisor/[^/]+$', linters: [noctx]}
-      - {path: '^internal/allocator/[^/]+$', linters: [errcheck]}
-      - {path: '^internal/app/[^/]+$', linters: [errcheck]}
-      - {path: '^internal/app/[^/]+$', linters: [errorlint]}
-      - {path: '^internal/app/[^/]+$', linters: [exhaustive]}
-      - {path: '^internal/app/[^/]+$', linters: [forbidigo]}
-      - {path: '^internal/app/[^/]+$', linters: [noctx]}
+      - {path: '^internal/legacy/allocator/[^/]+$', linters: [errcheck]}
+      - {path: '^internal/legacy/app/[^/]+$', linters: [errcheck]}
+      - {path: '^internal/legacy/app/[^/]+$', linters: [errorlint]}
+      - {path: '^internal/legacy/app/[^/]+$', linters: [exhaustive]}
+      - {path: '^internal/legacy/app/[^/]+$', linters: [forbidigo]}
+      - {path: '^internal/legacy/app/[^/]+$', linters: [noctx]}
       - {path: '^internal/assignment/[^/]+$', linters: [exhaustive]}
       - {path: '^internal/ci/report-run/[^/]+$', linters: [errcheck]}
       - {path: '^internal/ci/report-run/[^/]+$', linters: [forbidigo]}
-      - {path: '^internal/command/[^/]+$', linters: [errcheck]}
-      - {path: '^internal/command/[^/]+$', linters: [forbidigo]}
+      - {path: '^internal/legacy/command/[^/]+$', linters: [errcheck]}
+      - {path: '^internal/legacy/command/[^/]+$', linters: [forbidigo]}
       - {path: '^internal/engine/docker/[^/]+$', linters: [errcheck]}
-      - {path: '^internal/gateway/[^/]+$', linters: [errcheck]}
-      - {path: '^internal/gateway/[^/]+$', linters: [errorlint]}
-      - {path: '^internal/gateway/[^/]+$', linters: [forbidigo]}
-      - {path: '^internal/gateway/[^/]+$', linters: [noctx]}
-      - {path: '^internal/lease/[^/]+$', linters: [exhaustive]}
-      - {path: '^internal/lease/[^/]+$', linters: [forbidigo]}
-      - {path: '^internal/netsandbox/[^/]+$', linters: [errcheck]}
-      - {path: '^internal/netsandbox/[^/]+$', linters: [forbidigo]}
-      - {path: '^internal/platform/[^/]+$', linters: [exhaustive]}
-      - {path: '^internal/platform/[^/]+$', linters: [forbidigo]}
-      - {path: '^internal/qualification/[^/]+$', linters: [forbidigo]}
-      - {path: '^internal/qualification/cmd/platform-facts/[^/]+$', linters: [forbidigo]}
-      - {path: '^internal/qualification/cmd/verify-platform/[^/]+$', linters: [forbidigo]}
-      - {path: '^internal/qualification/cmd/verify-record/[^/]+$', linters: [forbidigo]}
-      - {path: '^internal/store/[^/]+$', linters: [errcheck]}
-      - {path: '^internal/store/[^/]+$', linters: [exhaustive]}
-      - {path: '^internal/store/[^/]+$', linters: [forbidigo]}
-      - {path: '^internal/store/[^/]+$', linters: [noctx]}
-      - {path: '^internal/store/[^/]+$', linters: [sqlclosecheck]}
-      - {path: '^test/contract/capsule/[^/]+$', linters: [errcheck]}
-      - {path: '^test/contract/capsule/[^/]+$', linters: [forbidigo]}
-      - {path: '^test/contract/docker/[^/]+$', linters: [errcheck]}
-      - {path: '^test/contract/docker/[^/]+$', linters: [forbidigo]}
+      - {path: '^internal/legacy/gateway/[^/]+$', linters: [errcheck]}
+      - {path: '^internal/legacy/gateway/[^/]+$', linters: [errorlint]}
+      - {path: '^internal/legacy/gateway/[^/]+$', linters: [forbidigo]}
+      - {path: '^internal/legacy/gateway/[^/]+$', linters: [noctx]}
+      - {path: '^internal/legacy/lease/[^/]+$', linters: [exhaustive]}
+      - {path: '^internal/legacy/lease/[^/]+$', linters: [forbidigo]}
+      - {path: '^internal/legacy/netsandbox/[^/]+$', linters: [errcheck]}
+      - {path: '^internal/legacy/netsandbox/[^/]+$', linters: [forbidigo]}
+      - {path: '^internal/legacy/platform/[^/]+$', linters: [exhaustive]}
+      - {path: '^internal/legacy/platform/[^/]+$', linters: [forbidigo]}
+      - {path: '^internal/legacy/qualification/[^/]+$', linters: [forbidigo]}
+      - {path: '^internal/legacy/qualification/cmd/platform-facts/[^/]+$', linters: [forbidigo]}
+      - {path: '^internal/legacy/qualification/cmd/verify-platform/[^/]+$', linters: [forbidigo]}
+      - {path: '^internal/legacy/qualification/cmd/verify-record/[^/]+$', linters: [forbidigo]}
+      - {path: '^internal/legacy/store/[^/]+$', linters: [errcheck]}
+      - {path: '^internal/legacy/store/[^/]+$', linters: [exhaustive]}
+      - {path: '^internal/legacy/store/[^/]+$', linters: [forbidigo]}
+      - {path: '^internal/legacy/store/[^/]+$', linters: [noctx]}
+      - {path: '^internal/legacy/store/[^/]+$', linters: [sqlclosecheck]}
+      - {path: '^internal/legacy/test/contract/capsule/[^/]+$', linters: [errcheck]}
+      - {path: '^internal/legacy/test/contract/capsule/[^/]+$', linters: [forbidigo]}
+      - {path: '^internal/legacy/test/contract/docker/[^/]+$', linters: [errcheck]}
+      - {path: '^internal/legacy/test/contract/docker/[^/]+$', linters: [forbidigo]}
       - {path: '^test/contract/githubactions/[^/]+$', linters: [forbidigo]}
-      - {path: '^test/contract/sqlite/[^/]+$', linters: [errcheck]}
-      - {path: '^test/contract/sqlite/[^/]+$', linters: [errorlint]}
-      - {path: '^test/contract/sqlite/[^/]+$', linters: [forbidigo]}
-      - {path: '^test/drills/seed/[^/]+$', linters: [forbidigo]}
+      - {path: '^internal/legacy/test/contract/sqlite/[^/]+$', linters: [errcheck]}
+      - {path: '^internal/legacy/test/contract/sqlite/[^/]+$', linters: [errorlint]}
+      - {path: '^internal/legacy/test/contract/sqlite/[^/]+$', linters: [forbidigo]}
+      - {path: '^internal/legacy/test/drills/seed/[^/]+$', linters: [forbidigo]}
 
 formatters:
   enable:
