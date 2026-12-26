@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/actions/scaleset"
+
+	"github.com/rhobuild/runpool/v2/test/contract/githubactions/rest"
 )
 
 const (
@@ -42,10 +44,10 @@ func TestObservationJobReachesScaleSetWithSupersetLabels(t *testing.T) {
 	url, token := target(t, envOrgURL, envOrgToken)
 	repo := requireEnv(t, envRepoA)
 	c := newClient(t, url, token)
-	rest := newRESTClient(token)
+	api := newAPI(token)
 	ctx := routingCtx(t)
 
-	verifyLabelRoutingFixture(t, ctx, rest, repo)
+	verifyLabelRoutingFixture(t, ctx, api, repo)
 
 	group, err := c.GetRunnerGroupByName(ctx, scaleset.DefaultRunnerGroup)
 	if err != nil {
@@ -70,15 +72,15 @@ func TestObservationJobReachesScaleSetWithSupersetLabels(t *testing.T) {
 		}
 	})
 
-	run := dispatchLabelRouting(t, ctx, rest, repo, asked)
+	run := dispatchLabelRouting(t, ctx, api, repo, asked)
 	t.Cleanup(func() {
 		closing, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		// The job is never served: no runner is started for it. Leaving
 		// it queued would hold the fixture's concurrency group against
 		// the next run of this suite.
-		if err := rest.cancelRun(closing, repo, run.ID); err != nil {
-			t.Errorf("cleanup: cancel run %d: %v", run.ID, err)
+		if err := api.Cancel(closing, rest.Repository(repo), run); err != nil {
+			t.Errorf("cleanup: cancel run %d: %v", run, err)
 		}
 	})
 
@@ -94,10 +96,10 @@ func TestObservationScaleSetWithExtraLabelAnswersToName(t *testing.T) {
 	url, token := target(t, envOrgURL, envOrgToken)
 	repo := requireEnv(t, envRepoA)
 	c := newClient(t, url, token)
-	rest := newRESTClient(token)
+	api := newAPI(token)
 	ctx := routingCtx(t)
 
-	verifyLabelRoutingFixture(t, ctx, rest, repo)
+	verifyLabelRoutingFixture(t, ctx, api, repo)
 
 	group, err := c.GetRunnerGroupByName(ctx, scaleset.DefaultRunnerGroup)
 	if err != nil {
@@ -118,12 +120,12 @@ func TestObservationScaleSetWithExtraLabelAnswersToName(t *testing.T) {
 		}
 	})
 
-	run := dispatchLabelRouting(t, ctx, rest, repo, []string{name})
+	run := dispatchLabelRouting(t, ctx, api, repo, []string{name})
 	t.Cleanup(func() {
 		closing, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		if err := rest.cancelRun(closing, repo, run.ID); err != nil {
-			t.Errorf("cleanup: cancel run %d: %v", run.ID, err)
+		if err := api.Cancel(closing, rest.Repository(repo), run); err != nil {
+			t.Errorf("cleanup: cancel run %d: %v", run, err)
 		}
 	})
 
@@ -172,14 +174,14 @@ func requireEnv(t *testing.T, name string) string {
 	return v
 }
 
-func verifyLabelRoutingFixture(t *testing.T, ctx context.Context, rest *restClient, repo string) {
+func verifyLabelRoutingFixture(t *testing.T, ctx context.Context, api *rest.Client, repo string) {
 	t.Helper()
 	fixture, err := os.ReadFile(filepath.Join("testdata", labelRoutingWorkflow))
 	if err != nil {
 		t.Fatalf("read the label-routing fixture: %v", err)
 	}
 	want := sha256.Sum256(fixture)
-	got, err := rest.installedFixtureDigest(ctx, repo, labelRoutingFixturePath)
+	got, err := api.Digest(ctx, rest.Repository(repo), labelRoutingFixturePath)
 	if err != nil {
 		t.Fatalf("read the label-routing workflow installed on %s: %v", repo, err)
 	}
@@ -189,22 +191,18 @@ func verifyLabelRoutingFixture(t *testing.T, ctx context.Context, rest *restClie
 	}
 }
 
-func dispatchLabelRouting(t *testing.T, ctx context.Context, rest *restClient, repo string, labels []string) workflowRun {
+func dispatchLabelRouting(t *testing.T, ctx context.Context, api *rest.Client, repo string, labels []string) int64 {
 	t.Helper()
 	encoded, err := json.Marshal(labels)
 	if err != nil {
 		t.Fatal(err)
 	}
-	correlation := uniqueName(t)
-	if err := rest.dispatchWorkflow(ctx, repo, labelRoutingWorkflow, map[string]string{
+	run, err := api.Dispatch(ctx, rest.Repository(repo), labelRoutingWorkflow, map[string]string{
 		"runner_labels":  string(encoded),
-		"correlation_id": correlation,
-	}); err != nil {
-		t.Fatalf("dispatch %s on %s: %v", labelRoutingWorkflow, repo, err)
-	}
-	run, err := rest.findRunByCorrelation(ctx, repo, labelRoutingWorkflow, correlation, 60*time.Second)
+		"correlation_id": uniqueName(t),
+	})
 	if err != nil {
-		t.Fatalf("find the dispatched run: %v", err)
+		t.Fatalf("dispatch %s on %s: %v", labelRoutingWorkflow, repo, err)
 	}
 	return run
 }

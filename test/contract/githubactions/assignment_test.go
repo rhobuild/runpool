@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/actions/scaleset"
+
+	"github.com/rhobuild/runpool/v2/test/contract/githubactions/rest"
 )
 
 const (
@@ -68,8 +70,8 @@ func TestOrganizationJitAssignmentNotBound(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Minute)
 	defer cancel()
 	c := newClient(t, url, token)
-	rest := newRESTClient(token)
-	verifyOrganizationProbeFixtures(t, ctx, rest, repoA, repoB)
+	api := newAPI(token)
+	verifyOrganizationProbeFixtures(t, ctx, api, repoA, repoB)
 
 	label := "runpool-org-" + randomHex(t, 5)
 	set := ensureSet(t, newWrapper(t, url, token), label)
@@ -81,14 +83,14 @@ func TestOrganizationJitAssignmentNotBound(t *testing.T) {
 	poller := &messagePoller{session: session}
 	suffix := uniqueName(t)[len("runpool-ct-"):]
 
-	runB := dispatchOrganizationProbe(t, ctx, rest, repoB, label)
-	t.Cleanup(func() { cancelProbeRun(t, rest, repoB, runB.ID) })
+	runB := dispatchOrganizationProbe(t, ctx, api, repoB, label)
+	t.Cleanup(func() { cancelProbeRun(t, api, repoB, runB) })
 	assignedB := poller.waitAssigned(t, ctx, repoB)
 	t.Logf("repository identity %s/%s known before provisioning (assigned from announced capacity)",
 		assignedB.OwnerName, assignedB.RepositoryName)
 
-	runA := dispatchOrganizationProbe(t, ctx, rest, repoA, label)
-	t.Cleanup(func() { cancelProbeRun(t, rest, repoA, runA.ID) })
+	runA := dispatchOrganizationProbe(t, ctx, api, repoA, label)
+	t.Cleanup(func() { cancelProbeRun(t, api, repoA, runA) })
 	assignedA := poller.waitAssigned(t, ctx, repoA)
 	t.Logf("both jobs now assigned to the scale set: %s then %s, no AcquireJobs involved",
 		assignedB.RepositoryName, assignedA.RepositoryName)
@@ -124,18 +126,18 @@ func TestOrganizationJitAssignmentNotBound(t *testing.T) {
 	// silent minutes) — hard evidence for the design rule that cleanup
 	// is triggered by runner exit, hints, timeout and reconciliation,
 	// never one signal alone.
-	awaitRunConclusion(t, ctx, rest, repoB, assignedB.WorkflowRunID)
-	awaitRunConclusion(t, ctx, rest, repoA, assignedA.WorkflowRunID)
+	awaitRunConclusion(t, ctx, api, repoB, assignedB.WorkflowRunID)
+	awaitRunConclusion(t, ctx, api, repoA, assignedA.WorkflowRunID)
 	poller.drainCompletions(t, 20*time.Second)
 	t.Log("crossover complete in both directions: repository metadata does not bind a JIT runner")
 }
 
 // awaitRunConclusion polls the REST state until the run concludes.
-func awaitRunConclusion(t *testing.T, ctx context.Context, rest *restClient, repo string, runID int64) {
+func awaitRunConclusion(t *testing.T, ctx context.Context, api *rest.Client, repo string, runID int64) {
 	t.Helper()
 	deadline := time.Now().Add(90 * time.Second)
 	for {
-		run, err := rest.workflowRun(ctx, repo, runID)
+		run, err := api.Run(ctx, rest.Repository(repo), runID)
 		if err == nil && run.Status == "completed" && run.Conclusion == "success" {
 			t.Logf("run %d on %s: completed/success", runID, repo)
 			return
@@ -260,7 +262,7 @@ func (p *messagePoller) drainCompletions(t *testing.T, window time.Duration) {
 	}
 }
 
-func verifyOrganizationProbeFixtures(t *testing.T, ctx context.Context, rest *restClient, repos ...string) {
+func verifyOrganizationProbeFixtures(t *testing.T, ctx context.Context, api *rest.Client, repos ...string) {
 	t.Helper()
 	fixture, err := os.ReadFile(filepath.Join("testdata", organizationProbeWorkflow))
 	if err != nil {
@@ -268,7 +270,7 @@ func verifyOrganizationProbeFixtures(t *testing.T, ctx context.Context, rest *re
 	}
 	want := sha256.Sum256(fixture)
 	for _, repo := range repos {
-		got, err := rest.installedFixtureDigest(ctx, repo, organizationProbeFixturePath)
+		got, err := api.Digest(ctx, rest.Repository(repo), organizationProbeFixturePath)
 		if err != nil {
 			t.Fatalf("read the organization probe installed on %s: %v", repo, err)
 		}
@@ -279,27 +281,26 @@ func verifyOrganizationProbeFixtures(t *testing.T, ctx context.Context, rest *re
 	}
 }
 
-func dispatchOrganizationProbe(t *testing.T, ctx context.Context, rest *restClient, repo, runnerLabel string) workflowRun {
+// dispatchOrganizationProbe gives the number of the run that it starts. The
+// installed workflow writes the correlation id in the title of the run, where a
+// person tells one run from another.
+func dispatchOrganizationProbe(t *testing.T, ctx context.Context, api *rest.Client, repo, runnerLabel string) int64 {
 	t.Helper()
-	correlation := randomHex(t, 6)
-	if err := rest.dispatchWorkflow(ctx, repo, organizationProbeWorkflow,
-		map[string]string{"correlation_id": correlation, "runner_label": runnerLabel}); err != nil {
+	run, err := api.Dispatch(ctx, rest.Repository(repo), organizationProbeWorkflow,
+		map[string]string{"correlation_id": randomHex(t, 6), "runner_label": runnerLabel})
+	if err != nil {
 		t.Fatalf("dispatch %s on %s: %v", organizationProbeWorkflow, repo, err)
 	}
-	run, err := rest.findRunByCorrelation(ctx, repo, organizationProbeWorkflow, correlation, time.Minute)
-	if err != nil {
-		t.Fatalf("locate %s on %s: %v", organizationProbeWorkflow, repo, err)
-	}
-	t.Logf("dispatched %s on %s: run %d", organizationProbeWorkflow, repo, run.ID)
+	t.Logf("dispatched %s on %s: run %d", organizationProbeWorkflow, repo, run)
 	return run
 }
 
 // cancelProbeRun cancels only the run created by this contract.
-func cancelProbeRun(t *testing.T, rest *restClient, repo string, runID int64) {
+func cancelProbeRun(t *testing.T, api *rest.Client, repo string, runID int64) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if err := rest.cancelRun(ctx, repo, runID); err != nil {
+	if err := api.Cancel(ctx, rest.Repository(repo), runID); err != nil {
 		t.Errorf("cleanup: cancel run %d on %s: %v", runID, repo, err)
 	}
 }
