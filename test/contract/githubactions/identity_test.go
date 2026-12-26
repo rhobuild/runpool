@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/actions/scaleset"
+
+	"github.com/rhobuild/runpool/v2/test/contract/githubactions/rest"
 )
 
 // The identity contract behind the delivery/attempt schema.
@@ -123,10 +125,10 @@ func (m observedMessage) assigned() []observedJob {
 
 type identityFixture struct {
 	client  *scaleset.Client
-	rest    *restClient
+	api     *rest.Client
 	session *scaleset.MessageSessionClient
 	label   string
-	repo    string
+	repo    rest.Repository
 	cursor  int
 
 	evidence identityEvidence
@@ -166,9 +168,9 @@ func newIdentityFixture(t *testing.T, ctx context.Context) *identityFixture {
 	url, token := target(t, envRepoURL, envRepoToken)
 	repo := requireOrSkip(t, envRepoA, os.Getenv(envRepoA))
 	c := newClient(t, url, token)
-	rest := newRESTClient(token)
+	api := newAPI(token)
 
-	f := &identityFixture{client: c, rest: rest, repo: repo}
+	f := &identityFixture{client: c, api: api, repo: rest.Repository(repo)}
 	f.evidence = identityEvidence{
 		StartedAt: time.Now().UTC(),
 		Repo:      repo,
@@ -185,7 +187,7 @@ func newIdentityFixture(t *testing.T, ctx context.Context) *identityFixture {
 		t.Fatalf("read the versioned fixture: %v", err)
 	}
 	wantSum := sha256.Sum256(versioned)
-	got, err := rest.installedFixtureDigest(ctx, repo, identityFixturePath)
+	got, err := api.Digest(ctx, f.repo, identityFixturePath)
 	if err != nil {
 		t.Fatalf("read the installed fixture: %v", err)
 	}
@@ -255,26 +257,23 @@ func (f *identityFixture) dispatch(t *testing.T, ctx context.Context) {
 	t.Helper()
 	correlation := randomHex(t, 6)
 	f.evidence.CorrelationID = correlation
-	if err := f.rest.dispatchWorkflow(ctx, f.repo, identityWorkflow, map[string]string{
+	run, err := f.api.Dispatch(ctx, f.repo, identityWorkflow, map[string]string{
 		"runner_label":   f.label,
 		"correlation_id": correlation,
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatalf("dispatch %s on %s for label %s: %v", identityWorkflow, f.repo, f.label, err)
 	}
-	run, err := f.rest.findRunByCorrelation(ctx, f.repo, identityWorkflow, correlation, time.Minute)
-	if err != nil {
-		t.Fatalf("locate the dispatched run: %v", err)
-	}
-	f.evidence.WorkflowRunID = run.ID
-	t.Logf("dispatched %s on %s targeting %s: run %d", identityWorkflow, f.repo, f.label, run.ID)
+	f.evidence.WorkflowRunID = run
+	t.Logf("dispatched %s on %s targeting %s: run %d", identityWorkflow, f.repo, f.label, run)
 	t.Cleanup(func() {
 		cctx, ccancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer ccancel()
-		if err := f.rest.cancelRun(cctx, f.repo, run.ID); err != nil {
+		if err := f.api.Cancel(cctx, f.repo, run); err != nil {
 			f.evidence.Cleanup["workflow_run"] = err.Error()
-			t.Errorf("cleanup: run %d was not cancelled: %v", run.ID, err)
+			t.Errorf("cleanup: run %d was not cancelled: %v", run, err)
 		} else {
-			f.evidence.Cleanup["workflow_run"] = fmt.Sprintf("cancelled run %d", run.ID)
+			f.evidence.Cleanup["workflow_run"] = fmt.Sprintf("cancelled run %d", run)
 		}
 	})
 }

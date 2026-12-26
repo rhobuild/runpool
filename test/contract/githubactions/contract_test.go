@@ -31,6 +31,7 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/credential"
 	"github.com/rhobuild/runpool/v2/internal/githubactions"
 	"github.com/rhobuild/runpool/v2/internal/secret"
+	"github.com/rhobuild/runpool/v2/test/contract/githubactions/rest"
 )
 
 const (
@@ -72,6 +73,12 @@ func newClient(t *testing.T, configURL, token string) *scaleset.Client {
 	}
 	t.Logf("actions/scaleset %s against %s", clientModuleVersion(), configURL)
 	return c
+}
+
+// newAPI asks GitHub's REST API with the token of the target, and with no
+// credential that the computer has for something else.
+func newAPI(token string) *rest.Client {
+	return rest.New(rest.Fixed(token), http.DefaultClient)
 }
 
 // clientModuleVersion reads the pin from go.mod: test binaries carry no

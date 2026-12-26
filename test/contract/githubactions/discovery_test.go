@@ -50,11 +50,11 @@ func TestDiscoveryCreditReachesASilentBinding(t *testing.T) {
 	url, token := target(t, envRepoURL, envRepoToken)
 	repo := repoSlug(t, url)
 	client := newClient(t, url, token)
-	rest := newRESTClient(token)
+	api := newAPI(token)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Minute)
 	defer cancel()
-	verifyOrganizationProbeFixtures(t, ctx, rest, repo)
+	verifyOrganizationProbeFixtures(t, ctx, api, repo)
 
 	gh := newWrapper(t, url, token)
 	firstName, secondName := uniqueName(t), uniqueName(t)
@@ -85,9 +85,9 @@ func TestDiscoveryCreditReachesASilentBinding(t *testing.T) {
 		writeDiscoveryEvidence(t, evidence)
 	}()
 
-	run := dispatchOrganizationProbe(t, ctx, rest, repo, secondName)
-	evidence.WorkflowRunID = run.ID
-	t.Cleanup(func() { cancelProbeRun(t, rest, repo, run.ID) })
+	run := dispatchOrganizationProbe(t, ctx, api, repo, secondName)
+	evidence.WorkflowRunID = run
+	t.Cleanup(func() { cancelProbeRun(t, api, repo, run) })
 
 	cursors := map[assignment.BindingKey]int{
 		assignment.BindingKey(firstName):  0,
@@ -114,13 +114,13 @@ func TestDiscoveryCreditReachesASilentBinding(t *testing.T) {
 		pollOnceWithAllocator(t, ctx, credit, second, sessions[second], cursors, &evidence)
 	}
 	if evidence.DiscoveredBy != secondName {
-		t.Fatalf("queued run %d was not discovered by %q", run.ID, secondName)
+		t.Fatalf("queued run %d was not discovered by %q", run, secondName)
 	}
 	if evidence.MaximumRemote > discoveryParallelism {
 		t.Fatalf("possible remote capacity reached %d with a limit of %d", evidence.MaximumRemote, discoveryParallelism)
 	}
 	t.Logf("discovery run %d was found by %s after %d broker polls; maximum possible remote capacity=%d",
-		run.ID, evidence.DiscoveredBy, len(evidence.Steps), evidence.MaximumRemote)
+		run, evidence.DiscoveredBy, len(evidence.Steps), evidence.MaximumRemote)
 }
 
 func pollUntilEmpty(

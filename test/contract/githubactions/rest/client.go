@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Rhobuild
+
+// Package rest asks GitHub's REST API what the contracts need of it: to start
+// a workflow, to follow and to cancel its run, and what file is installed. Its
+// errors tell the call and what came of it, and never the name of a repository
+// or the words of an answer, since they go to public logs.
+package rest
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/rhobuild/runpool/v2/internal/secret"
+)
+
+const (
+	api     = "https://api.github.com"
+	version = "2022-11-28"
+	// limit ends a call, with the reading of its answer.
+	limit = 30 * time.Second
+	// most is how many bytes of an answer are read.
+	most = 1 << 20
+)
+
+// Client asks with the one credential that it is given. A computer may have
+// others, and a call with one of those would act as somebody else.
+type Client struct {
+	tokens TokenSource
+	http   *http.Client
+}
+
+// TokenSource gives the token of one call. Each call asks it, since a token
+// ends.
+type TokenSource func(context.Context) (secret.Text, error)
+
+// Fixed gives always the same token.
+func Fixed(token string) TokenSource {
+	hidden := secret.Hide(token)
+	return func(context.Context) (secret.Text, error) { return hidden, nil }
+}
+
+// New makes a client that sends its calls through h.
+func New(tokens TokenSource, h *http.Client) *Client { return &Client{tokens: tokens, http: h} }
+
+// Repository is written as owner/name.
+type Repository string
+
+// StatusError is an answer of GitHub that is no success.
+type StatusError struct {
+	Method string
+	Route  string // the pattern of its address, such as /repos/{repository}
+	Status int
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("%s %s: GitHub answered %d %s", e.Method, e.Route, e.Status, http.StatusText(e.Status))
+}
+
+// call sends one request to the address that the route is once it has its
+// names, and reads the answer into receive, unless that is nil.
+func (c *Client) call(ctx context.Context, method, route string, names *strings.Replacer, send, receive any) error {
+	ctx, stop := context.WithTimeout(ctx, limit)
+	defer stop()
+	failed := func(err error) error {
+		if ended := ctx.Err(); ended != nil {
+			err = ended // an answer that this cuts may only seem to be a bad one
+		} else if whole, ok := errors.AsType[*url.Error](err); ok {
+			err = whole.Err // the rest of it is the address
+		}
+		return fmt.Errorf("%s %s: %w", method, route, err)
+	}
+
+	var body io.Reader
+	if send != nil {
+		encoded, err := json.Marshal(send)
+		if err != nil {
+			return failed(err)
+		}
+		body = bytes.NewReader(encoded)
+	}
+	request, err := http.NewRequestWithContext(ctx, method, api+names.Replace(route), body)
+	if err != nil {
+		return failed(err)
+	}
+	token, err := c.tokens(ctx)
+	if err != nil {
+		return failed(fmt.Errorf("the token: %w", err))
+	}
+	request.Header.Set("Authorization", "Bearer "+token.Reveal())
+	request.Header.Set("Accept", "application/vnd.github+json")
+	request.Header.Set("X-GitHub-Api-Version", version)
+
+	answer, err := c.http.Do(request)
+	if err != nil {
+		return failed(err)
+	}
+	defer answer.Body.Close()
+	if answer.StatusCode < 200 || answer.StatusCode > 299 {
+		return &StatusError{Method: method, Route: route, Status: answer.StatusCode}
+	}
+	if receive == nil {
+		return nil
+	}
+	// GitHub tells far more than is asked here, so any other field is taken.
+	if err := json.NewDecoder(io.LimitReader(answer.Body, most)).Decode(receive); err != nil {
+		return failed(fmt.Errorf("the answer cannot be read: %w", err))
+	}
+	return nil
+}
