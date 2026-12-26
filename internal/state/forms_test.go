@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Rhobuild
+
+package state
+
+import (
+	"fmt"
+	"slices"
+	"testing"
+)
+
+// TestEveryFormIsInTheProgram: sqlc reads the folder and the program its list,
+// so a file that the list lacks would give queries of a table that is not made.
+func TestEveryFormIsInTheProgram(t *testing.T) {
+	want := map[string]string{}
+	for i, form := range forms() {
+		want[fmt.Sprintf("%06d.sql", i+1)] = form
+	}
+	have := contents(t, "forms")
+	for name, text := range have {
+		if want[name] != text {
+			t.Errorf("forms/%s is not in the program, or not in its place", name)
+		}
+	}
+	if len(have) != len(want) {
+		t.Errorf("the program has %d forms and the folder %d files", len(want), len(have))
+	}
+}
+
+// TestWhatSQLCReadsIsASCII: sqlc 1.31.1 loses its place after a character of
+// several bytes, and blames a line far below it.
+func TestWhatSQLCReadsIsASCII(t *testing.T) {
+	for _, folder := range []string{"forms", "query"} {
+		for name, text := range contents(t, folder) {
+			if i := slices.IndexFunc([]byte(text), func(b byte) bool { return b >= 0x80 }); i >= 0 {
+				t.Errorf("%s/%s has %q", folder, name, text[i:min(i+4, len(text))])
+			}
+		}
+	}
+}
+
+// told is all that a store says to who opens it.
+func told(t *testing.T, dir string) (string, error) {
+	t.Helper()
+	s, err := OpenReadOnly(t.Context(), dir)
+	if err != nil {
+		return "", err
+	}
+	defer s.Close()
+	return s.Instance(), nil
+}
+
+// TestEveryColumnIsWrittenAndRead asks the store for its columns, so a new one
+// is judged with no word here. One that nobody writes has its default in each
+// row, and one that nobody reads can change without a sign.
+func TestEveryColumnIsWrittenAndRead(t *testing.T) {
+	dir := t.TempDir()
+	closed(t, enter(t, Open, dir))
+	want, err := told(t, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lived := enter(t, OpenReadOnly, dir)
+	for _, c := range columns(t, lived) {
+		t.Run(c.table+"."+c.name, func(t *testing.T) {
+			if c.written(t, lived) == 0 {
+				t.Error("nobody writes it")
+			}
+			other := t.TempDir()
+			copied(t, dir, other)
+			change := map[string]string{"INTEGER": "coalesce(%[2]s, 0) + 1", "TEXT": "coalesce(%[2]s, '') || '0'"}[c.kind]
+			if change == "" {
+				t.Fatalf("no change is known for a column of %s", c.kind)
+			}
+			byHand(t, other, fmt.Sprintf("PRAGMA ignore_check_constraints = 1; UPDATE %[1]s SET %[2]s = "+change, c.table, c.name))
+			if got, err := told(t, other); err == nil && got == want {
+				t.Error("nobody reads it: it changed, and the store says the same")
+			}
+		})
+	}
+}
+
+type column struct{ table, name, kind, unset string }
+
+// written counts the rows where it has something else than its default.
+func (c column) written(t *testing.T, s *Store) (rows int) {
+	t.Helper()
+	if err := s.db.QueryRow(fmt.Sprintf("SELECT count(*) FROM %s WHERE %s IS NOT %s", c.table, c.name, c.unset)).Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	return rows
+}
+
+func columns(t *testing.T, s *Store) []column {
+	t.Helper()
+	rows, err := s.db.Query(`SELECT t.name, c.name, c.type, coalesce(c.dflt_value, 'NULL')
+		FROM sqlite_schema AS t, pragma_table_info(t.name) AS c WHERE t.type = 'table'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var all []column
+	for rows.Next() {
+		var c column
+		if err := rows.Scan(&c.table, &c.name, &c.kind, &c.unset); err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, c)
+	}
+	if err := rows.Err(); err != nil || len(all) == 0 {
+		t.Fatalf("the store has %d columns, %v", len(all), err)
+	}
+	return all
+}
