@@ -45,8 +45,8 @@ func init() {
 		Fault{
 			Name: "nobody reads what Docker refuses in its daemon.json",
 			File: inner,
-			Old:  `	if line := d.said.line(); line != "" {`,
-			New:  `	if line := d.said.line(); false {`,
+			Old:  `	if words := d.said.words(); words != "" {`,
+			New:  `	if words := d.said.words(); false {`,
 			Test: "TestWhatDockerRefusesIsNamed",
 		},
 		Fault{
@@ -59,8 +59,28 @@ func init() {
 		Fault{
 			Name: "a program that Docker left hides that Docker fell",
 			File: inner,
-			Old:  "	cmd.WaitDelay = time.Second\n",
+			Old:  "		case <-time.After(time.Second):\n",
 			Test: "TestTheFallOfDockerIsHeard/with_a_child_that_holds_its_pipe",
+		},
+		Fault{
+			Name: "the end of Docker is told before its last words are read",
+			File: inner,
+			Old:  "		case <-d.read:\n",
+			New:  "		default:\n",
+			Test: "TestTheLastWordsAreReadBeforeTheEndIsTold",
+		},
+		Fault{
+			Name: "each fall of Docker is told a second late, since the helper holds the pipe too",
+			File: inner,
+			Old:  "	_ = writer.Close() // Docker has its own.\n",
+			Test: "TestTheLastWordsAreReadBeforeTheEndIsTold",
+		},
+		Fault{
+			Name: "the reason of iptables is lost, since it is not on the last line",
+			File: inner,
+			Old:  "		if ofLog || logged {\n",
+			New:  "		if ofLog || logged || len(words) > 0 {\n",
+			Test: "TestTheLastWordsOfDockerAreWhole/an_error_of_iptables",
 		},
 		Fault{
 			Name: "only the first who looks sees that Docker fell",
@@ -106,16 +126,23 @@ func init() {
 		Fault{
 			Name: "the last line of Docker is read while Docker writes it",
 			File: inner,
-			Old:  "	defer l.mu.Unlock()\n	text := ",
-			New:  "	l.mu.Unlock()\n	text := ",
+			Old:  "	defer l.mu.Unlock()\n	var words ",
+			New:  "	l.mu.Unlock()\n	var words ",
 			Test: "TestAStopIsHeardWhileDockerAnswersNothing",
 		},
 		Fault{
 			Name: "a user that Docker's socket does not let in gets a job",
 			File: inner,
-			Old:  "		return mode&0o002 != 0, nil",
+			Old:  "		return right&0o007 != 0, nil",
 			New:  "		return true, nil",
 			Test: mayUse,
+		},
+		Fault{
+			Name: "a user that cannot reach the socket gets a job",
+			File: inner,
+			Old:  "may && err == nil && path != filepath.Dir(path)",
+			New:  "false",
+			Test: mayUse + "/one_of_its_other_groups,_in_a_folder_that_it_may_not_pass",
 		},
 		Fault{
 			Name: "a user of the group of Docker's socket gets no job",

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -40,6 +41,8 @@ type daemon struct {
 	// From then on err says how.
 	done chan struct{}
 	err  error
+	// read is closed when its log is at its end, which may be after done.
+	read chan struct{}
 }
 
 // startDaemon starts the Docker of the image, with the variables of the image
@@ -50,28 +53,42 @@ func startDaemon(o order.Order, log io.Writer) (*daemon, error) {
 	if !ok {
 		return nil, errors.New("the image has no dockerd")
 	}
-	d := &daemon{done: make(chan struct{})}
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	d := &daemon{done: make(chan struct{}), read: make(chan struct{})}
 	cmd := exec.Command(program) //nolint:noctx // a stop must not end it while the runner says goodbye
 	cmd.Env = slices.Concat(o.Variables, []string{"PATH=" + path})
-	cmd.Stderr = io.MultiWriter(&d.said, log)
-	cmd.Stdout = cmd.Stderr
-	// What Docker starts writes to the same pipe. The end of Docker is heard
-	// though a program that it left holds the pipe open.
-	cmd.WaitDelay = time.Second
-	if err := cmd.Start(); err != nil {
+	cmd.Stdout, cmd.Stderr = writer, writer
+	err = cmd.Start()
+	_ = writer.Close() // Docker has its own.
+	if err != nil {
+		_ = reader.Close() // Nobody writes to it.
 		return nil, err
 	}
 	d.pid = cmd.Process.Pid
 	go func() {
+		_, _ = io.Copy(io.MultiWriter(&d.said, log), reader) //nolint:errcheck // a log that fails ends no Docker
+		_ = reader.Close()
+		close(d.read)
+	}()
+	go func() {
 		// A job counts on Docker, so an end is an error whatever its code.
 		d.err = cmp.Or(cmd.Wait(), errors.New("exit status 0"))
+		// Its last words are read first. That does not end while a program that
+		// Docker left holds the pipe, or while the log takes nothing.
+		select {
+		case <-d.read:
+		case <-time.After(time.Second):
+		}
 		close(d.done)
 	}()
 	return d, nil
 }
 
 // answers waits until Docker answers on its socket. When Docker ends before, or
-// the wait does, the error says why and has the last line of Docker, which is
+// the wait does, the error says why and has the last words of Docker, which is
 // where it names what it refuses.
 func (d *daemon) answers(ctx context.Context, socket string) error {
 	ctx, cancel := context.WithTimeoutCause(ctx, daemonTime, errNoTime)
@@ -98,10 +115,10 @@ func (d *daemon) answers(ctx context.Context, socket string) error {
 	}
 }
 
-// why adds the last line of Docker to a reason.
+// why adds the last words of Docker to a reason.
 func (d *daemon) why(what string, reason error) error {
-	if line := d.said.line(); line != "" {
-		return fmt.Errorf("%s: %w: %s", what, reason, line)
+	if words := d.said.words(); words != "" {
+		return fmt.Errorf("%s: %w: %s", what, reason, words)
 	}
 	return fmt.Errorf("%s: %w, and it said nothing", what, reason)
 }
@@ -122,34 +139,44 @@ func ping(ctx context.Context, client *http.Client) error {
 	return nil
 }
 
-// mayUse says whether a user may speak to Docker. It reads who owns the socket as
-// the kernel does, which asks for the right to write alone, and asks it of the
-// first that the user is: the owner, one of the group, or another. Root always
-// may.
+// mayUse says whether a user may speak to Docker, by what the kernel asks: the
+// right to write to the socket, and to pass each folder above it.
 func mayUse(socket string, id identity) (bool, error) {
-	info, err := os.Stat(socket)
+	may, err := has(id, 0o222, socket)
+	for path := socket; may && err == nil && path != filepath.Dir(path); {
+		path = filepath.Dir(path)
+		may, err = has(id, 0o111, path)
+	}
+	return may, err
+}
+
+// has says whether a user has a right to a file. As the kernel does, it asks the
+// first that the user is: the owner, one of the group, or another. Root has all.
+func has(id identity, right os.FileMode, path string) (bool, error) {
+	info, err := os.Stat(path)
 	if err != nil {
 		return false, err
 	}
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	if !ok {
-		return false, fmt.Errorf("nobody says who owns %s", socket)
+		return false, fmt.Errorf("nobody says who owns %s", path)
 	}
-	mode := info.Mode().Perm()
+	right &= info.Mode().Perm()
 	switch {
 	case id.user == 0:
 		return true, nil
 	case id.user == stat.Uid:
-		return mode&0o200 != 0, nil
+		return right&0o700 != 0, nil
 	case id.group == stat.Gid || slices.Contains(id.groups, stat.Gid):
-		return mode&0o020 != 0, nil
+		return right&0o070 != 0, nil
 	default:
-		return mode&0o002 != 0, nil
+		return right&0o007 != 0, nil
 	}
 }
 
-// kept is how much of what Docker says is kept beside its log.
-const kept = 1 << 10
+// kept is how much of what Docker says is kept beside its log: as much as fits in
+// a word of the helper. Docker says why it falls twice, in its log and after it.
+const kept = order.MaxLine
 
 // last keeps the end of all that is written to it. Docker may write while
 // another reads.
@@ -166,10 +193,24 @@ func (l *last) Write(text []byte) (int, error) {
 	return len(text), nil
 }
 
-// line gives the last line that says something.
-func (l *last) line() string {
+// words gives what was said after the last line of the log, in one line, or that
+// line when nothing was. Docker falls with one error, which is of several lines
+// when it has the answer of iptables in it.
+func (l *last) words() string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	text := strings.TrimSpace(string(l.text))
-	return strings.TrimSpace(text[strings.LastIndexByte(text, '\n')+1:])
+	var words []string
+	logged := false
+	for line := range strings.Lines(string(l.text)) {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		ofLog := strings.HasPrefix(line, "time=") || strings.HasPrefix(line, "{")
+		if ofLog || logged {
+			words = nil
+		}
+		words, logged = append(words, line), ofLog
+	}
+	return strings.Join(words, " ")
 }

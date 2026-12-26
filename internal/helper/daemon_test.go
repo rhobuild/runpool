@@ -106,7 +106,7 @@ func TestWhatDockerRefusesIsNamed(t *testing.T) {
 	if want := "Docker ended before it answered: exit status 1: " + refusal; err == nil || err.Error() != want {
 		t.Errorf("%v", err)
 	}
-	if want := "a line\nof its log\n" + refusal + "\n"; log.String() != want {
+	if want := logged + "\n" + refusal + "\n"; log.String() != want {
 		t.Errorf("its log is %q", &log)
 	}
 }
@@ -116,6 +116,7 @@ func TestTheFallOfDockerIsHeard(t *testing.T) {
 		{"in silence", "fall", "exit status 1"},
 		{"with 0", "finish", "exit status 0"},
 		{"with a child that holds its pipe", "leave", "exit status 1"},
+		{"with 0 and a child that holds its pipe", "leave with 0", "exit status 0"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			d := start(t, test.act, io.Discard)
@@ -127,6 +128,46 @@ func TestTheFallOfDockerIsHeard(t *testing.T) {
 				t.Errorf("whoever looks later sees %v", err)
 			}
 		})
+	}
+}
+
+// slow is a log that takes nothing until the program has ended, which it tells
+// it to do. It has the number of that program.
+type slow chan int
+
+func (s slow) Write(text []byte) (int, error) {
+	pid := <-s
+	s <- pid
+	again := time.NewTicker(10 * time.Millisecond)
+	defer again.Stop()
+	for syscall.Kill(pid, syscall.SIGTERM) == nil {
+		<-again.C
+	}
+	<-again.C // Who tells the end before the last words has told it by now.
+	return len(text), nil
+}
+
+func TestTheLastWordsAreReadBeforeTheEndIsTold(t *testing.T) {
+	log := make(slow, 1)
+	d := start(t, "refuse when told", log)
+	log <- d.pid
+	if err := within(t, end(d)); err == nil || d.said.words() != refusal {
+		t.Errorf("%v, and it said %q", err, d.said.words())
+	}
+	// Nothing holds its pipe any more, so its log has an end.
+	if err := within(t, func() error { <-d.read; return nil }); err != nil {
+		t.Error(err)
+	}
+}
+
+// TestTheFallOfDockerIsHeardBesideALogThatTakesNothing: the log of a capsule is
+// read by the Docker of the machine, which may be stopped.
+func TestTheFallOfDockerIsHeardBesideALogThatTakesNothing(t *testing.T) {
+	reader, log := io.Pipe()
+	defer func() { _ = reader.Close() }() // From then on the log fails, and nobody waits for it.
+	d := start(t, "refuse", log)
+	if err := within(t, end(d)); err == nil || err.Error() != "exit status 1" {
+		t.Errorf("%v", err)
 	}
 }
 
@@ -209,10 +250,7 @@ func TestDockerIsReadyWhenItSaysSo(t *testing.T) {
 
 func TestTheEndOfWhatDockerSaidIsKept(t *testing.T) {
 	var l last
-	if got := l.line(); got != "" {
-		t.Errorf("of nothing it gives %q", got)
-	}
-	for _, text := range []string{strings.Repeat("a", 5*kept), "b\nthe la", "st line \r\n", "\n"} {
+	for _, text := range []string{strings.Repeat("a", 5*kept), "\n" + logged[:20], logged[20:] + " \r\n", "\n"} {
 		if n, err := l.Write([]byte(text)); n != len(text) || err != nil {
 			t.Errorf("it took %d bytes of %d, %v", n, len(text), err)
 		}
@@ -220,16 +258,48 @@ func TestTheEndOfWhatDockerSaidIsKept(t *testing.T) {
 			t.Errorf("it keeps %d bytes", len(l.text))
 		}
 	}
-	if got := l.line(); got != "the last line" {
+	if got := l.words(); got != logged {
 		t.Errorf("it gives %q", got)
 	}
 }
 
+// TestTheLastWordsOfDockerAreWhole, as Docker 29 writes them.
+func TestTheLastWordsOfDockerAreWhole(t *testing.T) {
+	const (
+		json   = `{"error":"it falls","level":"info","msg":"Daemon shutdown complete"}`
+		first  = "failed to create NAT chain DOCKER: iptables failed: iptables --wait -t nat -N DOCKER: Permission denied"
+		second = " (exit status 4)"
+	)
+	long := strings.Repeat("it falls; ", 70) + "it fell"
+	for _, test := range []struct{ name, said, want string }{
+		{"nothing", "\n \n", ""},
+		{"a log alone", logged + "\n" + json + "\n", json},
+		{"an error after the log", logged + "\n" + refusal + "\n", refusal},
+		{"an error of iptables", logged + "\n" + first + "\n" + second + "\n", first + second},
+		{"an error of iptables, after a log of JSON", json + "\n" + first + "\n" + second + "\n", first + second},
+		{"a long error, which the log has too", logged + long + "\n" + long + "\n", long},
+		{"an error that the log goes on after", first + "\n" + logged + "\n", logged},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var l last
+			if _, err := l.Write([]byte(test.said)); err != nil {
+				t.Fatal(err)
+			}
+			if got := l.words(); got != test.want {
+				t.Errorf("%q", got)
+			}
+		})
+	}
+}
+
 func TestWhoMayUseDockerIsReadAsTheKernelReadsIt(t *testing.T) {
-	socket := put(t, t.TempDir()+"/docker.sock", "", 0o600)
+	t.Chdir(t.TempDir()) // The folders above it are of the system, and may be closed.
+	socket := put(t, "docker.sock", "", 0o600)
 	if os.Getuid() == 0 { // The owner has to be another than root.
-		if err := os.Chown(socket, 1001, 1001); err != nil {
-			t.Fatal(err)
+		for _, path := range []string{".", socket} {
+			if err := os.Chown(path, 1001, 1001); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	info, err := os.Stat(socket)
@@ -246,23 +316,24 @@ func TestWhoMayUseDockerIsReadAsTheKernelReadsIt(t *testing.T) {
 	among := identity{user: other, group: other, groups: []uint32{other, stat.Gid}}
 	another := identity{user: other, group: other, groups: []uint32{other}}
 	for _, test := range []struct {
-		name string
-		id   identity
-		mode os.FileMode
-		want bool
+		name         string
+		id           identity
+		mode, folder os.FileMode
+		want         bool
 	}{
-		{"root", identity{group: other}, 0o000, true},
-		{"the owner", owner, 0o200, true},
-		{"the owner, when all but it may", owner, 0o577, false},
-		{"one of its first group", first, 0o020, true},
-		{"one of its first group, when all but it may", first, 0o757, false},
-		{"one of its other groups", among, 0o020, true},
-		{"one of its other groups, when all but it may", among, 0o757, false},
-		{"another", another, 0o002, true},
-		{"another, when all but it may", another, 0o775, false},
+		{"root", identity{group: other}, 0o000, 0o700, true},
+		{"the owner", owner, 0o200, 0o700, true},
+		{"the owner, when all but it may", owner, 0o577, 0o755, false},
+		{"one of its first group", first, 0o020, 0o710, true},
+		{"one of its first group, when all but it may", first, 0o757, 0o755, false},
+		{"one of its other groups", among, 0o020, 0o710, true},
+		{"one of its other groups, when all but it may", among, 0o757, 0o755, false},
+		{"another", another, 0o002, 0o701, true},
+		{"another, when all but it may", another, 0o775, 0o755, false},
+		{"one of its other groups, in a folder that it may not pass", among, 0o777, 0o767, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if err := os.Chmod(socket, test.mode); err != nil {
+			if err := errors.Join(os.Chmod(socket, test.mode), os.Chmod(".", test.folder)); err != nil {
 				t.Fatal(err)
 			}
 			if got, err := mayUse(socket, test.id); err != nil || got != test.want {

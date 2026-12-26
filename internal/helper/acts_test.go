@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -38,9 +40,13 @@ func stage(t *testing.T, name string) string {
 	return folder
 }
 
-// refusal is what Docker 29 says of a field that it does not know.
-const refusal = "unable to configure the Docker daemon with file /etc/docker/daemon.json: " +
-	"the following directives don't match any configuration option: nonsense"
+// What Docker 29 writes: a line of its log, and what it says after its log of a
+// field that it does not know.
+const (
+	logged  = `time="2026-12-26T04:00:24.722137718Z" level=info msg="Starting up"`
+	refusal = "unable to configure the Docker daemon with file /etc/docker/daemon.json: " +
+		"the following directives don't match any configuration option: nonsense"
+)
 
 func dockerd(act string) int {
 	switch act {
@@ -50,12 +56,24 @@ func dockerd(act string) int {
 	case "finish":
 		return 0
 	case "refuse":
-		fmt.Fprintf(os.Stderr, "a line\nof its log\n%s\n", refusal)
-	case "leave":
+		fmt.Fprintf(os.Stderr, "%s\n%s\n", logged, refusal)
+	case "refuse when told":
+		told := make(chan os.Signal, 1)
+		signal.Notify(told, syscall.SIGTERM)
+		fmt.Fprintln(os.Stderr, logged)
+		select {
+		case <-told:
+			fmt.Fprintln(os.Stderr, refusal)
+		case <-time.After(10 * time.Second):
+		}
+	case "leave", "leave with 0":
 		child := exec.Command(os.Args[0])
 		child.Env, child.Stderr = []string{"ACT=hold"}, os.Stderr
 		if err := child.Start(); err != nil {
 			panic(err)
+		}
+		if act == "leave with 0" {
+			return 0
 		}
 	case "hold":
 		write("")
