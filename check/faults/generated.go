@@ -14,17 +14,17 @@ func init() { List = append(List, generated...) }
 // take away what a person wrote beside it.
 var generated = []Fault{
 	{
-		Name: "the code of the second store is never compared",
+		Name: "the code of the tables of a store is never compared, since no query gives it its name",
 		File: regenerated,
-		Old:  "range into {",
-		New:  "range into[:1] {",
+		Old:  `written{suffix: ".go", header`,
+		New:  `written{suffix: ".sql.go", header`,
 		Test: compared,
 	},
 	{
 		Name: "a file that a person wrote beside the code of a store is told to go",
 		File: regenerated,
-		Old:  "written{s.code, s.suffix}",
-		New:  `written{s.code, ".go"}`,
+		Old:  `bytes.HasPrefix(have, []byte(by.header))`,
+		New:  `true`,
 		Test: compared,
 	},
 }

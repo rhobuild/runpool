@@ -110,7 +110,7 @@ func TestWhatIsGeneratedIsComparedBothWays(t *testing.T) {
 			return output{}, nil
 		}
 	}
-	out := []written{{"out", ".md"}}
+	out := written{folder: "out", suffix: ".md"}
 	v := planted.regenerated([]string{"source"}, out, "make it",
 		writes(map[string]string{"same.md": "a\nb\n", "other.md": "a\nc\n", "new.md": "", "notes": ""}))
 	if v.read != 3 || v.err != nil {
