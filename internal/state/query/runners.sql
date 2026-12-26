@@ -15,9 +15,12 @@ SELECT CAST(coalesce(sum(cpu), 0) AS INTEGER) AS cpu, CAST(coalesce(sum(memory),
     CAST(coalesce(sum(swap), 0) AS INTEGER) AS swap
 FROM runners WHERE state <> 'gone';
 
+-- name: NextRunner :one
+UPDATE host SET runners_made = runners_made + 1 WHERE id = 1 RETURNING runners_made;
+
 -- name: AddRunner :one
-INSERT INTO runners (name, purpose, scale_set, profile, image, cpu, memory, swap, state, created_at)
-VALUES (@name, @purpose, @scale_set, @profile, @image, @cpu, @memory, @swap, 'creating', @created_at)
+INSERT INTO runners (id, name, purpose, scale_set, profile, image, cpu, memory, swap, state, created_at)
+VALUES (@id, @name, @purpose, @scale_set, @profile, @image, @cpu, @memory, @swap, 'creating', @created_at)
 RETURNING *;
 
 -- name: SaveRunner :exec
@@ -40,3 +43,9 @@ WHERE settled_at = 0 AND scale_set = @scale_set AND state IN ('ended', 'gone') A
 
 -- name: RunnersThatStay :one
 SELECT count(*) FROM runners WHERE scale_set = @scale_set AND (state <> 'gone' OR left_at = 0);
+
+-- name: Forget :execrows
+DELETE FROM runners WHERE id IN (
+    SELECT old.id FROM runners AS old
+    WHERE old.state = 'gone' AND old.settled_at <> 0 AND old.left_at <> 0 AND old.gone_at <= @gone_by
+    LIMIT @most);

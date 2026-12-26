@@ -26,6 +26,7 @@ type Host struct {
 	AdmissionSince  int64
 	EntriesJSON     string
 	SetsMade        int64
+	RunnersMade     int64
 }
 
 type Runner struct {
