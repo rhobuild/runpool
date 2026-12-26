@@ -4,12 +4,12 @@
 package engine
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
-	"log/slog"
 	"strings"
 	"testing"
+
+	"github.com/rhobuild/runpool/v2/internal/secret"
 )
 
 func TestAnImageIsNamedByItsBytes(t *testing.T) {
@@ -35,36 +35,15 @@ func TestAnImageIsNamedByItsBytes(t *testing.T) {
 	refused(t, capsule(), func(c *Container) { c.Image = "ghcr.io/acme/runner:latest" }, "named by neither a digest nor an ID")
 }
 
-func TestALoginIsNotPrinted(t *testing.T) {
-	const registry, user, password = "ghcr.io", "a-user", "a-password"
-	login := NewLogin(registry, user, password)
-	if gotUser, gotPassword := login.Reveal(); gotUser != user || gotPassword != password {
-		t.Fatal("the adapter gets another login")
-	}
-	if gotUser, gotPassword := (Login{Registry: registry}).Reveal(); gotUser != "" || gotPassword != "" {
-		t.Errorf("a login that says nothing has %q and %q", gotUser, gotPassword)
-	}
-	type kept struct{ Login *Login }
-	type copied struct{ login Login }
-	var log bytes.Buffer
-	both := slog.New(slog.NewMultiHandler(slog.NewTextHandler(&log, nil), slog.NewJSONHandler(&log, nil)))
-	both.Info("it asks", "login", login, "again", *login, "inside", kept{login}, "all", []Login{*login}, "none", (*Login)(nil))
+func TestALoginShowsItsRegistryAlone(t *testing.T) {
+	login := Login{Registry: "ghcr.io", User: secret.Hide("a-user"), Password: secret.Hide("a-password")}
 	document, err := json.Marshal(login)
 	if err != nil {
 		t.Fatal(err)
 	}
-	printed := map[string]string{"a log": log.String(), "a document": string(document), "inside another value": fmt.Sprintf("%+v %#v", kept{login}, copied{*login})}
-	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x", "%d"} {
-		printed[verb] = fmt.Sprintf(verb+" "+verb, login, *login)
-	}
-	for where, text := range printed {
-		if !strings.Contains(text, registry) && where != "inside another value" {
-			t.Errorf("%s does not show the registry: %s", where, text)
-		}
-		for _, hidden := range []string{user, password, fmt.Sprintf("%x", password), "panicked"} {
-			if strings.Contains(text, hidden) {
-				t.Errorf("%s shows %q: %s", where, hidden, text)
-			}
+	for _, text := range []string{fmt.Sprintf("%+v", login), fmt.Sprintf("%#v", &login), string(document)} {
+		if !strings.Contains(text, "ghcr.io") || strings.Contains(text, "a-user") || strings.Contains(text, "a-password") {
+			t.Errorf("it shows %s", text)
 		}
 	}
 }

@@ -4,8 +4,9 @@
 package engine
 
 import (
-	"fmt"
 	"regexp"
+
+	"github.com/rhobuild/runpool/v2/internal/secret"
 )
 
 // Image is an image that this machine has.
@@ -27,25 +28,8 @@ var pinned = regexp.MustCompile(`^(?:[^@\s]+@)?sha256:[0-9a-f]{64}$`)
 func Pinned(name string) bool { return pinned.MatchString(name) }
 
 // Login is what opens one registry, and it goes to that one alone. What prints
-// one, or writes it in a log or a document, shows the registry.
+// one shows the registry: the user says whose account it is, so it is hidden too.
 type Login struct {
-	Registry string
-	// fmt asks no method of a field that is not exported, and prints what it
-	// finds there: of a function, that is an address.
-	reveal func() (user, password string)
+	Registry       string
+	User, Password secret.Text
 }
-
-func NewLogin(registry, user, password string) *Login {
-	return &Login{Registry: registry, reveal: func() (string, string) { return user, password }}
-}
-
-// Reveal is for the adapter, which sends both.
-func (l Login) Reveal() (user, password string) {
-	if l.reveal == nil {
-		return "", ""
-	}
-	return l.reveal()
-}
-
-// Format is what fmt prints.
-func (l Login) Format(state fmt.State, _ rune) { fmt.Fprint(state, l.Registry) }

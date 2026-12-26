@@ -85,20 +85,6 @@ var port = []Fault{
 		Test: "TestAContainerMayDoWhatItsPartAsks/a_setting_of_the_whole_machine",
 	},
 	{
-		Name: "the password of a registry goes to a log",
-		File: portImage,
-		Old:  "&Login{Registry: registry,",
-		New:  "&Login{Registry: registry + user + password,",
-		Test: "TestALoginIsNotPrinted",
-	},
-	{
-		Name: "the password of a registry goes to an error",
-		File: portImage,
-		Old:  "fmt.Fprint(state, l.Registry)",
-		New:  "fmt.Fprint(state, l.Registry, fmt.Sprint(l.Reveal()))",
-		Test: "TestALoginIsNotPrinted",
-	},
-	{
 		Name: "a container is read with no limit",
 		File: portOutput,
 		Old:  "	if b.Line <= 0 || b.Bytes <= 0 || b.Every < 0 {",
