@@ -19,6 +19,7 @@ import (
 // may have the port for one form alone, and then the next one is tried.
 func onePort(t *testing.T) (net.PacketConn, net.Listener) {
 	t.Helper()
+	var taken error
 	for range 100 {
 		streams, err := new(net.ListenConfig).Listen(t.Context(), "tcp4", "127.0.0.1:0")
 		if err != nil {
@@ -28,9 +29,9 @@ func onePort(t *testing.T) (net.PacketConn, net.Listener) {
 		if err == nil {
 			return datagrams, streams
 		}
-		_ = streams.Close() // It was never used.
+		taken = errors.Join(err, streams.Close())
 	}
-	t.Fatal("no port is free for both forms")
+	t.Fatalf("no port is free for both forms: %v", taken)
 	return nil, nil
 }
 
