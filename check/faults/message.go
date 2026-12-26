@@ -81,10 +81,10 @@ var messages = []Fault{
 		Test: "TestAMessageWithNoIdIsAnError/a_page",
 	},
 	{
-		Name: "a room below zero ends the program",
+		Name: "a room below zero is announced to GitHub",
 		File: update,
-		Old:  "	room = max(room, 0)\n",
-		New:  "",
+		Old:  "	room = max(room, 0)\n	msg, seen, err := s.next(ctx, polling, room)\n",
+		New:  "	msg, seen, err := s.next(ctx, polling, room)\n	room = max(room, 0)\n",
 		Test: "TestOffersAreTakenUpToTheRoom",
 	},
 	{
