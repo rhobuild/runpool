@@ -18,6 +18,7 @@ import (
 	"net"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -212,7 +213,7 @@ func portOf(on net.PacketConn) uint16 {
 // "destination unreachable". It comes from the own address of this container, as one of
 // the machine comes from the next hop and never from where the word was going.
 func answerByICMP(ctx context.Context, code string, sender, to netip.AddrPort) error {
-	number, err := count(code)
+	number, err := strconv.ParseUint(code, 10, 8)
 	if err != nil {
 		return err
 	}
