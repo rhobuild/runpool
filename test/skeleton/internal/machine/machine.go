@@ -19,7 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rhobuild/runpool/v2/check/again"
+	"github.com/rhobuild/runpool/v2/tools/again"
 )
 
 // Machine runs the programs of the machine and shows what they say.

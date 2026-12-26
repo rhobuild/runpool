@@ -19,8 +19,8 @@ that is what decides which machine can run it.
 | `ci` | `known vulnerabilities` | `go tool check vulnerabilities`: no package in the build has a known vulnerability | Hosted |
 | `ci` | `safety of the workflows` | `go tool check workflow-safety`: no workflow gives a permission, a credential or a script to somebody who should not have it, as [The safety of the workflows](#the-safety-of-the-workflows) tells | Hosted |
 | `ci` | `the images of the controller and the capsule` | The Dockerfiles lint and the reference deployment resolves. `go tool check images`: the images of the controller and of the capsule build and hold the programs that were compiled before them, and the one of the controller starts and has no other program, so no shell | Hosted; needs a daemon |
-| `ci` | `static iptables (amd64)`, `static iptables (arm64)` | `go run ./build iptables`: the program that writes firewall rules compiles from its pinned sources, asks for no library and has the bytes that its recipe records | Hosted, a machine of each architecture; needs a daemon |
-| `ci` | `Docker suites` with the name of one machine | `go tool check docker`: on [the exact engine of that name](#the-engines-by-their-exact-version), the Docker adapter, its cache lanes and disk pressure, a real capsule, its credential channel and the egress sandbox; and that no test leaves a container, a network or a volume | Hosted, one leg for each name of `check/cell`, on the engine that it installs |
+| `ci` | `static iptables (amd64)`, `static iptables (arm64)` | `go run ./tools/build iptables`: the program that writes firewall rules compiles from its pinned sources, asks for no library and has the bytes that its recipe records | Hosted, a machine of each architecture; needs a daemon |
+| `ci` | `Docker suites` with the name of one machine | `go tool check docker`: on [the exact engine of that name](#the-engines-by-their-exact-version), the Docker adapter, its cache lanes and disk pressure, a real capsule, its credential channel and the egress sandbox; and that no test leaves a container, a network or a volume | Hosted, one leg for each name of `tools/cell`, on the engine that it installs |
 | `ci` | `lifecycle drills` | Install, backup, restore, upgrade and uninstall, end to end | Hosted daemon |
 | `ci` | `sqlite durability` | Durability on a named volume, including the disk-full case, across kills; the store of version 2 on a small disk that is filled; and no data race inside the driver in the tests of both, since the hermetic suite compiles the C of the driver without the detector | Hosted daemon |
 | `ci` | `hermetic evidence` | Every job above passed, but for `dependency changes`, `static iptables` and the three of the live Docker contracts, which are `Docker suites`, `lifecycle drills` and `sqlite durability`, and each one of Linux is a case of the qualification evidence | Hosted; uploaded for release qualification |
@@ -38,7 +38,7 @@ that is what decides which machine can run it.
 | `release` | `capsule candidate`, `controller candidate` | Each platform built on a runner of its own architecture and pushed by digest; the controller also runs there, and the download is the same file as its image | Hosted, one leg per platform, protected `release-candidate` |
 | `release` | `capsule index`, `build immutable candidates` | The index serves every platform the run built, and the standalone artifacts exist by checksum | Hosted, protected `release-candidate` |
 | `release` | `gate of every change, on the candidates` | Every job of `ci`, whose `Docker suites` judge [the two images of the release](#the-images-of-a-release) and not those that the tree builds | Hosted |
-| `release` | `statement of the engines` | Each machine of `check/cell` judged these two images, and no other; `release.json` names their engines | Hosted |
+| `release` | `statement of the engines` | Each machine of `tools/cell` judged these two images, and no other; `release.json` names their engines | Hosted |
 | `release` | `attest and publish qualified artifacts` | The record covers this build, the artifacts match their checksums, and the promoted digests are the qualified ones | Hosted, protected `release` |
 
 The GitHub Actions workflow also runs `github_observation` probes on its
@@ -130,7 +130,7 @@ the fixture repository gives that input, and the token of the run may do nothing
   fails when one of them passes: a token that may write everything, a credential
   that the checkout leaves on the disk, a cache that a release trusts, an action named
   by a tag, the title of a pull request inside a script, and `pull_request_target`.
-  The list is `check/exposed.go`. The first four are what a workflow leaves open by
+  The list is `tools/check/exposed.go`. The first four are what a workflow leaves open by
   itself, and by the last two the change of a stranger comes in.
 
 Two things pass zizmor, since a release needs them: a job that may write, and a job on
@@ -146,17 +146,17 @@ none to the workflows that it calls either.
 A command that only brings something from a service outside has three tries, ten
 seconds apart: a module, an image, the manifest of an index. A push to the
 registry has them too, since it leaves the same whether it is done once or
-twice. `go tool check` does this by itself, and so do `go run ./build iptables`,
-`go run ./build sources`, `check/cell/install`, `internal/ci/statement` and the test
+twice. `go tool check` does this by itself, and so do `go run ./tools/build iptables`,
+`go run ./tools/build sources`, `tools/cell/install`, `tools/statement` and the test
 that pulls an image inside a capsule. A step of a workflow does it by
 `go tool retry COMMAND`, which ends with the code of the last try. All take the rule
-from `check/again`. `docker login` has one try, since the token that it reads is there
+from `tools/again`. `docker login` has one try, since the token that it reads is there
 once, and an action has those that it gives itself.
 
 Nothing else is tried again. A build, a test or a comparison can fail for a
 fault of the tree, and a second try that passes would hide it. So a step that
 builds an image first pulls its base, with three tries, and then builds once. The
-tests of `check` hold it of the images that `go tool check` builds. The scripts that a
+tests of `tools/check` hold it of the images that `go tool check` builds. The scripts that a
 step calls have one try: the drills build the controller image with no pull before, and
 they and the durability suite leave to `docker run` the images that they start.
 
@@ -181,11 +181,11 @@ is not true. It ends with 1 for that, and with 2 when it could not tell.
 Those are the shortest and the longest of three runs of 26 December 2026, the first
 ones that had the three suites on each machine: a pull request, the queue and `main`.
 
-- **`check/cell` has the names.** The oldest engine there is the oldest one that
+- **`tools/cell` has the names.** The oldest engine there is the oldest one that
   Runpool supports, and a test holds it.
 - **To move an engine,** change its version there, in the matrix of `ci.yml` and in this
-  table. A release ends when a machine of `check/cell` left no proof. The version of
-  `containerd.io` is in `check/cell/install`, and it moves with the newest engine. The store of images and the folder of the data are settings that the
+  table. A release ends when a machine of `tools/cell` left no proof. The version of
+  `containerd.io` is in `tools/cell/install`, and it moves with the newest engine. The store of images and the folder of the data are settings that the
   program writes whole, so nothing which GitHub set has a part in them.
 - **The packages are named by their exact version,** and apt accepts them by the key
   of Docker, whose checksum is in the program. If Docker changes its key, each of
@@ -216,7 +216,7 @@ go tool check docker -cell NAME -controller IMAGE -capsule IMAGE -version VERSIO
 
 When all of it held, and only then, the job leaves `engine.json`: the images, the commit
 and what the engine says of itself. It does so for each change too, with no image in it,
-so what a release needs is not tried there for the first time. `internal/ci/statement`
+so what a release needs is not tried there for the first time. `tools/statement`
 reads the six and writes `release.json`, which goes with the release. It ends with an
 error, and nothing is published, when one is missing, is of another machine, or judged
 other images. Whoever reviews a change of `release.yml` looks that nothing is published
@@ -298,7 +298,7 @@ administrator included.
 
 GitHub takes a job that was skipped for one that passed, and it skips a job when
 one that it needs fails. So a job that failed, with no gate that reads its
-result, could leave a green check behind. `internal/ci/gate` reads the results of
+result, could leave a green check behind. `tools/gate` reads the results of
 the jobs that `ci-gate` needs, so a new job of `ci` goes in its `needs`, and a new
 workflow does not start on a pull request. Whoever reviews a change of `ci` or
 `codeql` looks that it leaves no result unread. These would: a job that the gate does

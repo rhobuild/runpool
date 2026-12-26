@@ -27,7 +27,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends iptables uidmap iproute2 \
  && rm -rf /var/lib/apt/lists/*
 
-# Compiled before the image, by `go run ./build`.
+# Compiled before the image, by `go run ./tools/build`.
 ARG TARGETARCH
 COPY dist/linux/${TARGETARCH}/capsule-supervisor /usr/local/bin/capsule-supervisor
 

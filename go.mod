@@ -3,8 +3,8 @@ module github.com/rhobuild/runpool/v2
 go 1.27.5
 
 tool (
-	github.com/rhobuild/runpool/v2/check
-	github.com/rhobuild/runpool/v2/internal/ci/retry
+	github.com/rhobuild/runpool/v2/tools/check
+	github.com/rhobuild/runpool/v2/tools/retry
 )
 
 require (

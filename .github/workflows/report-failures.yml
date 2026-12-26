@@ -54,4 +54,4 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           RUN: ${{ github.event.workflow_run.id }}
-        run: go run ./internal/ci/report-run -repository "$GITHUB_REPOSITORY" -run "$RUN"
+        run: go run ./tools/report-run -repository "$GITHUB_REPOSITORY" -run "$RUN"

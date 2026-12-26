@@ -50,7 +50,7 @@ one leaves a container, a network or a volume. No test may skip there. The suite
 networks and containers with every right, so it is for a machine that is thrown away
 after it. `NAME` says which one, as `go tool check docker` lists them, and on another
 one it ends with 2 before it makes anything. A new suite is one line of `waiting`, in
-`check/tests.go`.
+`tools/check/tests.go`.
 
 `go tool check -h` lists the checks. All of them start together and none stops
 another, and each failure is told once, with its file and line. The call ends
@@ -59,12 +59,12 @@ judge, and with 3 when it judged nothing or only a part, as with a pattern
 that matches no test. What is left to another call, such as the tests that need
 Docker, is named and changes no code.
 
-The command is `check/`, a program of this tree that links the standard library
+The command is `tools/check/`, a program of this tree that links the standard library
 alone. A rule that every change has to pass is a check there, and not a step of a
 workflow.
 
 The rules of the Go code are in `.golangci.yml`, and `go tool check code` plants a
-fault for each one, in `check/planted.go`, to see it refused: a rule that is added
+fault for each one, in `tools/check/planted.go`, to see it refused: a rule that is added
 brings its own. Where code has to break a rule, its line says which one and why:
 `//nolint:forbidigo // the first context of the program`. The folders that broke a
 rule before it came are listed in that file. The list only gets shorter: a line that

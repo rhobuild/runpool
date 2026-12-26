@@ -93,7 +93,7 @@ The selected release-qualification target is documented in the
 ```bash
 git clone https://github.com/rhobuild/runpool.git
 cd runpool
-go run ./build
+go run ./tools/build
 ln -s "dist/linux/$(go env GOARCH)/runpool" runpool
 ./runpool config validate --file deploy/compose/config.example.yaml
 go test ./...

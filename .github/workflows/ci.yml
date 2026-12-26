@@ -80,7 +80,7 @@ jobs:
           # its own. docs/maintainers/ci.md says why.
           cache-dependency-path: &key-of-test |
             go.sum
-            check/tests.go
+            tools/check/tests.go
       - name: Test the Go tree
         run: go tool check test
 
@@ -98,7 +98,7 @@ jobs:
             go.sum
             tools/actionlint/go.sum
             tools/golangci/go.sum
-            check/lint.go
+            tools/check/lint.go
       - name: Lint the tree
         run: go tool check lint
 
@@ -115,8 +115,8 @@ jobs:
           cache-dependency-path: &key-of-build |
             go.sum
             tools/*/go.sum
-            build/main.go
-            check/build.go
+            tools/build/main.go
+            tools/check/build.go
       - name: Build what the tree makes
         run: go tool check build
 
@@ -159,7 +159,7 @@ jobs:
           cache-dependency-path: |
             go.sum
             tools/govulncheck/go.sum
-            check/vulnerabilities.go
+            tools/check/vulnerabilities.go
       - name: Scan for known vulnerabilities
         run: go tool check vulnerabilities
 
@@ -175,7 +175,7 @@ jobs:
           go-version-file: go.mod
           cache-dependency-path: |
             go.sum
-            check/safety.go
+            tools/check/safety.go
       - name: Verify what the workflows allow
         run: go tool check workflow-safety
 
@@ -191,8 +191,8 @@ jobs:
           go-version-file: go.mod
           cache-dependency-path: |
             go.sum
-            build/main.go
-            check/images.go
+            tools/build/main.go
+            tools/check/images.go
       - name: Lint the Dockerfiles
         uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
         with:
@@ -239,11 +239,11 @@ jobs:
       - name: Compile it from its sources
         env:
           ARCHITECTURE: ${{ matrix.architecture }}
-        run: go run ./build iptables -architecture "$ARCHITECTURE" -archive dist/runpool-tools.tar
+        run: go run ./tools/build iptables -architecture "$ARCHITECTURE" -archive dist/runpool-tools.tar
       # Whoever can read this repository can take what a run keeps, and the
       # licences of the program ask that he is given its sources as well.
       - name: Gather its sources
-        run: go run ./build sources
+        run: go run ./tools/build sources
       - name: Keep the program with its sources
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -258,7 +258,7 @@ jobs:
 
   # The suites that only an engine and a kernel can answer, which the job `test`
   # skips, on machines of GitHub. Each one gets the engine that its name says, and
-  # not the one that GitHub chose. check/cell has them, and a release ends when one of
+  # not the one that GitHub chose. tools/cell has them, and a release ends when one of
   # them is not here. It needs this job and the suites on the reference platform.
   docker:
     name: Docker suites (${{ matrix.cell }})
@@ -283,10 +283,10 @@ jobs:
           go-version-file: go.mod
           cache-dependency-path: |
             go.sum
-            check/docker.go
+            tools/check/docker.go
       # `go run` would give 1 for every code but 0, and compile as root.
       - name: Build the program that installs the engine
-        run: go build -o "$RUNNER_TEMP/install" ./check/cell/install
+        run: go build -o "$RUNNER_TEMP/install" ./tools/cell/install
       - name: Install the engine and compare it with its name
         env:
           CELL: ${{ matrix.cell }}
@@ -368,7 +368,7 @@ jobs:
       - name: Require every hermetic boundary
         env:
           NEEDS: ${{ toJSON(needs) }}
-        run: go run ./internal/ci/gate
+        run: go run ./tools/gate
 
       - name: Record the hermetic boundary
         env:
@@ -408,4 +408,4 @@ jobs:
       - name: Require every job
         env:
           NEEDS: ${{ toJSON(needs) }}
-        run: go run ./internal/ci/gate -only-in-pull-request dependency-review
+        run: go run ./tools/gate -only-in-pull-request dependency-review

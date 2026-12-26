@@ -106,7 +106,7 @@ jobs:
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
-          go run ./build
+          go run ./tools/build
           dist/linux/amd64/runpool version --check-release "$VERSION"
 
       - name: Verify the changelog names this release
@@ -156,7 +156,7 @@ jobs:
           # the documentation as it stood for that version rather than
           # as it stands today.
           section=$(printf '%s\n' "$section" | sed -E \
-            "s#\]\((docs|build|deploy|scripts|test|internal|cmd|\.github)/#](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/${VERSION}/\1/#g")
+            "s#\]\((docs|build|deploy|scripts|test|tools|internal|cmd|\.github)/#](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/${VERSION}/\1/#g")
 
           # Anything still relative is a path this step does not know how
           # to pin, and a broken link on the page a version is read from.
@@ -243,7 +243,7 @@ jobs:
         # With no tag of a rehearsal. Go writes the version of the tree in each
         # program, and the machines of `prove`, which have no such tag, compare
         # the supervisor byte by byte.
-        run: go run ./build
+        run: go run ./tools/build
 
       - &login
         name: Authenticate to GHCR
@@ -395,7 +395,7 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           arch=${PLATFORM#*/}
-          go run ./build -platform "$PLATFORM" -capsule-image "$CAPSULE_IMAGE"
+          go run ./tools/build -platform "$PLATFORM" -capsule-image "$CAPSULE_IMAGE"
           "dist/${PLATFORM}/runpool" version --json
           "dist/${PLATFORM}/runpool" version --check-release "$VERSION"
           # What the linker stamped, read back out of the binary that
@@ -554,7 +554,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
-          go run ./internal/ci/statement -version "$VERSION" -commit "$COMMIT" \
+          go run ./tools/statement -version "$VERSION" -commit "$COMMIT" \
             -controller "$CONTROLLER_IMAGE" -capsule "$CAPSULE_IMAGE" -engines dist/engines > dist/release.json
           cat dist/release.json
 

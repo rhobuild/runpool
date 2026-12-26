@@ -1,6 +1,6 @@
 # The rules of the Go code, which `go tool check code` holds. A place that has
 # to break one says so on its line, with `//nolint:RULE // why`. A rule that is
-# added here gets its planted fault in check/planted.go.
+# added here gets its planted fault in tools/check/planted.go.
 version: "2"
 
 run:
@@ -83,8 +83,8 @@ linters:
       - {path: '^internal/legacy/app/[^/]+$', linters: [forbidigo]}
       - {path: '^internal/legacy/app/[^/]+$', linters: [noctx]}
       - {path: '^internal/assignment/[^/]+$', linters: [exhaustive]}
-      - {path: '^internal/ci/report-run/[^/]+$', linters: [errcheck]}
-      - {path: '^internal/ci/report-run/[^/]+$', linters: [forbidigo]}
+      - {path: '^tools/report-run/[^/]+$', linters: [errcheck]}
+      - {path: '^tools/report-run/[^/]+$', linters: [forbidigo]}
       - {path: '^internal/legacy/command/[^/]+$', linters: [errcheck]}
       - {path: '^internal/legacy/command/[^/]+$', linters: [forbidigo]}
       - {path: '^internal/engine/docker/[^/]+$', linters: [errcheck]}

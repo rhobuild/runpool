@@ -14,10 +14,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rhobuild/runpool/v2/build/iptables"
 	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/job"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/witness"
+	"github.com/rhobuild/runpool/v2/tools/build/iptables"
 )
 
 func TestATaskThatIsNotWholeIsRefused(t *testing.T) {
