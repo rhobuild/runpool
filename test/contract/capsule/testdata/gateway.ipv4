@@ -1,0 +1,28 @@
+*filter
+:INPUT DROP [0:0]
+:FORWARD DROP [0:0]
+:OUTPUT DROP [0:0]
+:OPEN - [0:0]
+-A INPUT -i lo -j ACCEPT
+-A INPUT -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+-A INPUT -s 10.202.0.0/24 -i job0 -p udp -m udp --dport 53 -j ACCEPT
+-A INPUT -s 10.202.0.0/24 -i job0 -p tcp -m tcp --dport 53 -j ACCEPT
+-A FORWARD -d 10.0.0.0/8 -i job0 -j REJECT --reject-with icmp-admin-prohibited
+-A FORWARD -s 10.0.0.0/8 -i up0 -j DROP
+-A FORWARD -d 10.202.2.3/32 -i job0 -j REJECT --reject-with icmp-admin-prohibited
+-A FORWARD -s 10.202.2.3/32 -i up0 -j DROP
+-A FORWARD -j OPEN
+-A OUTPUT -o lo -j ACCEPT
+-A OUTPUT -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+-A OUTPUT -d 10.202.3.4/32 -p udp -m udp --dport 53 -j ACCEPT
+-A OUTPUT -d 10.202.3.4/32 -p tcp -m tcp --dport 53 -j ACCEPT
+-A OPEN -i job0 -m conntrack --ctstate NEW -m connlimit --connlimit-above 1024 --connlimit-mask 0 --connlimit-saddr -j REJECT --reject-with icmp-admin-prohibited
+-A OPEN -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+-A OPEN -s 10.202.0.0/24 -i job0 -o up0 -m conntrack --ctstate NEW -j ACCEPT
+COMMIT
+*mangle
+-A FORWARD -p tcp -m tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
+COMMIT
+*nat
+-A POSTROUTING -s 10.202.0.0/24 -o up0 -j MASQUERADE
+COMMIT

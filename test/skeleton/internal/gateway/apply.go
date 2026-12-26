@@ -6,13 +6,12 @@ package gateway
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"net/netip"
 	"os/exec"
 	"strings"
 
-	"github.com/rhobuild/runpool/v2/test/skeleton/internal/rules"
+	"github.com/rhobuild/runpool/v2/test/contract/capsule/rules"
 )
 
 // Program runs one of the programs that write rules, by its name, with a
@@ -101,15 +100,4 @@ func there(ctx context.Context, run Program, text string) error {
 		}
 	}
 	return nil
-}
-
-// Code runs one of the programs of a folder and gives the code that it ends
-// with, whichever it is.
-func Code(ctx context.Context, folder, name string, arguments ...string) (int, error) {
-	err := exec.CommandContext(ctx, folder+"/"+name, arguments...).Run()
-	var ended *exec.ExitError
-	if errors.As(err, &ended) && ended.Exited() {
-		return ended.ExitCode(), nil
-	}
-	return 0, err
 }

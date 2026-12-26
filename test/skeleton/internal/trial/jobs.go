@@ -50,37 +50,19 @@ func (t *Trial) steps(ctx context.Context) error {
 	return errors.Join(append(failures, t.evidence(r))...)
 }
 
-// rules are two jobs that do the same with one iptables each, and the
-// comparison of what they left.
-func (t *Trial) rules(ctx context.Context) error {
-	var failures []error
-	for _, one := range []struct {
-		name  string
-		aside bool
-	}{{"rules-static", false}, {"rules-ubuntu", true}} {
-		r, err := t.start(ctx, controller.Task{
-			Name: one.name, Image: ubuntuImage, Lane: lane, Aside: one.aside,
-			Patience: 300, Limit: 15 * 60, Plan: t.plan(job.Rules, ""),
-		}, unlessStopped)
-		if err != nil {
-			return errors.Join(append(failures, err)...)
-		}
-		events, err := r.finish(ctx)
-		failures = append(failures, err)
-		if _, err := jobEnded(events); err != nil {
-			failures = append(failures, fmt.Errorf("the job %s: %w", one.name, err))
-		}
-		// Both jobs ask whether the lane is kept. The first is the answer.
-		if one.aside {
-			failures = append(failures, t.copyRules(r.lane))
-			continue
-		}
-		failures = append(failures, t.evidence(r))
+// again is a second job with the cache of the first.
+func (t *Trial) again(ctx context.Context) error {
+	r, err := t.start(ctx, controller.Task{
+		Name: "again", Image: runnerImage, Lane: lane, Patience: 300, Limit: 15 * 60, Plan: t.plan(job.Again, ""),
+	}, unlessStopped)
+	if err != nil {
+		return err
 	}
-	for _, line := range compareRules(filepath.Join(t.Output, "rules")) {
-		failures = append(failures, t.line(line))
+	events, err := r.finish(ctx)
+	if _, endErr := jobEnded(events); endErr != nil {
+		err = errors.Join(err, fmt.Errorf("the second job: %w", endErr))
 	}
-	return errors.Join(failures...)
+	return errors.Join(err, t.evidence(r))
 }
 
 // evidence takes the lines that a job left in its lane, and leaves none for
@@ -94,25 +76,6 @@ func (t *Trial) evidence(r *running) error {
 	failures := []error{copyFile(path, filepath.Join(t.Output, r.name, job.EvidenceFile)), os.Remove(path)}
 	for _, line := range lines {
 		failures = append(failures, t.line(line))
-	}
-	return errors.Join(failures...)
-}
-
-// copyRules keeps every text of rules that the jobs left.
-func (t *Trial) copyRules(from string) error {
-	to := filepath.Join(t.Output, "rules")
-	if err := os.MkdirAll(to, 0o755); err != nil {
-		return err
-	}
-	var failures []error
-	for _, pattern := range []string{"rules-*", "version-*", job.WriterFile + "-*"} {
-		paths, err := filepath.Glob(filepath.Join(from, pattern))
-		if err != nil {
-			return err
-		}
-		for _, path := range paths {
-			failures = append(failures, copyFile(path, filepath.Join(to, filepath.Base(path))))
-		}
 	}
 	return errors.Join(failures...)
 }

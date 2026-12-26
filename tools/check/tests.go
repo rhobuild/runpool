@@ -49,6 +49,7 @@ var waiting = map[string]string{
 	"internal/legacy/test/contract/sqlite":  "a disk of a host",
 	"internal/legacy/test/e2e/controller":   "GitHub and a Docker host",
 	"test/contract/engine":                  aDocker,
+	capsules:                                "the image of version 2 and a Docker host",
 }
 
 // where is what the tests of a call run with.

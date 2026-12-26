@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rhobuild/runpool/v2/test/skeleton/internal/rules"
+	"github.com/rhobuild/runpool/v2/test/contract/capsule/rules"
 )
 
 func policy() Policy {

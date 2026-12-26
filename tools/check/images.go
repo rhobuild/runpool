@@ -104,18 +104,23 @@ func (t *tree) pull(ctx context.Context, image string) error {
 	})
 }
 
-// image builds one, whose base is brought before, and tells what is wrong in it.
-func (t *tree) image(ctx context.Context, platform string, one shipped) ([]problem, error) {
-	file := "build/" + one.name + "/Dockerfile"
+// pullBase brings the image that a Dockerfile begins from.
+func (t *tree) pullBase(ctx context.Context, file string) error {
 	text, err := os.ReadFile(t.path(file))
 	if err != nil {
-		return nil, err
+		return err
 	}
 	base := from.FindSubmatch(text)
 	if base == nil {
-		return nil, fmt.Errorf("%s names no base", file)
+		return fmt.Errorf("%s names no base", file)
 	}
-	if err := t.pull(ctx, string(base[1])); err != nil {
+	return t.pull(ctx, string(base[1]))
+}
+
+// image builds one, whose base is brought before, and tells what is wrong in it.
+func (t *tree) image(ctx context.Context, platform string, one shipped) ([]problem, error) {
+	file := "build/" + one.name + "/Dockerfile"
+	if err := t.pullBase(ctx, file); err != nil {
 		return nil, err
 	}
 	found, builds, err := t.dockerfile(ctx, file)

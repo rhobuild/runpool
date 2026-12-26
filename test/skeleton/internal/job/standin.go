@@ -82,8 +82,8 @@ func Work(ctx context.Context, in io.Reader, log io.Writer) (int, error) {
 	switch plan.Do {
 	case Steps:
 		err = b.steps(ctx, plan)
-	case Rules:
-		err = b.rules(ctx)
+	case Again:
+		err = b.answer(ctx, step{result.CacheKept, func(context.Context) (string, error) { return kept(Folder) }})
 	case Hold:
 		err = b.hold(ctx, plan.Seconds)
 	default:

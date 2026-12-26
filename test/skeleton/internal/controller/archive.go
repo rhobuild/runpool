@@ -27,15 +27,12 @@ const (
 // delivery is the plain tar that a capsule is given before it starts: the
 // helper, its order, our iptables and the stand-in, all of root and none
 // that another may write.
-func delivery(root string, o protocol.Order, aside bool) (*bytes.Buffer, error) {
+func delivery(root string, o protocol.Order) (*bytes.Buffer, error) {
 	text, err := o.Encode()
 	if err != nil {
 		return nil, err
 	}
-	tools := protocol.BinFolder
-	if aside {
-		tools = job.AsideFolder
-	}
+	const tools = protocol.BinFolder
 	var out bytes.Buffer
 	archive := tar.NewWriter(&out)
 	for _, folder := range []string{"/runpool", tools} {

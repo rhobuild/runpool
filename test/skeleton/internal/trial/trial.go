@@ -23,11 +23,10 @@ import (
 )
 
 // The images of the trial. The first is GitHub's, unchanged and by its
-// digest; the others are made on the machine.
+// digest; the other is made on the machine.
 const (
 	runnerImage = "ghcr.io/actions/actions-runner:" + job.RunnerVersion + "@sha256:c42d2486c3e48af611257202bf1616cceaa916d5b56d5a1c84a5a138d206e84f"
 	ownImage    = "runpool-skeleton:trial"
-	ubuntuImage = "runpool-skeleton-ubuntu:trial"
 )
 
 // ownLabel is on all that the trial itself makes.
@@ -105,7 +104,7 @@ func machineName(version, architecture string) string {
 	return "ubuntu-" + version
 }
 
-// images brings the one of the job and makes the other two. A build has one try,
+// images brings the one of the job and makes our own. A build has one try,
 // so what it begins from is on the machine before it.
 func (t *Trial) images(ctx context.Context) error {
 	base, err := baseOf(filepath.Join(t.Image, "Dockerfile"))
@@ -116,7 +115,6 @@ func (t *Trial) images(ctx context.Context) error {
 		{"pull", "--quiet", base},
 		{"pull", "--quiet", runnerImage},
 		{"build", "--quiet", "--tag", ownImage, t.Image},
-		{"build", "--quiet", "--tag", ubuntuImage, "--build-arg", "RUNNER=" + runnerImage, "--file", filepath.Join(t.Image, "ubuntu.Dockerfile"), t.Image},
 	} {
 		if _, err := t.Docker(ctx, arguments...); err != nil {
 			return err
@@ -158,7 +156,7 @@ func (t *Trial) jobs(ctx context.Context) error {
 	}
 	before, unread := t.AtRest(ctx)
 	var failures []error
-	for _, one := range []func(context.Context) error{t.steps, t.silent, t.rules} {
+	for _, one := range []func(context.Context) error{t.steps, t.silent, t.again} {
 		failures = append(failures, one(ctx))
 	}
 	failures = append(failures, t.nothing(), t.clear(ctx))

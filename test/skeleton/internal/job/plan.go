@@ -19,7 +19,7 @@ import (
 // The things that a stand-in may be told to do.
 const (
 	Steps = "steps" // The fixed steps, each with its evidence.
-	Rules = "rules" // The networks and ports whose firewall rules are compared.
+	Again = "again" // What a job finds that another one left.
 	Hold  = "hold"  // A container that lives and tells it, second by second.
 )
 
@@ -27,14 +27,9 @@ const (
 // leaves its evidence: it is all that outlives a job.
 const Folder = "/cache"
 
-// Where a capsule of this trial holds what no other has.
-const (
-	// AsideFolder holds our iptables when Docker is not to find it.
-	AsideFolder = "/runpool/aside"
-	// StandInPath has the name of the runner's listener. The helper asks a runner
-	// to end only when it sees a process of that name.
-	StandInPath = "/runpool/" + helper.ListenerName
-)
+// StandInPath is where a capsule holds the stand-in. It has the name of the runner's
+// listener: the helper asks a runner to end only when it sees a process of that name.
+const StandInPath = "/runpool/" + helper.ListenerName
 
 // Plan is what a stand-in is told. It travels as the credential, so nothing
 // at all happens unless the credential arrives.

@@ -136,17 +136,21 @@ func (t *tree) suite(ctx context.Context, folder string) verdict {
 		return verdict{err: err}
 	}
 	v := t.tested(ctx, asked{packages: []string{t.path(folder)}}, besideDocker)
-	if v.err != nil {
-		return v
+	if v.err == nil {
+		v.err = t.leaves(ctx, &v, folder, before)
 	}
+	return v
+}
+
+// leaves tells what an engine has that it had not before.
+func (t *tree) leaves(ctx context.Context, v *verdict, path string, before []string) error {
 	after, err := t.objects(ctx)
 	for _, one := range after {
 		if !slices.Contains(before, one) {
-			v.add(problem{path: folder, what: "its tests leave " + one})
+			v.add(problem{path: path, what: "its tests leave " + one})
 		}
 	}
-	v.err = err
-	return v
+	return err
 }
 
 // objects names what an engine keeps until somebody removes it, but for the images.
