@@ -22,3 +22,19 @@ type Host struct {
 	AdmissionSince  int64
 	EntriesJSON     string
 }
+
+type RunnerImage struct {
+	Reference    string
+	Digest       string
+	Version      string
+	PublishedAt  int64
+	State        string
+	StateAt      int64
+	TroubleCode  string
+	TroubleText  string
+	TroubleSince int64
+	ProvedAt     int64
+	Failures     int64
+	EndsAt       int64
+	EndsSource   string
+}
