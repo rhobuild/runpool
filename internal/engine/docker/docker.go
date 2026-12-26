@@ -116,7 +116,10 @@ func (c *Client) StartContainer(ctx context.Context, id string) error {
 }
 
 func (c *Client) pull(ctx context.Context, ref string) error {
-	return pullWithRetry(ctx, ref, betweenPulls, pullOnce(c.cli, client.ImagePullOptions{}))
+	if err := pullWithRetry(ctx, ref, betweenPulls, pullOnce(c.cli, client.ImagePullOptions{})); err != nil {
+		return fmt.Errorf("pull %s: %w", ref, err)
+	}
+	return nil
 }
 
 // RunTask creates, starts and awaits a short-lived container (a chown or

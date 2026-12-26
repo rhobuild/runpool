@@ -54,24 +54,35 @@ func prepare(t *testing.T) enginetest.Host {
 	t.Cleanup(func() { e.Close() })
 	architecture := command(t, nil, "version", "--format", "{{.Server.Arch}}")
 	guest := compiled(t, architecture)
+	public, name := served(t, architecture, map[string][]byte{enginetest.GuestPath: guest}, "", "")
+	// Its layer is of no other image, so that Docker has to ask for it too.
+	private, itsName := served(t, architecture, map[string][]byte{"/text": []byte(rand.Text())}, enginetest.PrivateUser, enginetest.PrivatePassword)
+	leavesNo(t, e, itsName)
+	health := `HEALTHCHECK --interval=100ms CMD ["` + enginetest.GuestPath + `", "` + enginetest.GuestCheck + `"]`
+	return enginetest.Host{
+		Engine: e, Architecture: architecture, Tag: public, Image: leavesNo(t, e, name), Private: private,
+		Untagged: leavesNo(t, e, imported(t, guest)), Checked: leavesNo(t, e, imported(t, guest, "--change", health)),
+	}
+}
+
+// served puts an image of one layer in a registry of its own, which asks for a user
+// when there is one. It gives a tag of the image, and its name with its digest.
+func served(t *testing.T, architecture string, layer map[string][]byte, user, password string) (tag, name string) {
+	t.Helper()
 	drawn := oci.Drawn{
 		// A run that was killed leaves its image. With the same bytes this one would be
 		// a second name of it, and Docker does not remove by its ID an image with two.
 		Image:  oci.Image{Labels: map[string]string{"io.runpool.suite": rand.Text()}},
-		Layers: []map[string][]byte{{enginetest.GuestPath: guest}},
+		Layers: []map[string][]byte{layer},
 	}
 	layout, err := oci.Scratch(t.TempDir(), map[string]oci.Drawn{architecture: drawn}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	registry := httptest.NewServer(layout.Handler("guest", "", ""))
+	registry := httptest.NewServer(layout.Handler("guest", user, password))
 	t.Cleanup(registry.Close)
 	repository := strings.TrimPrefix(registry.URL, "http://") + "/guest"
-	health := `HEALTHCHECK --interval=100ms CMD ["` + enginetest.GuestPath + `", "` + enginetest.GuestCheck + `"]`
-	return enginetest.Host{
-		Engine: e, Architecture: architecture, Tag: repository + ":1", Image: leavesNo(t, e, repository+"@"+layout.Digest()),
-		Untagged: leavesNo(t, e, imported(t, guest)), Checked: leavesNo(t, e, imported(t, guest, "--change", health)),
-	}
+	return repository + ":1", repository + "@" + layout.Digest()
 }
 
 // leavesNo takes an image away at the end, if it is there then.

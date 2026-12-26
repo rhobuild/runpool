@@ -4,9 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"strings"
 	"testing"
 
 	cerrdefs "github.com/containerd/errdefs"
+
+	"github.com/rhobuild/runpool/v2/internal/engine"
 )
 
 // TestAPullIsTriedAgainOnlyWhileTheAnswerMightChange: a pull is the one
@@ -84,5 +88,15 @@ func TestACancelledLaunchStopsPulling(t *testing.T) {
 	}
 	if tries != 1 {
 		t.Errorf("pulled %d times after cancellation; want 1", tries)
+	}
+}
+
+// TestAPullForAContainerNamesItsImage: what Docker says of a registry may name the
+// registry alone.
+func TestAPullForAContainerNamesItsImage(t *testing.T) {
+	c := clientOf(t, func(*http.Request) (int, any, error) { return said(http.StatusNotFound, "it is not there") })
+	_, err := c.CreateContainer(t.Context(), engine.ContainerSpec{Name: "one", Image: "registry.example/image:1"})
+	if err == nil || !strings.HasPrefix(err.Error(), "pull registry.example/image:1: ") {
+		t.Errorf("it says %v", err)
 	}
 }

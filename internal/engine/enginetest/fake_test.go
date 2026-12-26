@@ -15,8 +15,9 @@ import (
 )
 
 const (
-	tag  = "registry.test/guest:1"
-	arch = "amd64"
+	tag     = "registry.test/guest:1"
+	private = "private.test/guest:1"
+	arch    = "amd64"
 )
 
 var guest = map[string]Program{GuestPath: Guest}
@@ -27,12 +28,15 @@ func bubble(t *testing.T, machine engine.Facts, body func(t *testing.T, e *Engin
 	synctest.Test(t, func(t *testing.T) {
 		e := New(t, machine)
 		h := Host{
-			Engine: e, Instance: "suite", Tag: tag, Architecture: arch,
+			Engine: e, Instance: "suite", Tag: tag, Private: private, Architecture: arch,
 			Image:    e.Publish(tag, engine.Image{Architecture: arch, Names: []string{tag}}, guest, nil),
 			Untagged: e.Add(engine.Image{Architecture: arch}, guest),
 			Place:    e.Place,
 			Lost:     func(*testing.T) (engine.Engine, func() func()) { return e, func() func() { return e.Down(true) } },
 		}
+		e.Publish(private, engine.Image{Architecture: arch}, guest, &engine.Login{
+			Registry: "private.test", User: secret.Hide(PrivateUser), Password: secret.Hide(PrivatePassword),
+		})
 		if _, err := e.Pull(t.Context(), h.Image, arch, nil); err != nil {
 			t.Fatal(err)
 		}

@@ -64,7 +64,7 @@ type Maker struct {
 // Job is what a capsule is made for.
 type Job struct {
 	Instance, Runner string
-	Image            engine.Image // which the machine has
+	Image            engine.Image // which engine.Obtain gives
 	Wall             engine.Wall
 	Limits           engine.Limits // of the capsule and its gateway together
 	Cache            string        // the volume that outlives the job, or none

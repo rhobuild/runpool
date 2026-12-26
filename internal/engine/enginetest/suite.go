@@ -25,6 +25,10 @@ type Host struct {
 	Image, Tag, Untagged string
 	Architecture         string // of both, and of the machine
 
+	// Private is a tag of an image that the machine does not have. Its registry gives
+	// it to PrivateUser with PrivatePassword alone, and has no other name in the host.
+	Private string
+
 	// Place makes a network or a volume by no call of the port, and whoever gives
 	// it removes what it made.
 	Place func(kind engine.ObjectKind, name string, labels map[string]string)
@@ -69,6 +73,7 @@ func Suite(t *testing.T, on func(t *testing.T, judge func(t *testing.T, h Host))
 		"lists what each instance has":                listsWhatIsOwned,
 		"leaves what has another owner":               leavesAnotherOwners,
 		"pulls the image that was named and no other": pullsWhatWasNamed,
+		"obtains a private image with its login":      obtainsAPrivateImage,
 		"keeps an image that a container uses":        keepsAUsedImage,
 	})
 }
