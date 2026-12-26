@@ -60,7 +60,8 @@ type Engine interface {
 	Copy(ctx context.Context, id string, plainTar io.Reader) error
 	Start(ctx context.Context, id string) error
 	// Input writes one line and closes the input of the container. With no error
-	// the line was written, which does not say that anybody read it.
+	// the line was written, which does not say that anybody read it. A second one
+	// may be lost, and that is no error.
 	Input(ctx context.Context, id, line string) error
 	// Output gives by Lines what a container wrote on its standard output from a
 	// moment on, or from its start with a zero one, until it ends. With no error
