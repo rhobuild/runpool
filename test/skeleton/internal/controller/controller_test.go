@@ -13,8 +13,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/rhobuild/runpool/v2/internal/gateway"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/engine"
-	"github.com/rhobuild/runpool/v2/test/skeleton/internal/gateway"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/job"
 )
 

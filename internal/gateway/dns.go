@@ -22,24 +22,24 @@ const (
 	answerTime   = 10 * time.Second
 )
 
-// Relay carries questions of names, as whole bytes, from the job's network to
+// relay carries questions of names, as whole bytes, from the job's network to
 // one resolver. It reads nothing in them, so no question can mislead it.
-type Relay struct {
-	// Resolver is where every question goes.
-	Resolver string
+type relay struct {
+	// resolver is where every question goes.
+	resolver string
 	// places holds one token for each question under way, over both forms.
 	places chan struct{}
 }
 
-// NewRelay makes a relay to a resolver.
-func NewRelay(resolver string) *Relay {
-	return &Relay{Resolver: resolver, places: make(chan struct{}, maxQuestions)}
+// newRelay makes a relay to a resolver.
+func newRelay(resolver string) *relay {
+	return &relay{resolver: resolver, places: make(chan struct{}, maxQuestions)}
 }
 
-// Serve answers on both listeners until one of them ends, and then ends the
+// serve answers on both listeners until one of them ends, and then ends the
 // other: a relay that serves half of the questions is not up. Both are closed
 // when it gives its answer.
-func (r *Relay) Serve(ctx context.Context, datagrams net.PacketConn, streams net.Listener) error {
+func (r *relay) serve(ctx context.Context, datagrams net.PacketConn, streams net.Listener) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	closed := make(chan struct{})
@@ -58,7 +58,7 @@ func (r *Relay) Serve(ctx context.Context, datagrams net.PacketConn, streams net
 	return first
 }
 
-func (r *Relay) datagrams(ctx context.Context, listener net.PacketConn) error {
+func (r *relay) datagrams(ctx context.Context, listener net.PacketConn) error {
 	// One byte more than the limit tells a question that is too long.
 	buffer := make([]byte, maxDatagram+1)
 	for {
@@ -81,7 +81,7 @@ func (r *Relay) datagrams(ctx context.Context, listener net.PacketConn) error {
 	}
 }
 
-func (r *Relay) askDatagram(ctx context.Context, question []byte) ([]byte, error) {
+func (r *relay) askDatagram(ctx context.Context, question []byte) ([]byte, error) {
 	up, err := r.dial(ctx, "udp")
 	if err != nil {
 		return nil, err
@@ -95,7 +95,7 @@ func (r *Relay) askDatagram(ctx context.Context, question []byte) ([]byte, error
 	return answer[:size], err
 }
 
-func (r *Relay) streams(ctx context.Context, listener net.Listener) error {
+func (r *relay) streams(ctx context.Context, listener net.Listener) error {
 	for {
 		down, err := listener.Accept()
 		if err != nil {
@@ -115,7 +115,7 @@ func (r *Relay) streams(ctx context.Context, listener net.Listener) error {
 
 // carry takes the questions of one connection, one after the other, each with
 // its own limit of time.
-func (r *Relay) carry(ctx context.Context, down net.Conn) error {
+func (r *relay) carry(ctx context.Context, down net.Conn) error {
 	for {
 		if err := down.SetDeadline(time.Now().Add(answerTime)); err != nil {
 			return err
@@ -134,7 +134,7 @@ func (r *Relay) carry(ctx context.Context, down net.Conn) error {
 	}
 }
 
-func (r *Relay) askStream(ctx context.Context, question []byte) ([]byte, error) {
+func (r *relay) askStream(ctx context.Context, question []byte) ([]byte, error) {
 	up, err := r.dial(ctx, "tcp")
 	if err != nil {
 		return nil, err
@@ -163,9 +163,9 @@ func message(from io.Reader) ([]byte, error) {
 	return whole, err
 }
 
-func (r *Relay) dial(ctx context.Context, network string) (net.Conn, error) {
+func (r *relay) dial(ctx context.Context, network string) (net.Conn, error) {
 	dialer := net.Dialer{Timeout: answerTime}
-	up, err := dialer.DialContext(ctx, network, r.Resolver)
+	up, err := dialer.DialContext(ctx, network, r.resolver)
 	if err != nil {
 		return nil, err
 	}
@@ -178,7 +178,7 @@ func (r *Relay) dial(ctx context.Context, network string) (net.Conn, error) {
 
 // enter takes a place if there is one. No question waits for a place: what
 // waits would hold memory for whoever asks most.
-func (r *Relay) enter() bool {
+func (r *relay) enter() bool {
 	select {
 	case r.places <- struct{}{}:
 		return true
@@ -187,4 +187,4 @@ func (r *Relay) enter() bool {
 	}
 }
 
-func (r *Relay) leave() { <-r.places }
+func (r *relay) leave() { <-r.places }

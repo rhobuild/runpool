@@ -100,6 +100,7 @@ func TestAReachIsJudgedWhole(t *testing.T) {
 		"IPv6 closed":                    {func(r *Reach) { r.Closed = append(r.Closed, ranges("fd00::/8")...) }, "fd00::/8 is no range of IPv4"},
 		"IPv4 written as IPv6 allowed":   {func(r *Reach) { r.Allowed = ranges("::ffff:10.1.0.0/112") }, "is no range of IPv4"},
 		"an address in place of a range": {func(r *Reach) { r.Denied = ranges("10.0.5.10/24") }, "10.0.5.0/24"},
+		"every address":                  {func(r *Reach) { r.Allowed, r.Denied = nil, ranges("0.0.0.0/0") }, "is every address"},
 		"one that is no range":           {func(r *Reach) { r.Denied = []netip.Prefix{{}} }, "no range of IPv4"},
 		"an allowance that is denied":    {func(r *Reach) { r.Allowed = ranges("10.0.5.8/32") }, "10.0.5.0/24 is denied"},
 	} {

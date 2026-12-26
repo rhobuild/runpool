@@ -6,7 +6,8 @@ a trial, and nothing of it ships. As the product takes a piece, the piece leaves
 this folder, and what is left goes with `.github/workflows/skeleton.yml`.
 
 What goes beside a job is the product's own `cmd/runpool-helper`, built from the
-same tree, with its order, its words and their limits. The rest is of this folder.
+same tree, with its order, its words and their limits. The gateway is the product's
+`internal/gateway`, which a program of this folder starts. The rest is of this folder.
 
 It has no GitHub in it. A stand-in takes the place of the runner: it has the name of
 the runner's listener, gets its orders as the runner gets its credential, starts a
@@ -83,7 +84,7 @@ All four cells pass, and these questions have an answer:
 | `engine` fails | GitHub changed the machine, or Docker's repository has not that version for it | The step that installs |
 | The build of iptables fails before its first step | An author's address and the mirror are both away, or the build image is | The step that builds, which names each address |
 | No line but `engine` | The image could not be made | The log of the step that runs |
-| `gateway-rules` fails with a rule that is not there | The kernel of the machine lacks a match or a target that a rule needs, or writes it in another way | `gateway.log` of the job, which names the rule |
+| `gateway-rules` fails with a rule that is not there | The kernel of the machine lacks a match or a target that a rule needs, or tells it in another way | `gateway.log` of the job, which gives the line that was written and the one in its place |
 | `gateway-rules` fails with a time that ended | The gateway did not get its policy, or its network did not come up | `journal.jsonl` and `gateway.log` |
 | `capsule-ready` fails | The image lacks something, or the Docker inside did not start: storage, cgroup or firewall | The detail, where the helper says why, and `capsule.log` |
 | `controller-hears-changes` alone fails | The kernel's news do not arrive without a capability, so the networks would have to be read again and again | `journal.jsonl` |

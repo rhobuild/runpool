@@ -31,6 +31,7 @@ func said(t *testing.T, w Word) []byte {
 func TestAWordIsHeardAsItWasSaid(t *testing.T) {
 	for _, word := range []Word{
 		{Word: Ready, Runner: "2.339.1"},
+		{Word: Ready, Policy: 1},
 		{Word: Lacks, Names: []string{"the program dockerd", "the user runner"}},
 		{Word: Failed, Why: "the order names no user"},
 		{Word: Busy},

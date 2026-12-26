@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -71,13 +72,13 @@ func framed(text []byte) []byte {
 	return append([]byte{byte(len(text) >> 8), byte(len(text))}, text...)
 }
 
-// relay starts one and gives its address.
-func relay(t *testing.T, resolver string) (address string) {
+// starts gives the address of a relay that it starts.
+func starts(t *testing.T, resolver string) (address string) {
 	t.Helper()
 	datagrams, streams := onePort(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
-	go func() { _ = NewRelay(resolver).Serve(ctx, datagrams, streams) }() //nolint:errcheck // the context ends it
+	go func() { _ = newRelay(resolver).serve(ctx, datagrams, streams) }() //nolint:errcheck // the context ends it
 	return streams.Addr().String()
 }
 
@@ -92,7 +93,7 @@ func dial(t *testing.T, network, address string) net.Conn {
 }
 
 func TestQuestionsAndAnswersPassWhole(t *testing.T) {
-	address := relay(t, echo(t))
+	address := starts(t, echo(t))
 	long := bytes.Repeat([]byte("q"), maxDatagram)
 
 	datagram := dial(t, "udp4", address)
@@ -139,7 +140,7 @@ func TestAQuestionThatIsTooLongIsNotCarried(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = silent.Close() }) // It was only a stand.
 	for size, taken := range map[int]int{maxDatagram: 1, maxDatagram + 1: 0} {
-		r := NewRelay(silent.LocalAddr().String())
+		r := newRelay(silent.LocalAddr().String())
 		if err := r.datagrams(t.Context(), &one{size: size}); !errors.Is(err, io.EOF) {
 			t.Fatal(err)
 		}
@@ -154,11 +155,15 @@ func TestAQuestionThatIsTooLongIsNotCarried(t *testing.T) {
 type closing struct {
 	net.PacketConn
 	told   chan struct{}
+	once   sync.Once
 	closed atomic.Bool
 }
 
+// lose ends it from outside.
+func (c *closing) lose() { c.once.Do(func() { close(c.told) }) }
+
 func (c *closing) Close() error {
-	close(c.told)
+	c.lose()
 	<-time.After(time.Second)
 	c.closed.Store(true)
 	return nil
@@ -181,7 +186,7 @@ func TestTheRelayEndsWhole(t *testing.T) {
 		datagrams, streams := &closing{told: make(chan struct{})}, &closing{told: make(chan struct{})}
 		ctx, end := context.WithTimeout(t.Context(), time.Minute)
 		defer end()
-		if err := NewRelay("").Serve(ctx, datagrams, streams); !errors.Is(err, net.ErrClosed) {
+		if err := newRelay("").serve(ctx, datagrams, streams); !errors.Is(err, net.ErrClosed) {
 			t.Errorf("it ended with %v", err)
 		}
 		if !datagrams.closed.Load() || !streams.closed.Load() {
@@ -191,7 +196,7 @@ func TestTheRelayEndsWhole(t *testing.T) {
 }
 
 func TestQuestionsHaveALimit(t *testing.T) {
-	r := NewRelay("")
+	r := newRelay("")
 	for range maxQuestions {
 		if !r.enter() {
 			t.Fatal("there is no place before the limit")
@@ -210,7 +215,7 @@ func TestNobodyWaitsForAPlace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := NewRelay(echo(t))
+	r := newRelay(echo(t))
 	for r.enter() {
 	}
 	ended := make(chan error, 1)
@@ -236,7 +241,7 @@ func TestWhoSaysNothingIsLetGo(t *testing.T) {
 				defer func() { _ = asker.Close() }() // The relay is gone already.
 				ended := make(chan error, 1)
 				began := time.Now()
-				go func() { ended <- NewRelay("").carry(t.Context(), down) }()
+				go func() { ended <- newRelay("").carry(t.Context(), down) }()
 				if len(said) > 0 {
 					if _, err := asker.Write(said); err != nil {
 						t.Fatal(err)

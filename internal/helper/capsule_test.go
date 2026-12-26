@@ -96,7 +96,7 @@ func TestACapsuleThatIsNotReadySaysWhy(t *testing.T) {
 func TestACapsuleWithAWrongOrderSaysWhy(t *testing.T) {
 	for _, test := range []struct{ name, order, want string }{
 		{"none", "", `{"word":"failed","why":"open order.json: no such file or directory"}`},
-		{"one of a later version", `{"version":2,"more":1}`, `{"word":"failed","why":"the order has version 2, and this helper takes 1"}`},
+		{"one of a later version", `{"version":2,"more":1}`, `{"word":"failed","why":"the order: it is of another form: version 2, and this helper takes 1"}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			l := newLife(t, "end with 7")

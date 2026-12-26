@@ -42,8 +42,8 @@ func TestAWrongOrderIsNoRun(t *testing.T) {
 	}{
 		{"none", "", nil, 2, usage},
 		{"one that is not known", "", []string{"more"}, 2, usage},
-		{"a gateway with no tools", "", []string{"serve"}, 2, usage},
-		{"a gateway with no policy", "", []string{"serve", "/nowhere"}, 2, "no whole policy came"},
+		{"a gateway with more words", "", []string{"serve", "more"}, 2, usage},
+		{"a gateway with no policy", "", []string{"serve"}, 80, "the policy: it is of another form: EOF"},
 		{"a call with no list", "", []string{"call"}, 2, "the list of calls: EOF"},
 		{"a call with an empty list", "[]\n", []string{"call"}, 0, ""},
 	} {

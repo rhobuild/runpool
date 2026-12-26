@@ -1,7 +1,8 @@
 # A job has a closed network of its own, and a gateway that routes
 
-**Status:** accepted
+**Status:** amended
 **Date:** 2026-12-25
+**Amended by:** [The gateway keeps the count of a job through each policy](2026-12-26-the-gateway-keeps-its-count-through-each-policy.md), in what the gateway does
 
 Replaces [Capsule egress is a relay, not a route](2026-08-13-egress-relay.md).
 Amends [Plain L3 routing over a Docker internal network is rejected](2026-08-11-network-sandbox-proxy.md),
