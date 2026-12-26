@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Rhobuild
+
+apiVersion: runpool.rhobuild.com/v2
+isolation: none
+
+# What jobs leave free for the rest of this machine.
+reserve:
+  cpu: 1
+  memory: 2GiB
+  freeDisk: 20GiB
+
+# The machines that a job may ask for. `name` is the exact word of runs-on.
+profiles:
+  - name: runpool-standard
+    cpu: 1.5
+    memory: 6GiB
+
+# Who may ask, and for which of them.
+targets:
+  - urls: [https://github.com/example-person/website]
+    credential: github
+    profiles: [runpool-standard]
+
+credentials:
+  - name: github
+    githubTokenFile: /run/secrets/runpool/token

@@ -210,4 +210,19 @@ var fieldsOfVersion2 = []Fault{
 		New:  `r.refuse(document.Place{}, path, "it is required, and it is not here")`,
 		Test: "FuzzParse",
 	},
+	{
+		Name: "a list that may be absent may not be empty",
+		File: version2Reader,
+		Old:  "len(inside) == 0 && f.required",
+		New:  "len(inside) == 0",
+		Test: "TestTheExamplesLoad",
+	},
+	{
+		Name: "a field enters, and no example shows it",
+		File: version2Table,
+		Old:  `{name: "image", text: put(&p.Image, asWritten)},`,
+		New: `{name: "image", text: put(&p.Image, asWritten)},
+		{name: "disk", text: put(new(string), asWritten)},`,
+		Test: "TestTheExamplesLoad",
+	},
 }
