@@ -25,6 +25,7 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/credential"
 	"github.com/rhobuild/runpool/v2/internal/engine"
 	"github.com/rhobuild/runpool/v2/internal/engine/docker"
+	legacy "github.com/rhobuild/runpool/v2/internal/legacy/credential"
 	"github.com/rhobuild/runpool/v2/internal/platform"
 )
 
@@ -454,7 +455,7 @@ func checkCredentials(ctx context.Context, opts Options) []Result {
 			out = append(out, Result{name, Fail, err.Error(), ""})
 			continue
 		}
-		secret, err := credential.Resolve(opts.Environ, creds[target.CredentialID])
+		secret, err := legacy.Resolve(opts.Environ, creds[target.CredentialID])
 		if err != nil {
 			out = append(out, Result{name, Fail, err.Error(), "provide the credential the target references"})
 			continue

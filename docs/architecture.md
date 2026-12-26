@@ -19,7 +19,9 @@ cmd/runpool
         -> internal/cache        cache lanes and their garbage collection
         -> internal/disk         the disk-pressure state machine
         -> internal/doctor       host preflight
-        -> internal/credential   provider tokens, read and guarded
+        -> internal/credential   what a credential is, and the file of its secret
+        -> internal/legacy/credential
+                                 what a configuration of version 1 says of them
         -> internal/secret       a text that is shown by nothing that prints it
         -> internal/store        all durable state: schema, migrations, queries
         -> internal/config       configuration, defaults, validation
