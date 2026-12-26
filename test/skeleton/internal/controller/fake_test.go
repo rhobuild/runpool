@@ -108,8 +108,8 @@ func (d *docker) box(name string) (*box, error) {
 	return nil, absent{errors.New(name + " is not there")}
 }
 
-// say writes lines in the log of a container. A timer calls it while the controller
-// makes others, so it looks for the container as each question does.
+// say writes lines in the log of a container. A timer may be older than the container
+// that it names, and then nothing but the lock orders the two.
 func (d *docker) say(name string, lines ...string) {
 	one, err := d.box(name)
 	if err != nil {
