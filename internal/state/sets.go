@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/address"
+	"github.com/rhobuild/runpool/v2/internal/labels"
 	"github.com/rhobuild/runpool/v2/internal/state/internal/sqlitedb"
 )
 
@@ -147,19 +148,25 @@ func (tx *Tx) AddSet(n NewSet) (Set, error) {
 }
 
 // nextSet makes the row of a new set, which its caller writes. The number is the
-// one of the row and of the name.
+// one of the row and of the name, which another machine has to read.
 func (tx *Tx) nextSet(n NewSet, others string) (sqlitedb.ScaleSet, error) {
 	instance, err := tx.q.Instance(tx.ctx)
 	if err != nil {
 		return sqlitedb.ScaleSet{}, err
 	}
-	number, err := tx.q.NextSet(tx.ctx)
+	name := labels.Name{Profile: n.Profile, Architecture: n.Architecture, Instance: instance, Number: 1}
+	if read, _ := labels.ParseName(name.String()); read != name {
+		return sqlitedb.ScaleSet{}, fmt.Errorf("no other machine could read the name of a scale set of %q on %q", n.Profile, n.Architecture)
+	}
+	if name.Number, err = tx.q.NextSet(tx.ctx); err != nil {
+		return sqlitedb.ScaleSet{}, err
+	}
 	return sqlitedb.ScaleSet{
-		ID: number, Name: fmt.Sprintf("%s.%s.%s-%d", n.Profile, n.Architecture, instance, number),
+		ID: name.Number, Name: name.String(),
 		Server: n.Place.Server, Scope: string(n.Place.Scope), Address: n.Place.Number, RunnerGroup: int64(n.Group.Number),
 		Profile: n.Profile, Architecture: n.Architecture, LabelsJSON: others, AskedJSON: "{}",
 		State: string(SetWanted),
-	}, err
+	}, nil
 }
 
 // SetMade keeps the number of a set that GitHub has, which begins to serve, and

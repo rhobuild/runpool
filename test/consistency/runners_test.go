@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rhobuild/runpool/v2/internal/labels"
 	"github.com/rhobuild/runpool/v2/internal/runners"
 	"github.com/rhobuild/runpool/v2/internal/state"
 	"github.com/rhobuild/runpool/v2/internal/state/statetest"
@@ -54,7 +55,7 @@ func TestTheStoreAndTheCountGiveTheSameRoom(t *testing.T) {
 			room := state.Size{CPU: draw.Int64N(20), Memory: draw.Int64N(20), Swap: draw.Int64N(20)}
 			size := state.Size{CPU: 1 + draw.Int64N(4), Memory: 1 + draw.Int64N(4), Swap: draw.Int64N(4)}
 			fits := runners.Size(size).Fit(runners.Free(runners.Size(room), runners.Size{}, counted)) > 0
-			set, err := tx.AddSet(state.NewSet{Place: state.Place{Number: "41"}, Profile: "standard"})
+			set, err := tx.AddSet(state.NewSet{Place: state.Place{Number: "41"}, Profile: "standard", Architecture: labels.X64})
 			if err != nil {
 				return err
 			}
