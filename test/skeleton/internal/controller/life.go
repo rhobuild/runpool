@@ -14,7 +14,7 @@ import (
 
 	"github.com/rhobuild/runpool/v2/internal/egress"
 	"github.com/rhobuild/runpool/v2/internal/helper"
-	"github.com/rhobuild/runpool/v2/internal/helper/order"
+	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/engine"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/gateway"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/hostnet"
@@ -166,8 +166,8 @@ func (c *Controller) policy(ctx context.Context, closed, uplink netip.Prefix) (s
 // capsule makes the container of the job, gives it all it needs before it
 // starts, and stays with it until it ends.
 func (c *Controller) capsule(ctx context.Context, image engine.Image, neighbour netip.Addr) (int, error) {
-	tar, err := delivery(c.root, order.Order{
-		Version: order.Version, Gateway: neighbour,
+	tar, err := delivery(c.root, protocol.Order{
+		Version: protocol.Version, Gateway: neighbour,
 		User: image.User, Folder: image.Folder, Variables: image.Variables,
 		Runner: []string{job.StandInPath, "run"}, Listener: image.Folder + "/bin/" + helper.ListenerName,
 		Cache: job.Folder, Wait: c.task.Patience,
@@ -177,7 +177,7 @@ func (c *Controller) capsule(ctx context.Context, image engine.Image, neighbour 
 	}
 	id, err := c.engine.Create(ctx, engine.Spec{
 		Name: c.name("capsule"), Image: c.task.Image, Labels: c.labels(), Network: c.name("network"), Input: true,
-		Entrypoint: []string{order.HelperPath}, Arguments: []string{"capsule"}, AsRoot: true,
+		Entrypoint: []string{protocol.HelperPath}, Arguments: []string{"capsule"}, AsRoot: true,
 		Volumes: map[string]string{"/var/lib/docker": "", job.Folder: c.task.Lane},
 		Memory:  capsuleMemory, Processes: capsuleProcesses,
 	})

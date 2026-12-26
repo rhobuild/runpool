@@ -23,8 +23,8 @@ type object struct {
 	container *container
 }
 
-// Place makes a network or a volume as somebody else would: one of version 1,
-// or of another program.
+// Place makes a network or a volume as somebody else would: another program,
+// or a controller that gave its objects no part.
 func (e *Engine) Place(kind engine.ObjectKind, name string, labels map[string]string) {
 	e.t.Helper()
 	e.mu.Lock()

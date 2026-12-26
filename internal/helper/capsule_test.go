@@ -17,7 +17,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/rhobuild/runpool/v2/internal/helper/order"
+	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 )
 
 const saysReady, saysBusy = `{"word":"ready","runner":"2.339.1"}`, `{"word":"busy"}`
@@ -84,7 +84,7 @@ func TestACapsuleThatIsNotReadySaysWhy(t *testing.T) {
 			}
 			l.run(ctx)
 			l.hears(test.want)
-			l.ends(order.NoRunner)
+			l.ends(protocol.NoRunner)
 			if slices.Contains(l.started, "run.sh") {
 				t.Error("it started the runner")
 			}
@@ -106,7 +106,7 @@ func TestACapsuleWithAWrongOrderSaysWhy(t *testing.T) {
 			}
 			l.live(t.Context())
 			l.hears(test.want)
-			l.ends(order.NoRunner)
+			l.ends(protocol.NoRunner)
 		})
 	}
 }
@@ -133,7 +133,7 @@ func TestACapsuleThatGetsNoCredentialEnds(t *testing.T) {
 			l.run(ctx)
 			l.hears(saysReady)
 			test.end(l, stop)
-			l.ends(order.NoRunner)
+			l.ends(protocol.NoRunner)
 			if line := l.logs("runpool-helper: no runner started: "); !strings.HasSuffix(line, test.why) || strings.Contains(line, marked) {
 				t.Errorf("its log is %q, and not %q", line, test.why)
 			}
@@ -148,7 +148,7 @@ func TestTheCredentialIsWaitedForAsLongAsTheOrderSays(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		in, giver := io.Pipe()
 		defer func() { _ = giver.Close() }() // It ends the reader that is left.
-		_, err := Capsule{in: in}.begin(t.Context(), booted{order: order.Order{Wait: 90}, docker: &daemon{}})
+		_, err := Capsule{in: in}.begin(t.Context(), booted{order: protocol.Order{Wait: 90}, docker: &daemon{}})
 		if want := "no credential came: it had 1m30s"; err == nil || err.Error() != want {
 			t.Errorf("%v", err)
 		}
@@ -164,7 +164,7 @@ func TestARunnerThatDoesNotStartIsNoRunner(t *testing.T) {
 	if _, err := io.WriteString(l.credential, marked+"\n"); err != nil {
 		t.Fatal(err)
 	}
-	l.ends(order.NoRunner)
+	l.ends(protocol.NoRunner)
 	if line := l.logs("runpool-helper: no runner started: "); strings.Contains(line, marked) {
 		t.Errorf("its log is %q", line)
 	}
@@ -207,7 +207,7 @@ func TestACapsuleThatNobodyHearsEnds(t *testing.T) {
 	l.capsule.words = speaks(func() error { return errors.New("nobody hears it") })
 	l.run(t.Context())
 	l.within(func() error {
-		if got := <-l.ended; got != order.NoRunner {
+		if got := <-l.ended; got != protocol.NoRunner {
 			return fmt.Errorf("it ends with %d", got)
 		}
 		return nil
@@ -232,7 +232,7 @@ func TestAnEndThatCameWithTheCredentialStartsNoRunner(t *testing.T) {
 		in: gives(func() { docker.done = fell }), // The wait has the other one.
 		at: place{start: func(*exec.Cmd) error { return errors.New("it was started") }},
 	}
-	_, err := c.begin(t.Context(), booted{order: order.Order{Runner: []string{"run.sh"}, Wait: 3600}, docker: docker})
+	_, err := c.begin(t.Context(), booted{order: protocol.Order{Runner: []string{"run.sh"}, Wait: 3600}, docker: docker})
 	if err == nil || err.Error() != "Docker ended: exit status 1, and it said nothing" {
 		t.Errorf("%v", err)
 	}

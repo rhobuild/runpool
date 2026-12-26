@@ -9,7 +9,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/rhobuild/runpool/v2/internal/helper/order"
+	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 )
 
 // WorkerName is the process that GitHub's runner starts when a job begins and
@@ -65,7 +65,7 @@ func (w watcher) run(done <-chan struct{}, log func(format string, values ...any
 		// failed ends no job.
 		busy = works || busy && failed
 		if busy && (said.IsZero() || time.Since(said) >= sayTime) {
-			if err := order.Say(w.words, order.Word{Word: order.Busy}); err != nil {
+			if err := protocol.Say(w.words, protocol.Word{Word: protocol.Busy}); err != nil {
 				log("say that a job runs: %v", err)
 			}
 			said = time.Now()

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 Rhobuild
 
-package order
+package protocol
 
 // Remark is what is told of a line that is not given on. It is a number, so
 // that nothing that a job writes reaches the log of the controller by it.

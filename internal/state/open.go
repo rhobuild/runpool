@@ -6,8 +6,8 @@
 // it belongs. It holds no secret.
 //
 // There are four ways in, and one alone makes a store or moves it to a newer form.
-// Each refuses the folder of 1.x, and a file that it does not know, before it
-// changes anything.
+// Each refuses the folder that internal/migration knows, and a file that this
+// package does not know, before it changes anything.
 package state
 
 import (
@@ -26,8 +26,8 @@ import (
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 
+	"github.com/rhobuild/runpool/v2/internal/migration"
 	"github.com/rhobuild/runpool/v2/internal/state/internal/seam"
-	"github.com/rhobuild/runpool/v2/internal/version1"
 )
 
 const (
@@ -98,7 +98,7 @@ func OpenThrough(ctx context.Context, dir string, between seam.Between) (*Store,
 }
 
 func open(ctx context.Context, dir string, by door, forms []string) (*Store, error) {
-	if err := version1.Volume(dir); err != nil {
+	if err := migration.Volume(dir); err != nil {
 		return nil, err
 	}
 	path := filepath.Join(dir, File)

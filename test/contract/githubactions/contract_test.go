@@ -1,4 +1,4 @@
-// Package githubcontract is the live contract suite for the pinned
+// Package githubactions_test is the live contract suite for the pinned
 // github.com/actions/scaleset client. It verifies organization and repository
 // scale sets, JIT runner lifecycle, delivery identity, capacity semantics, and
 // authentication failures against explicitly authorized fixtures.
@@ -12,7 +12,7 @@
 // Tokens need self-hosted-runner administration on their target. Every
 // created resource has a unique run-scoped name and is deleted by
 // cleanup, so an aborted run leaves at most an empty scale set behind.
-package githubcontract
+package githubactions_test
 
 import (
 	"context"

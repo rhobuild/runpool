@@ -267,7 +267,7 @@ func removesItsWork(t *testing.T, h Host) {
 
 func listsWhatIsOwned(t *testing.T, h Host) {
 	old, strange := h.Instance+"-old", h.Instance+"-strange"
-	labels := engine.Owner{Instance: h.Instance}.Labels() // as version 1 did
+	labels := engine.Owner{Instance: h.Instance}.Labels() // and no part
 	labels["maintainer"] = "somebody"
 	h.Place(engine.KindVolume, old, labels)
 	h.Place(engine.KindVolume, strange, map[string]string{"maintainer": "somebody"})
@@ -276,7 +276,7 @@ func listsWhatIsOwned(t *testing.T, h Host) {
 		volumes := h.owned(t, instance, engine.KindVolume)
 		found := slices.IndexFunc(volumes, func(o engine.Object) bool { return o.Name == old })
 		if found < 0 {
-			t.Fatalf("of the instance %q there is no volume of version 1 in %+v", instance, volumes)
+			t.Fatalf("of the instance %q the one with no part is not in %+v", instance, volumes)
 		}
 		if !maps.Equal(volumes[found].Labels, labels) {
 			t.Errorf("of its labels %v it tells %v", labels, volumes[found].Labels)
@@ -286,7 +286,7 @@ func listsWhatIsOwned(t *testing.T, h Host) {
 			t.Errorf("of the instance %q there is a volume that nobody marked", instance)
 		}
 		if err := h.Engine.Remove(t.Context(), volumes[found]); !errors.Is(err, engine.ErrForeignResource) {
-			t.Errorf("to remove what version 1 made gave %v", err)
+			t.Errorf("to remove what has no part gave %v", err)
 		}
 		if all := h.owned(t, instance, engine.KindContainer); !slices.ContainsFunc(all, func(o engine.Object) bool {
 			return o.Name == h.Instance+"-waiter" && o.Owner.Part == engine.PartProof && o.State.Running && !o.Made.IsZero()

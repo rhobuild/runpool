@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rhobuild/runpool/v2/internal/helper/order"
+	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 )
 
 // CredentialName is the variable that GitHub's runner reads its credential of one
@@ -64,7 +64,7 @@ func credential(ctx context.Context, in io.Reader, patience time.Duration, fell 
 // environment is what the runner is given but for its credential. The variables of
 // the image hold. Docker adds a PATH and a HOME to an image that has none, and many
 // programs ask for the other two.
-func environment(o order.Order, id identity) []string {
+func environment(o protocol.Order, id identity) []string {
 	or := func(name, value string) string { return name + "=" + cmp.Or(variable(o.Variables, name), value) }
 	return slices.Concat(o.Variables, []string{
 		"PATH=" + imagePath(o.Variables), or("HOME", id.home), or("USER", id.name), or("LOGNAME", id.name),
@@ -74,7 +74,7 @@ func environment(o order.Order, id identity) []string {
 // versionCommand asks the runner of the image for its version as it will work, by
 // its user and with its variables: with one of them less it may not even start.
 // The one that is cleared makes it write its log among its answers.
-func versionCommand(ctx context.Context, o order.Order, id identity, said io.Writer) *exec.Cmd {
+func versionCommand(ctx context.Context, o protocol.Order, id identity, said io.Writer) *exec.Cmd {
 	command := exec.CommandContext(ctx, o.Listener, "--version")
 	command.Dir = o.Folder
 	command.Env = append(environment(o, id), "ACTIONS_RUNNER_PRINT_LOG_TO_STDOUT=")
@@ -116,7 +116,7 @@ func readVersion(text []byte) string {
 
 // runner is the command that takes the credential and does the job. What it writes
 // goes to the log, and is never among the words of the helper.
-func runner(o order.Order, id identity, secret string, log io.Writer) *exec.Cmd {
+func runner(o protocol.Order, id identity, secret string, log io.Writer) *exec.Cmd {
 	command := exec.Command(o.Runner[0], o.Runner[1:]...) //nolint:noctx // it is asked to end by a signal, and a context would kill it
 	command.Dir = o.Folder
 	// Without the first one, run.sh ends at a stop and leaves the runner behind.

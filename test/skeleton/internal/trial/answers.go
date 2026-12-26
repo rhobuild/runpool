@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rhobuild/runpool/v2/internal/helper/order"
+	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/controller"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/hostnet"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/job"
@@ -112,7 +112,7 @@ func heard(events []controller.Event, address netip.Addr) (string, error) {
 }
 
 // word finds the first word of a kind after a moment.
-func word(events []controller.Event, kind order.Kind, after time.Time) (controller.Event, bool) {
+func word(events []controller.Event, kind protocol.Kind, after time.Time) (controller.Event, bool) {
 	for _, event := range events {
 		if event.What == controller.Said && event.Word != nil && event.Word.Word == kind && !event.At.Before(after) {
 			return event, true
@@ -126,7 +126,7 @@ func ready(events []controller.Event) (string, error) {
 	if !ok {
 		return "", failure(events)
 	}
-	event, ok := word(events, order.Ready, made.At)
+	event, ok := word(events, protocol.Ready, made.At)
 	if !ok {
 		return "", failure(events)
 	}
@@ -141,7 +141,7 @@ func busy(events []controller.Event) (string, error) {
 	if !ok {
 		return "", failure(events)
 	}
-	event, ok := word(events, order.Busy, sent.At)
+	event, ok := word(events, protocol.Busy, sent.At)
 	if !ok {
 		return "", failure(events)
 	}
@@ -175,7 +175,7 @@ func noOrder(events []controller.Event, patience time.Duration) (string, error) 
 	if !ok {
 		return "", failure(events)
 	}
-	ready, ok := word(events, order.Ready, made.At)
+	ready, ok := word(events, protocol.Ready, made.At)
 	if !ok {
 		return "", fmt.Errorf("the capsule was never ready: %w: %w", result.ErrNoControl, failure(events))
 	}
@@ -188,7 +188,7 @@ func noOrder(events []controller.Event, patience time.Duration) (string, error) 
 	}
 	waited := ended.At.Sub(ready.At)
 	// The helper begins to count a little before its word is in the journal.
-	if *ended.Code != order.NoRunner || waited < patience-2*time.Second {
+	if *ended.Code != protocol.NoRunner || waited < patience-2*time.Second {
 		return "", fmt.Errorf("it ended with %d after %s", *ended.Code, waited.Round(time.Millisecond))
 	}
 	return fmt.Sprintf("it ended with %d, %s after it was ready", *ended.Code, waited.Round(time.Millisecond)), nil
@@ -204,7 +204,7 @@ func failure(events []controller.Event) error {
 		return errors.New(failed.Detail)
 	}
 	for _, event := range events {
-		if event.Word != nil && (event.Word.Word == order.Lacks || event.Word.Word == order.Failed) {
+		if event.Word != nil && (event.Word.Word == protocol.Lacks || event.Word.Word == protocol.Failed) {
 			return fmt.Errorf("no runner started, and the helper says %s", spoken(*event.Word))
 		}
 	}
@@ -212,13 +212,13 @@ func failure(events []controller.Event) error {
 }
 
 // spoken is a word of the helper with what it tells beside it.
-func spoken(word order.Word) string {
+func spoken(word protocol.Word) string {
 	switch word.Word {
-	case order.Lacks:
+	case protocol.Lacks:
 		return "lacks " + strings.Join(word.Names, ", ")
-	case order.Failed:
+	case protocol.Failed:
 		return "failed: " + word.Why
-	case order.Ready, order.Busy: // They tell nothing more.
+	case protocol.Ready, protocol.Busy: // They tell nothing more.
 	}
 	return string(word.Word)
 }

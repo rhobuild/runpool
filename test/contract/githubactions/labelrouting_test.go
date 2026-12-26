@@ -1,6 +1,6 @@
 //go:build github_observation
 
-package githubcontract
+package githubactions_test
 
 import (
 	"context"

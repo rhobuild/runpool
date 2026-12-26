@@ -14,7 +14,7 @@ import (
 	"strings"
 
 	"github.com/rhobuild/runpool/v2/internal/atomicfile"
-	"github.com/rhobuild/runpool/v2/internal/helper/order"
+	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/gateway"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/result"
 )
@@ -31,7 +31,7 @@ const DistroFolder = "/usr/sbin"
 
 // staticFolders are the two places where ours may lie: before the eyes of the
 // Docker inside, or beside them.
-var staticFolders = []string{order.BinFolder, AsideFolder}
+var staticFolders = []string{protocol.BinFolder, AsideFolder}
 
 // WriterFile says which of the two the Docker of a job wrote its rules with.
 const WriterFile = "writer"

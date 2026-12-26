@@ -15,7 +15,7 @@ import (
 	"testing"
 
 	"github.com/rhobuild/runpool/v2/build/iptables"
-	"github.com/rhobuild/runpool/v2/internal/helper/order"
+	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/job"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/witness"
 )
@@ -124,12 +124,12 @@ func ownRoot(t *testing.T) string {
 }
 
 func TestWhatACapsuleIsGivenIsRootsAlone(t *testing.T) {
-	o := order.Order{
-		Version: order.Version, Gateway: netip.MustParseAddr("10.1.0.2"), User: "runner", Folder: "/home/runner",
+	o := protocol.Order{
+		Version: protocol.Version, Gateway: netip.MustParseAddr("10.1.0.2"), User: "runner", Folder: "/home/runner",
 		Runner: []string{"/run"}, Listener: "/listener", Wait: 1,
 	}
 	for _, aside := range []bool{false, true} {
-		folder, another := order.BinFolder, job.AsideFolder
+		folder, another := protocol.BinFolder, job.AsideFolder
 		if aside {
 			folder, another = another, folder
 		}
@@ -155,7 +155,7 @@ func TestWhatACapsuleIsGivenIsRootsAlone(t *testing.T) {
 			}
 		}
 		// The order names whom the job runs as, and is of no use to him.
-		if got := found[order.Path]; got == nil || got.Mode != 0o600 {
+		if got := found[protocol.Path]; got == nil || got.Mode != 0o600 {
 			t.Errorf("the order is %+v", got)
 		}
 		for _, name := range iptables.Names() {
@@ -163,7 +163,7 @@ func TestWhatACapsuleIsGivenIsRootsAlone(t *testing.T) {
 				t.Errorf("%s/%s is %+v", folder, name, got)
 			}
 		}
-		for _, path := range []string{order.HelperPath, job.StandInPath, folder + "/" + iptables.Program} {
+		for _, path := range []string{protocol.HelperPath, job.StandInPath, folder + "/" + iptables.Program} {
 			if got := found[path]; got == nil || got.Mode != 0o755 {
 				t.Errorf("%s is %+v", path, got)
 			}

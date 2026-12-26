@@ -27,7 +27,7 @@ func TestTheExamplesLoad(t *testing.T) {
 		t.Errorf("%s is a field, and the example with everything does not have it", path)
 	}
 	word := parsed(t, example(t, "testdata/smallest.yaml")).Profiles[0].Name
-	if !strings.Contains(example(t, "../../../deploy/workflows/example.yml"), "\n    runs-on: "+word+"\n") {
+	if !strings.Contains(example(t, "../../deploy/workflows/example.yml"), "\n    runs-on: "+word+"\n") {
 		t.Errorf("no job of the example workflow asks for %s", word)
 	}
 }

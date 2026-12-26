@@ -43,7 +43,7 @@ func aContainer(id string, labels map[string]string) container.InspectResponse {
 	}
 }
 
-// TestWhatAnInstanceHasIsListed, or what all have, version 1 among them. What has
+// TestWhatAnInstanceHasIsListed, or what all have, with a part or none. What has
 // no label of ours, or an empty one, is of no instance.
 func TestWhatAnInstanceHasIsListed(t *testing.T) {
 	capsule := engine.Owner{Instance: "mine", Part: engine.PartCapsule, Runner: "runner"}
@@ -246,8 +246,7 @@ func TestAnotherOwnersThingStays(t *testing.T) {
 	}
 }
 
-// TestWhatHasNoPartIsNotRemoved: version 1 made it, and whoever asks says it as he
-// read it.
+// TestWhatHasNoPartIsNotRemoved, also when whoever asks says it as he read it.
 func TestWhatHasNoPartIsNotRemoved(t *testing.T) {
 	s, all := everyKind(t, engine.Owner{Instance: "first"})
 	for _, one := range all {

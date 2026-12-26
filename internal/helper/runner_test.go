@@ -20,7 +20,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/rhobuild/runpool/v2/internal/helper/order"
+	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 )
 
 // marked is a credential that is looked for wherever it must not be. It opens
@@ -87,7 +87,7 @@ func TestACapsuleDoesNotWaitForEver(t *testing.T) {
 
 // theImage is GitHub's own, and theRunner is its user.
 var (
-	theImage = order.Order{
+	theImage = protocol.Order{
 		Folder: "/home/runner", Runner: []string{"/home/runner/run.sh", "--once"}, Listener: "/home/runner/bin/Runner.Listener",
 		Variables: []string{"PATH=/of/the/image", "ACTIONS_RUNNER_PRINT_LOG_TO_STDOUT=1", "RUNNER_MANUALLY_TRAP_SIG=", "OF_THE_IMAGE=1"},
 	}
@@ -97,12 +97,12 @@ var (
 // TestTheRunnerWorksAsTheImageSays, when it does a job and when it is asked for
 // its version.
 func TestTheRunnerWorksAsTheImageSays(t *testing.T) {
-	for name, command := range map[string]func(order.Order, identity) *exec.Cmd{
-		"for a job":       func(o order.Order, id identity) *exec.Cmd { return runner(o, id, marked, io.Discard) },
-		"for its version": func(o order.Order, id identity) *exec.Cmd { return versionCommand(t.Context(), o, id, io.Discard) },
+	for name, command := range map[string]func(protocol.Order, identity) *exec.Cmd{
+		"for a job":       func(o protocol.Order, id identity) *exec.Cmd { return runner(o, id, marked, io.Discard) },
+		"for its version": func(o protocol.Order, id identity) *exec.Cmd { return versionCommand(t.Context(), o, id, io.Discard) },
 	} {
 		t.Run(name, func(t *testing.T) {
-			check := func(o order.Order, want map[string]string) {
+			check := func(o protocol.Order, want map[string]string) {
 				t.Helper()
 				got := command(o, theRunner)
 				for name, value := range want {

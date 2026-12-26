@@ -130,7 +130,7 @@ func TestTheHelperLinksTheStandardLibraryAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	const module = "github.com/rhobuild/runpool/v2"
-	want := []string{module + "/cmd/runpool-helper", module + "/internal/helper", module + "/internal/helper/order"}
+	want := []string{module + "/cmd/runpool-helper", module + "/internal/helper", module + "/internal/helper/protocol"}
 	got := strings.Fields(string(out))
 	slices.Sort(got)
 	if !slices.Equal(got, want) {

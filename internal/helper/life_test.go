@@ -23,7 +23,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rhobuild/runpool/v2/internal/helper/order"
+	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 )
 
 // alive is the variable with the file that keeps the programs of a test alive:
@@ -68,7 +68,7 @@ func work(act string) int {
 		fmt.Println("the job is done")
 		return 7
 	case "end with 79":
-		return order.NoRunner
+		return protocol.NoRunner
 	case "leave":
 		child := exec.Command(os.Args[0])
 		child.Env = append(os.Environ(), "ACT=stay")
@@ -126,7 +126,7 @@ func sayGoodbye() int {
 // life is a capsule in a place of its own, whose programs are acts.
 type life struct {
 	t       *testing.T
-	order   order.Order
+	order   protocol.Order
 	capsule Capsule
 	gateway netip.Addr // the one that the route was asked for
 	started []string   // the programs that were started as the user of the image
@@ -161,7 +161,7 @@ func newLife(t *testing.T, act string) *life {
 		}
 	}
 	t.Chdir(t.TempDir()) // The path of a socket has to be a short one.
-	o.Version, o.Gateway, o.Wait = order.Version, theGateway, 3600
+	o.Version, o.Gateway, o.Wait = protocol.Version, theGateway, 3600
 	o.Listener, o.Runner = root+"/Runner.Listener", []string{root + "/run.sh"}
 	o.Variables = append(
 		o.Variables,

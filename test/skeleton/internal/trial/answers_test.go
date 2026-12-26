@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rhobuild/runpool/v2/internal/helper/order"
+	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/controller"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/hostnet"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/job"
@@ -26,8 +26,8 @@ func hostLinks() []hostnet.Link {
 	return []hostnet.Link{{Name: "eth0", Addresses: []netip.Prefix{netip.MustParsePrefix("10.9.0.4/24")}}}
 }
 
-func said(word order.Kind, runner string) controller.Event {
-	return controller.Event{What: controller.Said, Word: &order.Word{Word: word, Runner: runner}}
+func said(word protocol.Kind, runner string) controller.Event {
+	return controller.Event{What: controller.Said, Word: &protocol.Word{Word: word, Runner: runner}}
 }
 
 func ended(code int) controller.Event {
@@ -43,12 +43,12 @@ func good() []controller.Event {
 		{What: controller.Networks, Links: hostLinks()},
 		{What: controller.Reached, Detail: "HTTP/2.0 200 OK"},
 		{What: controller.Began},
-		said(order.Ready, ""),
+		said(protocol.Ready, ""),
 		{What: controller.Routes, Container: "0123456789abcdef", Image: "sha256:1"},
 		{What: controller.Made, Container: "capsule"},
-		said(order.Ready, job.RunnerVersion),
+		said(protocol.Ready, job.RunnerVersion),
 		{What: controller.Sent},
-		said(order.Busy, ""),
+		said(protocol.Busy, ""),
 		ended(jobCode),
 		{What: controller.Heard, Tries: &controller.Tries{
 			Own: controller.Calls{Made: 2, Arrived: arrived}, Open: controller.Calls{Made: 2, Arrived: arrived},
@@ -77,7 +77,7 @@ func TestEachAnswerOfAJournalCanBeNo(t *testing.T) {
 			return slices.DeleteFunc(events, func(one controller.Event) bool { return one.What == what })
 		}
 	}
-	word := func(word order.Kind) func([]controller.Event) []controller.Event {
+	word := func(word protocol.Kind) func([]controller.Event) []controller.Event {
 		return func(events []controller.Event) []controller.Event {
 			return slices.DeleteFunc(events, func(one controller.Event) bool { return one.Word != nil && one.Word.Word == word })
 		}
@@ -105,7 +105,7 @@ func TestEachAnswerOfAJournalCanBeNo(t *testing.T) {
 			}
 		})},
 		{"it was busy before it had a credential", result.Busy, result.No, at(controller.Sent, func(e *controller.Event) { e.At = noon.Add(time.Hour) })},
-		{"no job ran", result.Busy, result.No, word(order.Busy)},
+		{"no job ran", result.Busy, result.No, word(protocol.Busy)},
 		{"the job ended with another code", result.Code, result.No, at(controller.Ended, func(e *controller.Event) { *e.Code = 1 })},
 		{"the job never ended", result.Code, result.No, without(controller.Ended)},
 	} {
@@ -126,15 +126,15 @@ func TestEachAnswerOfAJournalCanBeNo(t *testing.T) {
 func TestWhyNoRunnerStartedIsTold(t *testing.T) {
 	for _, test := range []struct {
 		name string
-		word order.Word
+		word protocol.Word
 		want string
 	}{
-		{"the image lacks something", order.Word{Word: order.Lacks, Names: []string{"the program docker", "the user runner"}}, "lacks the program docker, the user runner"},
-		{"Docker refused its file", order.Word{Word: order.Failed, Why: "Docker ended before it answered"}, "failed: Docker ended before it answered"},
+		{"the image lacks something", protocol.Word{Word: protocol.Lacks, Names: []string{"the program docker", "the user runner"}}, "lacks the program docker, the user runner"},
+		{"Docker refused its file", protocol.Word{Word: protocol.Failed, Why: "Docker ended before it answered"}, "failed: Docker ended before it answered"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			events := []controller.Event{
-				said(order.Ready, ""), {What: controller.Made}, {What: controller.Said, Word: &test.word}, ended(order.NoRunner),
+				said(protocol.Ready, ""), {What: controller.Made}, {What: controller.Said, Word: &test.word}, ended(protocol.NoRunner),
 				{What: controller.Removed}, {What: controller.Done},
 			}
 			for at := range events {
@@ -153,7 +153,7 @@ func TestWhyNoRunnerStartedIsTold(t *testing.T) {
 func TestOnlyACapsuleThatWaitedEndsWell(t *testing.T) {
 	const patience = 20 * time.Second
 	events := func(code int, waited time.Duration, more ...controller.Event) []controller.Event {
-		all := append([]controller.Event{{What: controller.Made}, said(order.Ready, job.RunnerVersion)}, more...)
+		all := append([]controller.Event{{What: controller.Made}, said(protocol.Ready, job.RunnerVersion)}, more...)
 		all = append(all, ended(code))
 		for at := range all {
 			all[at].At = noon
@@ -166,11 +166,11 @@ func TestOnlyACapsuleThatWaitedEndsWell(t *testing.T) {
 		events []controller.Event
 		answer string
 	}{
-		{"it waited", events(order.NoRunner, patience), result.Yes},
-		{"it ended too soon", events(order.NoRunner, time.Second), result.No},
+		{"it waited", events(protocol.NoRunner, patience), result.Yes},
+		{"it ended too soon", events(protocol.NoRunner, time.Second), result.No},
 		{"it ended with another code", events(1, patience), result.No},
-		{"it got a credential", events(order.NoRunner, patience, controller.Event{What: controller.Sent}), result.No},
-		{"it never was ready", slices.Delete(events(order.NoRunner, patience), 1, 2), result.Unjudged},
+		{"it got a credential", events(protocol.NoRunner, patience, controller.Event{What: controller.Sent}), result.No},
+		{"it never was ready", slices.Delete(events(protocol.NoRunner, patience), 1, 2), result.Unjudged},
 		{"nothing was made", nil, result.No},
 	} {
 		seen, err := noOrder(test.events, patience)

@@ -6,7 +6,7 @@ package capsule
 import (
 	"testing"
 
-	"github.com/rhobuild/runpool/v2/internal/helper/order"
+	order "github.com/rhobuild/runpool/v2/internal/helper/protocol"
 	"github.com/rhobuild/runpool/v2/internal/legacy/capsule/protocol"
 )
 
