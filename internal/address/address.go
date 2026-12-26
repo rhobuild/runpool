@@ -28,8 +28,9 @@ const (
 // Address is an address that was read.
 type Address struct {
 	Scope Scope
-	// Host is in lower case. Whether it answers as GitHub does is not known
-	// here: an Enterprise Server may have any name, and only a call tells.
+	// Host is the one name of its server here, in lower case. Whether it answers
+	// as GitHub does is not known: an Enterprise Server may have any name, and
+	// only a call tells.
 	Host string
 	// Owner is the person, the organization or the enterprise.
 	Owner string
@@ -76,7 +77,7 @@ func Parse(raw string) (Address, error) {
 	if slices.Contains(pages, first) {
 		return Address{}, fmt.Errorf("%q is a reserved route of GitHub and not an owner", first)
 	}
-	a, path, named := Address{Host: strings.ToLower(u.Host)}, "", ownerName
+	a, path, named := Address{Host: oneName(strings.ToLower(u.Host))}, "", ownerName
 	switch {
 	case len(segments) == 2 && first == "enterprises":
 		a.Scope, a.Owner, path, named = Enterprise, segments[1], "enterprises/"+segments[1], enterpriseName
@@ -98,6 +99,17 @@ func Parse(raw string) (Address, error) {
 	}
 	a.URL = "https://" + a.Host + "/" + path
 	return a, nil
+}
+
+// oneName leaves out of a host what makes no other server of it: the port that
+// https has by itself, and the www of github.com, for which GitHub's client asks
+// the same API.
+func oneName(host string) string {
+	host = strings.TrimSuffix(strings.TrimSuffix(host, ":443"), ":")
+	if host == "www.github.com" {
+		return "github.com"
+	}
+	return host
 }
 
 // GitHubRuns reports whether GitHub itself runs a host: its public site, or a

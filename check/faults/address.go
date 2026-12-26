@@ -50,6 +50,20 @@ var addresses = []Fault{
 		Test: oneForm,
 	},
 	{
+		Name: "a server that is written with its port is another server",
+		File: address,
+		Old:  `strings.TrimSuffix(strings.TrimSuffix(host, ":443"), ":")`,
+		New:  "strings.TrimSuffix(host, \":\")",
+		Test: oneForm,
+	},
+	{
+		Name: "GitHub has two servers, one of them with www",
+		File: address,
+		Old:  `if host == "www.github.com" {`,
+		New:  `if host == "" {`,
+		Test: oneForm,
+	},
+	{
 		Name: "the address of an organization is read as a repository of nobody",
 		File: address,
 		Old: `	case len(segments) == 2 && first == "orgs": // what a browser shows
