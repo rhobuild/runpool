@@ -16,8 +16,6 @@ import (
 
 const (
 	pidPressureHelperEnvironment = "RUNPOOL_PID_PRESSURE_HELPER"
-	pidPressureDonePath          = "/tmp/runpool-pid-pressure.done"
-	pidPressureLogPath           = "/tmp/runpool-pid-pressure.log"
 	pidPressureBinaryPath        = "/tmp/runpool-pid-pressure"
 )
 
@@ -98,23 +96,13 @@ func runPIDPressureHelper() int {
 		fmt.Fprintln(os.Stderr, "read recovered PID counter:", err)
 		return 1
 	}
-	evidence, err := json.Marshal(pidPressureEvidence{
+	if err := json.NewEncoder(os.Stdout).Encode(pidPressureEvidence{
 		LimitReached: true,
 		Spawned:      spawned,
 		Saturated:    saturated,
 		Recovered:    recovered,
-	})
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "encode PID pressure evidence:", err)
-		return 1
-	}
-	temporaryPath := pidPressureDonePath + ".tmp"
-	if err := os.WriteFile(temporaryPath, evidence, 0o600); err != nil {
+	}); err != nil {
 		fmt.Fprintln(os.Stderr, "write PID pressure evidence:", err)
-		return 1
-	}
-	if err := os.Rename(temporaryPath, pidPressureDonePath); err != nil {
-		fmt.Fprintln(os.Stderr, "publish PID pressure evidence:", err)
 		return 1
 	}
 	return 0

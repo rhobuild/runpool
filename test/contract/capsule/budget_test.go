@@ -161,20 +161,6 @@ func linuxContractBinary(t *testing.T, f *resourceContractFixture) string {
 	return binary
 }
 
-func waitForGatewayMarker(t *testing.T, f *resourceContractFixture, marker string) {
-	t.Helper()
-	deadline := time.Now().Add(30 * time.Second)
-	for time.Now().Before(deadline) {
-		code, _, err := f.dock.Exec(f.ctx, f.gatewayID, []string{"bash", "-c", "test -f " + marker})
-		if err == nil && code == 0 {
-			return
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	code, output, err := f.dock.Exec(f.ctx, f.gatewayID, []string{"cat", pidPressureLogPath})
-	t.Fatalf("PID pressure helper did not publish %s: log exit %d, %v: %s", marker, code, err, output)
-}
-
 // TestLeaseResourceEnvelopeAndGatewayPIDRecovery proves that a lease cannot
 // spend more than its tier, including gateway work, and that enforcing the
 // gateway's PID reserve does not leave the relay unavailable after pressure
@@ -216,23 +202,17 @@ func TestLeaseResourceEnvelopeAndGatewayPIDRecovery(t *testing.T) {
 	installPIDPressureHelper(t, f)
 	idleGatewayPIDs := readCgroupCounter(f.ctx, t, f.dock, f.gatewayID, "pids.current", "")
 
-	// The helper starts children until the kernel returns EAGAIN, records the
-	// cgroup counter without introducing another process, holds the boundary for
-	// two seconds, and reaps every child before publishing its evidence. A shell
-	// loop is not suitable here: Bash retries failed forks and can turn a nominal
-	// process count into an unbounded pressure duration.
-	startPressure := "rm -f " + pidPressureDonePath + " " + pidPressureDonePath + ".tmp " +
-		pidPressureLogPath + "; " +
-		pidPressureHelperEnvironment + "=1 " + pidPressureBinaryPath +
-		" >" + pidPressureLogPath + " 2>&1 &"
-	if code, out, err := f.dock.Exec(f.ctx, f.gatewayID, []string{"bash", "-c", startPressure}); err != nil || code != 0 {
-		t.Fatalf("start PID pressure helper: exit %d, %v: %s", code, err, out)
-	}
-	waitForGatewayMarker(t, f, pidPressureDonePath)
-
-	code, out, err := f.dock.Exec(f.ctx, f.gatewayID, []string{"cat", pidPressureDonePath})
+	// The helper starts children until the kernel returns EAGAIN, reads the counter
+	// of the cgroup, holds the boundary for two seconds and reaps every child. Its
+	// evidence is what this call returns, and nothing else enters the gateway
+	// meanwhile: a docker exec has processes there for a moment, which count for the
+	// limit and may be gone when the counter is read. A shell loop is not suitable:
+	// Bash retries failed forks and can turn a nominal process count into an
+	// unbounded pressure duration.
+	pressure := []string{"env", pidPressureHelperEnvironment + "=1", pidPressureBinaryPath}
+	code, out, err := f.dock.Exec(f.ctx, f.gatewayID, pressure)
 	if err != nil || code != 0 {
-		t.Fatalf("read PID pressure evidence: exit %d, %v: %s", code, err, out)
+		t.Fatalf("fill the gateway with processes: exit %d, %v: %s", code, err, out)
 	}
 	var evidence pidPressureEvidence
 	if err := json.Unmarshal([]byte(out), &evidence); err != nil {
