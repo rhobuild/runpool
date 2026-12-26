@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Rhobuild
+
+package engine
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+)
+
+// Beside labelInstance, which both versions write, version 2 has these two. It
+// never writes labelManaged, by which version 1 chooses what it removes.
+const (
+	labelPart   = "io.runpool.part"
+	labelRunner = "io.runpool.runner"
+)
+
+// Part is what an object of an instance is for. The values are in the labels of
+// what is there already, so none of them changes.
+type Part string
+
+const (
+	PartCapsule Part = "capsule"
+	PartGateway Part = "gateway"
+	PartNetwork Part = "network" // the closed one of a job
+	PartUplink  Part = "uplink"
+	PartWork    Part = "work"  // the volume that goes with a container
+	PartCache   Part = "cache" // a volume that outlives the jobs of its repository
+	PartProof   Part = "proof" // a container that tries what the machine promises
+)
+
+// Owner is whose an object is. It is what proves that one may be removed, and a
+// name never does.
+type Owner struct {
+	Instance string
+	Part     Part
+	Runner   string // empty when it is of no runner alone
+}
+
+// Labels are the ones that say an owner. A field that is empty has none.
+func (o Owner) Labels() map[string]string {
+	labels := map[string]string{}
+	for key, value := range map[string]string{labelInstance: o.Instance, labelPart: string(o.Part), labelRunner: o.Runner} {
+		if value != "" {
+			labels[key] = value
+		}
+	}
+	return labels
+}
+
+// OwnerOf reads an owner from the labels of an object. One of version 1 has an
+// instance and no part.
+func OwnerOf(labels map[string]string) Owner {
+	return Owner{Instance: labels[labelInstance], Part: Part(labels[labelPart]), Runner: labels[labelRunner]}
+}
+
+// Object is a container, a network or a volume that has an owner.
+type Object struct {
+	Kind     ObjectKind
+	ID, Name string
+	Owner    Owner
+	Labels   map[string]string // all of them, for whoever tells what version 1 left
+	State    State             // of a container
+	Made     time.Time
+}
+
+// RemoveAll takes away the containers, then the networks and then the volumes,
+// since the first hold the others. One that stays keeps no other, and the error
+// names each that did.
+func RemoveAll(ctx context.Context, from interface {
+	Remove(ctx context.Context, o Object) error
+}, all []Object) error {
+	order := []ObjectKind{KindContainer, KindNetwork, KindVolume}
+	sorted := slices.SortedStableFunc(slices.Values(all), func(a, b Object) int {
+		return cmp.Compare(slices.Index(order, a.Kind), slices.Index(order, b.Kind))
+	})
+	var stay []error
+	for _, one := range sorted {
+		if err := from.Remove(ctx, one); err != nil {
+			stay = append(stay, fmt.Errorf("remove the %s %s: %w", one.Kind, one.Name, err))
+		}
+	}
+	return errors.Join(stay...)
+}
