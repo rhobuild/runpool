@@ -11,7 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/rhobuild/runpool/v2/internal/helper"
+	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/strict"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/witness"
 )
@@ -29,7 +29,7 @@ const Folder = "/cache"
 
 // StandInPath is where a capsule holds the stand-in. It has the name of the runner's
 // listener: the helper asks a runner to end only when it sees a process of that name.
-const StandInPath = "/runpool/" + helper.ListenerName
+const StandInPath = "/runpool/" + protocol.ListenerName
 
 // Plan is what a stand-in is told. It travels as the credential, so nothing
 // at all happens unless the credential arrives.

@@ -16,9 +16,6 @@ import (
 // that ends with it.
 const WorkerName = "Runner.Worker"
 
-// ListenerName is the process of GitHub's runner that asks for a job.
-const ListenerName = "Runner.Listener"
-
 // The helper looks at the processes each lookTime. While the worker lives it says
 // again each sayTime that it is busy, for a controller that started meanwhile.
 const (
@@ -85,7 +82,7 @@ func (w watcher) ending() syscall.Signal {
 	all, err := processes(w.root)
 	there := err != nil // It may be the one that was not read.
 	for _, one := range all {
-		there = there || one.name == ListenerName && one.state != zombie
+		there = there || one.name == protocol.ListenerName && one.state != zombie
 	}
 	if there {
 		return syscall.SIGTERM

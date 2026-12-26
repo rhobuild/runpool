@@ -13,7 +13,6 @@ import (
 
 	"github.com/rhobuild/runpool/v2/internal/egress"
 	"github.com/rhobuild/runpool/v2/internal/gateway"
-	"github.com/rhobuild/runpool/v2/internal/helper"
 	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/engine"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/job"
@@ -157,7 +156,7 @@ func (c *Controller) capsule(ctx context.Context, image engine.Image, neighbour 
 	tar, err := delivery(c.root, protocol.Order{
 		Version: protocol.Version, Gateway: neighbour,
 		User: image.User, Folder: image.Folder, Variables: image.Variables,
-		Runner: []string{job.StandInPath, "run"}, Listener: image.Folder + "/bin/" + helper.ListenerName,
+		Runner: []string{job.StandInPath, "run"}, Listener: image.Folder + "/bin/" + protocol.ListenerName,
 		Cache: job.Folder, Wait: c.task.Patience,
 	})
 	if err != nil {
