@@ -21,7 +21,7 @@ status two readers summarise differently.
 
 | Date | Decision | Status |
 | --- | --- | --- |
-| 2026-08-11 | [SQLite driver](2026-08-11-sqlite-driver.md) — modernc, pinned and tested on a Linux named volume | implemented |
+| 2026-08-11 | [SQLite driver](2026-08-11-sqlite-driver.md) — modernc, pinned and tested on a Linux named volume | superseded |
 | 2026-08-11 | [Session conflict](2026-08-11-session-conflict.md) — one session per scale set, and what a conflict means | amended |
 | 2026-08-11 | [Shared network namespace](2026-08-11-shared-network-namespace.md) — the runner joins dind rather than attaching itself | amended |
 | 2026-08-11 | [Advertised capacity](2026-08-11-advertised-capacity.md) — capacity is a total, not a delta | amended |
@@ -53,3 +53,4 @@ status two readers summarise differently.
 | 2026-12-25 | [Docker Engine 29 is the one engine of 2.0.0](2026-12-25-docker-engine-29-is-the-one-engine.md) — what each other engine lacks, and what would change the answer | accepted |
 | 2026-12-25 | [A job has a closed network of its own, and a gateway that routes](2026-12-25-a-job-has-a-closed-network-and-a-gateway-that-routes.md) — the network of 2.0.0: nothing leaves it but by the gateway, and no proxy is set | accepted |
 | 2026-12-25 | [A new instance with no migration](2026-12-25-a-new-instance-with-no-migration.md) — 2.0.0 refuses what 1.x left, changes nothing and prints the steps to move | accepted |
+| 2026-12-26 | [The state is one file that grows by forms](2026-12-26-the-state-is-one-file-that-grows-by-forms.md) — SQLite by a driver in Go, one move for all that is new, after a copy, and no move back | accepted |
