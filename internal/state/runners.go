@@ -25,7 +25,7 @@ type NewRunner struct {
 // Runner is one runner, from before its containers are made. A time is zero
 // until its step.
 type Runner struct {
-	ID      int64 // among those that are there, the newest has the highest
+	ID      int64 // which no other runner ever has
 	Name    string
 	Purpose Purpose
 	Set     int64 // 0 for a proof that is of none, and once its set is deleted
@@ -132,8 +132,12 @@ func (tx *Tx) AddRunner(n NewRunner, room Size) (Runner, error) {
 	if !fits(n.Size, Size(taken), room) {
 		return Runner{}, fmt.Errorf("%w: it takes %+v, the others %+v, and all may take %+v", ErrNoRoom, n.Size, Size(taken), room)
 	}
+	number, err := tx.q.NextRunner(tx.ctx)
+	if err != nil {
+		return Runner{}, err
+	}
 	row, err := tx.q.AddRunner(tx.ctx, sqlitedb.AddRunnerParams{
-		Name: n.Name, Purpose: string(n.Purpose), ScaleSet: inSet(n.Set), Profile: n.Profile, Image: n.Image,
+		ID: number, Name: n.Name, Purpose: string(n.Purpose), ScaleSet: inSet(n.Set), Profile: n.Profile, Image: n.Image,
 		CPU: n.Size.CPU, Memory: n.Size.Memory, Swap: n.Size.Swap, CreatedAt: stamp(tx.now)})
 	if err != nil {
 		return Runner{}, err

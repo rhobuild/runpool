@@ -42,8 +42,9 @@ func TestWhatSQLCReadsIsASCII(t *testing.T) {
 	}
 }
 
-// told is all that a store says to who opens it, and the number of the next scale
-// set, which says how many there were. Nothing that it writes for that stays.
+// told is all that a store says to who opens it, and the numbers of the next scale
+// set and the next runner, which say how many there were. Nothing that it writes
+// for that stays.
 func told(t *testing.T, dir string) (string, error) {
 	t.Helper()
 	s, err := Open(t.Context(), dir)
@@ -57,10 +58,11 @@ func told(t *testing.T, dir string) (string, error) {
 		images, failed := tx.Images()
 		sets, lost := tx.Sets()
 		runners, missed := tx.Runners()
-		next, uncounted := tx.q.NextSet(tx.ctx)
-		text, unwritten := encode([]any{h, images, sets, runners, next})
+		set, uncounted := tx.q.NextSet(tx.ctx)
+		runner, unnumbered := tx.q.NextRunner(tx.ctx)
+		text, unwritten := encode([]any{h, images, sets, runners, set, runner})
 		all += text
-		return cmp.Or(errors.Join(err, failed, lost, missed, uncounted, unwritten), undone)
+		return cmp.Or(errors.Join(err, failed, lost, missed, uncounted, unnumbered, unwritten), undone)
 	})
 	if errors.Is(err, undone) {
 		err = nil

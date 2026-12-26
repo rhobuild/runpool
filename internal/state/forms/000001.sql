@@ -34,7 +34,10 @@ CREATE TABLE host (
 
     -- How many scale sets it ever had. The next one takes the next number, since
     -- GitHub may still have one whose row is gone.
-    sets_made         INTEGER NOT NULL DEFAULT 0
+    sets_made         INTEGER NOT NULL DEFAULT 0,
+    -- And how many runners, so that a late word about one whose row is gone never
+    -- reaches another. SQLite's own count is lost when a move makes a table again.
+    runners_made      INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 
 -- The scale sets, each from before GitHub is asked for it until it is deleted

@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Rhobuild
+
+package state
+
+import (
+	"errors"
+	"fmt"
+	"testing"
+	"time"
+)
+
+const (
+	aDay    = 24 * time.Hour
+	kept    = 90 * aDay // the age at which the history ends here
+	nowhere = 15 * aDay // after which GitHub has no runner of a place that is gone
+	apart   = 4 * aDay  // from one day of work to the next, so a year has 93 of them
+	late    = 92
+	early   = late - 8*7 // past the age, so the history ends as fast as it grows
+)
+
+// year is a store and what a controller knows of it. It has the same week of work
+// again and again: all that is made in it is new, and as much as in the one before.
+type year struct {
+	s      *Store
+	day    int // of work
+	serves Set // since the last Monday, by the label of that week
+	made   uint32
+}
+
+// TestAYearKeepsItsSize compares two days with eight weeks of work between them.
+// No number in a text has a digit more in the second one, so whatever grows by a
+// row or a byte is seen. Each table and each text has to be of use in the year, so
+// a new one that it does not know is refused.
+func TestAYearKeepsItsSize(t *testing.T) {
+	inBubble(t, func(t bubble) {
+		y := &year{s: enter(t.T, Open, t.TempDir())}
+		// The size is judged, and not what a power cut leaves. The names of the scale
+		// sets have their number, which begins here with all its digits.
+		if _, err := y.s.db.Exec("PRAGMA synchronous = OFF; UPDATE host SET sets_made = 100"); err != nil {
+			t.Fatal(err)
+		}
+		var before map[string]int
+		for y.day = range late + 1 {
+			update(t.T, y.s, inOrder(y.machine, y.sets, y.runners, y.place, y.images, y.cleans, goesBy(kept)))
+			if y.day == early {
+				before = weighs(t.T, y.s)
+			}
+			t.pass(apart)
+		}
+		after := weighs(t.T, y.s)
+		for what, now := range after {
+			if what != pages && now > before[what] {
+				t.Errorf("%s: %d on day %d, and %d on day %d", what, before[what], early, now, late)
+			}
+		}
+		// As many rows may take a page or two more, by where their names fall.
+		if after[pages] > before[pages]+2 {
+			t.Errorf("the file has %d pages on day %d, and %d on day %d", before[pages], early, after[pages], late)
+		}
+	})
+}
+
+const pages = "the pages of the file"
+
+// weighs gives the rows of each table, the bytes of each text, and the pages of
+// the file.
+func weighs(t *testing.T, s *Store) map[string]int {
+	t.Helper()
+	have := map[string]int{}
+	ask := func(what, question string) int {
+		t.Helper()
+		var n int
+		if err := s.db.QueryRow(question).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		have[what] = n
+		return n
+	}
+	for _, c := range columns(t, s) {
+		if ask("the rows of "+c.table, "SELECT count(*) FROM "+c.table) == 0 {
+			t.Errorf("the year has no row of %s, so nobody knows whether it grows", c.table)
+		}
+		if c.kind != "TEXT" {
+			continue
+		}
+		if c.written(t, s) == 0 {
+			t.Errorf("the year writes nothing in %s.%s, so nobody knows whether it grows", c.table, c.name)
+		}
+		ask("the bytes of "+c.table+"."+c.name, fmt.Sprintf("SELECT coalesce(sum(octet_length(%s)), 0) FROM %s", c.name, c.table))
+	}
+	ask(pages, "PRAGMA page_count")
+	return have
+}
+
+// machine is what is known of the machine, each Sunday, when all goes well and
+// then nothing does.
+func (y *year) machine(tx *Tx) error {
+	if y.day%7 != 6 {
+		return nil
+	}
+	closed := []Entry{{URL: fmt.Sprintf("https://github.com/example/app-%03d", y.day), Trouble: Trouble{Code: "credential_refused", Text: "GitHub answers 401"}}}
+	return errors.Join(tx.DisksMeasured(disks), tx.DisksUnmeasured("the disk does not answer"),
+		tx.NetworksProven(networks), tx.EngineSeen(engine), tx.Proved(nil), tx.Proved([]string{"memory"}),
+		tx.OpenAdmission(), tx.CloseAdmission("disk_low", "10 GiB are free"),
+		tx.EntriesClosed(nil), tx.EntriesClosed(closed))
+}
+
+// sets has one that stays all the year, and beside it one whose labels change each
+// Monday, so another one serves in its place. Each week jobs ask by a new word.
+func (y *year) sets(tx *Tx) error {
+	if y.day%7 != 0 {
+		return nil
+	}
+	if y.day > 0 {
+		if err := tx.RetireSet(y.serves.ID); err != nil {
+			return err
+		}
+	}
+	word := fmt.Sprintf("week-%02d", y.day/7)
+	stays, err := tx.AddSet(wanted)
+	if err != nil {
+		return err
+	}
+	if y.serves, err = tx.AddSet(but(func(n *NewSet) { n.Labels = []string{word} })); err != nil {
+		return err
+	}
+	return errors.Join(tx.SetMade(stays.ID, 7), tx.SetMade(y.serves.ID, 100+y.day),
+		tx.WordsAsked(stays.ID, []string{"gpu", word}), tx.WordsAsked(y.serves.ID, []string{"gpu", word}))
+}
+
+// name is of the next runner. They come in no order, as if they were drawn.
+func (y *year) name() string {
+	y.made++
+	return fmt.Sprintf("runpool-standard-b7f3-%08x", y.made*2654435761)
+}
+
+// lives makes a runner and takes it through some steps, each for its row.
+func lives(tx *Tx, n NewRunner, steps ...func(int64) func(*Tx) error) error {
+	r, err := tx.AddRunner(n, large)
+	for _, step := range steps {
+		if err == nil {
+			err = step(r.ID)(tx)
+		}
+	}
+	return err
+}
+
+func endsBy(end End) func(int64) func(*Tx) error {
+	return func(id int64) func(*Tx) error { return ends(id, end) }
+}
+
+// runners has one each day, and each way to end in a week.
+func (y *year) runners(tx *Tx) error {
+	n, code := forJob(y.name()), 1
+	n.Set = y.serves.ID
+	switch y.day % 7 {
+	case 0: // GitHub never says that its job is over, and a later number has it no more
+		return lives(tx, n, readies, orders, says, endsBy(End{}), goes, leaves)
+	case 1:
+		return errors.Join(tx.SetHeard(n.Set), tx.SetCounted(n.Set, 1), tx.Settle(n.Set, tx.now), lives(tx, n, endsBy(End{Outcome: "start_failed"}), goes))
+	case 2:
+		return lives(tx, n, readies, orders, endsBy(End{NoJob: true}), goes, leaves)
+	case 3:
+		return lives(tx, forProof(n.Name), readies, endsBy(End{}), goes)
+	}
+	job := Job{Repository: "example/app", Name: "test", Run: 12_345_678_000 + int64(y.day), Labels: []string{"gpu"}, Result: "failed"}
+	return lives(tx, n, readies, orders, says,
+		func(id int64) func(*Tx) error { return func(tx *Tx) error { return tx.GatewayFailed(id, "no answer") } },
+		func(int64) func(*Tx) error { return func(tx *Tx) error { return tx.JobStarted(n.Name, job) } },
+		func(int64) func(*Tx) error { return completes(n.Name, job) },
+		endsBy(End{Exit: &code, Outcome: "job_timeout"}), goes, leaves)
+}
+
+// place serves a repository each Monday, which is deleted at GitHub before its
+// runner has left.
+func (y *year) place(tx *Tx) error {
+	if y.day%7 != 0 {
+		return nil
+	}
+	set, err := tx.AddSet(but(func(n *NewSet) { n.Place.Number = fmt.Sprintf("9%03d", y.day) }))
+	if err != nil {
+		return err
+	}
+	n := forJob(y.name())
+	n.Set = set.ID
+	return errors.Join(tx.SetMade(set.ID, 7), lives(tx, n, readies, orders, endsBy(End{}), goes),
+		tx.RetireSet(set.ID), tx.SetTrouble(set.ID, "scale_set_left", "GitHub does not know the place"))
+}
+
+// images has a tag that moves each day, on Tuesdays to an image that is bad. On
+// Fridays the file names one more, which it does not the next day.
+func (y *year) images(tx *Tx) error {
+	digest, other := fmt.Sprintf("sha256:%064x", y.day), fmt.Sprintf("ghcr.io/example/other:%03d", y.day)
+	switch y.day % 7 {
+	case 1:
+		return inOrder(proposes(digest), refuses(digest, "proof_failed"))(tx)
+	case 4:
+		if err := errors.Join(tx.ProposeImage(other, digest, "", tx.now), tx.RetireImages(other)); err != nil {
+			return err
+		}
+	}
+	return inOrder(serves(digest), finishes(digest), func(tx *Tx) error { return tx.ImageEnds(java, digest, tx.now, EndCounted) })(tx)
+}
+
+// cleans ends what leaves. Where GitHub answers, the runners of a set have left.
+// Where its place is gone nobody says so, and only time tells.
+func (y *year) cleans(tx *Tx) error {
+	long := tx.now.Add(-nowhere)
+	open, err := tx.Runners()
+	for _, r := range open {
+		if r.State == RunnerGone && r.Left.IsZero() && !r.Gone.After(long) {
+			err = errors.Join(err, tx.RunnerLeft(r.ID))
+		}
+	}
+	all, failed := tx.Sets()
+	for _, set := range all {
+		if set.State == SetLeaving && (set.Code == "" || !set.Since.After(long)) {
+			failed = errors.Join(failed, tx.DeleteSet(set.ID))
+		}
+	}
+	was, lost := tx.Images()
+	for _, i := range was {
+		if i.State == ImageLeaving {
+			lost = errors.Join(lost, tx.ForgetImage(i.Reference, i.Digest))
+		}
+	}
+	return errors.Join(err, failed, lost)
+}
