@@ -78,6 +78,8 @@ and the first is there once: when the code moves, the entry moves with it.
 - The test fails by itself. One that waits until the command ends it does not
   refuse the fault. What bounds a wait is tested in `testing/synctest`, where a
   limit of ten minutes takes no time.
+- When only one system has the test, the entry names it, as in `System: "linux"`.
+  A computer of another system leaves the fault to GitHub, and says so.
 - What only a Docker engine shows goes in the second list, `Engine`.
 - The list is public. A fault that shows how to attack a published version is
   reported as [SECURITY.md](SECURITY.md) says, and goes in the list once its

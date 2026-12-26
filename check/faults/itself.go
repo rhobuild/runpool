@@ -7,6 +7,7 @@ const (
 	judged = "check/faults.go"
 	ways   = "TestEachWayInWhichAFaultPasses"
 	cut    = "TestAListThatIsCutIsNotJudged/"
+	system = "TestAFaultOfAnotherSystemWaits"
 )
 
 func init() { List = append(List, itself...) }
@@ -96,6 +97,27 @@ var itself = []Fault{
 		Old:  "if named[p.Name] {",
 		New:  "if false {",
 		Test: ways,
+	},
+	{
+		Name: "a fault whose test only another system has fails here",
+		File: judged,
+		Old:  `		case f.System != "" && f.System != runtime.GOOS:`,
+		New:  "		case false:",
+		Test: system,
+	},
+	{
+		Name: "a fault whose test only this system has is judged by nobody",
+		File: judged,
+		Old:  `		case f.System != "" && f.System != runtime.GOOS:`,
+		New:  `		case f.System != "":`,
+		Test: system,
+	},
+	{
+		Name: "a fault of a system that has no machine is judged by nobody",
+		File: judged,
+		Old:  `		case f.System != "" && !slices.Contains(systems, f.System):`,
+		New:  "		case false:",
+		Test: system,
 	},
 	{
 		Name: "a fault whose text is there twice is planted at the first place",

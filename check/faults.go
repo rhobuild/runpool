@@ -27,10 +27,33 @@ import (
 // call is that of the whole list.
 const faultLimit = 20 * time.Second
 
+// systems have a machine each on GitHub that gives this call. A fault that only
+// another one could judge would be left by every computer.
+var systems = []string{"linux", "darwin"}
+
 // judgeFaults plants each fault of the list and runs the one test that has to
-// refuse it.
+// refuse it. A test that this computer has not is left to one that has it.
 func judgeFaults(ctx context.Context, t *tree, _ asked) verdict {
-	v := refused(ctx, t, faults.List, faultLimit)
+	var here []faults.Fault
+	var unjudged []problem
+	elsewhere := map[string]int{}
+	for _, f := range faults.List {
+		switch {
+		case f.System != "" && !slices.Contains(systems, f.System):
+			unjudged = append(unjudged, placed{Fault: f}.problem("no machine of GitHub has the system %q", f.System))
+		case f.System != "" && f.System != runtime.GOOS:
+			elsewhere[f.System]++
+		default:
+			here = append(here, f)
+		}
+	}
+	v := refused(ctx, t, here, faultLimit)
+	v.add(unjudged...)
+	for _, system := range systems {
+		if count := elsewhere[system]; count > 0 {
+			v.waits = append(v.waits, fmt.Sprintf("%d faults, which need %s", count, system))
+		}
+	}
 	if len(faults.Engine) > 0 {
 		v.waits = append(v.waits, fmt.Sprintf("%d faults, which need a Docker host", len(faults.Engine)))
 	}

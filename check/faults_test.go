@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -170,6 +171,26 @@ func TestWhatNeedsAnEngineIsSaid(t *testing.T) {
 	t.Cleanup(func() { faults.List, faults.Engine = list, engine })
 	faults.List, faults.Engine = nil, []faults.Fault{wrong("a value", nil)}
 	same(t, judgeFaults(t.Context(), small(t), asked{}).waits, "1 faults, which need a Docker host")
+}
+
+// TestAFaultOfAnotherSystemWaits, and one of this system does not. Each has an
+// old text that is gone, so that the one that is judged is told with no build.
+func TestAFaultOfAnotherSystemWaits(t *testing.T) {
+	other := systems[0]
+	if other == runtime.GOOS {
+		other = systems[1]
+	}
+	of := func(system string) faults.Fault {
+		return wrong("of "+system, func(f *faults.Fault) { f.Old, f.System = "gone", system })
+	}
+	list := faults.List
+	t.Cleanup(func() { faults.List = list })
+	faults.List = []faults.Fault{of(runtime.GOOS), of(other), of(other), of("Linux")}
+	v := judgeFaults(t.Context(), small(t), asked{})
+	same(t, v.waits, "2 faults, which need "+other)
+	same(t, shown(v.problems),
+		"a/a.go: the fault “of "+runtime.GOOS+"”: its old text is gone",
+		"a/a.go: the fault “of Linux”: no machine of GitHub has the system \"Linux\"")
 }
 
 // TestTheTreeIsNotTouched: a fault lives in the files of the call alone.
