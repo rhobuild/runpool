@@ -3,6 +3,8 @@
 
 package faults
 
+func init() { List = append(List, service...) }
+
 // service is what would leave jobs waiting while the program says that it is
 // well, or start more of them than the computer has room for.
 var service = []Fault{

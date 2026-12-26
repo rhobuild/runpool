@@ -3,6 +3,8 @@
 
 package faults
 
+func init() { List = append(List, recovery...) }
+
 // recovery is what would lose a job, or run it twice, when the program or
 // GitHub stops in the middle.
 var recovery = []Fault{

@@ -3,6 +3,8 @@
 
 package faults
 
+func init() { List = append(List, network...) }
+
 // network is what would let a job reach what its policy denies.
 var network = []Fault{
 	{

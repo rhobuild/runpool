@@ -9,8 +9,6 @@
 // run does not go here before its correction is out.
 package faults
 
-import "slices"
-
 // Fault is one wrong program, and the test that refuses it.
 type Fault struct {
 	// Name says what goes wrong for whoever uses the program.
@@ -25,8 +23,10 @@ type Fault struct {
 	In string
 }
 
-// List is what the tests of any computer refuse.
-var List = slices.Concat(service, recovery, limits, removal, network, credentials, itself)
+// List is what the tests of any computer refuse. Each file of this package adds
+// its own faults to it, so that two changes that bring some touch no line in
+// common.
+var List []Fault
 
 // Engine is what only a real engine shows, and its tests need a Docker host.
 var Engine []Fault

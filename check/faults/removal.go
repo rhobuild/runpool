@@ -3,6 +3,8 @@
 
 package faults
 
+func init() { List = append(List, removal...) }
+
 // removal is what would take away what is not this instance's, or forget what it
 // left behind.
 var removal = []Fault{

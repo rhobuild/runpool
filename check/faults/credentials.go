@@ -3,6 +3,8 @@
 
 package faults
 
+func init() { List = append(List, credentials...) }
+
 // credentials is what would show a secret, or let a runner be another one than
 // the one that was tested.
 var credentials = []Fault{

@@ -9,6 +9,8 @@ const (
 	cut    = "TestAListThatIsCutIsNotJudged/"
 )
 
+func init() { List = append(List, itself...) }
+
 // itself is what would let this command say that a tree holds when it does not.
 var itself = []Fault{
 	{

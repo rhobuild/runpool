@@ -24,6 +24,8 @@ const (
 	drained = "TestDrainWindowExpiryMarksAbandonment"
 )
 
+func init() { List = append(List, limits...) }
+
 // limits takes away limits of time, so that what each one bounds waits for ever.
 var limits = []Fault{
 	// The jobs.
