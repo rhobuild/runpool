@@ -3,7 +3,7 @@
 
 // Command check judges this tree, the same on a computer and on GitHub.
 //
-//	go tool check                       lint and test
+//	go tool check                       lint, build and test
 //	go tool check lint                  one group
 //	go tool check code sql              some checks, by name
 //	go tool check test -run X ./internal/gateway

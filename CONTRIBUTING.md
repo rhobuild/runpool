@@ -22,8 +22,8 @@ go tool check
 ```
 
 It needs no Docker, and the network only for the modules that are not on the
-computer yet. It runs `lint` and `test`, and either can be asked for alone, as
-can one check by its name or some tests:
+computer yet. It runs `lint`, `build` and `test`, and each can be asked for alone,
+as can one check by its name or some tests:
 
 ```bash
 go tool check lint
@@ -53,7 +53,7 @@ tests or for the whole tree.
 
 It runs on Linux and on macOS. On Windows the product does not compile, since
 the store locks its file with a call that Windows does not have, so there
-`build`, `test` and `reference` fail whatever the change is.
+`programs`, `test` and `reference` fail whatever the change is.
 
 Use the scripts under `scripts/contracts/` for live Docker, SQLite and
 capsule contracts; the provider contract runs from its own CI workflow
