@@ -53,24 +53,31 @@ func (t *Trial) absences(ctx context.Context) error {
 	var failures []error
 	for _, one := range allAbsences {
 		seen, err := t.absence(ctx, one)
-		line := result.Line{Name: one.line, Answer: result.Told, Detail: seen}
-		if err != nil {
-			line.Answer, line.Detail = result.Unjudged, phrases(seen, err.Error())
-		}
-		failures = append(failures, t.line(line))
+		failures = append(failures, t.line(one.answer(seen, err)))
 	}
 	return errors.Join(append(failures, t.clear(ctx))...)
+}
+
+func (one absence) answer(seen string, err error) result.Line {
+	if err != nil {
+		return result.Line{Name: one.line, Answer: result.Unjudged, Detail: phrases(seen, err.Error())}
+	}
+	return told(one.line, seen)
 }
 
 func (t *Trial) absence(ctx context.Context, one absence) (string, error) {
 	if err := t.LiveRestore(ctx, one.live); err != nil {
 		return "", err
 	}
-	away := t.Restart
+	return t.through(ctx, one, t.away(one))
+}
+
+// away is how the engine goes: by a fault of its own, or in order.
+func (t *Trial) away(one absence) func(context.Context) error {
 	if one.killed {
-		away = t.Kill
+		return t.Kill
 	}
-	return t.through(ctx, one, away)
+	return t.Restart
 }
 
 // through takes the engine away in the middle of a job, and tells what became

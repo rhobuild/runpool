@@ -4,6 +4,7 @@
 package faults
 
 const (
+	absences = "test/skeleton/internal/trial/absences.go"
 	comeback = "test/skeleton/internal/trial/comeback.go"
 	stopped  = "test/skeleton/internal/trial/stopped.go"
 	returned = "TestTheReturnOfTheControllerIsTold/"
@@ -32,15 +33,15 @@ var skeleton = []Fault{
 	{
 		Name: "nobody starts a controller that stayed down, and its job has no end",
 		File: comeback,
-		Old:  `_, err := r.trial.Docker(ctx, "start", name)`,
-		New:  "var err error",
+		Old:  `r.help(ctx, "start")`,
+		New:  "error(nil)",
 		Test: returned + "it_stays_down",
 	},
 	{
 		Name: "a controller with a dead socket waits for Docker until its time ends",
 		File: comeback,
-		Old:  `_, err = r.trial.Docker(ctx, "restart", name)`,
-		New:  "",
+		Old:  `r.help(ctx, "restart")`,
+		New:  "error(nil)",
 		Test: returned + "its_socket_is_another_one",
 	},
 	{
@@ -73,10 +74,52 @@ var skeleton = []Fault{
 	},
 	{
 		Name: "the two containers of one way are there in the next",
-		File: "test/skeleton/internal/trial/absences.go",
+		File: absences,
 		Old:  "err = errors.Join(err, t.dropTwo(ctx, one.line))",
 		New:  "",
 		Test: wholeWay,
+	},
+	{
+		Name: "a controller that cannot be started is waited for until the time of its job ends",
+		File: comeback,
+		Old:  "r.deadline = time.Now()",
+		New:  "",
+		Test: "TestAControllerThatCannotBeStartedIsNotWaitedFor",
+	},
+	{
+		Name: "the time of the last end is read for the time of the last start",
+		File: comeback,
+		Old:  "{{.State.StartedAt}}",
+		New:  "{{.State.FinishedAt}}",
+		Test: "TestAStateIsReadWholeOrNotAtAll",
+	},
+	{
+		Name: "a start before Docker answers is told as no start",
+		File: absences,
+		Old:  "gone := time.Now()\n\tawayErr := away(ctx)",
+		New:  "awayErr := away(ctx)\n\tgone := time.Now()",
+		Test: wholeWay,
+	},
+	{
+		Name: "a restart of Docker is told as a kill",
+		File: absences,
+		Old:  "if one.killed {",
+		New:  "if !one.killed {",
+		Test: "TestDockerGoesAwayAsTheWaySays",
+	},
+	{
+		Name: "a controller that lived through is waited for as one that Docker ended",
+		File: absences,
+		Old:  "r.again(ctx, one.live, gone)",
+		New:  "r.again(ctx, false, gone)",
+		Test: "TestTheSocketOfAControllerThatLivedIsLookedFor",
+	},
+	{
+		Name: "a way that failed is told as one that was seen",
+		File: absences,
+		Old:  "Answer: result.Unjudged",
+		New:  "Answer: result.Told",
+		Test: "TestAWayThatFailedIsNotJudged",
 	},
 	{
 		Name: "the controller has another restart policy than its line says",

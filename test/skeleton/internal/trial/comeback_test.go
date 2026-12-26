@@ -39,7 +39,7 @@ func TestTheReturnOfTheControllerIsTold(t *testing.T) {
 		{"it stays down", false, "exited" + before, "exited" + before, true, "did not start the controller again in 1m0s, and the trial did", "start " + name, returnTime},
 		{"it falls again and again", false, "restarting" + before, "restarting" + after, true, "did not start the controller again in 1m0s, and it is restarting", "", returnTime},
 		{"it lives through", true, "running" + before, "running" + before, true, "ran on, and its docker.sock is still the machine's", "", 0},
-		{"its socket is another one", true, "running" + before, "running" + before, false, "its docker.sock is no longer the machine's", "restart " + name, 0},
+		{"its socket is another one", true, "running" + before, "running" + before, false, "its docker.sock is no longer the machine's, so the trial started it again", "restart " + name, 0},
 		{"it is started all the same", true, "exited" + before, "running" + after, true, "Docker started the controller again", "", 5 * time.Second},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -76,7 +76,36 @@ func TestASocketThatCannotBeSeenIsNoAnswer(t *testing.T) {
 	}
 }
 
+func TestAControllerThatCannotBeStartedIsNotWaitedFor(t *testing.T) {
+	for _, test := range []struct{ state, says string }{
+		{"exited" + before, "Docker did not start the controller again in 1m0s"},
+		{"running" + before, "the controller ran on, and its docker.sock is no longer the machine's"},
+	} {
+		one, _ := stage(t, map[string]string{"inspect": test.state, "start": refused, "restart": refused})
+		synctest.Test(t, func(t *testing.T) {
+			r := begun(t, one)
+			r.deadline = time.Now().Add(returnTime + 10*time.Second)
+			r.sees = func(string) (bool, error) { return false, nil }
+			if seen, err := r.again(t.Context(), true, time.Now()); err == nil || seen != test.says {
+				t.Errorf("%q, %v", seen, err)
+			}
+			began := time.Now()
+			if _, err := r.finish(t.Context()); err == nil || time.Since(began) > time.Second {
+				t.Errorf("after %s: %v", time.Since(began), err)
+			}
+		})
+	}
+}
+
 func TestAStateIsReadWholeOrNotAtAll(t *testing.T) {
+	one, asked := stage(t, map[string]string{"inspect": "running 2000-01-01T00:00:03.5Z 4712"})
+	seen, err := one.stateOf(t.Context(), "a-container")
+	if want := (state{"running", time.Date(2000, 1, 1, 0, 0, 3, 5e8, time.UTC), "4712"}); err != nil || seen != want {
+		t.Errorf("%v, %v", seen, err)
+	}
+	if first := asked()[0]; first != "inspect --format {{.State.Status}} {{.State.StartedAt}} {{.State.Pid}} a-container" {
+		t.Errorf("Docker was asked for %q", first)
+	}
 	for _, text := range []string{"", "running", "running today 4711", "running 2000-01-01T00:00:00Z"} {
 		one, _ := stage(t, map[string]string{"inspect": text})
 		if seen, err := one.stateOf(t.Context(), "a-container"); err == nil {

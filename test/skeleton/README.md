@@ -93,7 +93,7 @@ All four cells pass, and these questions have an answer:
 | `nothing-left` fails | A network outlived its containers, or a job could not be removed | `journal.jsonl`, event `removed` |
 | `nothing-left` is not judged | A controller fell before it told what was left, or no job came to its end | `controller.log` of the job that the detail names |
 | `host-state` fails | A rule, a link or a setting outlived the jobs. The detail names each line | The detail itself |
-| A line that holds `live-restore` is not judged | The job was not well before Docker went, or nobody told its end. What was seen before that is told first | `journal.jsonl` and `controller.log` of that job |
+| A line that holds `live-restore` is not judged | The job was not well before Docker went, its controller could not be started, or nobody told its end. What was seen before that is told first | `journal.jsonl` and `controller.log` of that job |
 
 `emulators` is told and not judged: a job that is root on the machine, as these
 are, changes the list of the kernel that all share.

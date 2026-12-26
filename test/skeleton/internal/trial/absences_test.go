@@ -5,7 +5,10 @@ package trial
 
 import (
 	"context"
+	"errors"
 	"io"
+	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,6 +18,7 @@ import (
 
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/controller"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/job"
+	"github.com/rhobuild/runpool/v2/test/skeleton/internal/machine"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/result"
 )
 
@@ -44,60 +48,96 @@ func TestEachWayIsTheOneThatItsLineNames(t *testing.T) {
 	}
 }
 
-func TestAnAbsenceIsTriedWhole(t *testing.T) {
-	way := absence{line: "a-way", killed: true, policy: always}
-	volume := t.TempDir()
-	one, asked := stage(t, map[string]string{
-		"volume":                                volume,
-		controller.Name(way.line, "controller"): "running" + after,
-		stopped(way.line, always):               "running" + after,
-		stopped(way.line, unlessStopped):        "exited" + before,
-	})
-	var until int
-	synctest.Test(t, func(t *testing.T) {
-		journal, _, err := controller.OpenJournal(filepath.Join(volume, controller.JournalName), io.Discard)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, event := range []controller.Event{{What: controller.Sent}, ended(jobCode), {What: controller.Removed}, {What: controller.Done}} {
-			if err := journal.Write(event); err != nil {
-				t.Fatal(err)
+func TestDockerGoesAwayAsTheWaySays(t *testing.T) {
+	for killed, want := range map[bool]string{false: "restart docker.service", true: "kill --kill-whom=main --signal=KILL docker.service"} {
+		one, asked := stage(t, map[string]string{"show": "4711"})
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			if err := one.away(absence{killed: killed})(ctx); err == nil {
+				t.Error("an engine that never comes back is told as one that did")
 			}
+		})
+		done := slices.DeleteFunc(asked(), func(one string) bool {
+			return !strings.HasPrefix(one, "restart ") && !strings.HasPrefix(one, "kill ")
+		})
+		if !slices.Equal(done, []string{want}) {
+			t.Errorf("killed %v: %q", killed, done)
 		}
-		if err := journal.Close(); err != nil {
-			t.Fatal(err)
+	}
+}
+
+func TestAWayThatFailedIsNotJudged(t *testing.T) {
+	way := absence{line: "a-way"}
+	if line := way.answer("it came back", nil); line != (result.Line{Name: "a-way", Answer: result.Told, Detail: "it came back"}) {
+		t.Errorf("%v", line)
+	}
+	if line := way.answer("it came back", errors.New("then it fell")); line != (result.Line{Name: "a-way", Answer: result.Unjudged, Detail: "it came back; then it fell"}) {
+		t.Errorf("%v", line)
+	}
+}
+
+// cut takes Docker away for four seconds in the middle of a job that ends well.
+// What Docker says of each container then changes. It gives what was seen, and
+// what Docker was asked for until it went.
+func cut(t *testing.T, one *Trial, asked func() []string, way absence, change map[string]string) (seen string, until []string, err error) {
+	t.Helper()
+	folder, volume := os.Getenv("TRIAL_TEST_DOCKER"), t.TempDir()
+	says := map[string]string{
+		"volume":                                volume,
+		controller.Name(way.line, "controller"): "running" + before,
+		stopped(way.line, always):               "exited" + before,
+		stopped(way.line, unlessStopped):        "exited" + before,
+	}
+	answer(t, folder, says)
+	maps.Copy(says, change)
+	synctest.Test(t, func(t *testing.T) {
+		journal, _, openErr := controller.OpenJournal(filepath.Join(volume, controller.JournalName), io.Discard)
+		if openErr != nil {
+			t.Fatal(openErr)
 		}
-		ticks, err := result.Create(filepath.Join(volume, job.TickFile))
-		if err != nil {
-			t.Fatal(err)
+		ticks, openErr := result.Create(filepath.Join(volume, job.TickFile))
+		if openErr != nil {
+			t.Fatal(openErr)
+		}
+		var failures []error
+		for _, event := range []controller.Event{{What: controller.Sent}, ended(jobCode), {What: controller.Removed}, {What: controller.Done}} {
+			failures = append(failures, journal.Write(event))
 		}
 		for range firstTicks {
-			if err := ticks.Write(job.Tick{At: time.Now(), Container: true, Outside: true}); err != nil {
-				t.Fatal(err)
-			}
+			failures = append(failures, ticks.Write(job.Tick{At: time.Now(), Container: true, Outside: true}))
 		}
-		if err := ticks.Close(); err != nil {
+		if err := errors.Join(append(failures, journal.Close(), ticks.Close())...); err != nil {
 			t.Fatal(err)
 		}
-		seen, err := one.through(t.Context(), way, func(context.Context) error {
-			until = len(asked())
-			return nil
+		seen, err = one.through(t.Context(), way, func(ctx context.Context) error {
+			until = asked()
+			defer answer(t, folder, says)
+			return machine.Pause(ctx, 4*time.Second)
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, part := range []string{
-			"Docker started the controller again; ",
-			"of two containers that were stopped by hand, the one with always is running and the one with unless-stopped is exited; ",
-			"the job lived to its end",
-		} {
-			if !strings.Contains(seen, part) {
-				t.Errorf("%q does not say %q", seen, part)
-			}
-		}
 	})
-	// What was asked before Docker went away.
-	first := asked()[:until]
+	return seen, until, err
+}
+
+func TestAnAbsenceIsTriedWhole(t *testing.T) {
+	way := absence{line: "a-way", killed: true, policy: always}
+	one, asked := stage(t, nil)
+	seen, first, err := cut(t, one, asked, way, map[string]string{
+		controller.Name(way.line, "controller"): "running" + after,
+		stopped(way.line, always):               "running" + after,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{
+		"Docker started the controller again; ",
+		"of two containers that were stopped by hand, the one with always is running and the one with unless-stopped is exited; ",
+		"the job lived to its end: the engine was away for 4s",
+	} {
+		if !strings.Contains(seen, part) {
+			t.Errorf("%q does not say %q", seen, part)
+		}
+	}
 	for _, policy := range policies {
 		made := slices.IndexFunc(first, func(one string) bool {
 			return strings.HasPrefix(one, "run ") && strings.Contains(one, "--name "+stopped(way.line, policy)+" ") && strings.Contains(one, "--restart "+policy+" ")
@@ -113,5 +153,29 @@ func TestAnAbsenceIsTriedWhole(t *testing.T) {
 	}
 	if last := asked()[len(asked())-1]; last != "rm --force "+stopped(way.line, always)+" "+stopped(way.line, unlessStopped) {
 		t.Errorf("the two containers are left: the last that was asked for is %q", last)
+	}
+}
+
+// The number of the process is over what Linux gives, so nobody has it.
+func TestTheSocketOfAControllerThatLivedIsLookedFor(t *testing.T) {
+	way := absence{line: "a-way", live: true, policy: always}
+	one, asked := stage(t, nil)
+	seen, _, err := cut(t, one, asked, way, map[string]string{
+		controller.Name(way.line, "controller"): "running 1999-12-31T23:59:00.5Z 4194305",
+	})
+	if err == nil || !strings.Contains(err.Error(), filepath.Join("/proc", "4194305", "root")) || !strings.HasPrefix(seen, "the controller ran on; of two containers") {
+		t.Errorf("%q, %v", seen, err)
+	}
+}
+
+func TestAStoppedContainerThatIsNotThereIsNoAnswer(t *testing.T) {
+	way := absence{line: "a-way", killed: true, policy: always}
+	one, asked := stage(t, nil)
+	seen, _, err := cut(t, one, asked, way, map[string]string{
+		controller.Name(way.line, "controller"): "running" + after,
+		stopped(way.line, unlessStopped):        "",
+	})
+	if err == nil || seen != "Docker started the controller again" {
+		t.Errorf("%q, %v", seen, err)
 	}
 }

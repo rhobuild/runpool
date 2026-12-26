@@ -5,6 +5,7 @@ package trial
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -20,10 +21,13 @@ import (
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/result"
 )
 
-// TestMain lets the program of the tests be the docker that a trial asks, when
-// it is started by that name.
+// programs are those that a trial asks.
+var programs = []string{"docker", "systemctl"}
+
+// TestMain lets the program of the tests be each of them, when it is started by
+// that name.
 func TestMain(m *testing.M) {
-	if filepath.Base(os.Args[0]) == "docker" {
+	if slices.Contains(programs, filepath.Base(os.Args[0])) {
 		if err := docker(os.Getenv("TRIAL_TEST_DOCKER"), os.Args[1:]); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -32,6 +36,9 @@ func TestMain(m *testing.M) {
 	}
 	os.Exit(m.Run())
 }
+
+// refused is the answer to what ends with an error.
+const refused = "refused"
 
 // docker keeps what it is asked, and answers by the last word of it, which may be
 // the name of a container, or else by the first.
@@ -55,8 +62,11 @@ func docker(folder string, arguments []string) error {
 		return err
 	}
 	answer, named := answers[arguments[len(arguments)-1]]
-	if !named {
+	if !named || answers[arguments[0]] == refused {
 		answer = answers[arguments[0]]
+	}
+	if answer == refused {
+		return errors.New("it was refused")
 	}
 	fmt.Println(answer)
 	return nil
@@ -71,8 +81,10 @@ func stage(t *testing.T, answers map[string]string) (*Trial, func() []string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(program, filepath.Join(folder, "docker")); err != nil {
-		t.Fatal(err)
+	for _, name := range programs {
+		if err := os.Symlink(program, filepath.Join(folder, name)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	answer(t, folder, answers)
 	t.Setenv("PATH", folder)

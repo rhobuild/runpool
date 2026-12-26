@@ -44,14 +44,17 @@ func (r *running) again(ctx context.Context, live bool, gone time.Time) (string,
 		case runs && now.started.After(gone):
 			return "Docker started the controller again", nil
 		case runs && live:
-			return r.hears(ctx, name, now.pid)
+			return r.hears(ctx, now.pid)
 		case time.Now().Before(limit):
 			if err := machine.Pause(ctx, time.Second); err != nil {
 				return "", err
 			}
 		case now.status == "exited":
-			_, err := r.trial.Docker(ctx, "start", name)
-			return fmt.Sprintf("Docker did not start the controller again in %s, and the trial did", returnTime), err
+			seen := fmt.Sprintf("Docker did not start the controller again in %s", returnTime)
+			if err := r.help(ctx, "start"); err != nil {
+				return seen, err
+			}
+			return seen + ", and the trial did", nil
 		default:
 			return fmt.Sprintf("Docker did not start the controller again in %s, and it is %s", returnTime, now.status), nil
 		}
@@ -60,7 +63,7 @@ func (r *running) again(ctx context.Context, live bool, gone time.Time) (string,
 
 // hears tells whether a controller that ran on still has the way to Docker. A
 // socket that was made again is another file, and the container keeps the old.
-func (r *running) hears(ctx context.Context, name, pid string) (string, error) {
+func (r *running) hears(ctx context.Context, pid string) (string, error) {
 	same, err := r.sees(pid)
 	switch {
 	case err != nil:
@@ -68,8 +71,21 @@ func (r *running) hears(ctx context.Context, name, pid string) (string, error) {
 	case same:
 		return "the controller ran on, and its docker.sock is still the machine's", nil
 	}
-	_, err = r.trial.Docker(ctx, "restart", name)
-	return "the controller ran on, its docker.sock is no longer the machine's, and the trial started it again", err
+	const seen = "the controller ran on, and its docker.sock is no longer the machine's"
+	if err := r.help(ctx, "restart"); err != nil {
+		return seen, err
+	}
+	return seen + ", so the trial started it again", nil
+}
+
+// help starts the controller in the place of Docker. One that does not start
+// brings no job to its end, so nobody waits for that end.
+func (r *running) help(ctx context.Context, how string) error {
+	_, err := r.trial.Docker(ctx, how, controller.Name(r.name, "controller"))
+	if err != nil {
+		r.deadline = time.Now()
+	}
+	return err
 }
 
 // sameFile says whether a path leads to one file in a container and on the
