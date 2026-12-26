@@ -35,8 +35,10 @@ func makesOneUplink(t *testing.T, h Host) {
 	if all := h.owned(t, h.Instance, engine.KindNetwork); len(all) != 1 || all[0].Owner.Part != engine.PartUplink {
 		t.Errorf("the networks are %+v", all)
 	}
-	if _, err := h.Engine.Uplink(t.Context(), ""); err == nil {
-		t.Error("an uplink of nobody was made")
+	for _, instance := range []string{"", engine.AnyInstance} {
+		if got, err := h.Engine.Uplink(t.Context(), instance); err == nil {
+			t.Errorf("whoever asked for the uplink of %q was given %+v", instance, got)
+		}
 	}
 	if ranges := h.ranges(t); !slices.Contains(ranges, one.Range) {
 		t.Errorf("the ranges %v have not the one of the uplink, %s", ranges, one.Range)
@@ -186,6 +188,9 @@ func keepsAVolume(t *testing.T, h Host) {
 	}
 	if err := h.Engine.MakeVolume(t.Context(), name+"-lost", engine.Owner{}); err == nil {
 		t.Error("a volume of nobody was made")
+	}
+	if err := h.Engine.MakeVolume(t.Context(), "", owner); err == nil {
+		t.Error("a volume with no name was made, and nobody knows which")
 	}
 	c := h.proof("user", "says")
 	c.Volumes = map[string]string{"/cache": name}

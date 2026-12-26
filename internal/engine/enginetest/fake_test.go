@@ -111,6 +111,15 @@ func TestTheFakeTellsATestWhatWasAsked(t *testing.T) {
 	})
 }
 
+func TestTheFakeGivesNobodysNetworkForAnUplink(t *testing.T) {
+	bubble(t, Machine(), func(t *testing.T, e *Engine, h Host) {
+		h.Place(engine.KindNetwork, "runpool-"+h.Instance+"-uplink", map[string]string{"maintainer": "somebody"})
+		if got, err := e.Uplink(t.Context(), h.Instance); !errors.Is(err, engine.ErrForeignResource) || errors.Is(err, engine.ErrAlreadyExists) {
+			t.Errorf("with its name on the network of somebody else it gave %+v, %v", got, err)
+		}
+	})
+}
+
 func TestTheFakeTellsEachChange(t *testing.T) {
 	bubble(t, Machine(), func(t *testing.T, e *Engine, _ Host) {
 		told := 0

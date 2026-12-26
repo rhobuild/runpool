@@ -90,8 +90,8 @@ var adapter = []Fault{
 	{
 		Name: "an image in use is told as a name that is taken",
 		File: adapterImages,
-		Old:  "	if err != nil && !cerrdefs.IsConflict(err) {",
-		New:  "	if err != nil || cerrdefs.IsConflict(err) {",
+		Old:  "ofRemoval(ctx, err)",
+		New:  "ofDocker(ctx, err)",
 		Test: "TestAnImageInUseStays",
 	},
 	{
