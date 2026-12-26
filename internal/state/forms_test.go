@@ -56,9 +56,11 @@ func told(t *testing.T, dir string) (string, error) {
 		h, err := tx.Host()
 		images, failed := tx.Images()
 		sets, lost := tx.Sets()
+		runners, missed := tx.Runners()
 		next, refused := tx.AddSet(NewSet{Place: Place{Number: "next"}, Profile: "next"})
-		all += fmt.Sprintf("\n%+v\n%+v\n%+v\n%d", h, images, sets, next.ID)
-		return cmp.Or(errors.Join(err, failed, lost, refused), undone)
+		text, unwritten := encode([]any{h, images, sets, runners, next.ID})
+		all += text
+		return cmp.Or(errors.Join(err, failed, lost, missed, refused, unwritten), undone)
 	})
 	if errors.Is(err, undone) {
 		err = nil
@@ -87,6 +89,10 @@ func live(t *testing.T, s *Store) {
 		},
 		func(tx *Tx) error { _, err := tx.StartFailed(1, time.Minute); return err },
 		func(tx *Tx) error { return tx.SetTrouble(1, "credential_refused", "GitHub answers 401") }))
+	code := 137
+	update(t, s, inOrder(works("over but at GitHub", 1), says(1), func(tx *Tx) error { return tx.GatewayFailed(1, "no answer") },
+		completes("over but at GitHub", Job{Name: "test"}), ends(1, End{Exit: &code, Outcome: "job_timeout"}), goes(1),
+		works("taken back", 2), leaves(2)))
 }
 
 // TestEveryColumnIsWrittenAndRead asks the store for its columns, so a new one
@@ -109,7 +115,8 @@ func TestEveryColumnIsWrittenAndRead(t *testing.T) {
 			}
 			other := t.TempDir()
 			copied(t, dir, other)
-			change := map[string]string{"INTEGER": "coalesce(%[2]s, 0) + 1", "TEXT": "coalesce(%[2]s, '') || '0'"}[c.kind]
+			// A key goes past that of every other row.
+			change := map[string]string{"INTEGER": "coalesce(%[2]s, 0) + 1000", "TEXT": "coalesce(%[2]s, '') || '0'"}[c.kind]
 			if change == "" {
 				t.Fatalf("no change is known for a column of %s", c.kind)
 			}

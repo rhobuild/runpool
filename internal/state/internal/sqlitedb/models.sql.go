@@ -4,6 +4,10 @@
 
 package sqlitedb
 
+import (
+	"database/sql"
+)
+
 type Host struct {
 	ID              int64
 	Instance        string
@@ -22,6 +26,34 @@ type Host struct {
 	AdmissionSince  int64
 	EntriesJSON     string
 	SetsMade        int64
+}
+
+type Runner struct {
+	ID           int64
+	Name         string
+	Purpose      string
+	ScaleSet     sql.NullInt64
+	Profile      string
+	Image        string
+	CPU          int64
+	Memory       int64
+	Swap         int64
+	State        string
+	CreatedAt    int64
+	ReadyAt      int64
+	OrderedAt    int64
+	DeadlineAt   int64
+	BusyAt       int64
+	EndedAt      int64
+	GoneAt       int64
+	RunnerNumber int64
+	SettledAt    int64
+	LeftAt       int64
+	ExitCode     sql.NullInt64
+	Outcome      string
+	GatewayError string
+	GatewaySince int64
+	JobJSON      string
 }
 
 type RunnerImage struct {
