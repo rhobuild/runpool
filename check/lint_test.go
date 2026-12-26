@@ -110,7 +110,8 @@ func TestWhatIsGeneratedIsComparedBothWays(t *testing.T) {
 			return output{}, nil
 		}
 	}
-	v := planted.regenerated([]string{"source"}, "out", ".md", "make it",
+	out := []written{{"out", ".md"}}
+	v := planted.regenerated([]string{"source"}, out, "make it",
 		writes(map[string]string{"same.md": "a\nb\n", "other.md": "a\nc\n", "new.md": "", "notes": ""}))
 	if v.read != 3 || v.err != nil {
 		t.Errorf("read %d files: %v", v.read, v.err)
@@ -123,10 +124,10 @@ func TestWhatIsGeneratedIsComparedBothWays(t *testing.T) {
 	fails := func(says string) func(string) (output, error) {
 		return func(string) (output, error) { return output{stderr: says, code: 1}, nil }
 	}
-	if v := planted.regenerated(nil, "out", ".md", "", fails("in/x.md:4: a wrong source")); v.code() != broken {
+	if v := planted.regenerated(nil, out, "", fails("in/x.md:4: a wrong source")); v.code() != broken {
 		t.Errorf("a wrong source ends with %d", v.code())
 	}
-	if v := planted.regenerated(nil, "out", ".md", "", fails("no memory")); v.code() != stopped {
+	if v := planted.regenerated(nil, out, "", fails("no memory")); v.code() != stopped {
 		t.Errorf("a generator that fails ends with %d", v.code())
 	}
 }

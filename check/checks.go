@@ -38,7 +38,7 @@ var checks = []check{
 	{"message", lint, "the text of the commit that a change lands as keeps its signature", nil, judgeMessage},
 	{"programs", made, "the programs compile for each platform, and read the examples", nil, judgePrograms},
 	{"modules", made, "go.mod and go.sum hold what the code needs and no more", []string{"tools", "tools/golangci"}, judgeModules},
-	{"sql", made, "the Go code of the store is the one of its queries", []string{"tools"}, judgeSQL},
+	{"sql", made, "the Go code of each store is the one of its queries", []string{"tools"}, judgeSQL},
 	{"reference", made, "the pages of the commands are those of the program", nil, judgeReference},
 	{"test", tests, "every test that needs no Docker and no GitHub, with the race detector", nil, judgeTests},
 	{"faults", tests, "each fault of check/faults is refused by its test", nil, judgeFaults},

@@ -15,21 +15,32 @@ import (
 	"strings"
 )
 
+// store is one entry of sqlc.yaml: the folders of its tables and of its queries,
+// and the one where sqlc writes. The suffix is of what sqlc writes there, so a
+// file that a person wrote beside it has another.
+type store struct{ schema, query, code, suffix string }
+
+// stores are all of them. A test holds the list to sqlc.yaml.
+var stores = []store{
+	{"internal/store/schema", "internal/store/query", "internal/store/sqlitedb", ".go"},
+}
+
 // judgeSQL writes the code of the queries again, beside the tree, and compares.
 // sqlc diff does less: it says nothing of a file whose queries are gone.
-func judgeSQL(ctx context.Context, t *tree, _ asked) verdict {
-	const (
-		config = "sqlc.yaml"
-		store  = "internal/store"
-	)
-	v := verdict{unit: "files"}
+func judgeSQL(ctx context.Context, t *tree, _ asked) verdict { return t.judgeStores(ctx, stores) }
+
+func (t *tree) judgeStores(ctx context.Context, list []store) verdict {
 	program, err := t.tool(ctx, "tools", "sqlc")
 	if err != nil {
-		v.err = err
-		return v
+		return verdict{unit: "files", err: err}
 	}
-	sources := slices.Concat([]string{config}, t.with(store+"/schema", ".sql"), t.with(store+"/query", ".sql"))
-	return t.regenerated(sources, store+"/sqlitedb", ".go", "go tool -modfile=tools/go.mod sqlc generate",
+	sources := []string{"sqlc.yaml"}
+	var into []written
+	for _, s := range list {
+		sources = slices.Concat(sources, t.with(s.schema, ".sql"), t.with(s.query, ".sql"))
+		into = append(into, written{s.code, s.suffix})
+	}
+	return t.regenerated(sources, into, "go tool -modfile=tools/go.mod sqlc generate",
 		func(folder string) (output, error) { return t.start(ctx, folder, offline, program, "generate") })
 }
 
@@ -49,13 +60,16 @@ func judgeReference(ctx context.Context, t *tree, _ asked) verdict {
 		return v
 	}
 	// The generator takes the folder of go.mod for the root of the tree.
-	return t.regenerated([]string{"go.mod"}, "docs/reference/cli", ".md", "go generate ./internal/command/...",
+	return t.regenerated([]string{"go.mod"}, []written{{"docs/reference/cli", ".md"}}, "go generate ./internal/command/...",
 		func(folder string) (output, error) { return t.start(ctx, folder, offline, program) })
 }
 
+// written is a folder of the tree and the suffix of what a generator writes in it.
+type written struct{ folder, suffix string }
+
 // regenerated copies the sources to an empty folder, runs a generator there and
-// compares what it wrote with the same folder of the tree, both ways.
-func (t *tree) regenerated(sources []string, in, suffix, remedy string, generate func(string) (output, error)) verdict {
+// compares what it wrote with the same folders of the tree, both ways.
+func (t *tree) regenerated(sources []string, into []written, remedy string, generate func(string) (output, error)) verdict {
 	v := verdict{unit: "files"}
 	folder, remove, err := t.copyOf(sources)
 	if err != nil {
@@ -74,7 +88,13 @@ func (t *tree) regenerated(sources []string, in, suffix, remedy string, generate
 		}
 		return v
 	}
-	return t.compare(filepath.Join(folder, filepath.FromSlash(in)), in, suffix, remedy)
+	for _, w := range into {
+		one := t.compare(filepath.Join(folder, filepath.FromSlash(w.folder)), w.folder, w.suffix, remedy)
+		v.read += one.read
+		v.add(one.problems...)
+		v.err = errors.Join(v.err, one.err)
+	}
+	return v
 }
 
 // compare judges the files of a folder of the tree against those that were made.
