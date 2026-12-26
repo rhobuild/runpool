@@ -26,7 +26,7 @@ type Session struct {
 }
 
 func (c *Client) OpenSession(ctx context.Context, scaleSetID int, owner string) (*Session, error) {
-	mc, err := ask(ctx, "open a session", func(ctx context.Context) (*scaleset.MessageSessionClient, error) {
+	mc, err := ask(ctx, "open a session", creating, func(ctx context.Context) (*scaleset.MessageSessionClient, error) {
 		return c.c.MessageSessionClient(ctx, scaleSetID, owner)
 	})
 	if err != nil {
@@ -51,10 +51,11 @@ func (s *Session) SetCapacity(n int) { s.capacity.Store(int64(n)) }
 // once and a crash in between strands the job.
 //
 // An empty long poll returns (nil, nil).
+//
+// What fails for a moment is asked again here, since the caller gives the
+// session up after a few errors.
 func (s *Session) Receive(ctx context.Context) (*Message, error) {
-	msg, err := ask(ctx, "wait for a message", func(ctx context.Context) (*scaleset.RunnerScaleSetMessage, error) {
-		return s.mc.GetMessage(ctx, int(s.lastID), int(s.capacity.Load()))
-	})
+	msg, err := s.next(ctx, way{limit: twoPollsLimit}, int(s.capacity.Load()))
 	if err != nil {
 		return nil, err
 	}
@@ -68,9 +69,7 @@ func (s *Session) Receive(ctx context.Context) (*Message, error) {
 	// adapter.
 	ids, byID := offerable(available)
 	if len(ids) > 0 {
-		acquired, err := ask(ctx, fmt.Sprintf("acquire %d offered jobs", len(ids)), func(ctx context.Context) ([]int64, error) {
-			return s.mc.AcquireJobs(ctx, ids)
-		})
+		acquired, err := s.acquire(ctx, repeating, ids)
 		// A failed acquisition costs the offers in this message and
 		// nothing else: they stay queued upstream and are offered again.
 		// The assignments alongside them are already this binding's work,
@@ -84,6 +83,20 @@ func (s *Session) Receive(ctx context.Context) (*Message, error) {
 	}
 
 	return &out, nil
+}
+
+// next waits for one message, or for none.
+func (s *Session) next(ctx context.Context, how way, room int) (*scaleset.RunnerScaleSetMessage, error) {
+	return ask(ctx, "wait for a message", how, func(ctx context.Context) (*scaleset.RunnerScaleSetMessage, error) {
+		return s.mc.GetMessage(ctx, int(s.lastID), room)
+	})
+}
+
+// acquire takes jobs that a message offered, and gives those that GitHub granted.
+func (s *Session) acquire(ctx context.Context, how way, ids []int64) ([]int64, error) {
+	return ask(ctx, fmt.Sprintf("acquire %d offered jobs", len(ids)), how, func(ctx context.Context) ([]int64, error) {
+		return s.mc.AcquireJobs(ctx, ids)
+	})
 }
 
 // offerable decides which availables may be offered for acquisition, and

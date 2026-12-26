@@ -47,11 +47,15 @@ var (
 	ErrLimited = errors.New("GitHub asks to wait")
 	// ErrFailed is any other answer that is no success.
 	ErrFailed = errors.New("it failed")
-	// ErrNoAnswer: GitHub was not reached, or its answer did not arrive whole.
-	// What was asked may have been done.
+	// ErrNoAnswer: GitHub was not reached, or its answer did not arrive whole in
+	// the time of the call. What was asked may have been done.
 	ErrNoAnswer = errors.New("no answer came")
-	// ErrMalformed: the answer says that it was done, and lacks what it is for.
+	// ErrMalformed: the answer says that it was done, and lacks what it is for or
+	// is too long to be read.
 	ErrMalformed = errors.New("the answer is not usable")
+	// ErrBroken: the client below panicked, most likely on an answer that lacks
+	// something. What was asked may have been done.
+	ErrBroken = errors.New("the client of GitHub broke")
 )
 
 // Error is a call to GitHub that failed. It holds no error of the client below,

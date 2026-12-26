@@ -45,7 +45,6 @@ func asOurs(t *testing.T, err error) *Error {
 }
 
 func TestEachRefusalIsOneOfOurs(t *testing.T) {
-	type answers = map[string]http.HandlerFunc
 	refused := says(http.StatusUnauthorized, "")
 	for name, tc := range map[string]struct {
 		use     string
@@ -86,6 +85,11 @@ func TestEachRefusalIsOneOfOurs(t *testing.T) {
 		"an address that is none":          {"Receive", answers{open: says(http.StatusOK, strings.Replace(openSession, ".com/", ".com:x/", 1))}, ErrMalformed, 0, 0},
 		"a runner with no credential":      {"GenerateJITConfig", answers{makeRunner: says(http.StatusOK, `{"runner":{"id":5}}`)}, ErrMalformed, http.StatusOK, 0},
 		"a credential with no runner":      {"GenerateJITConfig", answers{makeRunner: says(http.StatusOK, `{"encodedJITConfig":"a"}`)}, ErrMalformed, http.StatusOK, 0},
+		"a runner with no id":              {"NewRunner", answers{makeRunner: says(http.StatusOK, `{"runner":{"name":"runner"},"encodedJITConfig":"a"}`)}, ErrMalformed, http.StatusOK, 0},
+		"a group with no id":               {"RunnerGroupID", answers{findGroup: says(http.StatusOK, `{"count":1,"value":[{}]}`)}, ErrMalformed, http.StatusOK, 0},
+		"a set with no id":                 {"ScaleSetByName", answers{findSet: says(http.StatusOK, `{"count":1,"value":[{}]}`)}, ErrMalformed, http.StatusOK, 0},
+		"a new set with no id":             {"EnsureScaleSet, of a new one", answers{createSet: says(http.StatusOK, `{"RunnerSetting":{"disableUpdate":true}}`)}, ErrMalformed, http.StatusOK, 0},
+		"a changed set with no id":         {"EnsureScaleSet, of an old one", answers{updateSet: says(http.StatusOK, `{"RunnerSetting":{"disableUpdate":true}}`)}, ErrMalformed, http.StatusOK, 0},
 		"a request that is wrong":          {"OpenSession", answers{open: says(http.StatusBadRequest, "")}, ErrFailed, http.StatusBadRequest, 0},
 		"a failure of GitHub":              {"Acknowledge", answers{acknowledge: says(http.StatusBadGateway, "")}, ErrFailed, http.StatusBadGateway, 0},
 		"a failure that says until when":   {"DeleteScaleSet", answers{deleteSet: says(http.StatusServiceUnavailable, "", "Retry-After", "7")}, ErrFailed, http.StatusServiceUnavailable, 7 * time.Second},
