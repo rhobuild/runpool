@@ -105,13 +105,13 @@ type target struct {
 var targets = []target{
 	{
 		architecture: "amd64",
-		image:        "public.ecr.aws/docker/library/buildpack-deps@sha256:12b4d0a69e0002629fb1cafcbee44d46724901150c1c48730c80a7c3fc301032",
+		image:        "docker.io/library/buildpack-deps@sha256:12b4d0a69e0002629fb1cafcbee44d46724901150c1c48730c80a7c3fc301032",
 		sha256:       "0038f6a19dec820df5a6dcb68a5f1232c008ccec21744af01a00b0c69334b200",
 		machine:      elf.EM_X86_64, triplet: "x86_64-linux-gnu",
 	},
 	{
 		architecture: "arm64",
-		image:        "public.ecr.aws/docker/library/buildpack-deps@sha256:a556c52e488a47b88cdde6468674482a942fdfa64fe73c759999e62ec7e021e7",
+		image:        "docker.io/library/buildpack-deps@sha256:a556c52e488a47b88cdde6468674482a942fdfa64fe73c759999e62ec7e021e7",
 		sha256:       "8c974ed5079621b9611728f9dfa58ee185cb77512bd0c5cd7fa0323f813914ac",
 		machine:      elf.EM_AARCH64, triplet: "aarch64-linux-gnu",
 	},

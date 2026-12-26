@@ -28,13 +28,10 @@ import (
 	"time"
 )
 
-// limit is how long a call may take. It ends what hangs and measures no speed, so
-// it leaves room for the slowest machine. It is under the limit of the job that
+// callLimit is how long a call may take. It ends what hangs and measures no speed,
+// so it leaves room for the slowest machine. It is under the limit of the job that
 // makes it, so that what hung is named here and not lost with the machine.
-const limit = 12 * time.Minute
-
-// slow is how long a call may take before its last line says so. It fails nothing.
-const slow = limit / 2
+const callLimit = 12 * time.Minute
 
 func main() {
 	// A terminal that closes tells this command alone, since each program of a
@@ -55,9 +52,10 @@ func run(ctx context.Context, args []string, out io.Writer) code {
 		_, _ = fmt.Fprint(out, usage())
 		return partial // it judged nothing
 	}
+	limit := ask.limit()
 	ctx, cancel := context.WithTimeoutCause(ctx, limit, fmt.Errorf("the limit of %s ended", limit))
 	defer cancel()
-	r := newReport(out, os.Getenv("GITHUB_ACTIONS") == "true")
+	r := newReport(out, os.Getenv("GITHUB_ACTIONS") == "true", limit)
 	t, err := openTree(ctx)
 	if err != nil {
 		r.add("tree", verdict{err: err}, 0)
@@ -85,6 +83,15 @@ type asked struct {
 	checks   []check
 	pattern  string   // of the tests to run; empty for all
 	packages []string // to test; empty for all
+}
+
+// limit is how long the call may take: what the check that needs the most does,
+// since they run together.
+func (a asked) limit() (longest time.Duration) {
+	for _, c := range a.checks {
+		longest = max(longest, c.limit)
+	}
+	return longest
 }
 
 // modules are the folders of the modules that the call reads: that of the
