@@ -7,9 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -57,15 +55,6 @@ func dockerd(act string) int {
 		return 0
 	case "refuse":
 		fmt.Fprintf(os.Stderr, "%s\n%s\n", logged, refusal)
-	case "refuse when told":
-		told := make(chan os.Signal, 1)
-		signal.Notify(told, syscall.SIGTERM)
-		fmt.Fprintln(os.Stderr, logged)
-		select {
-		case <-told:
-			fmt.Fprintln(os.Stderr, refusal)
-		case <-time.After(10 * time.Second):
-		}
 	case "leave", "leave with 0":
 		child := exec.Command(os.Args[0])
 		child.Env, child.Stderr = []string{"ACT=hold"}, os.Stderr
@@ -78,17 +67,17 @@ func dockerd(act string) int {
 	case "hold":
 		write("")
 	case "stay":
-		write("it starts")
+		write(logged)
 	}
 	return 1
 }
 
 // write says a line again and again. A pipe that nobody reads any more ends the
-// program, and so do ten seconds: none outlives a test that failed.
+// program, and so do two minutes, which is longer than any test waits.
 func write(line string) {
 	again := time.NewTicker(10 * time.Millisecond)
 	defer again.Stop()
-	for range 1000 {
+	for range 12000 {
 		fmt.Fprintln(os.Stderr, line)
 		<-again.C
 	}
