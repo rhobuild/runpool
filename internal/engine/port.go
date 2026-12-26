@@ -58,6 +58,8 @@ type Engine interface {
 	// Copy puts the files of a plain tar in a container that never started, from
 	// its root on.
 	Copy(ctx context.Context, id string, plainTar io.Reader) error
+	// Start starts a container once. One that runs is no error, since whoever lost
+	// an answer asks again. One that ended is an error, or its work is done twice.
 	Start(ctx context.Context, id string) error
 	// Input writes one line and closes the input of the container. With no error
 	// the line was written, which does not say that anybody read it. A second one

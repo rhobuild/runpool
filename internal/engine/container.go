@@ -32,6 +32,8 @@ const (
 // Container is one to be made. Each starts as root in the folder /, whatever its
 // image names, so it says neither a user nor a folder; and what its program has
 // to know comes by its arguments, its files or its input, and by no variable.
+// Whatever the engine does by itself, it sees its own cgroups alone, and no
+// health check of its image runs in it.
 type Container struct {
 	Name     string
 	Owner    Owner

@@ -11,6 +11,7 @@ const (
 	fakeObjects    = "internal/engine/enginetest/objects.go"
 	fakeNetworks   = "internal/engine/enginetest/networks.go"
 	fakeImages     = "internal/engine/enginetest/images.go"
+	realSuite      = "internal/engine/enginetest/suite_real.go"
 	fakeFaults     = "internal/engine/enginetest/faults.go"
 	fakeOutage     = "internal/engine/enginetest/outage.go"
 
@@ -99,6 +100,34 @@ var fake = []Fault{
 		Old:  "		c.in.end()\n		return none{}, nil",
 		New:  "		return none{}, nil",
 		Test: suite + "gives_one_line_and_no_more",
+	},
+	{
+		Name: "a test sees no job that is run twice",
+		File: fakeContainers,
+		Old:  `		return fmt.Errorf("start the container %q, which ended already", c.spec.Name)`,
+		New:  "		return nil",
+		Test: suite + "starts_a_container_once",
+	},
+	{
+		Name: "the cgroups of the machine are taken for those of a container",
+		File: realSuite,
+		Old:  `!strings.HasSuffix(line, ":/")`,
+		New:  `line == ""`,
+		Test: "TestWhoseCgroupsAContainerSees",
+	},
+	{
+		Name: "a health check that runs beside a job is not seen",
+		File: realSuite,
+		Old:  "slices.Equal(words, []string{GuestPath, GuestCheck})",
+		New:  "false",
+		Test: "TestTheGuestSeesAHealthCheck/that_runs",
+	},
+	{
+		Name: "a guest that sees no process says that no health check runs",
+		File: realSuite,
+		Old:  "	if !itself {",
+		New:  "	if false {",
+		Test: "TestTheGuestSeesAHealthCheck/where_it_sees_no_process",
 	},
 	{
 		Name: "a container of the tests never obeys, whatever its program does",
