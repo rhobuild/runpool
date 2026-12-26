@@ -57,6 +57,7 @@ var corePackages = []string{
 	module + "/internal/netsandbox",
 	module + "/internal/engine/docker",
 	module + "/internal/config",
+	module + "/internal/address",
 	module + "/internal/doctor",
 }
 
@@ -138,8 +139,14 @@ var narrowDeps = map[string][]string{
 	// config validates egress prefixes against the baseline deny set.
 	// Restating those prefixes here instead would let the validator and
 	// the enforcer disagree about what "private" means, which is a
-	// security bug rather than a duplication.
-	module + "/internal/config": {module + "/internal/egress"},
+	// security bug rather than a duplication. An address is read by a leaf
+	// for the same reason: whoever calls GitHub names the target that was
+	// validated.
+	module + "/internal/config": {
+		module + "/internal/address",
+		module + "/internal/egress",
+	},
+	module + "/internal/address": {},
 	// The lease machine settles attempts. It must never need a container
 	// runtime to do it — cleanup that depends on one stops working
 	// exactly when the runtime is the thing that failed.

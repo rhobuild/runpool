@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rhobuild/runpool/v2/internal/address"
 	"github.com/rhobuild/runpool/v2/internal/allocator"
 	"github.com/rhobuild/runpool/v2/internal/assignment"
 	"github.com/rhobuild/runpool/v2/internal/config"
@@ -205,7 +206,7 @@ func (s *bindingSupervisor) buildBindings(ctx context.Context, cfg *config.Confi
 		// letter away would otherwise authenticate quietly forever. A
 		// host GitHub operates is ordinary; any other is the operator's
 		// own claim, and the log says so at Warn without blocking it.
-		if githubactions.IsHostedDomain(ref.Host) {
+		if address.GitHubRuns(ref.Host) {
 			s.log.Info("target authenticates against the provider",
 				"target", target.ID, "host", ref.Host, "credential", target.CredentialID)
 		} else {

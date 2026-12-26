@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"math"
 	"net/netip"
-	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -16,6 +15,8 @@ import (
 
 	"github.com/distribution/reference"
 	"gopkg.in/yaml.v3"
+
+	"github.com/rhobuild/runpool/v2/internal/address"
 )
 
 // APIVersion and Kind identify a configuration document. Unknown values are
@@ -396,21 +397,16 @@ func (c *CIDR) UnmarshalYAML(node *yaml.Node) error {
 
 func (c CIDR) MarshalYAML() (any, error) { return c.Prefix.String(), nil }
 
-type TargetScope string
+// TargetScope is what the address of a target names.
+type TargetScope = address.Scope
 
 const (
-	ScopeRepository   TargetScope = "repository"
-	ScopeOrganization TargetScope = "organization"
-	// ScopeEnterprise is a scale set registered against an enterprise
-	// rather than one of its organizations. The provider registers a
-	// runner for it through a different endpoint from the other two.
-	ScopeEnterprise TargetScope = "enterprise"
+	ScopeRepository   = address.Repository
+	ScopeOrganization = address.Organization
+	ScopeEnterprise   = address.Enterprise
 )
 
-// TargetRef is a parsed target URL: the scope it names, the identifiers
-// under that scope, and the canonical form rebuilt from the host that was
-// given. Which hosts serve the protocol is not decided here; see
-// ParseTargetURL.
+// TargetRef is the address of a target, once it was read.
 type TargetRef struct {
 	Scope TargetScope
 	Owner string
@@ -422,105 +418,21 @@ type TargetRef struct {
 	CanonicalURL string
 }
 
-// reservedTargetRoutes are the provider's own page prefixes. Kept short
-// and certain: every entry 404s as an account on the REST API, so no
-// legitimate owner is ever shadowed by the refusal.
-var reservedTargetRoutes = map[string]bool{
-	"apps":          true,
-	"marketplace":   true,
-	"notifications": true,
-	"settings":      true,
-	"sponsors":      true,
-	"topics":        true,
-}
-
 var (
 	slugRe    = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$`)
 	envNameRe = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
-	ownerRe   = regexp.MustCompile(`^[A-Za-z0-9-]+$`)
-	repoRe    = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 )
 
+// ParseTargetURL reads the address of a target. The host is carried rather than
+// checked: which hosts serve the protocol is a question that the provider
+// answers, and `runpool doctor` asks it with a real call. What is qualified is a
+// separate statement, and the support matrix is where it is made.
 func ParseTargetURL(raw string) (TargetRef, error) {
-	u, err := url.Parse(raw)
+	a, err := address.Parse(raw)
 	if err != nil {
-		return TargetRef{}, fmt.Errorf("invalid target url %q", raw)
+		return TargetRef{}, fmt.Errorf("invalid target url: %w", err)
 	}
-	switch {
-	case u.Scheme != "https":
-		return TargetRef{}, fmt.Errorf("invalid target url %q: scheme must be https", raw)
-	case u.Host == "":
-		return TargetRef{}, fmt.Errorf("invalid target url %q: no host", raw)
-	case u.User != nil || u.RawQuery != "" || u.Fragment != "":
-		return TargetRef{}, fmt.Errorf("invalid target url %q: credentials, query and fragment are not allowed", raw)
-	}
-	// The host is carried rather than checked. What serves the protocol is
-	// a question the provider answers, and `runpool doctor` asks it with a
-	// real call; a name refused here would refuse an Enterprise Server or
-	// a data-residency host that speaks exactly the endpoints github.com
-	// speaks. What is qualified is a separate statement, and the support
-	// matrix is where it is made.
-	host := strings.ToLower(u.Host)
-	base := "https://" + host + "/"
-	segments := strings.Split(strings.Trim(u.Path, "/"), "/")
-	// Reserved routes: pages whose first segment can never be an account
-	// — each verified unregistrable — so a pasted settings or
-	// marketplace address is refused with its reason instead of being
-	// read as an owner and failing much later against the provider.
-	// "orgs" and "enterprises" are not here: they are addresses of the
-	// scopes they name, and the cases below translate them.
-	if len(segments) > 0 && reservedTargetRoutes[strings.ToLower(segments[0])] {
-		return TargetRef{}, fmt.Errorf(
-			"invalid target url %q: %q is a reserved route on the provider, not an owner", raw, segments[0])
-	}
-	switch {
-	case len(segments) == 2 && strings.EqualFold(segments[0], "enterprises") && ownerRe.MatchString(segments[1]):
-		return TargetRef{
-			Scope:        ScopeEnterprise,
-			Host:         host,
-			Owner:        segments[1],
-			CanonicalURL: base + "enterprises/" + segments[1],
-		}, nil
-	case len(segments) == 2 && strings.EqualFold(segments[0], "orgs") && ownerRe.MatchString(segments[1]):
-		// The address a browser shows for an organization. Both segments
-		// satisfy the owner and repository patterns, so without a case of
-		// its own it is not refused — it is read as a repository named
-		// after the organization and owned by "orgs". Nothing can be
-		// named "orgs": the segment is a reserved path prefix, as
-		// "enterprises" is, so no account is shadowed by reading it.
-		return TargetRef{
-			Scope:        ScopeOrganization,
-			Host:         host,
-			Owner:        segments[1],
-			CanonicalURL: base + segments[1],
-		}, nil
-	case len(segments) == 1 && ownerRe.MatchString(segments[0]):
-		return TargetRef{
-			Scope:        ScopeOrganization,
-			Host:         host,
-			Owner:        segments[0],
-			CanonicalURL: base + segments[0],
-		}, nil
-	case len(segments) == 2 && ownerRe.MatchString(segments[0]):
-		// A clone URL carries a .git suffix that names no repository: the
-		// API does not address one, so keeping it turns a recognisable
-		// paste into a 404 against the provider long after the operator
-		// has stopped looking at the URL they wrote.
-		name := strings.TrimSuffix(segments[1], ".git")
-		if !repoRe.MatchString(name) {
-			break
-		}
-		return TargetRef{
-			Scope:        ScopeRepository,
-			Host:         host,
-			Owner:        segments[0],
-			Repository:   name,
-			CanonicalURL: base + segments[0] + "/" + name,
-		}, nil
-	}
-	return TargetRef{}, fmt.Errorf(
-		"invalid target url %q: expected https://<host>/<owner>, https://<host>/<owner>/<repository> or https://<host>/enterprises/<name>",
-		raw)
+	return TargetRef{Scope: a.Scope, Owner: a.Owner, Host: a.Host, Repository: a.Repository, CanonicalURL: a.URL}, nil
 }
 
 // IsDigestQualifiedImage reports whether a reference names an exact
