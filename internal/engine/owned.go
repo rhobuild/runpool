@@ -62,6 +62,10 @@ func OwnerOf(labels map[string]string) Owner {
 // for its name.
 const AnyInstance = "*"
 
+// OneInstance tells the name of an instance from what names none. What is marked
+// with no other is of nobody, and no instance removes it.
+func OneInstance(name string) bool { return name != "" && name != AnyInstance }
+
 // Object is a container, a network or a volume that has an owner.
 type Object struct {
 	Kind     ObjectKind

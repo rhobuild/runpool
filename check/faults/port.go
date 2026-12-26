@@ -44,6 +44,20 @@ var port = []Fault{
 		Test: "TestAContainerIsFoundAgain/a_gateway_of_no_runner",
 	},
 	{
+		Name: "a container is marked as of every instance",
+		File: portContainer,
+		Old:  "!OneInstance(c.Owner.Instance)",
+		New:  `c.Owner.Instance == ""`,
+		Test: "TestAContainerIsFoundAgain/the_instance_of_all",
+	},
+	{
+		Name: "nothing shows what a job reaches with no gateway",
+		File: portContainer,
+		Old:  "		owner.Part = PartUplink",
+		New:  "		owner.Part = PartNetwork",
+		Test: "TestAContainerIsOnTheNetworkOfItsOwn",
+	},
+	{
 		Name: "a job is on the network of the machine",
 		File: portContainer,
 		Old:  "	case c.Network != \"\" && !networkID.MatchString(c.Network):",

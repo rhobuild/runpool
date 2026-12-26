@@ -18,8 +18,9 @@ import (
 // What is not there is ErrNotFound, and an engine that does not answer is
 // ErrUnavailable. A call that makes something may have made it and still give an
 // error, so after any error of one the caller asks Owned and removes what he
-// finds. Nothing is made for an owner with no instance, since nobody would find
-// it. Each call ends when its context does.
+// finds. Each call ends when its context does, and the engine may go on: what it
+// makes then can come after that answer, so the caller asks again later. Nothing is
+// made for an owner with no instance, since nobody would find it.
 type Engine interface {
 	Facts(ctx context.Context) (Facts, error)
 	// Self gives the container that this program runs in, or the reason why it
@@ -47,7 +48,8 @@ type Engine interface {
 	Uplink(ctx context.Context, instance string) (Network, error)
 	// OpenJobNetwork makes a network that reaches its own containers alone, and
 	// starts on it and on the uplink the gateway, whose instance and runner it
-	// takes. The policy of a gateway names both ranges, so Input gives it after.
+	// takes. The policy of a gateway names both ranges, so Input gives it after. An
+	// uplink that is not the one of its instance is ErrForeignResource.
 	OpenJobNetwork(ctx context.Context, uplink Network, gateway Container) (JobNetwork, error)
 	// Ranges are the IPv4 ones of every network of the engine, whoever made it. A
 	// network whose addresses come from outside the engine has none.
@@ -58,10 +60,13 @@ type Engine interface {
 	// whoever listens reads Ranges again when he begins and from time to time.
 	Changes(ctx context.Context, changed func()) error
 
-	// Create makes a container that Check accepts, and does not start it.
+	// Create makes a container that Check accepts, and does not start it. A network
+	// that is not of its NetworkOwner is ErrForeignResource: on that of another job
+	// it would reach what is not its own.
 	Create(ctx context.Context, c Container) (id string, err error)
 	// Copy puts the files of a plain tar in a container that never started, from
-	// its root on.
+	// its root on. A tar that can be closed is closed, so whoever writes one for it
+	// never waits for a reader that left.
 	Copy(ctx context.Context, id string, plainTar io.Reader) error
 	// Start starts a container once. One that runs is no error, since whoever lost
 	// an answer asks again. One that ended is an error, or its work is done twice.
@@ -73,7 +78,9 @@ type Engine interface {
 	// Output gives by Lines what a container wrote on its standard output from a
 	// moment on, or from its start with a zero one, until it ends. With no error
 	// the container has ended: an engine that goes away before is an error. It
-	// never reads the standard error.
+	// never reads the standard error. Both fill the log of the container, and when
+	// more comes than its limit before it is read, the oldest lines are missing and
+	// nothing says so.
 	Output(ctx context.Context, id string, since time.Time, b Bound, each func(line []byte)) (dropped int64, err error)
 	State(ctx context.Context, id string) (State, error)
 	// Wait gives the state of a container once it does not run.

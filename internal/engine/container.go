@@ -39,7 +39,7 @@ type Container struct {
 	Owner    Owner
 	Image    string   // Pinned
 	Program  []string // with its arguments
-	Network  string   // the ID that OpenJobNetwork gave; empty is none, and so for a gateway, which it puts on its two
+	Network  string   // the ID of one that NetworkOwner has; empty is none, and so for a gateway, which OpenJobNetwork puts on its two
 	Rights   Rights
 	Wall     Wall              // around a job alone
 	Settings map[string]string // of the kernel, for the network of a gateway
@@ -77,6 +77,18 @@ type State struct {
 	Started, Ended time.Time
 }
 
+// NetworkOwner is whose network a container may be on: the one that the job of its
+// own runner opened, in its own instance. One that names no runner, which Check
+// allows to a proof alone, may be on the uplink of its instance: from there it
+// shows what a job would reach with no gateway.
+func (c Container) NetworkOwner() Owner {
+	owner := Owner{Instance: c.Owner.Instance, Part: PartNetwork, Runner: c.Owner.Runner}
+	if owner.Runner == "" {
+		owner.Part = PartUplink
+	}
+	return owner
+}
+
 // Check refuses a container that nobody would find again, that has no limit, or
 // that may do or reach more than its part asks. Whoever makes one asks it first.
 func (c Container) Check() error {
@@ -103,8 +115,8 @@ func (c Container) named() error {
 	switch {
 	case c.Name == "":
 		return errors.New("it has no name")
-	case c.Owner.Instance == "":
-		return errors.New("it says no instance, so nobody would remove it")
+	case !OneInstance(c.Owner.Instance):
+		return fmt.Errorf("its instance is %q, which is none, so nobody would remove it", c.Owner.Instance)
 	case !Pinned(c.Image):
 		return fmt.Errorf("the image %q is named by neither a digest nor an ID", c.Image)
 	case len(c.Program) == 0:

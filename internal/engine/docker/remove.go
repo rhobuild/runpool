@@ -22,7 +22,7 @@ func (e *Engine) Remove(ctx context.Context, o engine.Object) error {
 		err = fmt.Errorf("its owner is %+v, and not %+v: %w", found.Owner, o.Owner, engine.ErrForeignResource)
 	}
 	if err == nil {
-		err = ofRemoval(ctx, e.remove(ctx, found))
+		err = ofObject(ctx, e.remove(ctx, found))
 	}
 	if err != nil && !errors.Is(err, engine.ErrNotFound) {
 		return fmt.Errorf("remove the %s %q: %w", o.Kind, o.Name, err)
@@ -46,7 +46,7 @@ func (e *Engine) remove(ctx context.Context, o engine.Object) (err error) {
 // name already, whoever made it, and once it has started again its answer leaves
 // the labels of that one out.
 func (e *Engine) MakeVolume(ctx context.Context, name string, o engine.Owner) error {
-	if name == "" || o.Instance == "" || o.Part == "" {
+	if name == "" || !engine.OneInstance(o.Instance) || o.Part == "" {
 		return fmt.Errorf("make the volume %q for %+v: it needs a name, an instance and a part", name, o)
 	}
 	if _, err := e.cli.VolumeCreate(ctx, client.VolumeCreateOptions{Name: name, Labels: o.Labels()}); err != nil {

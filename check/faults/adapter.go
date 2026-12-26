@@ -90,7 +90,7 @@ var adapter = []Fault{
 	{
 		Name: "an image in use is told as a name that is taken",
 		File: adapterImages,
-		Old:  "ofRemoval(ctx, err)",
+		Old:  "ofObject(ctx, err)",
 		New:  "ofDocker(ctx, err)",
 		Test: "TestAnImageInUseStays",
 	},

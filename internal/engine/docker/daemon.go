@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/moby/moby/api/types/system"
 	"github.com/moby/moby/client"
 	"github.com/moby/moby/client/pkg/security"
 
@@ -17,17 +18,14 @@ import (
 // Facts asks two questions, since only the answer about the version has the
 // architecture in the words of Go.
 func (e *Engine) Facts(ctx context.Context) (engine.Facts, error) {
-	asked, err := e.cli.Info(ctx, client.InfoOptions{})
+	info, err := e.info(ctx)
 	if err != nil {
-		// Of an answer that ends in the middle the library keeps the text alone, so a
-		// Docker that goes away there is not told as one that does not answer.
-		return engine.Facts{}, fmt.Errorf("ask Docker about this machine: %w", ofDocker(ctx, err))
+		return engine.Facts{}, err
 	}
 	version, err := e.cli.ServerVersion(ctx, client.ServerVersionOptions{})
 	if err != nil {
 		return engine.Facts{}, fmt.Errorf("ask Docker for its version: %w", ofDocker(ctx, err))
 	}
-	info := asked.Info
 	facts := engine.Facts{
 		Name: "docker", Version: version.Version, ID: info.ID, Kernel: info.KernelVersion, Architecture: version.Arch,
 		Processors: int64(info.NCPU) * engine.Processor, Memory: info.MemTotal,
@@ -51,6 +49,17 @@ func (e *Engine) Facts(ctx context.Context) (engine.Facts, error) {
 		facts.Walls = []engine.Wall{engine.WallNone}
 	}
 	return facts, nil
+}
+
+// info asks Docker about this machine. Of an answer that ends in the middle the
+// library keeps the text alone, so a Docker that goes away there is not told as
+// one that does not answer.
+func (e *Engine) info(ctx context.Context) (system.Info, error) {
+	asked, err := e.cli.Info(ctx, client.InfoOptions{})
+	if err != nil {
+		return system.Info{}, fmt.Errorf("ask Docker about this machine: %w", ofDocker(ctx, err))
+	}
+	return asked.Info, nil
 }
 
 // hasOption says whether a daemon runs with one of its options of security. Each
