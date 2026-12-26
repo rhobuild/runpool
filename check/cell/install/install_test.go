@@ -79,6 +79,7 @@ func githubs(t *testing.T, release, name string) *tried {
 			return nil
 		}}
 	m.put(t, "/etc/os-release", release)
+	m.put(t, swaps, someSwap)
 	m.put(t, settingsFile, `{"exec-opts":["native.cgroupdriver=cgroupfs"],"cgroup-parent":"/of_the_machine"}`)
 	return m
 }
@@ -336,7 +337,7 @@ func TestTheCallEndsBeforeItsJob(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if of := time.Duration(read["ci.yml"].Jobs["engine"].Minutes) * time.Minute; callLimit >= of {
+	if of := time.Duration(read["ci.yml"].Jobs["docker"].Minutes) * time.Minute; callLimit >= of {
 		t.Errorf("the call has %s and its job %s", callLimit, of)
 	}
 }

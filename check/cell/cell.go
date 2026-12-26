@@ -22,8 +22,8 @@ type Cell struct {
 	Architecture string // as Go names it
 }
 
-// All is each of these machines. The jobs of ci.yml are the same ones, and the
-// oldest engine is the floor of internal/engine/docker: the tests hold both.
+// All is each of these machines. The job `docker` of ci.yml has a leg for each, and
+// the oldest engine is the floor of internal/engine/docker: the tests hold both.
 var All = []Cell{
 	{"29.10.2", "containerd", "none", "26.04", "amd64"},
 	{"29.10.2", "containerd", "none", "26.04", "arm64"},

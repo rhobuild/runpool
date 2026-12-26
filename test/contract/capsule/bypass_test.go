@@ -16,6 +16,10 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/assignment"
 )
 
+// outside is a public site. A machine of GitHub has reached this one before a suite
+// begins, so no other site has to answer for these tests to pass.
+const outside = "github.com"
+
 // TestNetworkSandboxBypass is the egress bypass suite, run against a
 // real sandboxed capsule on a real daemon. The claim under test has two
 // halves, and this proves both from inside the capsule's own namespace:
@@ -137,14 +141,14 @@ func TestNetworkSandboxBypass(t *testing.T) {
 
 	// DNS resolves — through the gateway's relay, the only resolver the
 	// capsule can reach.
-	if code, out, err := dock.Exec(ctx, string(capsuleID), []string{"getent", "hosts", "example.com"}); err != nil || code != 0 {
+	if code, out, err := dock.Exec(ctx, string(capsuleID), []string{"getent", "hosts", outside}); err != nil || code != 0 {
 		t.Errorf("DNS through the gateway failed: exit %d, %v, %s", code, err, out)
 		dumpSandboxDiag(ctx, t, dock, capsuleID, leaseID)
 	}
 
 	// Public egress works through the relay: this is the path a job's
 	// checkout, package install and image pull take.
-	if ok, out := relayed("https://example.com"); !ok {
+	if ok, out := relayed("https://" + outside); !ok {
 		t.Errorf("relayed public egress failed: %s", out)
 		dumpSandboxDiag(ctx, t, dock, capsuleID, leaseID)
 	}
@@ -177,7 +181,7 @@ func TestNetworkSandboxBypass(t *testing.T) {
 	if err := dock.RemoveContainer(ctx, gwID); err != nil {
 		t.Fatalf("remove gateway: %v", err)
 	}
-	if ok, _ := relayed("https://example.com"); ok {
+	if ok, _ := relayed("https://" + outside); ok {
 		t.Error("egress survived the gateway's removal")
 	}
 	if direct("1.1.1.1", 443) {

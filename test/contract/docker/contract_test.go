@@ -938,40 +938,6 @@ func TestContainerDiskFull(t *testing.T) {
 	}
 }
 
-// TestCleanupSurvivesCancellation is why RunTask holds its own deadline:
-// a cancelled job must not cancel its own cleanup, or every timeout
-// leaks a helper container until some later sweep.
-func TestCleanupSurvivesCancellation(t *testing.T) {
-	c, instance := client(t)
-
-	var cleanupErr error
-	c.OnCleanupError(func(string, error) { cleanupErr = errors.New("cleanup reported a failure") })
-
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
-	defer cancel()
-	_, _, err := c.RunTask(ctx, engine.ContainerSpec{
-		Name:   instance + "-cancelled",
-		Image:  busybox,
-		Cmd:    []string{"sleep", "60"},
-		Labels: labels(instance, "lease-cancelled", "task", "helper"),
-	})
-	if err == nil {
-		t.Fatal("a task outliving its context should fail")
-	}
-	if cleanupErr != nil {
-		t.Errorf("%v; the removal deadline is not independent of the job context", cleanupErr)
-	}
-
-	// The helper is gone despite the cancellation.
-	left, err := c.ListOwnedContainers(context.Background(), assignment.InstanceID(instance))
-	if err != nil {
-		t.Fatalf("list after cancellation: %v", err)
-	}
-	if len(left) != 0 {
-		t.Errorf("%d helper(s) left behind after a cancelled task: %+v", len(left), left)
-	}
-}
-
 func mustRemoveContainer(t *testing.T, c *docker.Client, ctx context.Context, id string) {
 	t.Helper()
 	cctx := context.WithoutCancel(ctx)

@@ -20,11 +20,10 @@ that is what decides which machine can run it.
 | `ci` | `safety of the workflows` | `go tool check workflow-safety`: no workflow gives a permission, a credential or a script to somebody who should not have it, as [The safety of the workflows](#the-safety-of-the-workflows) tells | Hosted |
 | `ci` | `the images of the controller and the capsule` | The Dockerfiles lint and the reference deployment resolves. `go tool check images`: the images of the controller and of the capsule build and hold the programs that were compiled before them, and the one of the controller starts and has no other program, so no shell | Hosted; needs a daemon |
 | `ci` | `static iptables (amd64)`, `static iptables (arm64)` | `go run ./build iptables`: the program that writes firewall rules compiles from its pinned sources, asks for no library and has the bytes that its recipe records | Hosted, a machine of each architecture; needs a daemon |
-| `ci` | `Docker Engine` with the name of one machine | Nothing about what ships yet: a machine of GitHub gets the exact engine of that name, and what the engine says of itself agrees with it, as [The engines by their exact version](#the-engines-by-their-exact-version) tells | Hosted, one leg for each name of `check/cell` that `Docker suites` does not have |
-| `ci` | `Docker suites` with the name of one machine | `go tool check docker`: on the exact engine of that name, the Docker adapter, its cache lanes and disk pressure, a real capsule, its credential channel and the egress sandbox; that no test leaves a container, a network or a volume; and a test that refuses each planted fault that only an engine shows | Hosted, on the engine that it installs |
+| `ci` | `Docker suites` with the name of one machine | `go tool check docker`: on [the exact engine of that name](#the-engines-by-their-exact-version), the Docker adapter, its cache lanes and disk pressure, a real capsule, its credential channel and the egress sandbox; that no test leaves a container, a network or a volume; and a test that refuses each planted fault that only an engine shows | Hosted, one leg for each name of `check/cell`, on the engine that it installs |
 | `ci` | `lifecycle drills` | Install, backup, restore, upgrade and uninstall, end to end | Hosted daemon |
 | `ci` | `sqlite durability` | Durability on a named volume, including the disk-full case, across kills; the store of version 2 on a small disk that is filled; and no data race inside the driver in the tests of both, since the hermetic suite compiles the C of the driver without the detector | Hosted daemon |
-| `ci` | `hermetic evidence` | Every job above passed, but for `dependency changes`, `static iptables`, `Docker Engine` and the three of the live Docker contracts, which are `Docker suites`, `lifecycle drills` and `sqlite durability`, and each one of Linux is a case of the qualification evidence | Hosted; uploaded for release qualification |
+| `ci` | `hermetic evidence` | Every job above passed, but for `dependency changes`, `static iptables` and the three of the live Docker contracts, which are `Docker suites`, `lifecycle drills` and `sqlite durability`, and each one of Linux is a case of the qualification evidence | Hosted; uploaded for release qualification |
 | `ci` | `ci-gate` | Every other job of `ci` passed, as [What a merge waits for](#what-a-merge-waits-for) tells | Hosted |
 | `codeql` | `security analysis` | Static security analysis of the built tree | Hosted |
 | `contracts-github-actions` | `runner scale set API` | The provider adapter against the real scale-set API | Hosted; weekly and non-qualifying runs from `main` use `upstream-observation`, while qualification and branch validation use the reviewed `upstream-contracts` |
@@ -162,15 +161,24 @@ that they start.
 ### The engines by their exact version
 
 A machine of GitHub has the engine that GitHub chose for it, and it changes with no
-change here. So each job `Docker Engine` or `Docker suites` installs its own first,
-from Docker's repository of packages. The name of the job has five words: the version
-of the engine, where it keeps its images, what isolates a container, the Ubuntu and
-the architecture. The program then asks the engine what it is, and fails the job when
-a word of the name is not true. It ends with 1 for that, and with 2 when it could not
-tell.
+change here. So each job `Docker suites` installs its own first, from Docker's
+repository of packages. The name of the job has five words: the version of the engine,
+where it keeps its images, what isolates a container, the Ubuntu and the architecture.
+The program then asks the engine what it is, and fails the job when a word of the name
+is not true. It ends with 1 for that, and with 2 when it could not tell.
 
-- **`check/cell` has the names,** and its tests hold that the jobs are the same ones
-  and that the oldest engine is the oldest one that Runpool supports.
+| Machine | Its whole job, in minutes |
+| --- | --- |
+| `29.10.2-containerd-none-26.04-amd64` | Not measured yet |
+| `29.10.2-containerd-none-26.04-arm64` | Not measured yet |
+| `29.10.2-overlay2-none-24.04-amd64` | 1.9 to 3.4, in thirteen runs |
+| `29.10.2-overlay2-none-24.04-arm64` | Not measured yet |
+| `29.10.1-overlay2-none-24.04-amd64` | Not measured yet |
+| `29.10.1-overlay2-none-24.04-arm64` | Not measured yet |
+
+- **`check/cell` has the names,** and the tests hold that the legs of the job and the
+  rows of this table are the same ones, and that the oldest engine is the oldest one
+  that Runpool supports.
 - **To move an engine,** change its version there and in the matrix of `ci.yml`. The
   version of `containerd.io` is in `check/cell/install`, and it moves with the newest
   engine. The store of images and the folder of the data are settings that the
@@ -178,6 +186,9 @@ tell.
 - **The packages are named by their exact version,** and apt accepts them by the key
   of Docker, whose checksum is in the program. If Docker changes its key, each of
   these jobs fails and says which one came.
+- **A machine with no swap gets half a gigabyte.** One suite fills the swap of a job,
+  and GitHub does not say which of its machines have any. The log of the step shows
+  the commands when it was so.
 - **It runs on a machine that GitHub hosts, and on no other,** since it takes the place
   of the Docker that is there. On a computer it changes nothing and ends with 2.
 
