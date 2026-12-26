@@ -17,10 +17,12 @@ import (
 
 	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/controller"
-	"github.com/rhobuild/runpool/v2/test/skeleton/internal/job"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/machine"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/result"
 )
+
+// capsuleTime is what a capsule takes until it is ready, after its gateway is.
+const capsuleTime = time.Second
 
 func TestACapsuleWithNoCredentialIsAskedThroughARestart(t *testing.T) {
 	itself, name := []controller.Event{ended(protocol.NoRunner)}, controller.Name(result.NoOrderAway, "controller")
@@ -30,7 +32,7 @@ func TestACapsuleWithNoCredentialIsAskedThroughARestart(t *testing.T) {
 		fails  error // of the way in which Docker goes
 		silent bool  // it is never ready
 		tells  []controller.Event
-		at     time.Duration
+		at     time.Duration // of what it tells, after the capsule is ready
 		answer string
 	}{
 		"it ends by itself":               {away: 2 * time.Second, tells: itself, at: time.Minute, answer: result.Yes},
@@ -71,15 +73,22 @@ func TestACapsuleWithNoCredentialIsAskedThroughARestart(t *testing.T) {
 						}
 					}
 				}
-				tell(controller.Event{What: controller.Made})
-				if !test.silent {
-					tell(said(protocol.Ready, job.RunnerVersion))
-				}
-				last := time.AfterFunc(test.at, func() {
+				began := time.Now()
+				tell(isReady(gateway), made)
+				ready := time.AfterFunc(capsuleTime, func() {
+					if !test.silent {
+						tell(isReady(capsule))
+					}
+				})
+				defer ready.Stop()
+				last := time.AfterFunc(capsuleTime+test.at, func() {
 					tell(append(slices.Clone(test.tells), controller.Event{What: controller.Removed}, controller.Event{What: controller.Done})...)
 				})
 				defer last.Stop()
 				seen, err := one.silentThrough(t.Context(), func(ctx context.Context) error {
+					if early := capsuleTime - time.Since(began); early > 0 {
+						t.Errorf("Docker went away %s before the capsule was ready", early)
+					}
 					return errors.Join(machine.Pause(ctx, test.away), test.fails)
 				})
 				if got := result.Of(result.NoOrderAway, seen, err); got.Answer != test.answer {

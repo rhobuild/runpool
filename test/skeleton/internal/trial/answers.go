@@ -111,10 +111,15 @@ func heard(events []controller.Event, address netip.Addr) (string, error) {
 		len(tries.Own.Arrived), len(tries.Open.Arrived), tries.Job.Made), nil
 }
 
-// word finds the first word of a kind after a moment.
-func word(events []controller.Event, kind protocol.Kind, after time.Time) (controller.Event, bool) {
+// word finds the first word of a kind that the capsule said. Its gateway says that it is
+// ready too, and before it.
+func word(events []controller.Event, kind protocol.Kind) (controller.Event, bool) {
+	made, ok := controller.Find(events, controller.Made)
+	if !ok {
+		return controller.Event{}, false
+	}
 	for _, event := range events {
-		if event.What == controller.Said && event.Word != nil && event.Word.Word == kind && !event.At.Before(after) {
+		if event.What == controller.Said && event.Container == made.Container && event.Word != nil && event.Word.Word == kind {
 			return event, true
 		}
 	}
@@ -126,7 +131,7 @@ func ready(events []controller.Event) (string, error) {
 	if !ok {
 		return "", failure(events)
 	}
-	event, ok := word(events, protocol.Ready, made.At)
+	event, ok := word(events, protocol.Ready)
 	if !ok {
 		return "", failure(events)
 	}
@@ -141,8 +146,8 @@ func busy(events []controller.Event) (string, error) {
 	if !ok {
 		return "", failure(events)
 	}
-	event, ok := word(events, protocol.Busy, sent.At)
-	if !ok {
+	event, ok := word(events, protocol.Busy)
+	if !ok || event.At.Before(sent.At) {
 		return "", failure(events)
 	}
 	return fmt.Sprintf("busy %s after the credential was sent", since(sent, event)), nil
@@ -171,11 +176,10 @@ func jobEnded(events []controller.Event) (int, error) {
 // noOrder asks that the capsule was ready, got nothing, and ended by itself
 // no sooner than it had to.
 func noOrder(events []controller.Event, patience time.Duration) (string, error) {
-	made, ok := controller.Find(events, controller.Made)
-	if !ok {
+	if _, ok := controller.Find(events, controller.Made); !ok {
 		return "", failure(events)
 	}
-	ready, ok := word(events, protocol.Ready, made.At)
+	ready, ok := word(events, protocol.Ready)
 	if !ok {
 		return "", fmt.Errorf("the capsule was never ready: %w: %w", result.ErrNoControl, failure(events))
 	}

@@ -50,7 +50,7 @@ func (t *Trial) silentThrough(ctx context.Context, away func(context.Context) er
 	}
 	var ready controller.Event
 	_, readyErr := r.until(ctx, "a capsule that is ready", func(events []controller.Event) (ok bool) {
-		ready, ok = word(events, protocol.Ready, time.Time{})
+		ready, ok = word(events, protocol.Ready)
 		return ok
 	})
 	if readyErr != nil {
