@@ -95,7 +95,7 @@ finds its containers alive and ends them, and one with the policy
 ## The static iptables
 
 It is one program, linked with musl, libmnl and libnftnl and with nothing else.
-`test/skeleton/internal/iptables/sources.go` names each archive with its
+`build/iptables/sources.go` names each archive with its
 checksum, the key that signed it and its licence. The signatures were verified
 when the checksums were written, and the build compares the checksums. It
 compiles in one container of a build image that is named by its digest, with no

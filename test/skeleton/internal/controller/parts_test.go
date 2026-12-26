@@ -16,7 +16,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/rhobuild/runpool/v2/test/skeleton/internal/iptables"
+	"github.com/rhobuild/runpool/v2/build/iptables"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/order"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/witness"
 )

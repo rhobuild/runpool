@@ -14,7 +14,7 @@ import (
 var passedCase = regexp.MustCompile(`-case ([a-z-]+)=passed`)
 
 // TestTheHermeticSuiteIsEachJobOfCI. The hermetic suite of a release is each job
-// of ci but the live Docker contracts, and its cases are those of Linux, the
+// of ci but those that others names, and its cases are those of Linux, the
 // system of that suite. A new job is one of them until it is named here. That
 // a job which always runs reads how each one ended is what test/tree holds.
 func TestTheHermeticSuiteIsEachJobOfCI(t *testing.T) {
@@ -25,6 +25,7 @@ func TestTheHermeticSuiteIsEachJobOfCI(t *testing.T) {
 	others := []string{
 		asks, "ci-gate",
 		"dependency-review", // of pull requests alone
+		"iptables",          // of the next image, which no release has yet
 		// The live Docker contracts: a release has them from the machine that it names.
 		"daemon", "capsule", "lifecycle", "sqlite",
 	}

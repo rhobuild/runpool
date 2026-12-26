@@ -239,6 +239,43 @@ jobs:
           docker run --rm runpool:ci version --json | tee dist/image.json
           dist/linux/amd64/runpool version --json | diff dist/image.json -
 
+  # Each architecture on a machine of its own. The recipe holds the checksum of
+  # what comes out, so this ends well only where the same bytes do.
+  iptables:
+    name: static iptables (${{ matrix.architecture }})
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 11
+    strategy:
+      # Each one says what it found, whatever the other did.
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: amd64
+            machine: ubuntu-24.04
+          - architecture: arm64
+            machine: ubuntu-24.04-arm
+    steps:
+      - *checkout
+      - *go
+      - *modules
+      - name: Compile it from its sources
+        run: go run ./build iptables -architecture ${{ matrix.architecture }} -archive dist/runpool-tools.tar
+      # Whoever can read this repository can take what a run keeps, and the
+      # licences of the program ask that he is given its sources as well.
+      - name: Gather its sources
+        run: go run ./build sources
+      - name: Keep the program with its sources
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: runpool-tools-${{ matrix.architecture }}
+          # The program is in a tar, since an artifact keeps no link and no
+          # right to run.
+          path: |
+            dist/runpool-tools.tar
+            dist/runpool-sources.tar.gz
+          retention-days: 7
+          if-no-files-found: error
+
   # The four jobs below are the live Docker contracts: what only a kernel and a
   # daemon can answer for, which the suite of the job `test` skips. They qualify
   # no release: this machine is not the reference platform, so they run without
@@ -379,7 +416,7 @@ jobs:
     if: always()
     needs:
       [dependency-review, test, lint, build, macos, vulnerabilities, image,
-       daemon, capsule, lifecycle, sqlite, qualification-evidence]
+       iptables, daemon, capsule, lifecycle, sqlite, qualification-evidence]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
