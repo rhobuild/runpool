@@ -264,4 +264,14 @@ var keptRunners = []Fault{
 		New:  "EndedBefore: math.MinInt64",
 		Test: setDeleted,
 	},
+	{
+		Name: "the whole history of a scale set is written again when it is deleted",
+		File: scaleSets,
+		Old:  "return tx.q.DeleteSet(tx.ctx, id)",
+		New: `if _, err := tx.tx.ExecContext(tx.ctx, "UPDATE runners SET scale_set = 0 WHERE scale_set = ?", id); err != nil {
+		return err
+	}
+	return tx.q.DeleteSet(tx.ctx, id)`,
+		Test: setDeleted,
+	},
 }

@@ -209,7 +209,6 @@ func TestARunnerHasANameAndWordsThatAreKnown(t *testing.T) {
 		"the same name":   {func(row *sqlitedb.Runner) { row.Name = "first" }, sqlite3.SQLITE_CONSTRAINT_UNIQUE},
 		"another state":   {func(row *sqlitedb.Runner) { row.State = "another" }, sqlite3.SQLITE_CONSTRAINT_CHECK},
 		"another purpose": {func(row *sqlitedb.Runner) { row.Purpose = "another" }, sqlite3.SQLITE_CONSTRAINT_CHECK},
-		"another set":     {func(row *sqlitedb.Runner) { row.ScaleSet = inSet(2) }, sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY},
 	} {
 		if err := s.Update(t.Context(), func(tx *Tx) error {
 			row, err := tx.q.Runner(tx.ctx, 1)
@@ -230,7 +229,7 @@ func TestARunnerHasANameAndWordsThatAreKnown(t *testing.T) {
 func TestWhatIsOpenIsFoundBesideALongHistory(t *testing.T) {
 	s := enter(t, Open, t.TempDir())
 	text := contents(t, "query")["runners.sql"]
-	for _, name := range []string{"OpenRunners", "Taken", "Settle"} {
+	for _, name := range []string{"OpenRunners", "Taken", "Settle", "RunnersThatStay"} {
 		t.Run(name, func(t *testing.T) {
 			_, query, _ := strings.Cut(text, "-- name: "+name+" :")
 			_, query, _ = strings.Cut(query, "\n")

@@ -58,8 +58,8 @@ var endlessHistory = []Fault{
 	{
 		Name: "the runners of a scale set that was deleted are never forgotten",
 		File: scaleSets,
-		Old:  "ScaleSet: inSet(id), EndedBefore",
-		New:  "ScaleSet: inSet(0), EndedBefore",
+		Old:  "ScaleSet: id, EndedBefore",
+		New:  "ScaleSet: 0, EndedBefore",
 		Test: keepsItsSize,
 	},
 	{

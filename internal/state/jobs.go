@@ -70,5 +70,5 @@ func cutLabels(labels []string) (held []string) {
 // Settle is of the runners of a set that ended before a moment: the number that
 // GitHub says of the set has their jobs no more.
 func (tx *Tx) Settle(set int64, endedBefore time.Time) error {
-	return tx.q.Settle(tx.ctx, sqlitedb.SettleParams{Now: stamp(tx.now), ScaleSet: inSet(set), EndedBefore: stamp(endedBefore)})
+	return tx.q.Settle(tx.ctx, sqlitedb.SettleParams{Now: stamp(tx.now), ScaleSet: set, EndedBefore: stamp(endedBefore)})
 }

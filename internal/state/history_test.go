@@ -127,8 +127,8 @@ func TestALateWordReachesNoOtherRunner(t *testing.T) {
 func TestALongHistoryEndsInParts(t *testing.T) {
 	s := serving(t)
 	if _, err := s.db.Exec(`WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2500)
-		INSERT INTO runners (name, purpose, profile, image, cpu, memory, swap, state, created_at, gone_at, settled_at, left_at)
-		SELECT 'runner ' || i, 'job', 'standard', 'sha256:1', 1, 1, 0, 'gone', 1, 1, 1, 1 FROM n`); err != nil {
+		INSERT INTO runners (name, purpose, scale_set, profile, image, cpu, memory, swap, state, created_at, gone_at, settled_at, left_at)
+		SELECT 'runner ' || i, 'job', 1, 'standard', 'sha256:1', 1, 1, 0, 'gone', 1, 1, 1, 1 FROM n`); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []struct {

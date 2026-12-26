@@ -33,7 +33,7 @@ type Runner struct {
 	ID           int64
 	Name         string
 	Purpose      string
-	ScaleSet     sql.NullInt64
+	ScaleSet     int64
 	Profile      string
 	Image        string
 	CPU          int64
