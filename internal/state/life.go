@@ -76,9 +76,13 @@ func (tx *Tx) RunnerEnded(id int64, end End) error {
 // hadJob says whether a runner or GitHub ever said that it has a job.
 func hadJob(row sqlitedb.Runner) bool { return row.BusyAt != 0 || row.JobJSON != "{}" }
 
-// RunnerGone frees the place of a runner, once its containers are no more.
+// RunnerGone frees the place of a runner and its cache volume, once its containers
+// are no more.
 func (tx *Tx) RunnerGone(id int64) error {
-	return tx.moveRunner(id, RunnerGone, func(row *sqlitedb.Runner) { row.GoneAt = stamp(tx.now) }, RunnerEnded)
+	if err := tx.moveRunner(id, RunnerGone, func(row *sqlitedb.Runner) { row.GoneAt = stamp(tx.now) }, RunnerEnded); err != nil {
+		return err
+	}
+	return tx.q.ReturnVolume(tx.ctx, sqlitedb.ReturnVolumeParams{UsedAt: stamp(tx.now), Runner: id})
 }
 
 // RunnerLeft keeps that GitHub has no such runner any more. No step of a runner

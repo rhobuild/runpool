@@ -43,8 +43,8 @@ func TestWhatSQLCReadsIsASCII(t *testing.T) {
 }
 
 // told is all that a store says to who opens it, and the numbers of the next scale
-// set and the next runner, which say how many there were. Nothing that it writes
-// for that stays.
+// set, runner and cache volume, which say how many there were. Nothing that it
+// writes for that stays.
 func told(t *testing.T, dir string) (string, error) {
 	t.Helper()
 	s, err := Open(t.Context(), dir)
@@ -58,11 +58,14 @@ func told(t *testing.T, dir string) (string, error) {
 		images, failed := tx.Images()
 		sets, lost := tx.Sets()
 		runners, missed := tx.Runners()
+		volumes, gone := tx.Volumes()
+		loops, silent := tx.Loops()
 		set, uncounted := tx.q.NextSet(tx.ctx)
 		runner, unnumbered := tx.q.NextRunner(tx.ctx)
-		text, unwritten := encode([]any{h, images, sets, runners, set, runner})
+		volume, unnamed := tx.q.NextVolume(tx.ctx) // which reads the instance too, and that is no answer
+		text, unwritten := encode([]any{h, images, sets, runners, volumes, loops, set, runner, volume.VolumesMade})
 		all += text
-		return cmp.Or(errors.Join(err, failed, lost, missed, uncounted, unnumbered, unwritten), undone)
+		return cmp.Or(errors.Join(err, failed, lost, missed, gone, silent, uncounted, unnumbered, unnamed, unwritten), undone)
 	})
 	if errors.Is(err, undone) {
 		err = nil
@@ -95,6 +98,9 @@ func live(t *testing.T, s *Store) {
 	update(t, s, inOrder(works("over but at GitHub", 1), says(1), func(tx *Tx) error { return tx.GatewayFailed(1, "no answer") },
 		completes("over but at GitHub", Job{Name: "test"}), ends(1, End{Exit: &code, Outcome: "job_timeout"}), goes(1),
 		works("taken back", 2), leaves(2)))
+	var freed, kept string
+	update(t, s, inOrder(adds(ofRepository("71")), takes(2, "one before", &freed), takes(2, "one at work", &kept), ends(3, End{}), goes(3)))
+	update(t, s, inOrder(measures(kept, 5e9), retiresVolume(kept), beats(LoopCount, "the engine does not answer")))
 }
 
 // TestEveryColumnIsWrittenAndRead asks the store for its columns, so a new one
