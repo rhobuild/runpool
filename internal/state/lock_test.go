@@ -4,9 +4,12 @@
 package state
 
 import (
+	"errors"
 	"runtime"
 	"syscall"
 	"testing"
+
+	"github.com/rhobuild/runpool/v2/internal/store"
 )
 
 func TestOneControllerHoldsAVolume(t *testing.T) {
@@ -87,4 +90,35 @@ func TestALockEndsWithItsStore(t *testing.T) {
 	defer syscall.Close(child)
 	closed(t, s)
 	closed(t, enter(t, Open, dir))
+}
+
+// TestVersionOneAndThisOneShareALock: a controller of 1.x that still runs holds
+// the folder, also before it has made its store there, and so does one of this
+// version.
+func TestVersionOneAndThisOneShareALock(t *testing.T) {
+	dir := t.TempDir()
+	former, err := store.TryAcquire(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s, err := Open(t.Context(), dir); !errors.Is(err, ErrLocked) {
+		if err == nil {
+			s.Close()
+		}
+		t.Errorf("beside a controller of 1.x the store gives %v; want %v", err, ErrLocked)
+	}
+	if err := former.Release(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if former, err := store.TryAcquire(dir); !errors.Is(err, store.ErrLockHeld) {
+		if err == nil {
+			err = former.Release()
+		}
+		t.Errorf("beside this version the lock of 1.x gives %v; want %v", err, store.ErrLockHeld)
+	}
 }

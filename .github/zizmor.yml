@@ -18,8 +18,8 @@ rules:
       days: 3
 
   # It runs what main has, and no step takes more from the event than the number
-  # of the run, which test/consistency holds. It asks GitHub for that run, and one
-  # of a pull request opens no issue.
+  # of the run. It asks GitHub for that run, and one of a pull request opens no
+  # issue.
   dangerous-triggers:
     ignore:
       - report-failures.yml

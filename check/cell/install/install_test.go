@@ -22,8 +22,6 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
-
-	"github.com/rhobuild/runpool/v2/test/workflow"
 )
 
 const (
@@ -328,18 +326,6 @@ func TestACallThatHangsEndsByItsLimit(t *testing.T) {
 			t.Errorf("it ended with %d after %s and said %s", code, took, m.log.String())
 		}
 	})
-}
-
-// TestTheCallEndsBeforeItsJob: GitHub takes the machine of a job that has no time
-// left, and nothing then says what hung.
-func TestTheCallEndsBeforeItsJob(t *testing.T) {
-	read, err := workflow.Read("../../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if of := time.Duration(read["ci.yml"].Jobs["docker"].Minutes) * time.Minute; callLimit >= of {
-		t.Errorf("the call has %s and its job %s", callLimit, of)
-	}
 }
 
 func TestAProgramThatFailsIsNamed(t *testing.T) {

@@ -439,9 +439,8 @@ func checkStorage(name, dir string) Result {
 // can reach the target's runner group — the permission failure operators
 // hit most, surfaced before any scale set is created.
 //
-// It names no provider. The caller supplies the probe, which is what lets
-// this package stay in the architecture test's core set alongside every
-// other domain package.
+// It names no provider. The caller supplies the probe, so this package
+// depends on none, as every other domain package.
 func checkCredentials(ctx context.Context, opts Options) []Result {
 	creds := map[string]config.Credential{}
 	for _, c := range opts.Config.Credentials {

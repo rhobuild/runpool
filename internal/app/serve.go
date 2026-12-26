@@ -30,7 +30,7 @@ const (
 	//
 	// Exported with SessionCloseBudget because their sum is a deployment
 	// contract: the reference deployment's stop grace period is sized
-	// against it, and the consistency suite reads both sides.
+	// against it, and a test of this package reads both sides.
 	DrainTimeout = 60 * time.Second
 	// LeaseStopBudget is how long the goroutines that the drain gave up on
 	// may take to end. Each wait of theirs ends with the drain; what can

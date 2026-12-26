@@ -25,7 +25,7 @@ func TestMain(m *testing.M) {
 		main()
 		os.Exit(1) // It has ended already, and no test may start from here.
 	case "runpool-helper with a life of a test":
-		// It keeps its variables, since one of them may choose a planted fault.
+		// It does not start again, so that its life is the one of the test.
 		os.Exit(run(os.Args[1:], func(string, []string, []string) error { return nil }, &waits{}))
 	}
 	os.Exit(m.Run())
@@ -95,7 +95,6 @@ func TestNoCapsuleLivesWithTheVariablesOfItsImage(t *testing.T) {
 func TestAStopReachesTheCapsule(t *testing.T) {
 	for _, stop := range []syscall.Signal{syscall.SIGTERM, syscall.SIGINT} {
 		command := program(t, "runpool-helper with a life of a test", "capsule")
-		command.Env = append(os.Environ(), command.Env...)
 		output, err := command.StdoutPipe()
 		if err != nil {
 			t.Fatal(err)

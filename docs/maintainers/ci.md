@@ -12,7 +12,7 @@ that is what decides which machine can run it.
 | Workflow | Job | Proves | Runs on |
 | --- | --- | --- | --- |
 | `ci` | `dependency changes` | No dependency change brings a known-vulnerable or unreviewed module | Hosted, pull requests only |
-| `ci` | `the tests of the Go tree` | `go tool check test`: the shuffled suite with the race detector, and a test that refuses each [planted fault](../../CONTRIBUTING.md#planted-faults) | Hosted |
+| `ci` | `the tests of the Go tree` | `go tool check test`: the shuffled suite with the race detector | Hosted |
 | `ci` | `the Go code, the workflows and the scripts` | `go tool check lint`: the rules of the Go code and its form, the workflows and the shell scripts | Hosted |
 | `ci` | `the programs and the generated files` | `go tool check build`: the programs built for each platform, the configuration examples, tidy modules, and the generated persistence layer and CLI reference | Hosted |
 | `ci` | `the Go tree on macOS (test)`, `the Go tree on macOS (lint)`, `the Go tree on macOS (build)` | `go tool check`, as a contributor runs it there, one part on each machine | Hosted, macOS |
@@ -20,7 +20,7 @@ that is what decides which machine can run it.
 | `ci` | `safety of the workflows` | `go tool check workflow-safety`: no workflow gives a permission, a credential or a script to somebody who should not have it, as [The safety of the workflows](#the-safety-of-the-workflows) tells | Hosted |
 | `ci` | `the images of the controller and the capsule` | The Dockerfiles lint and the reference deployment resolves. `go tool check images`: the images of the controller and of the capsule build and hold the programs that were compiled before them, and the one of the controller starts and has no other program, so no shell | Hosted; needs a daemon |
 | `ci` | `static iptables (amd64)`, `static iptables (arm64)` | `go run ./build iptables`: the program that writes firewall rules compiles from its pinned sources, asks for no library and has the bytes that its recipe records | Hosted, a machine of each architecture; needs a daemon |
-| `ci` | `Docker suites` with the name of one machine | `go tool check docker`: on [the exact engine of that name](#the-engines-by-their-exact-version), the Docker adapter, its cache lanes and disk pressure, a real capsule, its credential channel and the egress sandbox; that no test leaves a container, a network or a volume; and a test that refuses each planted fault that only an engine shows | Hosted, one leg for each name of `check/cell`, on the engine that it installs |
+| `ci` | `Docker suites` with the name of one machine | `go tool check docker`: on [the exact engine of that name](#the-engines-by-their-exact-version), the Docker adapter, its cache lanes and disk pressure, a real capsule, its credential channel and the egress sandbox; and that no test leaves a container, a network or a volume | Hosted, one leg for each name of `check/cell`, on the engine that it installs |
 | `ci` | `lifecycle drills` | Install, backup, restore, upgrade and uninstall, end to end | Hosted daemon |
 | `ci` | `sqlite durability` | Durability on a named volume, including the disk-full case, across kills; the store of version 2 on a small disk that is filled; and no data race inside the driver in the tests of both, since the hermetic suite compiles the C of the driver without the detector | Hosted daemon |
 | `ci` | `hermetic evidence` | Every job above passed, but for `dependency changes`, `static iptables` and the three of the live Docker contracts, which are `Docker suites`, `lifecycle drills` and `sqlite durability`, and each one of Linux is a case of the qualification evidence | Hosted; uploaded for release qualification |
@@ -98,8 +98,7 @@ brings, or a new version of one would be brought in every run and never kept. An
 it has one file of its own, or the job that ends first would leave another one
 without the rest: the one with the flags that its objects are built with, since with
 other flags none of them serves. The action puts the system in the key, so the jobs
-of macOS name the files of those of Linux. The tests of `check` hold the sums and
-that no two jobs have one key.
+of macOS name the files of those of Linux.
 
 ### The safety of the workflows
 
@@ -135,8 +134,9 @@ the fixture repository gives that input, and the token of the run may do nothing
   itself, and by the last two the change of a stranger comes in.
 
 Two things pass zizmor, since a release needs them: a job that may write, and a job on
-a machine of ours. `test/tree` refuses both in `ci` and `codeql`, which run what a pull
-request wrote. There only what a scan found may be written.
+a machine of ours. Neither belongs in `ci` or `codeql`, which run what a pull request
+wrote: there only what a scan found may be written. Whoever reviews a change of the two
+looks at it.
 
 A release takes no cache, by `cache-mode: none` in `release.yml`. GitHub then gives
 none to the workflows that it calls either.
@@ -155,12 +155,10 @@ once, and an action has those that it gives itself.
 
 Nothing else is tried again. A build, a test or a comparison can fail for a
 fault of the tree, and a second try that passes would hide it. So a step that
-builds an image first pulls its base, with three tries, and then builds once.
-`test/consistency` holds this of the commands that a step writes, and the tests of
-`check` hold it of the images that `go tool check` builds. Neither reads the scripts
-that a step calls, and those have one try: the drills build the controller image with
-no pull before, and they and the durability suite leave to `docker run` the images
-that they start.
+builds an image first pulls its base, with three tries, and then builds once. The
+tests of `check` hold it of the images that `go tool check` builds. The scripts that a
+step calls have one try: the drills build the controller image with no pull before, and
+they and the durability suite leave to `docker run` the images that they start.
 
 ### The engines by their exact version
 
@@ -183,12 +181,11 @@ is not true. It ends with 1 for that, and with 2 when it could not tell.
 Those are the shortest and the longest of three runs of 26 December 2026, the first
 ones that had the three suites on each machine: a pull request, the queue and `main`.
 
-- **`check/cell` has the names,** and the tests hold that the legs of the job and the
-  rows of this table are the same ones, and that the oldest engine is the oldest one
-  that Runpool supports.
-- **To move an engine,** change its version there and in the matrix of `ci.yml`. The
-  version of `containerd.io` is in `check/cell/install`, and it moves with the newest
-  engine. The store of images and the folder of the data are settings that the
+- **`check/cell` has the names.** The oldest engine there is the oldest one that
+  Runpool supports, and a test holds it.
+- **To move an engine,** change its version there, in the matrix of `ci.yml` and in this
+  table. A release ends when a machine of `check/cell` left no proof. The version of
+  `containerd.io` is in `check/cell/install`, and it moves with the newest engine. The store of images and the folder of the data are settings that the
   program writes whole, so nothing which GitHub set has a part in them.
 - **The packages are named by their exact version,** and apt accepts them by the key
   of Docker, whose checksum is in the program. If Docker changes its key, each of
@@ -222,7 +219,8 @@ and what the engine says of itself. It does so for each change too, with no imag
 so what a release needs is not tried there for the first time. `internal/ci/statement`
 reads the six and writes `release.json`, which goes with the release. It ends with an
 error, and nothing is published, when one is missing, is of another machine, or judged
-other images.
+other images. Whoever reviews a change of `release.yml` looks that nothing is published
+before that program has ended well.
 
 `release.json` also says with which GitHub the calls of the product were tried. `real`
 is the last run of `contracts-github-actions` on `main` that ended, whatever it found:
@@ -250,17 +248,15 @@ one says how `main` stands. Whoever watches the repository hears of the issue,
 which is why [the settings](repository-settings.md#actions-and-environments) ask
 for a maintainer who does.
 
-It is a workflow of its own because it may write issues. No job that runs the
-code under test has that permission, and `test/consistency` holds both that and
-the list of the workflows it follows: one that `main` starts by itself and is not
-on the list fails the suite.
+It is a workflow of its own because it may write issues, and no job that runs the
+code under test has that permission. It has the list of the workflows that it
+follows, and one more that `main` starts by itself goes there too.
 
 A release calls `ci`, `contracts-github-actions` and `controller-e2e` rather than
 restating them: two definitions of one gate drift, and the one that decides a release
 must be the one every change already passed. `release` calls the first, once, and
 `qualify-release` the other two. The group of `ci` has the number of its run, so a second
-call in one run would share it with the first. `test/consistency` holds that and the
-order of the jobs.
+call in one run would share it with the first.
 
 ## Qualification evidence
 
@@ -270,8 +266,8 @@ and environment, lists the expected and observed cases, and includes candidate
 image digests where that suite consumes them. Reference-host suites embed the
 full observed platform facts; hosted suites name the pinned runner image.
 
-The expected case inventory lives in `internal/qualification`. A consistency
-test compares each Go suite with that inventory and checks every shell drill
+The expected case inventory lives in `internal/qualification`. A test of that
+package compares each Go suite with that inventory and checks every shell drill
 marker, so adding a test without adding it to qualification fails CI. The
 assembler rejects a missing or duplicate suite, zero executed cases, any skip
 or failure, a missing or unexpected case, inconsistent counters, another
@@ -282,20 +278,10 @@ compares the release build.
 Verbose logs remain in the evidence artifact for diagnosis. A non-empty log is
 not proof that a suite ran and is never accepted in place of its manifest.
 
-Checks that are not gates in a Go file live beside the code they check.
-`test/consistency` holds the ones that tie together values in different
-ecosystems — a documented path and the file it names, the release of Go and the
-one file that may name it — `test/architecture` holds the import rules, and
-`test/tree` holds what each merge waits for and keeps two lists from growing: the
-exceptions of `.golangci.yml`, and the words of Docker that still stand outside its
-adapter. They run inside the suite, which is why none has a step of its own.
-
-`test/tree` compares each of the two lists with the one of the commit that a
-change starts from. On GitHub that is the first parent of the commit under test, in
-a pull request, in the merge queue and on `main` alike, so the jobs that run the
-tests check out two commits. On a computer it is where the branch left
-`origin/main`. Where that commit is missing the test is skipped, and `go tool check`
-then ends with 3 and not with 0.
+A test that needs nothing but the tree stands beside the code that it judges and runs
+inside the suite, with no step of its own.
+[What a test is kept for](../../CONTRIBUTING.md#what-a-test-is-kept-for) says which ones
+there are.
 
 ## What a merge waits for
 
@@ -312,14 +298,14 @@ administrator included.
 
 GitHub takes a job that was skipped for one that passed, and it skips a job when
 one that it needs fails. So a job that failed, with no gate that reads its
-result, could leave a green check behind. `internal/ci/gate` reads the results,
-and `test/tree` refuses each workflow that would leave one unread: a job that the
-gate does not need, a gate, another job or a step that a condition may skip,
-`continue-on-error`, an event that does not start both workflows or starts them
-for some paths alone, and a run that another one may cancel. It also refuses a job
-that names a secret, so a pull request from a fork runs every job. A new job of
-`ci` goes in the `needs` of `ci-gate`, and a new workflow does not start on a pull
-request.
+result, could leave a green check behind. `internal/ci/gate` reads the results of
+the jobs that `ci-gate` needs, so a new job of `ci` goes in its `needs`, and a new
+workflow does not start on a pull request. Whoever reviews a change of `ci` or
+`codeql` looks that it leaves no result unread. These would: a job that the gate does
+not need, a gate, another job or a step that a condition may skip,
+`continue-on-error`, an event that does not start both workflows or starts them for
+some paths alone, and a run that another one may cancel. No job there names a secret,
+so a pull request from a fork runs every one.
 
 ### The merge queue
 
@@ -329,8 +315,7 @@ the event `merge_group`, and lands what they judged. So two changes that pass al
 and break each other do not land together.
 
 - The queue takes a check that gives no answer in 30 minutes for one that failed.
-  So no job may take that long with those that it needs, by their own limits, and
-  `test/tree` holds it.
+  So no job may take that long with those that it needs, by their own limits.
 - `merge_group` has no pull request in its event: a step that reads
   `github.event.pull_request` finds nothing there.
 - The commit names as its author whoever opened the pull request. So an update of
@@ -372,8 +357,7 @@ session is its own step rather than a clause inside a cleanup check.
 
 **A script is named for its subject, under a directory named for its verb or
 its domain**: `scripts/drills/lifecycle.sh`, `scripts/contracts/docker.sh`. Two
-levels, always. `test/consistency` reads each script that git knows, wherever it
-is. An imperative name is reserved for a script another program invokes as a
+levels, always. An imperative name is reserved for a script another program invokes as a
 command, which is why `scripts/qualification/start-jit-runner.sh` keeps its verb.
 
 **A pair of scripts splits by machine.** The driver you run from your own

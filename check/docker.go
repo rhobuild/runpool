@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/rhobuild/runpool/v2/check/cell"
-	"github.com/rhobuild/runpool/v2/check/faults"
 )
 
 // developed is the capsule that a program of this tree starts when no release says
@@ -32,7 +31,6 @@ const dockerLimit = 15 * time.Minute
 var besideDocker = where{
 	environment: []string{"CGO_ENABLED=0", "RUNPOOL_DOCKER_CONTRACT=1", "RUNPOOL_CAPSULE_CONTRACT=1"},
 	whole:       8 * time.Minute, // a wait of a suite may take five
-	each:        time.Minute,
 }
 
 // readDocker reads the name of the machine. It has to be there, because the suites
@@ -66,11 +64,10 @@ func readDocker(args []string) (asked, error) {
 	return asked{machine: machine, release: of, checks: slices.DeleteFunc(slices.Clone(checks), func(c check) bool { return c.name != docker })}, nil
 }
 
-// judgeDocker runs what needs an engine, on the machine that was named and on no
-// other: first the suites, and then the faults, whose tests may leave something. Once
-// all of it holds, it leaves the proof of that.
+// judgeDocker runs the suites that need an engine, on the machine that was named and
+// on no other. Once all of them hold, it leaves the proof of that.
 func judgeDocker(ctx context.Context, t *tree, ask asked) verdict {
-	v := verdict{unit: "tests and faults"}
+	v := verdict{unit: "tests"}
 	// A person may have set the command to ask another engine than the suites do, or
 	// for the images of another platform.
 	t = t.over(anyPlatform[0], "DOCKER_CONTEXT=default")
@@ -106,7 +103,6 @@ func judgeDocker(ctx context.Context, t *tree, ask asked) verdict {
 			return v
 		}
 	}
-	v.join("the faults", refused(ctx, t, faults.Engine, besideDocker))
 	if v.code() == holds {
 		v.err = t.leave(cell.Proof{Release: of, Engine: facts})
 	}

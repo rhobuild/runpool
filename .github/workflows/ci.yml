@@ -3,7 +3,7 @@
 # cannot hide behind the thing it is testing.
 #
 # One job, ci-gate, reads how each other one ended, so that a merge has one to
-# wait for. test/tree refuses what would leave a result unread.
+# wait for. A new job goes in the needs of that one, or its result is unread.
 name: ci
 
 on:
@@ -64,13 +64,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - &checkout-with-parent
+      - &checkout
         name: Check out the tree
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # A test compares this commit with the one before the change.
-          fetch-depth: 2
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -91,11 +89,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - &checkout
-        name: Check out the tree
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -142,7 +136,7 @@ jobs:
           - {judge: lint, key: *key-of-lint }
           - {judge: build, key: *key-of-build }
     steps:
-      - *checkout-with-parent
+      - *checkout
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -265,8 +259,8 @@ jobs:
 
   # The suites that only an engine and a kernel can answer, which the job `test`
   # skips, on machines of GitHub. Each one gets the engine that its name says, and
-  # not the one that GitHub chose. check/cell has them, and its tests hold that each
-  # one is here. A release needs this job and the suites on the reference platform.
+  # not the one that GitHub chose. check/cell has them, and a release ends when one of
+  # them is not here. It needs this job and the suites on the reference platform.
   docker:
     name: Docker suites (${{ matrix.cell }})
     runs-on: ${{ matrix.machine }}
@@ -298,7 +292,7 @@ jobs:
         env:
           CELL: ${{ matrix.cell }}
         run: sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT "$RUNNER_TEMP/install" "$CELL"
-      - name: Run each suite, and plant what only an engine shows
+      - name: Run each suite
         env:
           CELL: ${{ matrix.cell }}
           CONTROLLER: ${{ inputs.controller }}

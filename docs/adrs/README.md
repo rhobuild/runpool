@@ -48,10 +48,11 @@ status two readers summarise differently.
 | 2026-09-01 | [Credential file readability is deployment policy](2026-09-01-credential-file-readability-is-deployment-policy.md) — a four-rung ladder from `owner-only` to `ignore-mode-and-owner`, warned above the default | implemented |
 | 2026-12-24 | [A raise of the capacity delivers what waited](2026-12-24-a-raise-delivers-what-waited.md) — a job that queued at zero only waits, and zero stays blind | implemented |
 | 2026-12-25 | [The tag is the version](2026-12-25-the-tag-is-the-version.md) — Go writes it into the programs, which are compiled once and before the images | implemented |
-| 2026-12-25 | [The capsule is built from one image](2026-12-25-the-capsule-is-built-from-one-image.md) — GitHub's runner image brings the engine, and the Dockerfile alone names it | implemented |
+| 2026-12-25 | [The capsule is built from one image](2026-12-25-the-capsule-is-built-from-one-image.md) — GitHub's runner image brings the engine, and the Dockerfile alone names it | amended |
 | 2026-12-25 | [A job asks by an exact name or by labels](2026-12-25-a-job-asks-by-an-exact-name-or-by-labels.md) — a profile has one name that gets it alone, and labels that others may share | accepted |
 | 2026-12-25 | [Docker Engine 29 is the one engine of 2.0.0](2026-12-25-docker-engine-29-is-the-one-engine.md) — what each other engine lacks, and what would change the answer | accepted |
 | 2026-12-25 | [A job has a closed network of its own, and a gateway that routes](2026-12-25-a-job-has-a-closed-network-and-a-gateway-that-routes.md) — the network of 2.0.0: nothing leaves it but by the gateway, and no proxy is set | accepted |
 | 2026-12-25 | [A new instance with no migration](2026-12-25-a-new-instance-with-no-migration.md) — 2.0.0 refuses what 1.x left, changes nothing and prints the steps to move | accepted |
 | 2026-12-26 | [The state is one file that grows by forms](2026-12-26-the-state-is-one-file-that-grows-by-forms.md) — SQLite by a driver in Go, one move for all that is new, after a copy, and no move back | accepted |
 | 2026-12-26 | [The GitHub client is pinned to a commit](2026-12-26-the-github-client-is-pinned-to-a-commit.md) — no release closes a connection that died in silence, and the first one that does ends the exception | implemented |
+| 2026-12-26 | [A test is kept for what the program does](2026-12-26-a-test-is-kept-for-what-the-program-does.md) — none judges the repository itself, and whoever reviews a change plants the faults | implemented |

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 Rhobuild
 
-package consistency
+package state_test
 
 import (
 	"errors"
@@ -92,7 +92,8 @@ func next(tx *state.Tx, one state.Runner) error {
 		return tx.RunnerEnded(one.ID, state.End{})
 	case state.RunnerEnded:
 		return tx.RunnerGone(one.ID)
-	default:
+	case state.RunnerGone:
 		return errors.Join(tx.RunnerLeft(one.ID), tx.JobCompleted(one.Name, state.Job{}))
 	}
+	return fmt.Errorf("a runner is %q", one.State)
 }

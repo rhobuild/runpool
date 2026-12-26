@@ -176,7 +176,7 @@ func TestTheSuitesJudgeTheImagesOfARelease(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if v := judgeDocker(t.Context(), planted, ask); v.code() != holds || v.read != 3 {
+			if v := judgeDocker(t.Context(), planted, ask); v.code() != holds || v.read != 2 {
 				t.Errorf("it judged %d and ended with %d: %v %q %q", v.read, v.code(), v.err, shown(v.problems), v.left)
 			}
 			if starts, _ := here(planted.path(host + "tags/" + developed)); starts != test.starts {
@@ -192,8 +192,8 @@ func TestTheSuitesJudgeTheImagesOfARelease(t *testing.T) {
 // What did not hold on a machine leaves nothing that a release could take for a proof.
 func TestNoProofIsLeftOfWhatDidNotHold(t *testing.T) {
 	for name, but := range map[string]map[string]string{
-		"a fault that no test refuses": {"test/contract/docker/a_test.go": strings.Replace(holdsThere, "a.One() != 1", "a.One() == 0", 1)},
-		"a tree with no commit":        {host + "git.fails": "not a git repository"},
+		"a test that fails":     {"test/contract/docker/a_test.go": leaves},
+		"a tree with no commit": {host + "git.fails": "not a git repository"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			planted := suited(t, but)

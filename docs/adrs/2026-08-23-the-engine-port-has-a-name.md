@@ -3,6 +3,7 @@
 **Status:** amended
 **Date:** 2026-08-23
 **Amended by:** [Docker Engine 29 is the one engine of 2.0.0](2026-12-25-docker-engine-29-is-the-one-engine.md), in what a second engine would still need
+**Amended by:** [A test is kept for what the program does](2026-12-26-a-test-is-kept-for-what-the-program-does.md), in the test that confined the SDK
 
 ## Context
 

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -104,10 +105,9 @@ func TestACallNamesItsChecks(t *testing.T) {
 		{args: "code", want: "code"},
 		{args: "sql code code", want: "code sql"},
 		{args: "build", want: "programs modules sql reference"},
-		{args: "test code", want: "code test faults"},
+		{args: "test code", want: "code test"},
 		{args: "vulnerabilities", want: "vulnerabilities"},
-		{args: "test", want: "test faults"},
-		{args: "faults", want: "faults"},
+		{args: "test", want: "test"},
 		{args: "test -run TestA ./internal/gateway", want: "test", pattern: "TestA", packages: "./internal/gateway"},
 		{args: "test ./a ./b", want: "test", packages: "./a ./b"},
 		{args: "test ./a -run TestA", want: "-run goes before the packages"},
@@ -353,5 +353,28 @@ func TestASlowCallSaysSo(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+// What hung is named only while each limit is under the next: the one of a package
+// and the one of its call.
+func TestEachLimitIsUnderTheNext(t *testing.T) {
+	for call, of := range map[string]where{tests: anywhere, docker + " -cell " + named: besideDocker} {
+		if ask, err := read(strings.Fields(call)); err != nil || of.whole >= ask.limit() {
+			t.Errorf("%s: a package has %s and the call %s, %v", call, of.whole, ask.limit(), err)
+		}
+	}
+}
+
+// A check that has the function of another judges nothing, and its line in the
+// report still says that it holds.
+func TestEachCheckHasAFunctionOfItsOwn(t *testing.T) {
+	of := map[uintptr]string{}
+	for _, c := range checks {
+		at := reflect.ValueOf(c.judge).Pointer()
+		if other, taken := of[at]; taken {
+			t.Errorf("%s and %s are judged by one function", other, c.name)
+		}
+		of[at] = c.name
 	}
 }

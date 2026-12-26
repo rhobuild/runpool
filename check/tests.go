@@ -51,18 +51,16 @@ var waiting = map[string]string{
 	"test/suite/engine":           aDocker,
 }
 
-// where is what the tests of a call run with. A fault is planted where its test
-// runs, so the two have one.
+// where is what the tests of a call run with.
 type where struct {
 	flags       []string          // that a package is compiled with
 	environment []string          // over the one of the call, in the build too
 	waiting     map[string]string // the folders whose tests may skip, with what they need
 	whole       time.Duration     // the limit of the tests of a package
-	each        time.Duration     // the limit of the test of one fault
 }
 
 // anywhere is any computer, with no Docker and no GitHub.
-var anywhere = where{flags: raced, environment: nowhere, waiting: waiting, whole: testLimit, each: faultLimit}
+var anywhere = where{flags: raced, environment: nowhere, waiting: waiting, whole: testLimit}
 
 // place is where a test is written.
 type place struct {

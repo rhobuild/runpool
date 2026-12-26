@@ -12,6 +12,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/rhobuild/runpool/v2/internal/config"
+	"github.com/rhobuild/runpool/v2/internal/store"
 )
 
 // volume makes a folder with these files in it.
@@ -76,6 +79,28 @@ func TestAVolumeOfVersionOneIsLeftAsItIs(t *testing.T) {
 				t.Errorf("it had %q and now has %q", before, after)
 			}
 		})
+	}
+}
+
+// TestWhatVersionOneWritesIsRefused asks the store and the configuration of 1.x
+// themselves, which are still in this tree, so that the names by which version 2
+// refuses them are theirs. It leaves with them.
+func TestWhatVersionOneWritesIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	s, err := store.Open(dir, store.DefaultRetryBudget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for name, err := range map[string]error{
+		"its volume":        Volume(dir),
+		"its configuration": Config(config.APIVersion, dir),
+	} {
+		if r := (*Refusal)(nil); !errors.As(err, &r) {
+			t.Errorf("%s is not refused: %v", name, err)
+		}
 	}
 }
 

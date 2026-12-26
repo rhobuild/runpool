@@ -33,7 +33,7 @@ the commit and the image digests it was produced from.
 
 | Gate | Completion evidence |
 | --- | --- |
-| Hermetic CI | `ci.yml` passes the rules of the Go code, race, planted faults, sqlc parity, builds, link checks, vulnerability scan, and image build; its aggregate manifest names every successful boundary |
+| Hermetic CI | `ci.yml` passes the rules of the Go code, race, sqlc parity, builds, vulnerability scan, and image build; its aggregate manifest names every successful boundary |
 | Candidates on each engine | Each machine that [the page of the checks](maintainers/ci.md#the-images-of-a-release) names pulls both candidates by digest with no login, finds that they are of this commit and this version, and passes every Docker suite with that capsule; `release.json` names the engines, and the release has it |
 | Live Docker contracts | Docker, capsule, egress, cache, SQLite, and lifecycle suites pass without skips on the reference host |
 | Upstream provider contracts | Live GitHub Actions contracts pass without skips using short-lived GitHub App installation tokens |

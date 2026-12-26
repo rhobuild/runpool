@@ -14,7 +14,6 @@ import (
 	"testing"
 
 	"github.com/rhobuild/runpool/v2/check/cell"
-	"github.com/rhobuild/runpool/v2/check/faults"
 )
 
 // The machine that the stand-in of Docker says to be.
@@ -24,18 +23,18 @@ const (
 	builds = "package main\n\nimport \"os\"\n\nfunc main() {\n\tfor _, name := range []string{\"runpool\", \"capsule-supervisor\"} {\n" +
 		"\t\t_ = os.MkdirAll(\"dist/linux/arm64\", 0o700)\n\t\t_ = os.WriteFile(\"dist/linux/arm64/\"+name, []byte(\"\\x7fELF \"+name), 0o600)\n\t}\n" +
 		"\tprintln(\"dist/linux/arm64\")\n}\n"
-	aSuite = "package a\n\nimport (\n\t\"os\"\n\t\"testing\"\n\n\ta \"example.test/a\"\n)\n\n"
+	aSuite = "package a\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\n"
 	// holdsThere passes only with the environment of the suites.
 	holdsThere = aSuite + "func TestOne(t *testing.T) {\n\tif os.Getenv(\"RUNPOOL_DOCKER_CONTRACT\") != \"1\" || os.Getenv(\"CGO_ENABLED\") != \"0\" || " +
-		"os.Getenv(\"DOCKER_HOST\") != \"\" {\n\t\tt.Error(os.Environ())\n\t}\n\tif a.One() != 1 {\n\t\tt.Error(\"it is not\")\n\t}\n}\n"
+		"os.Getenv(\"DOCKER_HOST\") != \"\" {\n\t\tt.Error(os.Environ())\n\t}\n}\n"
 	// startsTheCapsule passes only when its image has the name that a program gives it.
 	startsTheCapsule = aSuite + "func TestCapsule(t *testing.T) {\n\tif os.Getenv(\"RUNPOOL_CAPSULE_CONTRACT\") != \"1\" {\n\t\tt.Error(os.Environ())\n\t}\n" +
-		"\tif _, err := os.Stat(\"../../../engine/tags/runpool-capsule:dev\"); err != nil {\n\t\tt.Error(err)\n\t}\n\t_ = a.One()\n}\n"
+		"\tif _, err := os.Stat(\"../../../engine/tags/runpool-capsule:dev\"); err != nil {\n\t\tt.Error(err)\n\t}\n}\n"
 	leaves = aSuite + "func TestFails(t *testing.T) {\n\tfor _, name := range []string{\"containers/c\", \"networks/n\", \"volumes/v\"} {\n" +
-		"\t\t_ = os.WriteFile(\"../../../engine/\"+name, nil, 0o600)\n\t}\n\tt.Error(a.One())\n}\n\nfunc TestSkips(t *testing.T) { t.Skip(\"no reason\") }\n"
+		"\t\t_ = os.WriteFile(\"../../../engine/\"+name, nil, 0o600)\n\t}\n\tt.Error(1)\n}\n\nfunc TestSkips(t *testing.T) { t.Skip(\"no reason\") }\n"
 	// breaks puts a file where the stand-in has its volumes, so it cannot list them.
 	breaks = aSuite + "func TestOne(t *testing.T) {\n\t_ = os.RemoveAll(\"../../../engine/volumes\")\n" +
-		"\tif err := os.WriteFile(\"../../../engine/volumes\", nil, 0o600); err != nil || a.One() != 1 {\n\t\tt.Error(err)\n\t}\n}\n"
+		"\tif err := os.WriteFile(\"../../../engine/volumes\", nil, 0o600); err != nil {\n\t\tt.Error(err)\n\t}\n}\n"
 )
 
 // suited plants a tree with the two suites, on the machine that is named. The go
@@ -47,7 +46,7 @@ func suited(t *testing.T, but map[string]string) *tree {
 		t.Fatal(err)
 	}
 	files := map[string]string{
-		"go.mod": "module example.test/a\n\ngo 1.25\n", "a.go": "package a\n\nfunc One() int { return 1 }\n", "build/main.go": builds,
+		"go.mod": "module example.test/a\n\ngo 1.25\n", "build/main.go": builds,
 		"test/contract/capsule/a_test.go": startsTheCapsule, "test/contract/docker/a_test.go": holdsThere,
 		host + "context": "default", host + "containers/before": "", host + "networks/bridge": "", host + "volumes/before": "",
 	}
@@ -62,10 +61,9 @@ func suited(t *testing.T, but map[string]string) *tree {
 	}
 	t.Setenv("DOCKER_CONTEXT", "another")
 	t.Setenv("DOCKER_HOST", "")
-	list, folders := faults.Engine, waiting
-	t.Cleanup(func() { faults.Engine, waiting = list, folders })
+	folders := waiting
+	t.Cleanup(func() { waiting = folders })
 	waiting = map[string]string{"test/contract/capsule": aDocker, "test/contract/docker": aDocker} // those of the planted tree
-	faults.Engine = []faults.Fault{{Name: "two", File: "a.go", Old: "return 1", New: "return 2", Test: "TestOne", In: "test/contract/docker"}}
 	return planted
 }
 
@@ -80,25 +78,24 @@ func onDocker(t *testing.T, planted *tree) verdict {
 
 func TestTheSuitesRunOnTheMachineThatIsNamed(t *testing.T) {
 	v := onDocker(t, suited(t, nil))
-	if v.code() != holds || v.read != 3 { // a test of each suite, and the fault
+	if v.code() != holds || v.read != 2 { // a test of each suite
 		t.Errorf("it judged %d and ended with %d: %v %q %q", v.read, v.code(), v.err, shown(v.problems), v.left)
 	}
 }
 
 // Nothing of a suite is lost behind the one beside it: neither a test that skips, nor
-// a suite with no test, nor what one leaves, nor a fault that no test refuses.
+// a suite with no test, nor what one leaves.
 func TestEachThingThatASuiteLeavesIsTold(t *testing.T) {
 	planted := suited(t, map[string]string{
 		"test/contract/capsule/a_test.go": leaves,
-		"test/contract/docker/a_test.go":  strings.Replace(holdsThere, "a.One() != 1", "a.One() == 0", 1),
 		"test/other/a_test.go":            "package a\n",
 	})
 	waiting["test/other"] = aDocker
 	v := onDocker(t, planted)
-	same(t, shown(v.problems), "test/contract/capsule/a_test.go:14: TestFails: 1",
+	same(t, shown(v.problems), "test/contract/capsule/a_test.go:12: TestFails: 1",
 		"test/contract/capsule: its tests leave the container c", "test/contract/capsule: its tests leave the network n",
-		"test/contract/capsule: its tests leave the volume v", "a.go:3: the fault “two”: TestOne passes with it")
-	same(t, v.left, "test/contract/capsule/a_test.go:17: TestSkips was skipped: no reason", "test/other: there was nothing to judge")
+		"test/contract/capsule: its tests leave the volume v")
+	same(t, v.left, "test/contract/capsule/a_test.go:15: TestSkips was skipped: no reason", "test/other: there was nothing to judge")
 	if v.code() != broken || v.err != nil {
 		t.Errorf("it ended with %d: %v", v.code(), v.err)
 	}

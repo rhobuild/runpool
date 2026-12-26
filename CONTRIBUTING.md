@@ -32,7 +32,6 @@ as can one check by its name or some tests:
 ```bash
 go tool check lint
 go tool check code sql
-go tool check faults
 go tool check test -run TestName ./internal/gateway
 go tool check vulnerabilities
 go tool check workflow-safety
@@ -46,12 +45,12 @@ have no network and no privilege, and none is left. The images stay, as
 `runpool-check:controller` and `runpool-check:capsule`, and the next call takes the
 names. Where no engine of Docker answers it ends with 3.
 
-`docker` runs the suites that need a real engine, one after the other, fails when
-one leaves a container, a network or a volume, and then plants the faults that only
-an engine shows. No test may skip there. The suites make networks and containers
-with every right, so it is for a machine that is thrown away after it. `NAME` says
-which one, as `go tool check docker` lists them, and on another one it ends with 2
-before it makes anything. A new suite is one line of `waiting`, in `check/tests.go`.
+`docker` runs the suites that need a real engine, one after the other, and fails when
+one leaves a container, a network or a volume. No test may skip there. The suites make
+networks and containers with every right, so it is for a machine that is thrown away
+after it. `NAME` says which one, as `go tool check docker` lists them, and on another
+one it ends with 2 before it makes anything. A new suite is one line of `waiting`, in
+`check/tests.go`.
 
 `go tool check -h` lists the checks. All of them start together and none stops
 another, and each failure is told once, with its file and line. The call ends
@@ -61,50 +60,40 @@ that matches no test. What is left to another call, such as the tests that need
 Docker, is named and changes no code.
 
 The command is `check/`, a program of this tree that links the standard library
-alone. A rule that every change has to pass is a check there, or a test, and
-not a step of a workflow.
+alone. A rule that every change has to pass is a check there, and not a step of a
+workflow.
 
 The rules of the Go code are in `.golangci.yml`, and `go tool check code` plants a
 fault for each one, in `check/planted.go`, to see it refused: a rule that is added
 brings its own. Where code has to break a rule, its line says which one and why:
 `//nolint:forbidigo // the first context of the program`. The folders that broke a
 rule before it came are listed in that file. The list only gets shorter: a line that
-excuses nothing fails, and so does one that a change adds, for a folder, for the
-tests or for the whole tree.
+excuses nothing fails, and no change adds one, for a folder, for the tests or for the
+whole tree.
 
 It runs on Linux and on macOS. On Windows the product does not compile, since
 the store locks its file with a call that Windows does not have, so there
-`programs`, `test`, `faults` and `reference` fail whatever the change is.
+`programs`, `test` and `reference` fail whatever the change is.
 
 Use the scripts under `scripts/contracts/` for live Docker, SQLite and
 capsule contracts; the provider contract runs from its own CI workflow
 against real credentials. Never use production credentials or targets for
 test fixtures.
 
-### Planted faults
+### What a test is kept for
 
-A line that a test runs is not a line that a test looks at. So the tests are
-judged by what they refuse: `check/faults` lists faults, each one a small
-change of the code that would break a promise of the program, with the one test
-that has to fail for it. `go tool check test` plants every fault and runs its
-test, and fails with the name and the place of each one that passes. The tree
-is never touched, and `go tool check faults` runs the list alone.
+**A test is kept for what the program does for whoever uses it,** and stands beside the
+code that it judges, or in `test/` when it needs an engine, GitHub or a disk of its own.
+The programs that check, build and publish the tree have their own. A test judges a name,
+a folder, an import, the words of a page or a workflow only when a user would lose
+something without it and nothing else would tell. Whoever reviews a change reads the rest,
+and a tool of `go tool check` tells the ones that it can.
+[The record](docs/adrs/2026-12-26-a-test-is-kept-for-what-the-program-does.md) says why.
 
-**A new behaviour lands with its fault, and so does a correction,** whose
-fault is what it corrected. An entry names the file, the text that is there,
-the text that takes its place and the test. Both texts are inside one function,
-and the first is there once: when the code moves, the entry moves with it.
-
-- The test fails by itself. One that waits until the command ends it does not
-  refuse the fault. What bounds a wait is tested in `testing/synctest`, where a
-  limit of ten minutes takes no time.
-- When only one system has the test, the entry names it, as in `System: "linux"`.
-  A computer of another system leaves the fault to GitHub, and says so.
-- What only a Docker engine shows goes in the second list, `Engine`, which
-  `go tool check docker` plants.
-- The list is public. A fault that shows how to attack a published version is
-  reported as [SECURITY.md](SECURITY.md) says, and goes in the list once its
-  correction is out.
+**A line that a test runs is not a line that a test looks at.** So whoever reviews a
+change breaks its code in a copy, one promise at a time, and sees that a test fails for
+each. He keeps none of it in the tree. What bounds a wait is tested in
+`testing/synctest`, where a limit of ten minutes takes no time.
 
 ### Where a behaviour is proved
 
@@ -148,7 +137,7 @@ while only the exec around it needs a container.
 ## Change design
 
 - Keep provider vocabulary inside its adapter. Core packages use neutral,
-  opaque identities; the architecture tests enforce dependency direction.
+  opaque identities, and none of them depends on an adapter.
 - A vocabulary that crosses a package boundary is a named type, not a bare
   string. Several of them here spell the same words — a supervisor protocol
   state, an execution observation, an attempt state and a container status all
