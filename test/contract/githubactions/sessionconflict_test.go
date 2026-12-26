@@ -17,8 +17,8 @@ import (
 // the local state lock, so the only correct response is to wait the old
 // session out — and it can only choose that response if it can tell this
 // refusal from every other failure. It does so by the status of the
-// answer, which the upstream client gives as an error of its own; this
-// is what keeps saying that GitHub still answers with that status.
+// answer, which the adapter reads by itself; this is what keeps saying
+// that GitHub still answers with that status.
 //
 // Recognising the refusal is the whole of it. Whether the wait succeeds
 // is the deployment's business, not the protocol's.
