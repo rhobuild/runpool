@@ -102,3 +102,14 @@ func TestARunnerIsNamedAfterItsProfile(t *testing.T) {
 		}
 	}
 }
+
+// TestTheNameOfARunnerIsNeverTooLong: a profile that the configuration accepts
+// would have no runner if GitHub refused its name.
+func TestTheNameOfARunnerIsNeverTooLong(t *testing.T) {
+	for _, length := range []int{50, 51, MaxLength} {
+		want := strings.Repeat("a", 50) + "-b7f3-00000000"
+		if got := Runner(strings.Repeat("a", length), "b7f3c1d2", [5]byte{}); got != want {
+			t.Errorf("a profile of %d characters gives %s; want %s", length, got, want)
+		}
+	}
+}

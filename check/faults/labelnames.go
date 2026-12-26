@@ -51,9 +51,16 @@ var labelNames = []Fault{
 	{
 		Name: "the log of a job does not say which profile it got",
 		File: labelName,
-		Old:  `fmt.Sprintf("%s-%.4s-%s", profile, instance, `,
-		New:  `fmt.Sprintf("%.4s-%s-%s", instance, profile, `,
+		Old:  `fmt.Sprintf("%.50s-%.4s-%s", profile, instance, `,
+		New:  `fmt.Sprintf("%.4s-%.50s-%s", instance, profile, `,
 		Test: "TestARunnerIsNamedAfterItsProfile",
+	},
+	{
+		Name: "a profile with a long name has a runner that GitHub may refuse",
+		File: labelName,
+		Old:  `fmt.Sprintf("%.50s-`,
+		New:  `fmt.Sprintf("%s-`,
+		Test: "TestTheNameOfARunnerIsNeverTooLong",
 	},
 	{
 		Name: "a scale set gets a name that no other machine can read",
@@ -82,6 +89,17 @@ var labelNames = []Fault{
 		Old:  "if other.Architecture != mine.Architecture {",
 		New:  "if other.Instance != mine.Instance {",
 		Test: "TestTwoMachinesMayHaveOneProfile",
+	},
+	{
+		Name: "no other scale set is judged after a second machine with the profile",
+		File: labelClash,
+		Old: `OtherArchitecture})
+			}
+			continue`,
+		New: `OtherArchitecture})
+			}
+			break`,
+		Test: "TestEachSetOfAnAddressIsJudged",
 	},
 	{
 		Name: "a job that asks by a name gets a profile that has it as a label",

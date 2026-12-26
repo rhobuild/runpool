@@ -59,6 +59,10 @@ var drawn = base32.NewEncoding("0123456789abcdefghjkmnpqrstvwxyz")
 // Runner is what one runner is called, from random bytes of its own. GitHub
 // prints it in the log of the job, where it tells whoever wrote the workflow
 // which profile the job got.
+//
+// It has 64 characters at most, so a profile gives its first 50. GitHub publishes
+// that number for the runners that it hosts, and none for the others:
+// https://docs.github.com/en/rest/actions/hosted-runners
 func Runner(profile, instance string, random [5]byte) string {
-	return fmt.Sprintf("%s-%.4s-%s", profile, instance, drawn.EncodeToString(random[:]))
+	return fmt.Sprintf("%.50s-%.4s-%s", profile, instance, drawn.EncodeToString(random[:]))
 }

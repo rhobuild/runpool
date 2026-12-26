@@ -93,6 +93,19 @@ func TestAnInstanceDoesNotClashWithItself(t *testing.T) {
 	}
 }
 
+// TestEachSetOfAnAddressIsJudged, also after one that is no clash: the former set
+// of a word, and a second machine with the profile.
+func TestEachSetOfAnAddressIsJudged(t *testing.T) {
+	others := []Set{
+		at(X64, here, "big", "large"), at(X64, there, "large"),
+		at(X64, "5d0a77e3", "java", "large"), at(ARM64, "e19b4c06", "large"),
+	}
+	got := Clashes(at(X64, here, "large"), others)
+	if len(got) != 2 || got[0].With.Name != others[2].Name || got[1].With.Name != others[3].Name {
+		t.Errorf("it finds %+v; want the last two", got)
+	}
+}
+
 // drawFile gives the sets of a machine as a configuration may have them: no name
 // is there twice, and none is a label.
 func drawFile(draw *rand.Rand, instance string) []Set {
