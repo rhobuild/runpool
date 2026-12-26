@@ -277,6 +277,47 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  # Machines of GitHub, each with the engine that its name says and not the one that
+  # GitHub chose. check/cell has them, and its tests hold that these are the same.
+  engine:
+    name: Docker Engine (${{ matrix.cell }})
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 10
+    strategy:
+      # Each one says what it found, whatever the others did.
+      fail-fast: false
+      matrix:
+        include:
+          - cell: 29.10.2-containerd-none-26.04-amd64
+            machine: ubuntu-26.04
+          - cell: 29.10.2-containerd-none-26.04-arm64
+            machine: ubuntu-26.04-arm
+          - cell: 29.10.2-overlay2-none-24.04-amd64
+            machine: ubuntu-24.04
+          - cell: 29.10.2-overlay2-none-24.04-arm64
+            machine: ubuntu-24.04-arm
+          - cell: 29.10.1-overlay2-none-24.04-amd64
+            machine: ubuntu-24.04
+          - cell: 29.10.1-overlay2-none-24.04-arm64
+            machine: ubuntu-24.04-arm
+    steps:
+      - *checkout
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # The program needs no module. A cache with nothing in it would take the
+          # key of the jobs that do.
+          cache: false
+
+      # `go run` would give 1 for every code but 0, and compile as root.
+      - name: Build the program that installs the engine
+        run: go build -o "$RUNNER_TEMP/install" ./check/cell/install
+      - name: Install the engine and compare it with its name
+        env:
+          CELL: ${{ matrix.cell }}
+        run: sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT "$RUNNER_TEMP/install" "$CELL"
+
   # The four jobs below are the live Docker contracts: what only a kernel and a
   # daemon can answer for, which the suite of the job `test` skips. They qualify
   # no release: this machine is not the reference platform, so they run without
@@ -425,7 +466,7 @@ jobs:
     if: always()
     needs:
       [dependency-review, test, lint, build, macos, vulnerabilities, workflow-safety,
-       image, iptables, daemon, capsule, lifecycle, sqlite, qualification-evidence]
+       image, iptables, engine, daemon, capsule, lifecycle, sqlite, qualification-evidence]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
