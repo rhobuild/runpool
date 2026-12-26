@@ -288,4 +288,25 @@ var documents = []Fault{
 		New:  "f.problems = append(f.problems, Problem{Place: place, Field: field, What: what})[:1]",
 		Test: "TestFiveErrorsNameFivePlaces",
 	},
+	{
+		Name: "a wrong form hides every field",
+		File: documentRead,
+		Old:  "return top, found.problems",
+		New:  "return Value{}, found.problems",
+		Test: "TestAWrongFormHidesNoField",
+	},
+	{
+		Name: "a file that was not read whole is given",
+		File: documentRead,
+		Old:  "case !whole, top.Kind() != Mapping:",
+		New:  "case !whole && top.Kind() != Mapping:",
+		Test: "TestAWrongFormHidesNoField",
+	},
+	{
+		Name: "a file that is a list is given for its fields",
+		File: documentRead,
+		Old:  "case !whole, top.Kind() != Mapping:",
+		New:  "case !whole:",
+		Test: "TestAWrongFormHidesNoField",
+	},
 }

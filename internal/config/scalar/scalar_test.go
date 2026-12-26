@@ -130,13 +130,13 @@ func TestNothingPassesItsLimit(t *testing.T) {
 
 // TestAZeroIsRefusedWhereItMeansNothing, and what was refused keeps its reason.
 func TestAZeroIsRefusedWhereItMeansNothing(t *testing.T) {
-	memory := func(text string) (Size, error) { return Positive(ParseSize(text)) }
+	memory := Positive(ParseSize)
 	reads(t, memory, map[string]int64{"1B": 1})
 	refuses(t, memory, errZero, "0B", "0GiB")
 	refuses(t, memory, errUnit, "0G")
-	refuses(t, func(text string) (Processors, error) { return Positive(ParseProcessors(text)) }, errZero, "0", "0.0")
-	refuses(t, func(text string) (time.Duration, error) { return Positive(ParseDuration(text)) }, errZero, "0h", "0h0m0s")
-	refuses(t, func(text string) (int64, error) { return Positive(ParseWhole(text)) }, errZero, "0")
+	refuses(t, Positive(ParseProcessors), errZero, "0", "0.0")
+	refuses(t, Positive(ParseDuration), errZero, "0h", "0h0m0s")
+	refuses(t, Positive(ParseWhole), errZero, "0")
 }
 
 // TestNoRefusalRepeatsItsText: a token may stand in the wrong field, and what is

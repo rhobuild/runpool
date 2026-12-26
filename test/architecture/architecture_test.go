@@ -61,6 +61,7 @@ var corePackages = []string{
 	module + "/internal/address",
 	module + "/internal/doctor",
 	module + "/internal/config/scalar",
+	module + "/internal/config/version2",
 }
 
 // narrowDeps pins the internal packages each listed package may import
@@ -156,6 +157,13 @@ var narrowDeps = map[string][]string{
 	// A file is read in the same way whatever its format is: the names of its
 	// fields come from the caller, and a new version asks for no change here.
 	module + "/internal/config/document": {},
+	// The configuration of version 2 knows its fields, and asks a leaf what each
+	// text says. It knows nothing of version 1, which leaves without it.
+	module + "/internal/config/version2": {
+		module + "/internal/address",
+		module + "/internal/config/document",
+		module + "/internal/config/scalar",
+	},
 	// The lease machine settles attempts. It must never need a container
 	// runtime to do it — cleanup that depends on one stops working
 	// exactly when the runtime is the thing that failed.

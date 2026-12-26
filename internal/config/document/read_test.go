@@ -258,6 +258,20 @@ func TestAFileBeginsWithAField(t *testing.T) {
 	}
 }
 
+// TestAWrongFormHidesNoField: whoever judges the fields does it in the same turn,
+// and gets nothing of a file that was not read whole or that has no fields.
+func TestAWrongFormHidesNoField(t *testing.T) {
+	top, err := Read("config.yaml", []byte("name: &a b\nmemory: 1\n"), fields)
+	if inside := top.Inside(); err == nil || len(inside) != 2 || inside[1].Text() != "1" {
+		t.Errorf("it gives %+v with the error %v", inside, err)
+	}
+	for _, file := range []string{"name: [\n", "name: " + strings.Repeat("[", 40) + strings.Repeat("]", 40), "- name: a\n", "&a [b]\n"} {
+		if top, err := Read("config.yaml", []byte(file), fields); err == nil || top.Kind() != Nothing || top.Inside() != nil {
+			t.Errorf("%q gives %s with the error %v", file, top.Kind(), err)
+		}
+	}
+}
+
 // TestFiveErrorsNameFivePlaces: whoever corrects a file does it once.
 func TestFiveErrorsNameFivePlaces(t *testing.T) {
 	refuses(t, `apiVersion: !v v2
