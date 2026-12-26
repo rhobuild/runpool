@@ -182,17 +182,23 @@ func (t *Trial) hostState(ctx context.Context, before machine.State, unread erro
 	return result.Of(result.HostState, fmt.Sprintf("%d lines, the same before and after", len(before)), err)
 }
 
-// settings makes and removes a network like the one that the gateways leave
-// by. A module of the kernel that such a network asks for stays loaded, with
-// settings of its own: with it, both readings of the machine have them, and
-// one that a job changes is still seen.
+// settings does once, by hand, what the first job makes the machine's Docker do: a
+// network like the one that the gateways leave by, with a container on it. What such a
+// network asks of the kernel stays loaded, with settings of its own, and Docker leaves
+// the table where it closes the address of a container, with no rule in it. With this
+// both readings of the machine have them, and one that a job changes is still seen.
 func (t *Trial) settings(ctx context.Context) error {
 	const name = "runpool-skeleton-first"
-	if _, err := t.Docker(ctx, "network", "create", "--label", ownLabel, "--opt", engine.Apart+"=false", name); err != nil {
-		return err
+	for _, arguments := range [][]string{
+		{"network", "create", "--label", ownLabel, "--opt", engine.Apart + "=false", name},
+		{"run", "--rm", "--label", ownLabel, "--network", name, "--entrypoint", "true", runnerImage},
+		{"network", "rm", name},
+	} {
+		if _, err := t.Docker(ctx, arguments...); err != nil {
+			return err
+		}
 	}
-	_, err := t.Docker(ctx, "network", "rm", name)
-	return err
+	return nil
 }
 
 // emulatorFolder is where the kernel lists its emulators.
