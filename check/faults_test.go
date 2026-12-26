@@ -169,6 +169,36 @@ func TestTestsThatBreakOffAreNotTakenForTestsThatAreGone(t *testing.T) {
 	}
 }
 
+// TestTwoPackagesOfOneNameAreJudged, and one that does not compile keeps the other
+// from nothing.
+func TestTwoPackagesOfOneNameAreJudged(t *testing.T) {
+	t.Parallel()
+	const code, test = "package a\n\nfunc One() int { return 1 }\n",
+		"package a\n\nimport \"testing\"\n\nfunc TestOne(t *testing.T) {\n\tif One() != 1 {\n\t\tt.Error(\"it is not\")\n\t}\n}\n"
+	planted := plant(t, map[string]string{
+		"go.mod": "module example.test/a\n\ngo 1.25\n", "a/a.go": code, "a/a_test.go": test, "other/a/a.go": code, "other/a/a_test.go": test,
+	})
+	for _, test := range []struct {
+		name, becomes string // what the second one is with its fault
+		read          int
+		says          []string
+	}{
+		{"both compile", "return 2", 2, nil},
+		{"one does not", "return no", 1, []string{"other/a/a.go:3: the fault “of other/a/a.go”: it does not compile: undefined: no"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var list []faults.Fault
+			for file, becomes := range map[string]string{"a/a.go": "return 2", "other/a/a.go": test.becomes} {
+				list = append(list, faults.Fault{Name: "of " + file, File: file, Old: "return 1", New: becomes, Test: "TestOne"})
+			}
+			v := refused(t.Context(), planted, list, given(time.Minute))
+			if same(t, shown(v.problems), test.says...); v.err != nil || v.read != test.read {
+				t.Errorf("it judged %d: %v", v.read, v.err)
+			}
+		})
+	}
+}
+
 // TestATestWhoseParentEndedFirstIsNotGone, and what a test prints is not taken
 // for the word with which it ended.
 func TestATestWhoseParentEndedFirstIsNotGone(t *testing.T) {

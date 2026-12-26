@@ -15,6 +15,13 @@ func init() { List = append(List, itself...) }
 // itself is what would let this command say that a tree holds when it does not.
 var itself = []Fault{
 	{
+		Name: "two packages of one name are compiled in one call, which go refuses",
+		File: judged,
+		Old:  "strconv.Itoa(before[path.Base(in)])",
+		New:  `"0"`,
+		Test: "TestTwoPackagesOfOneNameAreJudged/both_compile",
+	},
+	{
 		Name: "a check that hangs is lost with the machine of its job",
 		File: "check/main.go",
 		Old:  `context.WithTimeoutCause(ctx, limit, fmt.Errorf("the limit of %s ended", limit))`,
