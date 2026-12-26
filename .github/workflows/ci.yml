@@ -96,7 +96,7 @@ jobs:
           go-version-file: go.mod
           cache-dependency-path: &key-of-lint |
             go.sum
-            tools/go.sum
+            tools/actionlint/go.sum
             tools/golangci/go.sum
             check/lint.go
       - name: Lint the tree
@@ -114,8 +114,7 @@ jobs:
           go-version-file: go.mod
           cache-dependency-path: &key-of-build |
             go.sum
-            tools/go.sum
-            tools/golangci/go.sum
+            tools/*/go.sum
             build/main.go
             check/build.go
       - name: Build what the tree makes
@@ -159,7 +158,7 @@ jobs:
           go-version-file: go.mod
           cache-dependency-path: |
             go.sum
-            tools/go.sum
+            tools/govulncheck/go.sum
             check/vulnerabilities.go
       - name: Scan for known vulnerabilities
         run: go tool check vulnerabilities

@@ -98,7 +98,7 @@ func shellcheck() (string, error) {
 // would use it on the computers that have it and say nothing on the others.
 func judgeWorkflows(ctx context.Context, t *tree, _ asked) verdict {
 	v := verdict{unit: "files"}
-	program, err := t.tool(ctx, "tools", "actionlint")
+	program, err := t.tool(ctx, "tools/actionlint", "actionlint")
 	if err != nil {
 		v.err = err
 		return v

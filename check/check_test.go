@@ -136,7 +136,8 @@ func TestACallNamesItsChecks(t *testing.T) {
 
 // A module that is not brought before the checks begin is not there for them.
 func TestACallBringsTheModulesOfItsTools(t *testing.T) {
-	for args, want := range map[string]string{"programs": ".", "sql": ". tools", "code": ". tools/golangci", "lint": ". tools tools/golangci"} {
+	for args, want := range map[string]string{"programs": ".", "sql": ". tools/sqlc", "code": ". tools/golangci", "lint": ". tools/actionlint tools/golangci",
+		"vulnerabilities": ". tools/govulncheck", "modules": ". tools/actionlint tools/golangci tools/govulncheck tools/sqlc"} {
 		a, err := read([]string{args})
 		if got := strings.Join(a.modules(), " "); err != nil || got != want {
 			t.Errorf("%s brings %q, %v; want %q", args, got, err, want)
@@ -155,7 +156,7 @@ func TestARunThatJudgesNothingSaysSo(t *testing.T) {
 
 // A module that is wrong is told before any check begins, and by its own name.
 func TestAWrongModuleEndsTheCall(t *testing.T) {
-	planted := plant(t, map[string]string{"go.mod": "module example.test/a\n\ngo 1.25\n", "tools/go.mod": "nonsense\n",
+	planted := plant(t, map[string]string{"go.mod": "module example.test/a\n\ngo 1.25\n", "tools/sqlc/go.mod": "nonsense\n",
 		"a.go": "package a\n\nfunc A() int { return 1 }\n", "a_test.go": "package a\n\nimport \"testing\"\n\nfunc TestA(*testing.T) { A() }\n"})
 	if out, err := exec.Command("git", "init", "-q", planted.root).CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)

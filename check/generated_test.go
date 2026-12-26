@@ -17,7 +17,7 @@ func TestEachStoreIsCompared(t *testing.T) {
 			"\t\t_ = os.MkdirAll(to[:len(\"one/code\")], 0o700)\n\t\t_ = os.WriteFile(to, body, 0o600)\n\t}\n}\n"
 	)
 	planted := plant(t, map[string]string{
-		"go.mod": module, "tools/go.mod": module + "\ntool example.test/a/fake/sqlc\n", "fake/sqlc/main.go": standIn, "sqlc.yaml": "",
+		"go.mod": module, "tools/sqlc/go.mod": module + "\ntool example.test/a/fake/sqlc\n", "fake/sqlc/main.go": standIn, "sqlc.yaml": "",
 		"one/query/a.sql": first + "new\n", "one/code/a.sql.go": first + "old\n", "one/code/gone.sql.go": first, "one/code/doc.go": "",
 		"two/query/a.sql": first, "two/tables/a.sql": first + "new\n", "two/code/models.go": "new\n", "two/code/doc.go": "",
 		"three/code/a.sql.go": first,
@@ -26,7 +26,7 @@ func TestEachStoreIsCompared(t *testing.T) {
 	if v.err != nil {
 		t.Fatal(v.err)
 	}
-	const again = "run go tool -modfile=tools/go.mod sqlc generate"
+	const again = "run go tool -modfile=tools/sqlc/go.mod sqlc generate"
 	same(t, shown(v.problems),
 		"one/code/a.sql.go:2: it is not what its generator writes: "+again,
 		"one/code/gone.sql.go: nothing generates it now: delete it",

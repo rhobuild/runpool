@@ -32,16 +32,15 @@ func TestEachCheckHearsItsProgram(t *testing.T) {
 	}
 	unrefused = append(unrefused, rules+": "+silent)
 	files := map[string]string{
-		"go.mod": module, "tools/go.mod": module + "\ntool (\n", "a.go": "package a\n", "a.sh": "", "sqlc.yaml": "",
+		"go.mod": module, "a.go": "package a\n", "a.sh": "", "sqlc.yaml": "",
 		".github/workflows/a.yml": "", "internal/legacy/store/query/a.sql": "", "docs/reference/cli/a.md": "old\n",
 		"build/main.go": builder, "internal/legacy/command/gen/main.go": generator, "bin/shellcheck/main.go": standIn, "dead/dead.go": "//go:build nowhere\n\npackage dead\n",
 		"fake/golangci-lint/main.go": standIn, "tools/golangci/go.mod": module + "\ntool example.test/a/fake/golangci-lint\n",
 	}
 	for _, name := range []string{"actionlint", "govulncheck", "sqlc"} {
 		files["fake/"+name+"/main.go"] = standIn
-		files["tools/go.mod"] += "\texample.test/a/fake/" + name + "\n"
+		files["tools/"+name+"/go.mod"] = module + "\ntool example.test/a/fake/" + name + "\n"
 	}
-	files["tools/go.mod"] += ")\n"
 	for _, example := range examples {
 		files[example] = ""
 	}
