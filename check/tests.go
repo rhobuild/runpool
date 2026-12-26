@@ -34,11 +34,15 @@ var raced = []string{"-race", "-gcflags=modernc.org/...=-race=false"}
 // computer that has it as on one that has not.
 var nowhere = []string{"DOCKER_HOST=unix:///nowhere/docker.sock"}
 
+// aDocker is what the folders need that judgeDocker runs. One more line of waiting
+// that has it is one more suite there.
+const aDocker = "a Docker host"
+
 // waiting are the folders whose tests need what no computer has by itself. They
 // skip here, and that is said: another command runs them and lets none skip.
 var waiting = map[string]string{
-	"test/contract/capsule":       "a Docker host",
-	"test/contract/docker":        "a Docker host",
+	"test/contract/capsule":       aDocker,
+	"test/contract/docker":        aDocker,
 	"test/contract/githubactions": "GitHub",
 	"test/contract/sqlite":        "a disk of a host",
 	"test/e2e/controller":         "GitHub and a Docker host",

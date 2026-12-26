@@ -3,7 +3,10 @@
 
 package main
 
-import "slices"
+import (
+	"cmp"
+	"slices"
+)
 
 // code is what a call ends with.
 type code int
@@ -46,6 +49,18 @@ func (v *verdict) add(problems ...problem) {
 			v.problems = append(v.problems, p)
 		}
 	}
+}
+
+// join adds what a part of a check found. A part that judged nothing says so by
+// itself, since the ones beside it hide its zero.
+func (v *verdict) join(what string, part verdict) {
+	if part.code() == partial && len(part.left) == 0 {
+		part.left = []string{what + ": there was nothing to judge"}
+	}
+	v.read += part.read
+	v.add(part.problems...)
+	v.left = append(v.left, part.left...)
+	v.err = cmp.Or(v.err, part.err)
 }
 
 // code never says that a tree holds when nothing was read, but for what another

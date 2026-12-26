@@ -248,8 +248,9 @@ func TestAFaultOfAnotherSystemWaits(t *testing.T) {
 	of := func(system string) faults.Fault {
 		return wrong("of "+system, func(f *faults.Fault) { f.Old, f.System = "gone", system })
 	}
-	list := faults.List
-	t.Cleanup(func() { faults.List = list })
+	list, engine := faults.List, faults.Engine
+	t.Cleanup(func() { faults.List, faults.Engine = list, engine })
+	faults.Engine = nil
 	faults.List = []faults.Fault{of(runtime.GOOS), of(other), of(other), of("Linux")}
 	v := judgeFaults(t.Context(), small(t), asked{})
 	same(t, v.waits, "2 faults, which need "+other)

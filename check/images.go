@@ -30,10 +30,14 @@ type shipped struct {
 	alone   bool   // no other program is in it, and so no shell
 }
 
-var images = []shipped{
-	{"controller", "/usr/local/bin/runpool", true},
-	{"capsule", "/usr/local/bin/capsule-supervisor", false},
-}
+var (
+	controller = shipped{"controller", "/usr/local/bin/runpool", true}
+	capsule    = shipped{"capsule", "/usr/local/bin/capsule-supervisor", false}
+	images     = []shipped{controller, capsule}
+)
+
+// tagOf is the name that an image has on the computer that judged it.
+func tagOf(name string) string { return "runpool-check:" + name }
 
 // anyPlatform is what docker runs with: the platform that a person set for other
 // work would give an image that holds the program of another machine.
@@ -47,6 +51,11 @@ var from = regexp.MustCompile(`(?m)^FROM (\S+)\r?$`)
 // compiled for them. It needs an engine of Docker, so it runs by its name alone.
 // It leaves no container, and two images whose names the next call takes over.
 func judgeImages(ctx context.Context, t *tree, _ asked) verdict {
+	return t.hold(ctx, images...)
+}
+
+// hold judges some of the images. Each one that it read stays, by its name.
+func (t *tree) hold(ctx context.Context, some ...shipped) verdict {
 	v := verdict{unit: "images"}
 	platform, none, err := t.engine(ctx)
 	if none != "" {
@@ -58,7 +67,7 @@ func judgeImages(ctx context.Context, t *tree, _ asked) verdict {
 	if _, v.problems, v.err = t.compile(ctx, platform); len(v.problems) > 0 || v.err != nil {
 		return v
 	}
-	for _, one := range images {
+	for _, one := range some {
 		found, err := t.image(ctx, platform, one)
 		v.add(found...)
 		if v.err = err; err != nil {
@@ -185,7 +194,7 @@ func (t *tree) dockerfile(ctx context.Context, file string) (found []problem, bu
 // An image that is alone has nothing in it that could say what it holds, so Docker
 // writes its files beside it. The other is asked itself, for it has more than 1 GB.
 func (t *tree) contents(ctx context.Context, file string, one shipped) (id string, program []byte, others []string, err error) {
-	args := []string{"build", "--quiet", "--file", file, "--tag", "runpool-check:" + one.name, "--output", "type=docker"}
+	args := []string{"build", "--quiet", "--file", file, "--tag", tagOf(one.name), "--output", "type=docker"}
 	if !one.alone {
 		o, err := t.run(ctx, anyPlatform, "docker", append(args, ".")...)
 		if err != nil {

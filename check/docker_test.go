@@ -67,13 +67,25 @@ func standForDocker(args []string) int {
 	if os.Getenv("DOCKER_DEFAULT_PLATFORM") != "" {
 		return refuse(1, "it was asked for the platform of a person")
 	}
+	if context, ok := here(host + "context"); ok && os.Getenv("DOCKER_CONTEXT") != context {
+		return refuse(1, "it was asked of another engine")
+	}
 	switch args[0] {
-	case "version":
-		platform, answers := here(host + "platform")
-		if !answers {
-			return refuse(1, "no daemon")
+	case "version", "info":
+		return standForFacts(args)
+	case "ps", "network", "volume":
+		if args[0] == "ps" && !slices.Contains(args, "--all") {
+			return 0 // none of a test is still running
 		}
-		fmt.Println(platform)
+		return standForList(map[string]string{"ps": "containers", "network": "networks", "volume": "volumes"}[args[0]])
+	case "tag":
+		if why, fails := here(host + "tag.fails"); fails {
+			return refuse(1, why)
+		}
+		if _, loaded := here(host + "loaded/" + strings.TrimPrefix(args[1], tagOf(""))); !loaded {
+			return refuse(1, "no such image:", args[1])
+		}
+		keep(host+"tags/"+args[2], "")
 		return 0
 	case "pull":
 		return standForPull(args[len(args)-1])
@@ -94,6 +106,40 @@ func standForDocker(args []string) int {
 		return map[bool]int{true: 0, false: 1}[os.Remove(host+"containers/"+args[3]) == nil]
 	}
 	return refuse(125, "unknown order", args)
+}
+
+// standForFacts says what the engine and its machine are.
+func standForFacts(args []string) int {
+	platform, answers := here(host + "platform")
+	if !answers {
+		return refuse(1, "no daemon")
+	}
+	_, architecture, _ := strings.Cut(platform, "/")
+	said := ""
+	switch strings.Join(args, " ") {
+	case "version --format {{.Server.Os}}/{{.Server.Arch}}":
+		said = platform
+	case "version --format {{json .}}":
+		said = fmt.Sprintf(`{"Server": {"Version": "29.10.1", "Arch": %q}}`, architecture)
+	case "info --format {{json .}}":
+		said = `{"Driver": "overlay2", "OSVersion": "24.04"}`
+		if other, ok := here(host + "info"); ok {
+			said = other
+		}
+	default:
+		return refuse(125, "other orders:", args)
+	}
+	fmt.Println(said)
+	return 0
+}
+
+// standForList names what the engine has of one kind.
+func standForList(kind string) int {
+	entries, err := os.ReadDir(host + kind)
+	for _, entry := range entries {
+		fmt.Println(entry.Name())
+	}
+	return map[bool]int{true: 0, false: 1}[err == nil || errors.Is(err, fs.ErrNotExist)]
 }
 
 // standForPull fails once for each letter of a file.
