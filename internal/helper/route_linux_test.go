@@ -18,8 +18,16 @@ func TestTheRouteIsAskedForWhole(t *testing.T) {
 		t.Fatalf("%d messages, %v", len(parsed), err)
 	}
 	header := parsed[0].Header
-	if int(header.Len) != len(message) || header.Type != syscall.RTM_NEWROUTE || header.Flags&syscall.NLM_F_ACK == 0 {
+	// EXCL: a route that is there already is not passed over in silence.
+	const flags = syscall.NLM_F_REQUEST | syscall.NLM_F_ACK | syscall.NLM_F_CREATE | syscall.NLM_F_EXCL
+	if int(header.Len) != len(message) || header.Type != syscall.RTM_NEWROUTE || header.Flags != flags {
 		t.Errorf("the header is %+v", header)
+	}
+	want := [syscall.SizeofRtMsg]byte{
+		0: syscall.AF_INET, 4: syscall.RT_TABLE_MAIN, 5: syscall.RTPROT_STATIC, 6: syscall.RT_SCOPE_UNIVERSE, 7: syscall.RTN_UNICAST,
+	}
+	if got := parsed[0].Data[:syscall.SizeofRtMsg]; string(got) != string(want[:]) {
+		t.Errorf("the route is %v", got)
 	}
 	attributes, err := syscall.ParseNetlinkRouteAttr(&parsed[0])
 	if err != nil || len(attributes) != 1 {
@@ -28,6 +36,13 @@ func TestTheRouteIsAskedForWhole(t *testing.T) {
 	one := attributes[0]
 	if one.Attr.Type != syscall.RTA_GATEWAY || string(one.Value) != string([]byte{10, 1, 0, 2}) {
 		t.Errorf("it goes by %v", one)
+	}
+}
+
+// TestAServerOfNamesThatWasNotWrittenIsAnError, on a file that is always full.
+func TestAServerOfNamesThatWasNotWrittenIsAnError(t *testing.T) {
+	if err := resolve("/dev/full", netip.MustParseAddr("10.1.0.2")); !errors.Is(err, syscall.ENOSPC) {
+		t.Errorf("the error is %v", err)
 	}
 }
 

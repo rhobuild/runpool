@@ -5,9 +5,11 @@ package helper
 
 import (
 	"errors"
+	"fmt"
+	"io/fs"
 	"os"
-	"os/user"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -25,75 +27,122 @@ type identity struct {
 
 // lookUp reads the user of an image as Docker reads it: a name or a number,
 // alone or with :GROUP. A group that is given is the only one that the user has.
-func lookUp(text string) (identity, error) {
+// Without it the user has every group that names it: the one of Docker's socket
+// is among them. etc is the folder of the files that say so.
+//
+// They are not read by os/user. In an image that names no user 0 it takes $USER
+// and $HOME for the user of this process, so that a variable of the image could
+// make its user root.
+func lookUp(etc, text string) (identity, error) {
 	name, group, _ := strings.Cut(text, ":")
-	found, groups, err := lookUpUser(name)
+	id, err := lookUpUser(filepath.Join(etc, "passwd"), name)
 	if err != nil {
 		return identity{}, err
 	}
-	first := found.Gid
+	groups, err := fields(filepath.Join(etc, "group"))
+	if err != nil {
+		return identity{}, err
+	}
 	if group != "" {
-		if first, err = lookUpGroup(group); err != nil {
+		if id.group, err = lookUpGroup(groups, group); err != nil {
 			return identity{}, err
 		}
-		groups = []string{first}
 	}
-	id := identity{name: found.Username, home: found.HomeDir}
-	if id.user, err = number(found.Uid); err != nil {
-		return identity{}, err
-	}
-	if id.group, err = number(first); err != nil {
-		return identity{}, err
-	}
-	for _, one := range groups {
-		member, err := number(one)
-		if err != nil {
-			return identity{}, err
+	id.groups = []uint32{id.group}
+	for _, line := range groups {
+		one, err := number(line[2])
+		named := id.name != "" && slices.Contains(strings.Split(line[3], ","), id.name)
+		if group == "" && named && err == nil && !slices.Contains(id.groups, one) {
+			id.groups = append(id.groups, one)
 		}
-		id.groups = append(id.groups, member)
+	}
+	if id.name == "" {
+		id.name = name
 	}
 	return id, nil
 }
 
-// lookUpUser finds a user with every group of the image that has it: the one of
-// Docker's socket is among them. A number that the image does not name is a user
-// all the same, of the group 0 and with no home of its own.
-func lookUpUser(name string) (*user.User, []string, error) {
-	var found *user.User
-	if _, err := number(name); err != nil {
-		if found, err = user.Lookup(name); err != nil {
-			return nil, nil, err
-		}
-	} else if found, err = user.LookupId(name); err != nil {
-		var unknown user.UnknownUserIdError
-		if !errors.As(err, &unknown) {
-			return nil, nil, err
-		}
-		return &user.User{Uid: name, Gid: "0", Username: name, HomeDir: "/"}, []string{"0"}, nil
+// lookUpUser finds a user in the file of the users of an image. A number that is
+// not there is a user all the same, with no name, of the group 0 and with / for
+// its home.
+func lookUpUser(path, text string) (identity, error) {
+	wanted, named, err := asked(text)
+	if err != nil {
+		return identity{}, err
 	}
-	groups, err := found.GroupIds()
-	return found, groups, err
+	lines, err := fields(path)
+	if err != nil {
+		return identity{}, err
+	}
+	for _, line := range lines {
+		id := identity{name: line[0], home: line[5]}
+		var errUser, errGroup error
+		id.user, errUser = number(line[2])
+		id.group, errGroup = number(line[3])
+		if errUser != nil || errGroup != nil {
+			continue // Docker passes over such a line too.
+		}
+		if named && id.name == text || !named && id.user == wanted {
+			return id, nil
+		}
+	}
+	if named {
+		return identity{}, fmt.Errorf("the image names no user %q", text)
+	}
+	return identity{home: "/", user: wanted}, nil
 }
 
 // lookUpGroup gives the number of a group that is given by it or by its name.
-func lookUpGroup(name string) (string, error) {
-	if _, err := number(name); err == nil {
-		return name, nil
+func lookUpGroup(groups [][]string, text string) (uint32, error) {
+	wanted, named, err := asked(text)
+	if err != nil || !named {
+		return wanted, err
 	}
-	found, err := user.LookupGroup(name)
-	if err != nil {
-		return "", err
+	for _, line := range groups {
+		if one, err := number(line[2]); err == nil && line[0] == text {
+			return one, nil
+		}
 	}
-	return found.Gid, nil
+	return 0, fmt.Errorf("the image names no group %q", text)
+}
+
+// fields gives each line of a file of users or of groups. A line that is short
+// has the others empty, and an image with no such file names nobody.
+func fields(path string) ([][]string, error) {
+	text, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	var lines [][]string
+	for line := range strings.Lines(string(text)) {
+		line = strings.TrimSpace(line)
+		if line != "" && line[0] != '#' {
+			lines = append(lines, append(strings.Split(line, ":"), make([]string, 6)...))
+		}
+	}
+	return lines, nil
+}
+
+// asked tells a number from a name. As in Docker, what can be a number is never
+// a name, and one that is too large is an error.
+func asked(text string) (wanted uint32, named bool, err error) {
+	wanted, err = number(text)
+	if text != "" && errors.Is(err, strconv.ErrSyntax) {
+		return 0, true, nil
+	}
+	return wanted, false, err
 }
 
 // number reads who a user or a group is. It takes no more than 31 bits, as
 // Docker does, so that it is the same number wherever the system wants an int.
 // The last of the ones above tells chown to change nothing.
 func number(text string) (uint32, error) {
-	value, err := strconv.ParseUint(text, 10, 31)
+	value, err := strconv.ParseInt(text, 10, 32)
 	if err != nil {
 		return 0, err
+	}
+	if value < 0 {
+		return 0, fmt.Errorf("%d: %w", value, strconv.ErrRange)
 	}
 	return uint32(value), nil
 }
@@ -110,11 +159,20 @@ func variable(variables []string, name string) string {
 	return value
 }
 
-// dockerPath is where Docker's daemon looks for programs: Runpool's first. No
-// other process of the capsule is given it, so a job finds the programs of its
-// image and not these.
-func dockerPath(variables []string) string {
-	return order.BinFolder + ":" + variable(variables, "PATH")
+// imagePath is where a process of the image looks for programs. Docker gives this
+// one to a container whose image has none, and it is not in what the image says.
+func imagePath(variables []string) string {
+	if path := variable(variables, "PATH"); path != "" {
+		return path
+	}
+	return "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+}
+
+// dockerPath is where Docker's daemon looks for programs: Runpool's first, which
+// are in the folder bin. No other process of the capsule is given it, so a job
+// finds the programs of its image and not these.
+func dockerPath(bin string, variables []string) string {
+	return bin + ":" + imagePath(variables)
 }
 
 // find looks for a program in a list of folders, as a shell does.
@@ -134,17 +192,17 @@ func runs(path string) bool {
 }
 
 // lacking names all that the image has not and a job needs, so that whoever
-// made the image reads it once and whole.
-func lacking(o order.Order) []string {
+// made the image reads it once and whole. bin is the folder of Runpool's programs.
+func lacking(bin string, o order.Order) []string {
 	var names []string
-	path := dockerPath(o.Variables)
+	path := dockerPath(bin, o.Variables)
 	for _, program := range []string{"dockerd", "containerd", "runc", "iptables", "ip6tables"} {
 		if _, ok := find(program, path); !ok {
 			names = append(names, "the program "+program)
 		}
 	}
 	// A job calls this one by itself, and it has the path of the image alone.
-	if _, ok := find("docker", variable(o.Variables, "PATH")); !ok {
+	if _, ok := find("docker", imagePath(o.Variables)); !ok {
 		names = append(names, "the program docker")
 	}
 	for _, program := range []string{o.Runner[0], o.Listener} {
@@ -152,7 +210,7 @@ func lacking(o order.Order) []string {
 			names = append(names, "the program "+program)
 		}
 	}
-	if _, err := lookUp(o.User); err != nil {
+	if _, err := lookUp("/etc", o.User); err != nil {
 		names = append(names, "the user "+o.User)
 	}
 	if info, err := os.Stat(o.Folder); err != nil || !info.IsDir() {
