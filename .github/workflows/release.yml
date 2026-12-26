@@ -3,10 +3,10 @@ name: release
 on:
   push:
     tags: ["v*"]
-  # The candidate chain, run against a throwaway tag. It is the only way
-  # to exercise a multi-platform build and the index it assembles before
-  # a real tag depends on them: the qualification and the publication
-  # below do not run for it.
+  # The candidate chain and its proof, run against a throwaway tag. It is
+  # the only way to exercise a multi-platform build, the index it
+  # assembles and what each engine says of both before a real tag depends
+  # on them: the qualification and the publication below do not run for it.
   workflow_dispatch:
 
 defaults:
@@ -35,7 +35,8 @@ jobs:
       version: ${{ steps.this.outputs.version }}
       candidate: ${{ steps.this.outputs.candidate }}
     steps:
-      - name: Check out the tree
+      - &checkout
+        name: Check out the tree
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -75,20 +76,20 @@ jobs:
       lead: ${{ steps.changelog.outputs.lead }}
       detail: ${{ steps.changelog.outputs.detail }}
     steps:
-      - name: Check out the tree
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
 
-      - name: Set up Go
+      - &go
+        name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
 
-      - name: Fetch modules
+      - &modules
+        name: Fetch modules
         run: go tool retry go mod download
 
-      - name: Tag the rehearsal
+      - &rehearsal
+        name: Tag the rehearsal
         # Here alone: nothing pushes it. Go reads the version from the
         # tag of the commit, in a rehearsal as in a release. It takes the
         # highest one, so the tag that a rehearsal started from leaves.
@@ -235,20 +236,14 @@ jobs:
           - platform: linux/arm64
             runs-on: ubuntu-24.04-arm
     steps:
-      - name: Check out the tree
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-
-      - name: Fetch modules
-        run: go tool retry go mod download
+      - *checkout
+      - *go
+      - *modules
 
       - name: Build the programs
+        # With no tag of a rehearsal. Go writes the version of the tree in each
+        # program, and the machines of `prove`, which have no such tag, compare
+        # the supervisor byte by byte.
         run: go run ./build
 
       - &login
@@ -307,10 +302,7 @@ jobs:
       # checkout cleans the workspace, so the same step placed after it
       # would delete the digests this job exists to read and leave the
       # assembly with nothing, which is not what the failure would say.
-      - name: Check out the tree
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -333,16 +325,16 @@ jobs:
         env:
           NAME: ghcr.io/${{ github.repository }}/capsule
           CANDIDATE: ${{ needs.version.outputs.candidate }}
-        run: |
+        run: &assemble |
           set --
           for file in digests/*; do
             set -- "$@" "${NAME}@$(cat "$file")"
           done
           [ "$#" -gt 0 ] || { echo "no platform digest to index"; exit 1; }
           # A manifest list assembled from the bytes each runner pushed.
-          # The controller embeds this one reference: the daemon resolves
-          # the matching child at pull time, so one exact digest is
-          # correct for every architecture.
+          # Whoever takes the image names this one reference: the daemon
+          # resolves the matching child at pull time, so one exact digest
+          # is correct for every architecture.
           go tool retry docker buildx imagetools create --tag "${NAME}:${CANDIDATE}" "$@"
           digest=$(go tool retry docker buildx imagetools inspect "${NAME}:${CANDIDATE}" \
             --format '{{json .Manifest.Digest}}' | tr -d '"')
@@ -388,29 +380,10 @@ jobs:
           - platform: linux/arm64
             runs-on: ubuntu-24.04-arm
     steps:
-      - name: Check out the tree
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-
-      - name: Fetch modules
-        run: go tool retry go mod download
-
-      - name: Tag the rehearsal
-        # Here alone: nothing pushes it. Go reads the version from the
-        # tag of the commit, in a rehearsal as in a release. It takes the
-        # highest one, so the tag that a rehearsal started from leaves.
-        if: github.event_name != 'push'
-        env:
-          VERSION: ${{ needs.version.outputs.version }}
-        run: |
-          git tag --points-at HEAD | xargs --no-run-if-empty git tag --delete
-          git tag "$VERSION"
+      - *checkout
+      - *go
+      - *modules
+      - *rehearsal
 
       - name: Build this platform's controller
         # Built once and then run on the architecture it is for: the
@@ -492,18 +465,9 @@ jobs:
       capsule_image: ${{ needs.capsule-index.outputs.reference }}
       controller_image: ${{ steps.index.outputs.reference }}
     steps:
-      - name: Check out the tree
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-
-      - name: Fetch modules
-        run: go tool retry go mod download
+      - *checkout
+      - *go
+      - *modules
 
       - name: Download the per-platform digests
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -526,39 +490,7 @@ jobs:
         env:
           NAME: ghcr.io/${{ github.repository }}
           CANDIDATE: ${{ needs.version.outputs.candidate }}
-        run: |
-          set --
-          for file in digests/*; do
-            set -- "$@" "${NAME}@$(cat "$file")"
-          done
-          [ "$#" -gt 0 ] || { echo "no platform digest to index"; exit 1; }
-          go tool retry docker buildx imagetools create --tag "${NAME}:${CANDIDATE}" "$@"
-          digest=$(go tool retry docker buildx imagetools inspect "${NAME}:${CANDIDATE}" \
-            --format '{{json .Manifest.Digest}}' | tr -d '"')
-          case "$digest" in
-            sha256:*) ;;
-            *) echo "the registry returned no index digest"; exit 1 ;;
-          esac
-          # The index has to hold every platform that was pushed into it.
-          # The digest files are named for the architecture each runner
-          # built, so the set that was assembled is compared with the set
-          # the registry now serves rather than with a list written here:
-          # a leg that failed to upload, or a create that silently took
-          # fewer arguments, is an index missing a platform nobody asked
-          # about again until an operator pulls one.
-          built=$(basename -a digests/* | sort | tr '\n' ' ')
-          # One line, so no indentation of this file leaks into the
-          # template's own output. Attestation manifests carry no real
-          # architecture and are skipped rather than counted as a
-          # platform nobody asked for.
-          template='{{range .Manifest.Manifests}}{{if .Platform}}{{if ne .Platform.Architecture "unknown"}}{{.Platform.Architecture}} {{end}}{{end}}{{end}}'
-          published=$(go tool retry docker buildx imagetools inspect "${NAME}@${digest}" --format "$template" \
-            | tr ' ' '\n' | grep -v '^$' | sort | tr '\n' ' ')
-          if [ "$built" != "$published" ]; then
-            echo "the index serves [$published]; this run built [$built]"
-            exit 1
-          fi
-          echo "reference=${NAME}@${digest}" >> "$GITHUB_OUTPUT"
+        run: *assemble
 
       - name: Complete the standalone release artifacts
         # The completions are the same bytes on every platform, so they
@@ -583,9 +515,63 @@ jobs:
           retention-days: 90
           if-no-files-found: error
 
+  # The gate that every change passes, with the images that this run would publish:
+  # each engine pulls them as an operator does, with no login. A rehearsal has it too.
+  prove:
+    name: gate of every change, on the candidates
+    needs: [candidate, version]
+    uses: ./.github/workflows/ci.yml
+    with:
+      controller: ${{ needs.candidate.outputs.controller_image }}
+      capsule: ${{ needs.candidate.outputs.capsule_image }}
+      version: ${{ needs.version.outputs.version }}
+
+  # A job of its own, so that a rehearsal writes it and the job that publishes
+  # reads no more than it did.
+  statement:
+    name: statement of the engines
+    needs: [candidate, prove, version]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - *checkout
+      - *go
+
+      - name: Download what each engine judged
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: engine-*
+          path: dist/engines
+
+      - name: State what judged the candidates
+        # It ends with an error when an engine is missing, or judged other images.
+        env:
+          CAPSULE_IMAGE: ${{ needs.candidate.outputs.capsule_image }}
+          COMMIT: ${{ github.sha }}
+          CONTROLLER_IMAGE: ${{ needs.candidate.outputs.controller_image }}
+          GITHUB_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          go run ./internal/ci/statement -version "$VERSION" -commit "$COMMIT" \
+            -controller "$CONTROLLER_IMAGE" -capsule "$CAPSULE_IMAGE" -engines dist/engines > dist/release.json
+          cat dist/release.json
+
+      - name: Keep the statement
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-statement
+          path: dist/release.json
+          retention-days: 90
+          if-no-files-found: error
+
+  # Beside the proof and not in its place: a tag needs both. Its record reads the
+  # evidence that the gate above leaves.
   qualify:
     name: qualify the exact commit and candidates
-    needs: candidate
+    needs: [candidate, prove]
     if: github.event_name == 'push'
     permissions:
       contents: read
@@ -600,7 +586,7 @@ jobs:
 
   publish:
     name: attest and publish qualified artifacts
-    needs: [candidate, qualify, validate, version]
+    needs: [candidate, qualify, statement, validate, version]
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -612,24 +598,21 @@ jobs:
       attestations: write
       artifact-metadata: write
     steps:
-      - name: Check out the tree
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-
-      - name: Fetch modules
-        run: go tool retry go mod download
+      - *checkout
+      - *go
+      - *modules
 
       - name: Download the release-qualification record
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-qualification
           path: qualification
+
+      - name: Download the statement of the engines
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-statement
+          path: statement
 
       - name: Download the standalone candidates
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -753,6 +736,7 @@ jobs:
             dist/controller.sbom.spdx.json
             dist/capsule.sbom.spdx.json
             qualification/release-qualification.json
+            statement/release.json
           body: |
             ${{ needs.validate.outputs.lead }}
 
@@ -797,7 +781,8 @@ jobs:
             ```
 
             Attached: standalone `linux/amd64` and `linux/arm64` binaries with
-            `checksums.txt`, an SBOM for each image, and the qualification
-            record this release was authorized against.
+            `checksums.txt`, an SBOM for each image, the qualification
+            record this release was authorized against, and `release.json`,
+            which names each engine that judged both images.
           draft: true
           fail_on_unmatched_files: true

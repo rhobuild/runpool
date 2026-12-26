@@ -37,6 +37,8 @@ that is what decides which machine can run it.
 | `release` | `validate release tag` | The program built from the commit is the release that the tag names, and the changelog's newest section names the tag being released | Hosted |
 | `release` | `capsule candidate`, `controller candidate` | Each platform built on a runner of its own architecture and pushed by digest; the controller also runs there, and the download is the same file as its image | Hosted, one leg per platform, protected `release-candidate` |
 | `release` | `capsule index`, `build immutable candidates` | The index serves every platform the run built, and the standalone artifacts exist by checksum | Hosted, protected `release-candidate` |
+| `release` | `gate of every change, on the candidates` | Every job of `ci`, whose `Docker suites` judge [the two images of the release](#the-images-of-a-release) and not those that the tree builds | Hosted |
+| `release` | `statement of the engines` | Each machine of `check/cell` judged these two images, and no other; `release.json` names their engines | Hosted |
 | `release` | `attest and publish qualified artifacts` | The record covers this build, the artifacts match their checksums, and the promoted digests are the qualified ones | Hosted, protected `release` |
 
 The GitHub Actions workflow also runs `github_observation` probes on its
@@ -56,8 +58,9 @@ tree.
 
 The Docker jobs of `ci` have no list of paths. The suites depend on the compiler,
 on the modules and on the images as much as on the packages that they test, and a
-check that some changes do not get cannot be one that every merge waits for. They
-qualify no release: the machine is not the reference platform.
+check that some changes do not get cannot be one that every merge waits for. A release
+needs them and also `qualify-release`, since none of their machines is the reference
+platform.
 
 ### One command for a computer and for GitHub
 
@@ -144,10 +147,11 @@ A command that only brings something from a service outside has three tries, ten
 seconds apart: a module, an image, the manifest of an index. A push to the
 registry has them too, since it leaves the same whether it is done once or
 twice. `go tool check` does this by itself, and so do `go run ./build iptables`,
-`go run ./build sources`, `check/cell/install` and the test that pulls an image inside
-a capsule. A step of a workflow does it by `go tool retry COMMAND`, which ends with the
-code of the last try. All take the rule from `check/again`. `docker login` has one try, since the token that it
-reads is there once, and an action has those that it gives itself.
+`go run ./build sources`, `check/cell/install`, `internal/ci/statement` and the test
+that pulls an image inside a capsule. A step of a workflow does it by
+`go tool retry COMMAND`, which ends with the code of the last try. All take the rule
+from `check/again`. `docker login` has one try, since the token that it reads is there
+once, and an action has those that it gives itself.
 
 Nothing else is tried again. A build, a test or a comparison can fail for a
 fault of the tree, and a second try that passes would hide it. So a step that
@@ -169,12 +173,15 @@ is not true. It ends with 1 for that, and with 2 when it could not tell.
 
 | Machine | Its whole job, in minutes |
 | --- | --- |
-| `29.10.2-containerd-none-26.04-amd64` | Not measured yet |
-| `29.10.2-containerd-none-26.04-arm64` | Not measured yet |
-| `29.10.2-overlay2-none-24.04-amd64` | 1.9 to 3.4, in thirteen runs |
-| `29.10.2-overlay2-none-24.04-arm64` | Not measured yet |
-| `29.10.1-overlay2-none-24.04-amd64` | Not measured yet |
-| `29.10.1-overlay2-none-24.04-arm64` | Not measured yet |
+| `29.10.2-containerd-none-26.04-amd64` | 3.0 to 3.5 |
+| `29.10.2-containerd-none-26.04-arm64` | 2.7 to 3.0 |
+| `29.10.2-overlay2-none-24.04-amd64` | 2.3 to 3.6 |
+| `29.10.2-overlay2-none-24.04-arm64` | 2.9 to 3.0 |
+| `29.10.1-overlay2-none-24.04-amd64` | 2.3 to 3.6 |
+| `29.10.1-overlay2-none-24.04-arm64` | 2.5 to 3.0 |
+
+Those are the shortest and the longest of three runs of 26 December 2026, the first
+ones that had the three suites on each machine: a pull request, the queue and `main`.
 
 - **`check/cell` has the names,** and the tests hold that the legs of the job and the
   rows of this table are the same ones, and that the oldest engine is the oldest one
@@ -191,6 +198,42 @@ is not true. It ends with 1 for that, and with 2 when it could not tell.
   the commands when it was so.
 - **It runs on a machine that GitHub hosts, and on no other,** since it takes the place
   of the Docker that is there. On a computer it changes nothing and ends with 2.
+
+### The images of a release
+
+The suites start the capsule that the tree builds. A release publishes other bytes: two
+images that a job built before and a registry holds. So `release` calls `ci` with their
+digests and the version, and each of the machines judges those:
+
+```bash
+go tool check docker -cell NAME -controller IMAGE -capsule IMAGE -version VERSION
+```
+
+- **It pulls both with no login,** as an operator does. A package that is not public
+  stops a release here.
+- **The controller says what it is.** By its own `version` it is the release of that
+  tag, of the commit of the tree, and it starts the capsule that was given. There is no
+  other program in its image, so no shell.
+- **The supervisor of the capsule is, byte by byte, the one that the tree compiles.**
+  The suites then start that capsule and no other.
+
+When all of it held, and only then, the job leaves `engine.json`: the images, the commit
+and what the engine says of itself. It does so for each change too, with no image in it,
+so what a release needs is not tried there for the first time. `internal/ci/statement`
+reads the six and writes `release.json`, which goes with the release. It ends with an
+error, and nothing is published, when one is missing, is of another machine, or judged
+other images.
+
+`release.json` also says with which GitHub the calls of the product were tried. `real`
+is the last run of `contracts-github-actions` on `main` that ended, whatever it found:
+it is no condition. `simulated` is the folder of the suite that each change runs against
+the simulated GitHub, and it is empty because there is none yet.
+
+**A person who starts `release` by hand from `main` rehearses this.** The run builds the
+candidates under a version that no release has, judges them on the six machines and
+writes the statement. It stops before `qualify-release`, so three things are seen only
+with a tag: that the record finds the evidence of `ci`, that the draft takes
+`release.json`, and the version of a real tag.
 
 ### Runs of `main`
 
@@ -212,9 +255,12 @@ code under test has that permission, and `test/consistency` holds both that and
 the list of the workflows it follows: one that `main` starts by itself and is not
 on the list fails the suite.
 
-`qualify-release` also calls `ci`, `contracts-github-actions` and
-`controller-e2e` rather than restating them: two definitions of one gate drift,
-and the one that decides a release must be the one every change already passed.
+A release calls `ci`, `contracts-github-actions` and `controller-e2e` rather than
+restating them: two definitions of one gate drift, and the one that decides a release
+must be the one every change already passed. `release` calls the first, once, and
+`qualify-release` the other two. The group of `ci` has the number of its run, so a second
+call in one run would share it with the first. `test/consistency` holds that and the
+order of the jobs.
 
 ## Qualification evidence
 

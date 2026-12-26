@@ -15,7 +15,7 @@ import (
 
 // standIns are the programs that this one stands for when it is started by
 // their name. Each gives the code to end with.
-var standIns = map[string]func(args []string) int{"zizmor": standForZizmor, "python3": standForPip, "go": standForGo, "docker": standForDocker}
+var standIns = map[string]func(args []string) int{"zizmor": standForZizmor, "python3": standForPip, "go": standForGo, "git": standForGit, "docker": standForDocker}
 
 // standForZizmor says that it is of the version in the file beside it. Of the
 // planted faults it tells all but the one of the rule in LETS, and of any other

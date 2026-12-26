@@ -61,6 +61,23 @@ func standForGo(args []string) int {
 	return 0
 }
 
+// standForGit knows the commit of the planted tree, unless it is no checkout.
+func standForGit(args []string) int {
+	if why, fails := here(host + "git.fails"); fails || strings.Join(args, " ") != "rev-parse HEAD" {
+		return refuse(128, why, args)
+	}
+	fmt.Println(thisCommit)
+	return 0
+}
+
+// brought gives the name below which the stand-in has what a published image holds,
+// and whether a call pulled it.
+func brought(image string) (name string, there bool) {
+	name, _, _ = strings.Cut(path.Base(image), "@")
+	_, there = here(host + "bases/" + image)
+	return name, there
+}
+
 func standForDocker(args []string) int {
 	made, _ := here(host + "calls")
 	keep(host+"calls", made+args[0]+"\n")
@@ -82,10 +99,11 @@ func standForDocker(args []string) int {
 		if why, fails := here(host + "tag.fails"); fails {
 			return refuse(1, why)
 		}
-		if _, loaded := here(host + "loaded/" + strings.TrimPrefix(args[1], tagOf(""))); !loaded {
+		_, loaded := here(host + "loaded/" + strings.TrimPrefix(args[1], tagOf("")))
+		if _, pulled := brought(args[1]); !loaded && !pulled {
 			return refuse(1, "no such image:", args[1])
 		}
-		keep(host+"tags/"+args[2], "")
+		keep(host+"tags/"+args[2], args[1])
 		return 0
 	case "pull":
 		return standForPull(args[len(args)-1])
@@ -161,7 +179,7 @@ func standForBuild(args []string) int {
 	flags.String("tag", "", "")
 	outputs := []string{}
 	flags.Func("output", "", func(output string) error { outputs = append(outputs, output); return nil })
-	if err := flags.Parse(args); err != nil || !slices.Equal(flags.Args(), []string{"."}) {
+	if err := flags.Parse(args); err != nil || flags.NArg() != 1 || flags.Arg(0) != "." && flags.Arg(0) != filepath.Dir(*file) {
 		return refuse(125, err, args)
 	}
 	name := path.Base(path.Dir(*file))
@@ -174,8 +192,12 @@ func standForBuild(args []string) int {
 		return map[bool]int{true: 1, false: 0}[planted]
 	}
 	text, _ := here(*file)
-	if _, brought := here(host + "bases/" + strings.TrimPrefix(strings.TrimSpace(text), "FROM ")); !brought {
+	base, there := brought(strings.TrimPrefix(strings.TrimSpace(text), "FROM "))
+	if !there {
 		return refuse(1, "the base is not here")
+	}
+	if flags.Arg(0) != "." { // of one line, so it holds what its base does
+		name = base
 	}
 	if why, fails := here(host + name + ".fails"); fails {
 		return refuse(1, why)
@@ -240,7 +262,9 @@ func standForRun(args []string) int {
 	}
 	image, byIdentity := strings.CutPrefix(flags.Arg(0), "sha256:")
 	if _, loaded := here(host + "loaded/" + image); !loaded || !byIdentity {
-		return refuse(125, "no such image:", flags.Arg(0))
+		if image, byIdentity = brought(flags.Arg(0)); !byIdentity {
+			return refuse(125, "no such image:", flags.Arg(0))
+		}
 	}
 	container := host + "containers/" + *name
 	if *removes {
@@ -266,6 +290,13 @@ func standForRun(args []string) int {
 		fmt.Print(text)
 		return map[bool]int{true: 0, false: 1}[ok]
 	case *entry == "" && asks == "version --json":
+		says, _ := here(host + image + ".says")
+		fmt.Print(says)
+		return 0
+	case *entry == "" && strings.HasPrefix(asks, "version --check-release "):
+		if is, _ := here(host + image + ".version"); asks != "version --check-release "+is {
+			return refuse(1, "this program is", is)
+		}
 		return 0
 	}
 	return refuse(2, "it knows no", args)
