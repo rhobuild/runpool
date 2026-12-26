@@ -137,8 +137,8 @@ func (c *Client) ScaleSetByName(ctx context.Context, groupName, name string) (Sc
 	if err != nil {
 		return ScaleSet{}, false, err
 	}
-	set, err := ask(ctx, fmt.Sprintf("find scale set %q", name), func(ctx context.Context) (*scaleset.RunnerScaleSet, error) {
-		return c.c.GetRunnerScaleSet(ctx, group.ID, name)
+	set, err := ask(ctx, fmt.Sprintf("find scale set %q", name), repeating, func(ctx context.Context) (*scaleset.RunnerScaleSet, error) {
+		return known(c.c.GetRunnerScaleSet(ctx, group.ID, name))
 	})
 	if err != nil {
 		return ScaleSet{}, false, err
@@ -150,6 +150,15 @@ func (c *Client) ScaleSetByName(ctx context.Context, groupName, name string) (Sc
 		ID: set.ID, Name: name, GroupID: group.ID, GroupName: group.Name,
 		DisableUpdate: set.RunnerSetting.DisableUpdate,
 	}, true, nil
+}
+
+// known refuses a scale set with no id, of which nothing more can be asked. A set
+// that is not there is nil.
+func known(set *scaleset.RunnerScaleSet, err error) (*scaleset.RunnerScaleSet, error) {
+	if err == nil && set != nil && set.ID == 0 {
+		return nil, lacking("id")
+	}
+	return set, err
 }
 
 // RunnerGroupID resolves a runner group by name (empty means Default).
@@ -167,8 +176,12 @@ func (c *Client) group(ctx context.Context, name string) (*scaleset.RunnerGroup,
 	if name == "" {
 		name = scaleset.DefaultRunnerGroup
 	}
-	return ask(ctx, fmt.Sprintf("find runner group %q", name), func(ctx context.Context) (*scaleset.RunnerGroup, error) {
-		return c.c.GetRunnerGroupByName(ctx, name)
+	return ask(ctx, fmt.Sprintf("find runner group %q", name), repeating, func(ctx context.Context) (*scaleset.RunnerGroup, error) {
+		group, err := c.c.GetRunnerGroupByName(ctx, name)
+		if err == nil && group.ID == 0 {
+			return nil, lacking("id")
+		}
+		return group, err
 	})
 }
 
@@ -216,10 +229,10 @@ func (c *Client) EnsureScaleSet(ctx context.Context, groupName, name string, kno
 		// and an unconditional write would put every restart's startup at
 		// the mercy of one PATCH the healthy path never needed.
 		if !existing.DisableUpdate {
-			updated, err := ask(ctx, fmt.Sprintf("forbid runner self-update on scale set %q", name), func(ctx context.Context) (*scaleset.RunnerScaleSet, error) {
-				return c.c.UpdateRunnerScaleSet(ctx, existing.ID, &scaleset.RunnerScaleSet{
+			updated, err := ask(ctx, fmt.Sprintf("forbid runner self-update on scale set %q", name), repeating, func(ctx context.Context) (*scaleset.RunnerScaleSet, error) {
+				return known(c.c.UpdateRunnerScaleSet(ctx, existing.ID, &scaleset.RunnerScaleSet{
 					RunnerSetting: scaleset.RunnerSetting{DisableUpdate: true},
-				})
+				}))
 			})
 			if err != nil {
 				return ScaleSet{}, err
@@ -254,8 +267,8 @@ func (c *Client) EnsureScaleSet(ctx context.Context, groupName, name string, kno
 		RunnerGroupID: existing.GroupID,
 		RunnerSetting: scaleset.RunnerSetting{DisableUpdate: true},
 	}
-	created, err := ask(ctx, fmt.Sprintf("create scale set %q", name), func(ctx context.Context) (*scaleset.RunnerScaleSet, error) {
-		return c.c.CreateRunnerScaleSet(ctx, wanted)
+	created, err := ask(ctx, fmt.Sprintf("create scale set %q", name), creating, func(ctx context.Context) (*scaleset.RunnerScaleSet, error) {
+		return known(c.c.CreateRunnerScaleSet(ctx, wanted))
 	})
 	if err != nil {
 		return ScaleSet{}, err
@@ -289,16 +302,29 @@ type JITConfig struct {
 	Encoded    secret.Text
 }
 
+// NewRunner registers a runner with one request. After an error there may be a runner
+// of that name all the same, with a credential that nobody has.
+func (c *Client) NewRunner(ctx context.Context, scaleSetID int, name, workFolder string) (JITConfig, error) {
+	return c.runner(ctx, creating, scaleSetID, name, workFolder)
+}
+
+// GenerateJITConfig is NewRunner for a caller that gives the job up after a few
+// errors, so what fails for a moment is asked again here. GitHub gives no second
+// runner of a name.
 func (c *Client) GenerateJITConfig(ctx context.Context, scaleSetID int, runnerName, workFolder string) (JITConfig, error) {
-	return ask(ctx, fmt.Sprintf("register runner %q", runnerName), func(ctx context.Context) (JITConfig, error) {
+	return c.runner(ctx, repeating, scaleSetID, runnerName, workFolder)
+}
+
+func (c *Client) runner(ctx context.Context, how way, scaleSetID int, name, workFolder string) (JITConfig, error) {
+	return ask(ctx, fmt.Sprintf("register runner %q", name), how, func(ctx context.Context) (JITConfig, error) {
 		jit, err := c.c.GenerateJitRunnerConfig(ctx, &scaleset.RunnerScaleSetJitRunnerSetting{
-			Name:       runnerName,
+			Name:       name,
 			WorkFolder: workFolder,
 		}, scaleSetID)
 		if err != nil {
 			return JITConfig{}, err
 		}
-		if jit.Runner == nil || jit.EncodedJITConfig == "" {
+		if jit == nil || jit.Runner == nil || jit.Runner.ID == 0 || jit.EncodedJITConfig == "" {
 			return JITConfig{}, lacking("runner, or no credential for it")
 		}
 		return JITConfig{RunnerID: jit.Runner.ID, RunnerName: jit.Runner.Name, Encoded: secret.Hide(jit.EncodedJITConfig)}, nil

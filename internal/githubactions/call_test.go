@@ -1,0 +1,263 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Rhobuild
+
+package githubactions
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/rhobuild/runpool/v2/internal/credential"
+	"github.com/rhobuild/runpool/v2/internal/secret"
+)
+
+type answers = map[string]http.HandlerFunc
+
+// silent gives no answer, and endless one that does not end. Both last until the
+// client leaves, which the server sees once it has read what was asked.
+func silent(_ http.ResponseWriter, r *http.Request) {
+	if _, err := io.Copy(io.Discard, r.Body); err == nil {
+		<-r.Context().Done()
+	}
+}
+
+func endless(w http.ResponseWriter, r *http.Request) {
+	each := time.NewTicker(time.Second)
+	defer each.Stop()
+	for {
+		if _, err := w.Write([]byte(" ")); err != nil {
+			return
+		}
+		w.(http.Flusher).Flush()
+		select {
+		case <-r.Context().Done():
+			return
+		case <-each.C:
+		}
+	}
+}
+
+// counted tells how many requests an answer was given to.
+func counted(count *atomic.Int32, answer http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		count.Add(1)
+		answer(w, r)
+	}
+}
+
+// usual is the answer to a request when all goes well, those of the exchange of the
+// credential among them.
+func usual(request string) http.HandlerFunc {
+	if answer, ok := whenAllGoesWell[request]; ok {
+		return answer
+	}
+	return authenticating(nil).ServeHTTP
+}
+
+// TestACallEndsInItsTime: what GitHub was asked before took no time here, so all of
+// it is that of the last request.
+func TestACallEndsInItsTime(t *testing.T) {
+	for _, u := range uses {
+		limit, said := 30*time.Second, "it took more than 30s"
+		switch u.name {
+		case "next":
+			limit, said = 90*time.Second, "it took more than 1m30s"
+		case "Receive":
+			limit, said = 110*time.Second, "it took more than 1m50s"
+		}
+		for name, answer := range map[string]http.HandlerFunc{"no answer": silent, "an answer with no end": endless} {
+			t.Run(u.name+", "+name, func(t *testing.T) {
+				took, err := lasting(t, u.name, answers{u.request: answer})
+				if e := asOurs(t, err); took != limit || !errors.Is(e, ErrNoAnswer) || e.Words != said {
+					t.Errorf("after %s: %v; want “%v” after %s, and why", took, err, ErrNoAnswer, limit)
+				}
+			})
+		}
+	}
+}
+
+func TestTheLimitOfTheCallerIsItsOwn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client, begun := clientOf(t, answers{dropRunner: silent}), time.Now()
+		ctx, end := context.WithTimeout(t.Context(), 10*time.Second)
+		defer end()
+		if err := client.RemoveRunner(ctx, 5); !errors.Is(err, context.DeadlineExceeded) || time.Since(begun) != 10*time.Second {
+			t.Errorf("after %s: %v; want the end of the context after 10s", time.Since(begun), err)
+		}
+	})
+}
+
+// TestACallThatWaitsForAnotherEndsInItsTime: the client asks for one token at a time,
+// so a call may end with no request of its own, or with none after a refusal.
+func TestACallThatWaitsForAnotherEndsInItsTime(t *testing.T) {
+	for name, last := range map[string]*answer{"nothing was asked": nil, "a token had ended": {status: http.StatusUnauthorized}} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				_, err := ask(t.Context(), "wait", repeating, func(ctx context.Context) (int, error) {
+					ctx.Value(callKey{}).(*call).last = last
+					<-ctx.Done()
+					return 0, ctx.Err()
+				})
+				if want := "wait: no answer came: it took more than 30s"; asOurs(t, err).Error() != want {
+					t.Errorf("error = %q; want %q", err, want)
+				}
+			})
+		})
+	}
+}
+
+// TestALimitIsToldAtOnce when its pause does not fit in the call, and always when it
+// is on the exchange of the credential by a 403, which the client would ask again
+// before the time that GitHub gave.
+func TestALimitIsToldAtOnce(t *testing.T) {
+	for name, tc := range map[string]struct {
+		request string
+		status  int
+	}{
+		"a long one":      {dropRunner, http.StatusTooManyRequests},
+		"of the exchange": {connecting, http.StatusForbidden},
+	} {
+		t.Run(name, func(t *testing.T) {
+			took, err := lasting(t, "RemoveRunner", answers{tc.request: says(tc.status, "", "Retry-After", "60")})
+			if e := asOurs(t, err); took != 0 || !errors.Is(e, ErrLimited) || e.RetryAfter != time.Minute {
+				t.Errorf("after %s: %v, with a pause of %s; want “%v” at once, with one of 1m", took, err, e.RetryAfter, ErrLimited)
+			}
+		})
+	}
+}
+
+// TestWhatFailsForAMomentIsAskedAgain, but for what may have been done all the same
+// and would be done twice. An answer that is cut half way is asked for again in a
+// poll alone, so only what is sent once has that case.
+func TestWhatFailsForAMomentIsAskedAgain(t *testing.T) {
+	once := map[string]bool{"EnsureScaleSet, of a new one": true, "NewRunner": true, "OpenSession": true, "acquire": true, "next": true}
+	for _, u := range uses {
+		for name, tc := range map[string]struct {
+			answer http.HandlerFunc
+			kind   error
+		}{
+			"a failure":     {says(http.StatusBadGateway, ""), ErrFailed},
+			"no answer":     {dies, ErrNoAnswer},
+			"a short limit": {says(http.StatusTooManyRequests, "", "Retry-After", "1"), ErrLimited},
+			"a cut answer":  {cut(http.StatusOK, `{"id":7`), ErrNoAnswer},
+		} {
+			if name == "a cut answer" && !once[u.name] {
+				continue
+			}
+			t.Run(u.name+", "+name, func(t *testing.T) {
+				var asked atomic.Int32
+				took, err := lasting(t, u.name, answers{u.request: counted(&asked, inTurn(tc.answer, usual(u.request)))})
+				switch {
+				case !once[u.name] && (err != nil || asked.Load() != 2):
+					t.Errorf("asked %d times: %v; want it asked again, and no error", asked.Load(), err)
+				case once[u.name] && (!errors.Is(err, tc.kind) || asked.Load() != 1 || took != 0):
+					t.Errorf("asked %d times in %s: %v; want it asked once, and “%v” at once", asked.Load(), took, err, tc.kind)
+				}
+			})
+		}
+	}
+}
+
+// TestACallThatCreatesRepeatsTheRest: the token of the service and the renewal of a
+// session create nothing that stays, and what was refused for a token was not done.
+func TestACallThatCreatesRepeatsTheRest(t *testing.T) {
+	refused, failed := says(http.StatusUnauthorized, ""), says(http.StatusBadGateway, "")
+	for name, tc := range map[string]struct {
+		use, request string
+		changed      answers
+		times        int32
+	}{
+		"the exchange of the credential": {"NewRunner", connecting, answers{connecting: inTurn(refused, failed, usual(connecting))}, 3},
+		"a renewal": {"acquire", takeJobs,
+			answers{takeJobs: inTurn(refused, usual(takeJobs)), renew: inTurn(failed, usual(renew))}, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var asked atomic.Int32
+			tc.changed[tc.request] = counted(&asked, tc.changed[tc.request])
+			if err := failure(t, tc.use, tc.changed); err != nil || asked.Load() != tc.times {
+				t.Errorf("asked %d times: %v; want %d, and no error", asked.Load(), err, tc.times)
+			}
+		})
+	}
+}
+
+// TestARunnerIsAskedForByItsNameAndFolder: both are words, so one could take the place
+// of the other.
+func TestARunnerIsAskedForByItsNameAndFolder(t *testing.T) {
+	for _, use := range []string{"GenerateJITConfig", "NewRunner"} {
+		var asked struct{ Name, WorkFolder string }
+		err := failure(t, use, answers{makeRunner: func(w http.ResponseWriter, r *http.Request) {
+			if err := json.NewDecoder(r.Body).Decode(&asked); err != nil {
+				t.Errorf("%s: %v", use, err)
+			}
+			usual(makeRunner)(w, r)
+		}})
+		if err != nil || asked.Name != "runner" || asked.WorkFolder != "_work" {
+			t.Errorf("%s asked for %+v: %v; want the name runner and the folder _work", use, asked, err)
+		}
+	}
+}
+
+// TestABadAnswerEndsNothing: the client below panics on the first three, and the
+// program goes on to ask by the same client. The error names the request, by which
+// GitHub finds it.
+func TestABadAnswerEndsNothing(t *testing.T) {
+	const none = `{"count":1,"value":[]}`
+	for name, tc := range map[string]struct {
+		use, request string
+		status       int
+		body         string
+		kind         error
+	}{
+		"a group":  {"RunnerGroupID", findGroup, http.StatusOK, none, ErrBroken},
+		"a set":    {"ScaleSetByName", findSet, http.StatusOK, none, ErrBroken},
+		"a token":  {"RunnerGroupID", registering, http.StatusCreated, "null", ErrBroken},
+		"a runner": {"NewRunner", makeRunner, http.StatusOK, "null", ErrMalformed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				client := clientOf(t, answers{tc.request: inTurn(says(tc.status, tc.body, "X-GitHub-Request-Id", "E1B2:3F4A:5"), usual(tc.request))})
+				for _, u := range uses {
+					if u.name != tc.use {
+						continue
+					}
+					e := asOurs(t, u.ask(t.Context(), client))
+					if !errors.Is(e, tc.kind) || e.Status != tc.status || e.Request != "E1B2:3F4A:5" || e.Op == "" {
+						t.Errorf("error = %v, of the request %q; want “%v”, on the answer of %d to E1B2:3F4A:5", e, e.Request, tc.kind, tc.status)
+					}
+					if err := u.ask(t.Context(), client); err != nil {
+						t.Errorf("the call after it: %v", err)
+					}
+				}
+			})
+		})
+	}
+}
+
+// breaking is a transport that panics.
+type breaking struct{}
+
+func (breaking) RoundTrip(*http.Request) (*http.Response, error) {
+	panic("nothing at http://example.com/" + marked)
+}
+
+// TestAPanicIsAnError, whatever makes it, and like any other it tells no address.
+func TestAPanicIsAnError(t *testing.T) {
+	client, err := NewClient(ClientConfig{ConfigURL: "http://example.com/acme/app",
+		Credential: credential.Secret{Token: secret.Hide("t0ken")}, Transport: breaking{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := asOurs(t, client.RemoveRunner(t.Context(), 5))
+	if !errors.Is(e, ErrBroken) || !strings.HasSuffix(e.Error(), ": nothing at [address]") {
+		t.Errorf("error = %v; want “%v” and what it says, with no address", e, ErrBroken)
+	}
+}

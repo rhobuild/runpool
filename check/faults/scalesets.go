@@ -72,9 +72,9 @@ var keptSets = []Fault{
 	{
 		Name: "a scale set gets the name of one that is gone",
 		File: scaleSets,
-		Old:  "number, err := tx.q.NextSet(tx.ctx)",
+		Old:  "if name.Number, err = tx.q.NextSet(tx.ctx); err != nil {",
 		New: `all, err := tx.q.Sets(tx.ctx)
-	number := int64(len(all) + 1)`,
+	if name.Number = int64(len(all) + 1); err != nil {`,
 		Test: nameOnce,
 	},
 	{

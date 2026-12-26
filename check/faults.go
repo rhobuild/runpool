@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -84,7 +85,8 @@ func refused(ctx context.Context, t *tree, list []faults.Fault, w where) verdict
 	for _, p := range good {
 		byFolder[p.folder()] = append(byFolder[p.folder()], p)
 	}
-	told, err := t.buildPlanted(ctx, folder, overlay, byFolder, w)
+	rounds := inRounds(byFolder)
+	told, err := t.buildPlanted(ctx, folder, overlay, byFolder, rounds, w)
 	if err != nil {
 		v.err = err
 		return v
@@ -95,7 +97,7 @@ func refused(ctx context.Context, t *tree, list []faults.Fault, w where) verdict
 		turns = make(chan bool, runtime.GOMAXPROCS(0))
 	)
 	for in, here := range byFolder {
-		binary := filepath.Join(folder, path.Base(in)+".test")
+		binary := filepath.Join(folder, rounds[in], path.Base(in)+".test")
 		if runtime.GOOS == "windows" {
 			binary += ".exe"
 		}
@@ -146,10 +148,21 @@ func refused(ctx context.Context, t *tree, list []faults.Fault, w where) verdict
 	return v
 }
 
+// inRounds gives the round in which each package is compiled. Go names a program
+// after its package, and one call of it refuses two packages of one name.
+func inRounds(byFolder map[string][]placed) map[string]string {
+	rounds, before := map[string]string{}, map[string]int{}
+	for in := range byFolder {
+		rounds[in] = strconv.Itoa(before[path.Base(in)])
+		before[path.Base(in)]++
+	}
+	return rounds
+}
+
 // buildPlanted compiles the tests of each package, with every fault in them,
 // and gives what is wrong with those that did not compile. It builds as the tests
 // are built, so that the two share what no fault changes.
-func (t *tree) buildPlanted(ctx context.Context, folder string, overlay map[string]string, byFolder map[string][]placed, w where) (map[string][]problem, error) {
+func (t *tree) buildPlanted(ctx context.Context, folder string, overlay map[string]string, byFolder map[string][]placed, rounds map[string]string, w where) (map[string][]problem, error) {
 	apart := &tree{root: folder}
 	body, err := json.Marshal(map[string]any{"Replace": overlay})
 	if err == nil {
@@ -158,14 +171,42 @@ func (t *tree) buildPlanted(ctx context.Context, folder string, overlay map[stri
 	if err != nil {
 		return nil, err
 	}
-	args := slices.Concat([]string{"test", "-c", "-vet=off"}, w.flags, []string{"-overlay=" + apart.path("overlay.json"), "-o", folder + string(filepath.Separator)})
-	for in := range byFolder {
-		args = append(args, "./"+in)
+	args := slices.Concat([]string{"test", "-c", "-vet=off"}, w.flags, []string{"-overlay=" + apart.path("overlay.json"), "-o"})
+	together := map[string][]string{}
+	for in, round := range rounds {
+		together[round] = append(together[round], "./"+in)
 	}
-	o, err := t.start(ctx, t.root, slices.Concat(offline, w.environment), "go", args...)
-	if err != nil || o.code == 0 {
-		return nil, err
+	var (
+		told    map[string][]problem // nil when all of them build
+		unknown error                // that of a round where no fault is what does not build
+	)
+	for round, packages := range together {
+		o, err := t.start(ctx, t.root, slices.Concat(offline, w.environment), "go",
+			slices.Concat(args, []string{apart.path(round) + string(filepath.Separator)}, packages)...)
+		if err != nil {
+			return nil, err
+		}
+		if o.code == 0 {
+			continue
+		}
+		here := uncompiled(o, byFolder)
+		if len(here) == 0 {
+			unknown = fmt.Errorf("the tests do not build with the faults: %s", o.said())
+			continue
+		}
+		if told == nil {
+			told = map[string][]problem{}
+		}
+		maps.Copy(told, here) // two rounds say the same of a package that both import
 	}
+	if told != nil {
+		return told, nil
+	}
+	return nil, unknown
+}
+
+// uncompiled gives the faults that do not compile, by their packages.
+func uncompiled(o output, byFolder map[string][]placed) map[string][]problem {
 	told := map[string][]problem{}
 	for in, here := range byFolder {
 		for _, m := range misplanted.FindAllStringSubmatch(o.stderr, -1) {
@@ -175,10 +216,7 @@ func (t *tree) buildPlanted(ctx context.Context, folder string, overlay map[stri
 			}
 		}
 	}
-	if len(told) == 0 {
-		return nil, fmt.Errorf("the tests do not build with the faults: %s", o.said())
-	}
-	return told, nil
+	return told
 }
 
 // misplanted is what the compiler says of the text of a fault.

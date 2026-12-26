@@ -54,40 +54,53 @@ func TestALentStoreFailsInTheMiddleOfARead(t *testing.T) {
 }
 
 // TestAListThatIsCutEndsItsChange: a pool that took the first sets for all of
-// them would make the others again.
+// them would make the others again, and would leave the other runners to nobody.
 func TestAListThatIsCutEndsItsChange(t *testing.T) {
 	errDisk := errors.New("the disk failed")
-	s := statetest.New(t)
-	if err := s.Update(t.Context(), func(tx *state.Tx) error {
-		for _, profile := range []string{"small", "standard", "large"} {
-			if _, err := tx.AddSet(state.NewSet{Place: state.Place{Number: "41"}, Profile: profile}); err != nil {
-				return err
+	for name, list := range map[string]func(*state.View) (int, error){
+		"sets":    func(v *state.View) (int, error) { all, err := v.Sets(); return len(all), err },
+		"runners": func(v *state.View) (int, error) { all, err := v.Runners(); return len(all), err },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := statetest.New(t)
+			if err := s.Update(t.Context(), func(tx *state.Tx) error {
+				for _, profile := range []string{"small", "standard", "large"} {
+					set, err := tx.AddSet(state.NewSet{Place: state.Place{Number: "41"}, Profile: profile, Architecture: "x64"})
+					if err != nil {
+						return err
+					}
+					size := state.Size{CPU: 1, Memory: 1}
+					if _, err := tx.AddRunner(state.NewRunner{Name: profile, Purpose: state.ForJob, Set: set.ID, Profile: profile, Image: "sha256:1", Size: size},
+						state.Size{CPU: 3, Memory: 3}); err != nil {
+						return err
+					}
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
 			}
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	s.Break(statetest.Rows, statetest.Times(1, errDisk).After(1))
-	if err := s.Update(t.Context(), func(tx *state.Tx) error {
-		if err := tx.DisksUnmeasured("before"); err != nil {
-			t.Error(err)
-		}
-		if sets, err := tx.Sets(); len(sets) != 0 || !errors.Is(err, errDisk) {
-			t.Errorf("it has %d sets, and %v", len(sets), err)
-		}
-		return nil
-	}); !errors.Is(err, state.ErrUndone) {
-		t.Errorf("the change ended with %v", err)
-	}
-	if err := s.View(t.Context(), func(v *state.View) error {
-		host, err := v.Host()
-		sets, failed := v.Sets()
-		if host.DisksError != "" || len(sets) != 3 {
-			t.Errorf("the store has %q, and %d sets", host.DisksError, len(sets))
-		}
-		return errors.Join(err, failed)
-	}); err != nil {
-		t.Error(err)
+			s.Break(statetest.Rows, statetest.Times(1, errDisk).After(1))
+			if err := s.Update(t.Context(), func(tx *state.Tx) error {
+				if err := tx.DisksUnmeasured("before"); err != nil {
+					t.Error(err)
+				}
+				if has, err := list(&tx.View); has != 0 || !errors.Is(err, errDisk) {
+					t.Errorf("it has %d, and %v", has, err)
+				}
+				return nil
+			}); !errors.Is(err, state.ErrUndone) {
+				t.Errorf("the change ended with %v", err)
+			}
+			if err := s.View(t.Context(), func(v *state.View) error {
+				host, err := v.Host()
+				has, failed := list(v)
+				if host.DisksError != "" || has != 3 {
+					t.Errorf("the store has %q, and %d", host.DisksError, has)
+				}
+				return errors.Join(err, failed)
+			}); err != nil {
+				t.Error(err)
+			}
+		})
 	}
 }

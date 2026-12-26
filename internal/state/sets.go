@@ -7,10 +7,12 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/address"
+	"github.com/rhobuild/runpool/v2/internal/labels"
 	"github.com/rhobuild/runpool/v2/internal/state/internal/sqlitedb"
 )
 
@@ -146,19 +148,25 @@ func (tx *Tx) AddSet(n NewSet) (Set, error) {
 }
 
 // nextSet makes the row of a new set, which its caller writes. The number is the
-// one of the row and of the name.
+// one of the row and of the name, which another machine has to read.
 func (tx *Tx) nextSet(n NewSet, others string) (sqlitedb.ScaleSet, error) {
 	instance, err := tx.q.Instance(tx.ctx)
 	if err != nil {
 		return sqlitedb.ScaleSet{}, err
 	}
-	number, err := tx.q.NextSet(tx.ctx)
+	name := labels.Name{Profile: n.Profile, Architecture: n.Architecture, Instance: instance, Number: 1}
+	if read, _ := labels.ParseName(name.String()); read != name {
+		return sqlitedb.ScaleSet{}, fmt.Errorf("no other machine could read the name of a scale set of %q on %q", n.Profile, n.Architecture)
+	}
+	if name.Number, err = tx.q.NextSet(tx.ctx); err != nil {
+		return sqlitedb.ScaleSet{}, err
+	}
 	return sqlitedb.ScaleSet{
-		ID: number, Name: fmt.Sprintf("%s.%s.%s-%d", n.Profile, n.Architecture, instance, number),
+		ID: name.Number, Name: name.String(),
 		Server: n.Place.Server, Scope: string(n.Place.Scope), Address: n.Place.Number, RunnerGroup: int64(n.Group.Number),
 		Profile: n.Profile, Architecture: n.Architecture, LabelsJSON: others, AskedJSON: "{}",
 		State: string(SetWanted),
-	}, err
+	}, nil
 }
 
 // SetMade keeps the number of a set that GitHub has, which begins to serve, and
@@ -215,9 +223,22 @@ func (tx *Tx) RetireSet(id int64) error {
 }
 
 // DeleteSet ends the record of a set that leaves. It comes after GitHub has
-// deleted it, or nobody would know there whose it is.
+// deleted it, or nobody would know there whose it is. It waits for each runner
+// of the set to be gone and to have left GitHub, where the set says how to ask
+// for it. Their jobs are settled, since no message of the set comes any more.
 func (tx *Tx) DeleteSet(id int64) error {
-	if _, err := tx.set(id, SetLeaving); err != nil {
+	row, err := tx.set(id, SetLeaving)
+	if err != nil {
+		return err
+	}
+	stay, err := tx.q.RunnersThatStay(tx.ctx, inSet(id))
+	if err != nil {
+		return err
+	}
+	if stay > 0 {
+		return fmt.Errorf("%w: the scale set %s has %d runners that are not gone, or that GitHub may have", ErrWrongState, row.Name, stay)
+	}
+	if err := tx.q.Settle(tx.ctx, sqlitedb.SettleParams{Now: stamp(tx.now), ScaleSet: inSet(id), EndedBefore: math.MaxInt64}); err != nil {
 		return err
 	}
 	return tx.q.DeleteSet(tx.ctx, id)
