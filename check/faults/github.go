@@ -147,6 +147,20 @@ var github = []Fault{
 		In:   "internal/githubactions/simulator",
 	},
 	{
+		Name: "a connection that died is used until each call has spent its time",
+		File: client,
+		Old:  "	httpClient := scaleset.NewHTTPClient(scaleset.HTTPClientConfig{})",
+		New:  "	httpClient := scaleset.NewHTTPClient(scaleset.HTTPClientConfig{})\n	httpClient.Transport.(*http.Transport).HTTP2 = nil",
+		Test: "TestADeadConnectionIsAnErrorInTime",
+	},
+	{
+		Name: "a poll that GitHub holds is told as no answer",
+		File: call,
+		Old:  "context.WithTimeout(ctx, how.limit)",
+		New:  "context.WithTimeout(ctx, callLimit)",
+		Test: "TestALivePollOutlastsThePings",
+	},
+	{
 		Name: "a silent GitHub is told as the end of who asked it",
 		File: call,
 		Old:  "	if ended := ctx.Err(); ended != nil {",
@@ -249,7 +263,7 @@ var github = []Fault{
 		File: call,
 		Old:  "e.Status, e.Request = c.last.status, c.last.request",
 		New:  "e.Status = c.last.status",
-		Test: "TestABadAnswerEndsNothing/a_group",
+		Test: "TestAPanicIsAnError/in_an_answer",
 	},
 	{
 		Name: "a runner has the name of its folder",
@@ -257,13 +271,6 @@ var github = []Fault{
 		Old:  "c.runner(ctx, creating, scaleSetID, name, workFolder)",
 		New:  "c.runner(ctx, creating, scaleSetID, workFolder, name)",
 		Test: "TestARunnerIsAskedForByItsNameAndFolder",
-	},
-	{
-		Name: "an empty answer for a runner is told as a fault of the client",
-		File: client,
-		Old:  "jit == nil || jit.Runner == nil",
-		New:  "jit.Runner == nil",
-		Test: "TestABadAnswerEndsNothing/a_runner",
 	},
 	{
 		Name: "a runner is started with no credential",

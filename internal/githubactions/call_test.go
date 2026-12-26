@@ -206,7 +206,7 @@ func TestARunnerIsAskedForByItsNameAndFolder(t *testing.T) {
 	}
 }
 
-// TestABadAnswerEndsNothing: the client below panics on the first three, and the
+// TestABadAnswerEndsNothing: an answer that lacks what it is for is told as one, and the
 // program goes on to ask by the same client. The error names the request, by which
 // GitHub finds it.
 func TestABadAnswerEndsNothing(t *testing.T) {
@@ -215,49 +215,67 @@ func TestABadAnswerEndsNothing(t *testing.T) {
 		use, request string
 		status       int
 		body         string
-		kind         error
 	}{
-		"a group":  {"RunnerGroupID", findGroup, http.StatusOK, none, ErrBroken},
-		"a set":    {"ScaleSetByName", findSet, http.StatusOK, none, ErrBroken},
-		"a token":  {"RunnerGroupID", registering, http.StatusCreated, "null", ErrBroken},
-		"a runner": {"NewRunner", makeRunner, http.StatusOK, "null", ErrMalformed},
+		"a group":  {"RunnerGroupID", findGroup, http.StatusOK, none},
+		"a set":    {"ScaleSetByName", findSet, http.StatusOK, none},
+		"a token":  {"RunnerGroupID", registering, http.StatusCreated, "null"},
+		"a runner": {"NewRunner", makeRunner, http.StatusOK, "null"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				client := clientOf(t, answers{tc.request: inTurn(says(tc.status, tc.body, "X-GitHub-Request-Id", "E1B2:3F4A:5"), usual(tc.request))})
-				for _, u := range uses {
-					if u.name != tc.use {
-						continue
-					}
-					e := asOurs(t, u.ask(t.Context(), client))
-					if !errors.Is(e, tc.kind) || e.Status != tc.status || e.Request != "E1B2:3F4A:5" || e.Op == "" {
-						t.Errorf("error = %v, of the request %q; want “%v”, on the answer of %d to E1B2:3F4A:5", e, e.Request, tc.kind, tc.status)
-					}
-					if err := u.ask(t.Context(), client); err != nil {
-						t.Errorf("the call after it: %v", err)
-					}
+				ask := useOf(t, tc.use)
+				e := asOurs(t, ask(t.Context(), client))
+				if !errors.Is(e, ErrMalformed) || e.Status != tc.status || e.Request != "E1B2:3F4A:5" || e.Op == "" {
+					t.Errorf("error = %v, of the request %q; want “%v”, on the answer of %d to E1B2:3F4A:5", e, e.Request, ErrMalformed, tc.status)
+				}
+				if err := ask(t.Context(), client); err != nil {
+					t.Errorf("the call after it: %v", err)
 				}
 			})
 		})
 	}
 }
 
-// breaking is a transport that panics.
-type breaking struct{}
+// breaking is a transport that panics, at once or when its answer is read.
+type breaking struct{ answers bool }
 
-func (breaking) RoundTrip(*http.Request) (*http.Response, error) {
-	panic("nothing at http://example.com/" + marked)
+const panics = "nothing at http://example.com/" + marked
+
+func (b breaking) RoundTrip(*http.Request) (*http.Response, error) {
+	if !b.answers {
+		panic(panics)
+	}
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"X-Github-Request-Id": {"E1B2:3F4A:5"}}, Body: b}, nil
 }
 
-// TestAPanicIsAnError, whatever makes it, and like any other it tells no address.
+func (breaking) Read([]byte) (int, error) { panic(panics) }
+func (breaking) Close() error             { return nil }
+
+// TestAPanicIsAnError, whatever makes it. Like any other it tells no address, and names
+// the request when there was an answer.
 func TestAPanicIsAnError(t *testing.T) {
-	client, err := NewClient(ClientConfig{ConfigURL: "http://example.com/acme/app",
-		Credential: credential.Secret{Token: secret.Hide("t0ken")}, Transport: breaking{}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	e := asOurs(t, client.RemoveRunner(t.Context(), 5))
-	if !errors.Is(e, ErrBroken) || !strings.HasSuffix(e.Error(), ": nothing at [address]") {
-		t.Errorf("error = %v; want “%v” and what it says, with no address", e, ErrBroken)
+	for name, tc := range map[string]struct {
+		answers bool
+		status  int
+		request string
+	}{
+		"with no answer": {false, 0, ""},
+		"in an answer":   {true, http.StatusOK, "E1B2:3F4A:5"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client, err := NewClient(ClientConfig{ConfigURL: "http://example.com/acme/app",
+				Credential: credential.Secret{Token: secret.Hide("t0ken")}, Transport: breaking{tc.answers}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			e := asOurs(t, client.RemoveRunner(t.Context(), 5))
+			if !errors.Is(e, ErrBroken) || !strings.HasSuffix(e.Error(), ": nothing at [address]") {
+				t.Errorf("error = %v; want “%v” and what it says, with no address", e, ErrBroken)
+			}
+			if e.Status != tc.status || e.Request != tc.request {
+				t.Errorf("an answer of %d to %q; want one of %d to %q", e.Status, e.Request, tc.status, tc.request)
+			}
+		})
 	}
 }

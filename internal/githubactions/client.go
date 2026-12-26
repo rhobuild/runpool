@@ -324,7 +324,7 @@ func (c *Client) runner(ctx context.Context, how way, scaleSetID int, name, work
 		if err != nil {
 			return JITConfig{}, err
 		}
-		if jit == nil || jit.Runner == nil || jit.Runner.ID == 0 || jit.EncodedJITConfig == "" {
+		if jit.Runner == nil || jit.Runner.ID == 0 || jit.EncodedJITConfig == "" {
 			return JITConfig{}, lacking("runner, or no credential for it")
 		}
 		return JITConfig{RunnerID: jit.Runner.ID, RunnerName: jit.Runner.Name, Encoded: secret.Hide(jit.EncodedJITConfig)}, nil

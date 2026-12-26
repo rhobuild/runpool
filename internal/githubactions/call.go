@@ -66,7 +66,7 @@ func ask[T any](ctx context.Context, op string, how way, do func(context.Context
 	within, end := context.WithTimeout(ctx, how.limit)
 	defer end()
 	defer func() {
-		// The client reads some answers with no look at what they lack.
+		// A panic of the client ends its call, and not the program.
 		if fault := recover(); fault != nil {
 			got, err = none, c.broke(op, fault)
 		}

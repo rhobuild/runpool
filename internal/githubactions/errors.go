@@ -53,8 +53,7 @@ var (
 	// ErrMalformed: the answer says that it was done, and lacks what it is for or
 	// is too long to be read.
 	ErrMalformed = errors.New("the answer is not usable")
-	// ErrBroken: the client below panicked, most likely on an answer that lacks
-	// something. What was asked may have been done.
+	// ErrBroken: the client below panicked. What was asked may have been done.
 	ErrBroken = errors.New("the client of GitHub broke")
 )
 

@@ -18,6 +18,8 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
+	"net/http"
 	"os"
 	"strings"
 	"sync"
@@ -188,7 +190,7 @@ func createScaleSet(t *testing.T, c *scaleset.Client, spec *scaleset.RunnerScale
 		// else removed -- which is worth a failure, and would be
 		// swallowed by tolerating absence for all of them.
 		if err := c.DeleteRunnerScaleSet(ctx, created.ID); err != nil {
-			if !deletedEarly(created.ID) || !hasStatus(err, "404") {
+			if !deletedEarly(created.ID) || !hasStatus(err, http.StatusNotFound) {
 				t.Errorf("cleanup: delete scale set %d: %v", created.ID, err)
 			}
 		}
@@ -239,11 +241,8 @@ func deletedEarly(id int) bool {
 }
 
 // hasStatus reports an answer of GitHub with this status, and not a failure
-// to reach it. The upstream client has no typed status on its errors -- it
-// formats the response into the message as `status="404 Not Found"`
-// alongside an activity id and a request id, both GitHub-issued hex. So this
-// anchors on the status field: matching a bare "404" would read one out of a
-// GUID and call a real failure an absence.
-func hasStatus(err error, status string) bool {
-	return err != nil && strings.Contains(err.Error(), `status="`+status)
+// to reach it.
+func hasStatus(err error, status int) bool {
+	e, ok := errors.AsType[*scaleset.RequestResponseError](err)
+	return ok && e.Response != nil && e.Response.StatusCode == status
 }
