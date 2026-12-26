@@ -105,3 +105,42 @@ CREATE TABLE runner_images (
 
 -- A name has one image in each state, and any number that leave.
 CREATE UNIQUE INDEX runner_images_in_state ON runner_images (reference, state) WHERE state <> 'leaving';
+
+-- The runners, each from before its containers are made. Its row is its place on
+-- the machine until it is gone, and what is known of it after.
+CREATE TABLE runners (
+    id            INTEGER PRIMARY KEY,
+    name          TEXT NOT NULL UNIQUE,
+    purpose       TEXT NOT NULL CHECK (purpose IN ('job', 'proof')),
+    -- NULL for a proof that is of no set, and once its set is deleted.
+    scale_set     INTEGER REFERENCES scale_sets (id) ON DELETE SET NULL,
+    profile       TEXT NOT NULL,
+    image         TEXT NOT NULL,
+    cpu           INTEGER NOT NULL,
+    memory        INTEGER NOT NULL,
+    swap          INTEGER NOT NULL,
+
+    state         TEXT NOT NULL CHECK (state IN ('creating', 'ready', 'ordered', 'ended', 'gone')),
+    created_at    INTEGER NOT NULL,
+    ready_at      INTEGER NOT NULL DEFAULT 0,
+    ordered_at    INTEGER NOT NULL DEFAULT 0,
+    deadline_at   INTEGER NOT NULL DEFAULT 0,
+    busy_at       INTEGER NOT NULL DEFAULT 0,
+    ended_at      INTEGER NOT NULL DEFAULT 0,
+    gone_at       INTEGER NOT NULL DEFAULT 0,
+
+    -- GitHub's own number of it, 0 until it gave one; since when its job is in no
+    -- number that GitHub says of the set; and since when GitHub has no such runner.
+    runner_number INTEGER NOT NULL DEFAULT 0,
+    settled_at    INTEGER NOT NULL DEFAULT 0,
+    left_at       INTEGER NOT NULL DEFAULT 0,
+
+    exit_code     INTEGER, -- NULL while nobody has seen it, since 0 is a good end
+    outcome       TEXT NOT NULL DEFAULT '',
+    gateway_error TEXT NOT NULL DEFAULT '',
+    gateway_since INTEGER NOT NULL DEFAULT 0,
+    job_json      TEXT NOT NULL DEFAULT '{}'
+) STRICT;
+
+-- What is still open, beside a history that is much longer.
+CREATE INDEX runners_open ON runners (id) WHERE state <> 'gone' OR settled_at = 0 OR left_at = 0;
