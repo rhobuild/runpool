@@ -110,13 +110,13 @@ func TestTheFakeEndsAReadOfOneThatGoesOn(t *testing.T) {
 func TestTheFakeCutsAProgramOfAGateway(t *testing.T) {
 	bubble(t, Machine(), func(t *testing.T, e *Engine, h Host) {
 		id := h.start(t, h.gateway("runner"))
-		time.AfterFunc(time.Second, func() {
-			if err := e.Stop(t.Context(), id); err != nil {
-				t.Error(err)
-			}
-		})
+		stopped := make(chan error, 1)
+		time.AfterFunc(time.Second, func() { stopped <- e.Stop(t.Context(), id) })
 		if code, _, _, err := e.Run(t.Context(), id, []string{GuestPath, "refuses to end"}, nil, 1<<10); err != nil || code != killed {
 			t.Errorf("a program that ended with its gateway gave the code %d, %v", code, err)
+		}
+		if err := <-stopped; err != nil { // the test has to be there when the answer comes
+			t.Error(err)
 		}
 	})
 }
