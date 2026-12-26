@@ -42,17 +42,28 @@ func (e *Engine) Calls(call Call) int {
 	return e.calls[call]
 }
 
-// ask counts a call and does what it asks.
+// ask counts a call and does what it asks, or what its fault says. The context
+// that it gives ends also when the engine goes away.
 func ask[T any](ctx context.Context, e *Engine, call Call, do func(ctx context.Context) (T, error)) (T, error) {
+	var nothing T
 	if ctx.Err() != nil {
-		var nothing T
 		return nothing, context.Cause(ctx)
 	}
 	e.mu.Lock()
 	e.calls[call]++
 	e.calls[Everything]++
+	here, fault := e.here, e.faultOf(call)
 	e.mu.Unlock()
-	return do(ctx)
+	if here.Err() != nil {
+		return nothing, context.Cause(here)
+	}
+	ctx, end := context.WithCancelCause(ctx)
+	defer end(nil)
+	defer context.AfterFunc(here, func() { end(context.Cause(here)) })()
+	if fault == nil {
+		return do(ctx)
+	}
+	return play(ctx, end, call, *fault, do)
 }
 
 // on is ask for a call to one container, which nothing else changes meanwhile.

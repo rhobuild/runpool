@@ -11,6 +11,8 @@ const (
 	fakeObjects    = "internal/engine/enginetest/objects.go"
 	fakeNetworks   = "internal/engine/enginetest/networks.go"
 	fakeImages     = "internal/engine/enginetest/images.go"
+	fakeFaults     = "internal/engine/enginetest/faults.go"
+	fakeOutage     = "internal/engine/enginetest/outage.go"
 
 	suite = "TestTheFakeKeepsThePort/"
 )
@@ -202,5 +204,40 @@ var fake = []Fault{
 		Old:  "slices.Backward(e.served)",
 		New:  "slices.All(e.served)",
 		Test: "TestTheFakeHasRegistries",
+	},
+	{
+		Name: "a test never sees what a lost answer made",
+		File: fakeFaults,
+		Old:  "		lost, err := do(ctx)",
+		New:  "		lost, err := answer, error(nil)",
+		Test: "TestTheFakeLosesAnAnswer/and_what_it_made_is_found",
+	},
+	{
+		Name: "a test takes an output that was lost for a whole one",
+		File: fakeFaults,
+		Old:  "			end(fault.err) // so it gives what there is, and waits for no more",
+		New:  "			fault.err = nil",
+		Test: "TestTheFakeLosesAnAnswer/of_a_call_that_would_go_on",
+	},
+	{
+		Name: "a test that breaks each call in its turn breaks the first one alone",
+		File: fakeFaults,
+		Old:  "b.came <= b.skip",
+		New:  "false",
+		Test: "TestTheFakeFails/after_some_that_pass",
+	},
+	{
+		Name: "a test never sees a job that ended with its engine",
+		File: fakeOutage,
+		Old:  "		if killed && !e.facts.Outlives {",
+		New:  "		if false {",
+		Test: "TestTheFakeGoesAwayAndComesBack/killed",
+	},
+	{
+		Name: "a test loses the jobs that outlive their engine",
+		File: fakeOutage,
+		Old:  "	if !killed && !e.facts.Outlives {",
+		New:  "	if !killed {",
+		Test: "TestTheFakeGoesAwayAndComesBack/by_an_order,_and_its_containers_outlive_it",
 	},
 }
