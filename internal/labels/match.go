@@ -7,7 +7,7 @@
 // It is the one answer for what reads the configuration, what makes the scale
 // sets and what tells an operator who gets a job.
 //
-// The decision is in docs/adrs/2026-12-25-a-job-asks-by-an-exact-name-or-by-labels.md.
+// The decision is in docs/adr/2026-12-25-a-job-asks-by-an-exact-name-or-by-labels.md.
 package labels
 
 import "slices"

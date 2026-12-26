@@ -31,7 +31,7 @@ report that the controller is running rather than acting behind it.
 ## Watching an instance
 
 There is no metrics endpoint and no exporter, by decision — see
-[the record](adrs/2026-08-28-the-status-document-is-the-metrics-interface.md).
+[the record](adr/2026-08-28-the-status-document-is-the-metrics-interface.md).
 `runpool status --json` is the machine-readable account, and it carries
 an `api_version` so a script that reads it is written once. Ten
 conditions are the ones that need a person, and all ten are in that

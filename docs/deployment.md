@@ -210,7 +210,7 @@ set of any kind: unlike a classic self-hosted runner, a scale-set runner
 receives no default labels at all, so none of those three words belongs
 to anything here. Labels beside the name are decided for 2.0.0 and not
 built yet — see
-[the decision record](adrs/2026-12-25-a-job-asks-by-an-exact-name-or-by-labels.md)
+[the decision record](adr/2026-12-25-a-job-asks-by-an-exact-name-or-by-labels.md)
 for what they promise and what is measured. `runpool doctor` prints the name for every tier a
 deployment serves, so the string in configuration and the string in a
 workflow can be compared without reading either. A complete example

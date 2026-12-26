@@ -452,7 +452,7 @@ pending. Runpool exposes no metrics endpoint and will not at this scope:
 `runpool status --json` is the machine-readable account, versioned by
 its own `api_version`, and the host decides when a person has to look —
 [the runbook](../runbook.md) shows what to evaluate, and
-[the decision record](../adrs/2026-08-28-the-status-document-is-the-metrics-interface.md)
+[the decision record](../adr/2026-08-28-the-status-document-is-the-metrics-interface.md)
 says what was rejected and why. The field is still accepted because
 configuration parsing is strict and the shipped example writes it, so
 removing it would fail the startup of every deployment that copied that

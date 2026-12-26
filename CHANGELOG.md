@@ -160,7 +160,7 @@ need an operator.
   shipped example writes it, so removing it would fail the startup of every
   deployment that copied that example — and removing it would be a
   major-version break, which classifies the change rather than schedules it. See
-  [the decision record](docs/adrs/2026-08-28-the-status-document-is-the-metrics-interface.md).
+  [the decision record](docs/adr/2026-08-28-the-status-document-is-the-metrics-interface.md).
 
 ## v1.1.0 — 2026-08-28
 
@@ -182,7 +182,7 @@ go back.
   whose protocol this controller does not speak now holds its attempt for a
   person. Its exit code is still trusted from every version, and is frozen:
   it is the only account a stopped capsule leaves. See
-  [the ADR](docs/adrs/2026-08-27-an-adopted-capsule-is-read-in-its-own-dictionary.md).
+  [the ADR](docs/adr/2026-08-27-an-adopted-capsule-is-read-in-its-own-dictionary.md).
 
 ### Operations
 
@@ -193,7 +193,7 @@ go back.
   still belongs to whoever holds the lock — the decision travels to it
   rather than around it — and the audit record names the operator who
   decided, never the controller that carried it. See
-  [the ADR](docs/adrs/2026-08-27-the-resolution-reaches-the-writer.md).
+  [the ADR](docs/adr/2026-08-27-the-resolution-reaches-the-writer.md).
 - A pull the registry refused in a way it might not repeat is tried again,
   up to three times, instead of spending an attempt's retry budget on a
   blip. An answer that will not change — an unpublished reference, a

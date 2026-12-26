@@ -37,7 +37,7 @@ import (
 
 // DSN is the connection contract the durability suite in
 // internal/legacy/test/contract/sqlite qualifies (see
-// docs/adrs/2026-08-11-sqlite-driver.md): WAL with synchronous=FULL so a
+// docs/adr/2026-08-11-sqlite-driver.md): WAL with synchronous=FULL so a
 // committed transition survives abrupt termination, enforced foreign
 // keys, immediate transactions, and a shared busy timeout.
 //

@@ -2,7 +2,7 @@
 
 This document describes the implemented system and its enforced package
 boundaries. Architectural decisions and the measurements behind them are
-retained separately as [ADRs](adrs/README.md).
+retained separately as [ADRs](adr/README.md).
 
 ## The shape
 
@@ -280,6 +280,6 @@ the whole life of its job, and no later pass would revisit it.
 ## Further reading
 
 - [Threat model](security/threat-model.md) — what is defended and what is accepted
-- [ADRs](adrs/README.md) — each irreversible choice with its evidence
+- [ADRs](adr/README.md) — each irreversible choice with its evidence
 - [Runbook](runbook.md) — every operational procedure
 - [Release readiness](release-readiness.md) — what remains before a release

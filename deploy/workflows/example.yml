@@ -15,7 +15,7 @@
 # default labels, so none of those three words belongs to anything.
 #
 # Labels beside the name are decided for 2.0.0 and not built yet — see
-# docs/adrs/2026-12-25-a-job-asks-by-an-exact-name-or-by-labels.md.
+# docs/adr/2026-12-25-a-job-asks-by-an-exact-name-or-by-labels.md.
 name: example
 
 on:

@@ -143,7 +143,7 @@ binding, and the old one is forgotten on the same startup — with the
 scale set id recorded against it. The renamed binding then meets a
 refusal on its first pass, adopts on the next, and does not get its
 contact history back. It is a rename of the binding, not of a label on
-it; `docs/adrs/2026-08-17-target-hosts-and-scopes.md` has the whole of
+it; `docs/adr/2026-08-17-target-hosts-and-scopes.md` has the whole of
 it.
 
 Lease states are `reserved`, `provisioning`, `runtime_registered`,

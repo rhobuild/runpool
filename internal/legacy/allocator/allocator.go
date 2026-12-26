@@ -17,7 +17,7 @@
 // announcing zero. The preceding holder must confirm zero before the next can publish
 // the same credit. A silent binding therefore observes its queue without two
 // sessions spending one unit concurrently. See
-// docs/adrs/2026-08-13-admission-credits.md.
+// docs/adr/2026-08-13-admission-credits.md.
 package allocator
 
 import (
