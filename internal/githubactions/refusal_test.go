@@ -2,7 +2,7 @@ package githubactions
 
 import (
 	"errors"
-	"io"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -46,7 +46,7 @@ func removeRunnerRefusedWith(t *testing.T, secret credential.Secret, status int,
 		w.Header().Set("Content-Type", contentType)
 		w.Header().Set("Retry-After", "0")
 		w.WriteHeader(status)
-		_, _ = io.WriteString(w, body)
+		fmt.Fprint(w, body)
 	}))
 	t.Cleanup(server.Close)
 	client, err := NewClient(ClientConfig{ConfigURL: server.URL + "/acme/app", Credential: secret})

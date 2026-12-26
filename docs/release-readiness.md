@@ -33,7 +33,7 @@ the commit and the image digests it was produced from.
 
 | Gate | Completion evidence |
 | --- | --- |
-| Hermetic CI | `ci.yml` passes formatting, vet, staticcheck, race, coverage, sqlc parity, builds, link checks, vulnerability scan, and image build; its aggregate manifest names every successful boundary |
+| Hermetic CI | `ci.yml` passes the rules of the Go code, race, coverage, sqlc parity, builds, link checks, vulnerability scan, and image build; its aggregate manifest names every successful boundary |
 | Live Docker contracts | Docker, capsule, egress, cache, SQLite, and lifecycle suites pass without skips on the reference host |
 | Upstream provider contracts | Live GitHub Actions contracts pass without skips using short-lived GitHub App installation tokens |
 | Controller end-to-end workload | The exact controller runs in `shared-daemon`, receives real fixture assignments, launches the exact capsule candidate under restricted egress, completes checkout, dependency download, Docker build and registry push, proves cache reuse and generation isolation, survives `SIGKILL` through successor adoption, removes owned resources, and preserves unrelated container and network sentinels by exact id and the volume sentinel by name. The workload passes once on `ubuntu-24.04` for portable coverage and once on the exact reference host for release authorization |

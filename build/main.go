@@ -15,13 +15,16 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 )
 
 func main() {
@@ -40,8 +43,10 @@ func main() {
 	if len(platforms) == 0 {
 		platforms = []string{"linux/" + runtime.GOARCH}
 	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM) //nolint:forbidigo // the first context of the program
+	defer stop()
 	for _, platform := range platforms {
-		if err := build(".", platform, *capsuleImage); err != nil {
+		if err := build(ctx, ".", platform, *capsuleImage); err != nil {
 			fmt.Fprintln(os.Stderr, "build:", err)
 			os.Exit(1)
 		}
@@ -49,7 +54,7 @@ func main() {
 }
 
 // build compiles the programs of the module in root for one platform.
-func build(root, platform, capsuleImage string) error {
+func build(ctx context.Context, root, platform, capsuleImage string) error {
 	goos, goarch, both := strings.Cut(platform, "/")
 	if !both || goos == "" || goarch == "" {
 		return fmt.Errorf("platform %q is not of the form OS/ARCH", platform)
@@ -59,7 +64,7 @@ func build(root, platform, capsuleImage string) error {
 		flags += " -X main.capsuleImage=" + capsuleImage
 	}
 	out := filepath.Join("dist", goos, goarch)
-	command := exec.Command("go", "build", "-trimpath", "-buildvcs=true", "-ldflags", flags,
+	command := exec.CommandContext(ctx, "go", "build", "-trimpath", "-buildvcs=true", "-ldflags", flags,
 		"-o", out+string(filepath.Separator), "./cmd/runpool", "./cmd/capsule-supervisor")
 	command.Dir = root
 	command.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS="+goos, "GOARCH="+goarch)

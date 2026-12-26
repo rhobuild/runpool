@@ -6,11 +6,10 @@ package main
 import (
 	"context"
 	"errors"
-	"os"
+	"net"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 )
 
 // suiteOf writes a module with a test in each way of ending.
@@ -99,21 +98,25 @@ func TestTheFloorOfTheCoverage(t *testing.T) {
 
 func TestACallThatIsCutNamesWhatRan(t *testing.T) {
 	t.Parallel()
+	began, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer began.Close()
 	planted := plant(t, map[string]string{
 		"go.mod": "module example.test/a\n\ngo 1.25\n",
 		// What it prints is more than a pipe holds, so go test has read by then
 		// that the test began.
-		"a_test.go": "package a\n\nimport (\n\t\"os\"\n\t\"strings\"\n\t\"testing\"\n)\n\n" +
-			"func TestHangs(t *testing.T) { _, _ = os.Stdout.WriteString(strings.Repeat(\"x\", 1<<20)); _ = os.WriteFile(\"began\", nil, 0o600); select {} }\n",
+		"a_test.go": "package a\n\nimport (\n\t\"net\"\n\t\"os\"\n\t\"strings\"\n\t\"testing\"\n)\n\n" +
+			"func TestHangs(t *testing.T) { _, _ = os.Stdout.WriteString(strings.Repeat(\"x\", 1<<20)); " +
+			"_, _ = net.Dial(\"tcp\", \"" + began.Addr().String() + "\"); select {} }\n",
 	})
 	ctx, cancel := context.WithCancelCause(t.Context())
 	defer cancel(nil)
 	go func() {
-		for ctx.Err() == nil {
-			if _, err := os.Stat(planted.path("began")); err == nil {
-				cancel(errors.New("a person stopped it"))
-			}
-			time.Sleep(10 * time.Millisecond)
+		if one, err := began.Accept(); err == nil {
+			one.Close()
+			cancel(errors.New("a person stopped it"))
 		}
 	}()
 	v := judgeTests(ctx, planted, asked{})

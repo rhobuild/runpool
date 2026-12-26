@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -86,9 +87,10 @@ var (
 	hunk   = regexp.MustCompile(`^@@ -(\d+)`)
 )
 
-func judgeModules(ctx context.Context, t *tree, ask asked) verdict {
+func judgeModules(ctx context.Context, t *tree, _ asked) verdict {
 	v := verdict{unit: "modules"}
-	for _, module := range ask.modules() {
+	for _, name := range t.with("", "go.mod") {
+		module := path.Dir(name)
 		var o output
 		// It asks for the modules of the tests of each dependency too, which
 		// `go mod download` leaves out.
@@ -128,7 +130,7 @@ func untidy(module, diff string) (found []problem) {
 		}
 		last := &found[len(found)-1]
 		if m := hunk.FindStringSubmatch(line); m != nil {
-			at, _ = strconv.Atoi(m[1]) // the pattern takes digits alone
+			at, _ = strconv.Atoi(m[1]) //nolint:errcheck // the pattern takes digits alone
 		} else if strings.HasPrefix(line, " ") {
 			at++
 		} else if at > 0 && last.line == 0 {

@@ -34,23 +34,23 @@ import (
 func main() {
 	signals := make(chan os.Signal, 4)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
-	os.Exit(run(os.Args[1:], signals, os.Stdout, os.Stderr))
+	os.Exit(run(context.Background(), os.Args[1:], signals, os.Stdout, os.Stderr)) //nolint:forbidigo // the first context of the program
 }
 
-func run(args []string, signals <-chan os.Signal, stdout, stderr io.Writer) int {
+func run(ctx context.Context, args []string, signals <-chan os.Signal, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		_, _ = fmt.Fprintln(stderr, "usage: go tool retry COMMAND [ARGUMENT...]")
 		return 2
 	}
 	say := func(what string) { _, _ = fmt.Fprintf(stderr, "retry: %s: %s\n", what, strings.Join(args, " ")) }
-	ctx, stop := context.WithCancelCause(context.Background())
+	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
 	started := make(chan *os.Process)
 	defer close(started)
 	go pass(signals, started, stop)
 	code := 0
 	err := again.Do(ctx, say, func(context.Context) error {
-		command := exec.Command(args[0], args[1:]...)
+		command := exec.Command(args[0], args[1:]...) //nolint:noctx // it ends by the signals that it gets, and a context would kill it
 		command.Stdout, command.Stderr = stdout, stderr
 		if err := command.Start(); err != nil {
 			code = 127
@@ -85,7 +85,7 @@ func pass(signals <-chan os.Signal, started <-chan *os.Process, stop context.Can
 			stop(fmt.Errorf("it was told to end: %s", last))
 		}
 		if running != nil && last != nil {
-			_ = running.Signal(last) // it may have ended
+			_ = running.Signal(last) //nolint:errcheck // it may have ended, and how it did is what the try gives
 		}
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/rhobuild/runpool/v2/internal/atomicfile"
 	"github.com/rhobuild/runpool/v2/internal/command"
 	"github.com/spf13/cobra/doc"
 )
@@ -88,7 +89,7 @@ func normalizeMarkdown(path string) error {
 		lines[i] = strings.TrimRight(lines[i], " \t")
 	}
 	normalized := strings.TrimRight(strings.Join(lines, "\n"), "\n") + "\n"
-	return os.WriteFile(path, []byte(normalized), 0o644)
+	return atomicfile.Replace(path, []byte(normalized), 0o644, -1, -1)
 }
 
 // repoRoot walks up until it finds the module definition.

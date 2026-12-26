@@ -33,7 +33,7 @@ type finding struct {
 // has it. In this form govulncheck ends with 0 also when it finds something.
 func judgeVulnerabilities(ctx context.Context, t *tree, _ asked) verdict {
 	v := verdict{unit: "packages"}
-	program, err := t.tool(ctx, "govulncheck")
+	program, err := t.tool(ctx, "tools", "govulncheck")
 	if err != nil {
 		v.err = err
 		return v

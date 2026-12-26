@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io/fs"
@@ -22,7 +23,7 @@ func judgeSQL(ctx context.Context, t *tree, _ asked) verdict {
 		store  = "internal/store"
 	)
 	v := verdict{unit: "files"}
-	program, err := t.tool(ctx, "sqlc")
+	program, err := t.tool(ctx, "tools", "sqlc")
 	if err != nil {
 		v.err = err
 		return v
@@ -108,4 +109,18 @@ func (t *tree) compare(made, in, suffix, remedy string) verdict {
 		}
 	}
 	return v
+}
+
+// difference gives the first line in which two texts differ, or 0.
+func difference(a, b []byte) int {
+	if bytes.Equal(a, b) {
+		return 0
+	}
+	first, second := bytes.Split(a, []byte("\n")), bytes.Split(b, []byte("\n"))
+	for i := range min(len(first), len(second)) {
+		if !bytes.Equal(first[i], second[i]) {
+			return i + 1
+		}
+	}
+	return min(len(first), len(second))
 }

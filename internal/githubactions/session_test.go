@@ -4,7 +4,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -121,7 +120,7 @@ func TestARefusedSessionIsAConflictByItsStatus(t *testing.T) {
 	} {
 		server := httptest.NewServer(authenticating(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(status)
-			_, _ = io.WriteString(w, `{"message":"words of the day"}`)
+			fmt.Fprint(w, `{"message":"words of the day"}`)
 		}))
 		defer server.Close()
 		client, err := NewClient(ClientConfig{
@@ -151,12 +150,12 @@ func authenticating(next http.HandlerFunc) http.Handler {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/access_tokens"):
 			w.WriteHeader(http.StatusCreated)
-			_, _ = io.WriteString(w, `{"token":"installation"}`)
+			fmt.Fprint(w, `{"token":"installation"}`)
 		case strings.HasSuffix(r.URL.Path, "/registration-token"):
 			w.WriteHeader(http.StatusCreated)
-			_, _ = io.WriteString(w, `{"token":"registration"}`)
+			fmt.Fprint(w, `{"token":"registration"}`)
 		case strings.HasSuffix(r.URL.Path, "/runner-registration"):
-			_, _ = fmt.Fprintf(w, `{"url":"http://%s/tenant","token":%q}`, r.Host, token)
+			fmt.Fprintf(w, `{"url":"http://%s/tenant","token":%q}`, r.Host, token)
 		default:
 			next(w, r)
 		}

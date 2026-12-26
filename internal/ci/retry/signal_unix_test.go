@@ -7,6 +7,7 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -79,7 +80,7 @@ func TestASignalThatComesAsTheCommandStartsIsNotLost(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		signals := make(chan os.Signal, 1)
 		signals <- syscall.SIGTERM
-		if code := run([]string{"sleep", "5"}, signals, io.Discard, io.Discard); code != 128+int(syscall.SIGTERM) {
+		if code := run(t.Context(), []string{"sleep", "5"}, signals, io.Discard, io.Discard); code != 128+int(syscall.SIGTERM) {
 			t.Errorf("it ended with %d", code)
 		}
 	})
@@ -101,15 +102,14 @@ func TestTheProgramHearsBothSignalsAndEndsWithTheCode(t *testing.T) {
 	var wrote []string
 	for lines := bufio.NewScanner(stdout); lines.Scan(); {
 		wrote = append(wrote, lines.Text())
-		switch lines.Text() {
-		case "out catch":
-			_ = program.Process.Signal(os.Interrupt)
-		case "caught":
-			_ = program.Process.Signal(syscall.SIGTERM)
+		if next, ok := map[string]os.Signal{"out catch": os.Interrupt, "caught": syscall.SIGTERM}[lines.Text()]; ok {
+			if err := program.Process.Signal(next); err != nil {
+				t.Error(err)
+			}
 		}
 	}
-	_ = program.Wait() // its code is what the test asks
-	if code := program.ProcessState.ExitCode(); code != int(syscall.SIGTERM) || strings.Join(wrote, " ") != "out catch caught" {
-		t.Errorf("it wrote %q and ended with %d; want %d", wrote, code, syscall.SIGTERM)
+	exit, failed := errors.AsType[*exec.ExitError](program.Wait())
+	if !failed || exit.ExitCode() != int(syscall.SIGTERM) || strings.Join(wrote, " ") != "out catch caught" {
+		t.Errorf("it wrote %q and ended with %s; want the code %d", wrote, program.ProcessState, syscall.SIGTERM)
 	}
 }

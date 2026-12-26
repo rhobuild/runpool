@@ -24,12 +24,20 @@ func TestEachCheckHearsItsProgram(t *testing.T) {
 			"\t_ = os.WriteFile(\"docs/reference/cli/a.md\", []byte(\"new\\n\"), 0o600)\n}\n"
 		module = "module example.test/a\n\ngo 1.25\n"
 	)
+	// The faults that the check plants stand in folders with a number, so a linter
+	// that tells the one of a.go alone lets each of them pass.
+	unrefused := []string{"dead/dead.go: no build of this tree reads it", "a.go:1: func f is unused (unused)"}
+	for _, f := range planted {
+		unrefused = append(unrefused, rules+": "+f.rule+" lets this pass: "+f.what)
+	}
+	unrefused = append(unrefused, rules+": "+silent)
 	files := map[string]string{
 		"go.mod": module, "tools/go.mod": module + "\ntool (\n", "a.go": "package a\n", "a.sh": "", "sqlc.yaml": "",
 		".github/workflows/a.yml": "", "internal/store/query/a.sql": "", "docs/reference/cli/a.md": "old\n",
-		"build/main.go": builder, "internal/command/gen/main.go": generator, "bin/shellcheck/main.go": standIn,
+		"build/main.go": builder, "internal/command/gen/main.go": generator, "bin/shellcheck/main.go": standIn, "dead/dead.go": "//go:build nowhere\n\npackage dead\n",
+		"fake/golangci-lint/main.go": standIn, "tools/golangci/go.mod": module + "\ntool example.test/a/fake/golangci-lint\n",
 	}
-	for _, name := range []string{"actionlint", "govulncheck", "sqlc", "staticcheck"} {
+	for _, name := range []string{"actionlint", "govulncheck", "sqlc"} {
 		files["fake/"+name+"/main.go"] = standIn
 		files["tools/go.mod"] += "\texample.test/a/fake/" + name + "\n"
 	}
@@ -52,7 +60,7 @@ func TestEachCheckHearsItsProgram(t *testing.T) {
 		says, ends string
 		want       []string
 	}{
-		{"staticcheck", judgeStaticcheck, "a.go:1:9: wrong (ST1000)", "1", []string{"a.go:1: wrong (ST1000)"}},
+		{"golangci-lint", judgeCode, `{"Issues":[{"FromLinter":"unused","Text":"func f is unused","Pos":{"Filename":"a.go","Line":1}}]}`, "1", unrefused},
 		{"actionlint", judgeWorkflows, ".github/workflows/a.yml:3:1: wrong", "1", []string{".github/workflows/a.yml:3: wrong"}},
 		{"sqlc", judgeSQL, "internal/store/query/a.sql:2:1: wrong", "1", []string{"internal/store/query/a.sql:2: wrong"}},
 		{"shellcheck", judgeScripts, "a.sh:2:1: note: wrong", "1", []string{"a.sh:2: note: wrong"}},

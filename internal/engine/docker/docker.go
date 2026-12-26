@@ -238,7 +238,7 @@ func (c *Client) RunTask(ctx context.Context, spec engine.ContainerSpec) (int64,
 	// means a cancelled job also cancels its own cleanup, leaving the
 	// helper behind until some later restart sweeps it.
 	defer func() {
-		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second) //nolint:forbidigo // as the lines above say
 		defer cancel()
 		if err := c.RemoveContainer(cleanupCtx, id); err != nil {
 			c.onCleanupError(spec.Name, err)

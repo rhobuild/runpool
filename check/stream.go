@@ -254,7 +254,7 @@ func (s *stream) at(t *tree, one *test, in suite, what string) problem {
 		if m := frame.FindStringSubmatch(e.Output); m != nil {
 			if name, ok := t.relative(m[1]); ok && slices.Contains(t.files, name) {
 				p.path = name
-				p.line, _ = strconv.Atoi(m[2]) // the pattern takes digits alone
+				p.line, _ = strconv.Atoi(m[2]) //nolint:errcheck // the pattern takes digits alone
 				break
 			}
 		}
@@ -279,7 +279,7 @@ func reason(one *test) string {
 			continue
 		}
 		if m := told.FindStringSubmatch(said); m != nil {
-			return m[4]
+			return m[3]
 		}
 		return said
 	}

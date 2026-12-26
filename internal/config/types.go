@@ -303,10 +303,10 @@ func ParseCPUQuantity(s string) (CPUQuantity, error) {
 	if !allDigits(whole) || len(whole) > 6 || (hasFrac && (!allDigits(frac) || len(frac) > 9)) {
 		return 0, fmt.Errorf("invalid cpu quantity %q: expected a decimal count such as \"2\" or \"0.5\"", s)
 	}
-	n, _ := strconv.ParseInt(whole, 10, 64)
+	n, _ := strconv.ParseInt(whole, 10, 64) //nolint:errcheck // it has one to six digits
 	nano := n * nanoPerCPU
 	if hasFrac {
-		f, _ := strconv.ParseInt(frac+strings.Repeat("0", 9-len(frac)), 10, 64)
+		f, _ := strconv.ParseInt(frac+strings.Repeat("0", 9-len(frac)), 10, 64) //nolint:errcheck // it has nine digits
 		nano += f
 	}
 	return CPUQuantity(nano), nil

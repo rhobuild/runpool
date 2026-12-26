@@ -2,9 +2,11 @@ package docker
 
 import (
 	"context"
+	"errors"
 	"net"
-	"runtime"
+	"os"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/moby/moby/client"
@@ -57,32 +59,26 @@ func TestCloseOnDoneClosesTheConnection(t *testing.T) {
 // watcher left running holds a goroutine and a connection reference for
 // all of it, on every exec the controller makes.
 //
-// What it does at the moment it stops is deliberately not asserted: the
-// only thing it ever does is close a connection its own call closes on
-// the next deferred line, so a close that races the stop costs nothing.
+// A connection that a later cancellation leaves open is what shows it: with
+// nothing else to do in the bubble, a watcher that stayed has closed it.
 func TestCloseOnDoneStopsWatching(t *testing.T) {
-	// A context nothing cancels, so only the stop can end a watcher.
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	before := runtime.NumGoroutine()
-	for range 64 {
+	synctest.Test(t, func(t *testing.T) {
 		ours, theirs := net.Pipe()
-		attach := client.ExecAttachResult{HijackedResponse: client.NewHijackedResponse(ours, "")}
-		closeOnDone(ctx, attach)()
-		ours.Close()
-		theirs.Close()
-	}
+		defer ours.Close()
+		defer theirs.Close()
+		ctx, cancel := context.WithCancel(t.Context())
+		stop := closeOnDone(ctx, client.ExecAttachResult{HijackedResponse: client.NewHijackedResponse(ours, "")})
 
-	// Goroutines end asynchronously, so this settles rather than reads
-	// once; what it must not do is settle above the baseline.
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if runtime.NumGoroutine() <= before+8 {
-			return
+		stop()
+		synctest.Wait()
+		cancel()
+		synctest.Wait()
+
+		if err := theirs.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+			t.Fatal(err)
 		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	t.Errorf("goroutines went from %d to %d after 64 stopped watchers; each exec leaks one "+
-		"until its context expires", before, runtime.NumGoroutine())
+		if _, err := theirs.Read(make([]byte, 1)); !errors.Is(err, os.ErrDeadlineExceeded) {
+			t.Errorf("the read ended with %v: a watcher that was stopped closed the connection", err)
+		}
+	})
 }

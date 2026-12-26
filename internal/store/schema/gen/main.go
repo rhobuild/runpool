@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/rhobuild/runpool/v2/internal/atomicfile"
 	"github.com/rhobuild/runpool/v2/internal/store"
 )
 
@@ -37,7 +38,7 @@ func run() error {
 		return err
 	}
 	out := filepath.Join("internal", "store", "schema", "current.sql")
-	if err := os.WriteFile(out, []byte(current), 0o644); err != nil {
+	if err := atomicfile.Replace(out, []byte(current), 0o644, -1, -1); err != nil {
 		return err
 	}
 	fmt.Println("wrote", out)

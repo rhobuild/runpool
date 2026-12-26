@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -29,7 +30,9 @@ const whole = "RUNPOOL_TEST_WHOLE"
 
 func TestMain(m *testing.M) {
 	if os.Getenv(whole) != "" {
-		_ = os.Unsetenv(whole) // the command that it repeats is not the program
+		if err := os.Unsetenv(whole); err != nil { // the command that it repeats is not the program
+			panic(err)
+		}
 		main()
 		os.Exit(0) // what a main that comes back ends with
 	}
@@ -41,7 +44,10 @@ func TestMain(m *testing.M) {
 
 func command(file string, orders []string) int {
 	signals := make(chan os.Signal, 4)
-	body, _ := os.ReadFile(file) // the first time there is none
+	body, err := os.ReadFile(file)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) { // the first time there is none
+		panic(err)
+	}
 	order := orders[bytes.Count(body, []byte("\n"))]
 	if order == "catch" || order == "finish" {
 		signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
@@ -53,8 +59,12 @@ func command(file string, orders []string) int {
 	fmt.Fprintln(os.Stderr, "err "+order)
 	switch order {
 	case "read":
-		input, _ := io.ReadAll(os.Stdin)
+		input, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			panic(err)
+		}
 		fmt.Printf("%q\n", input)
+		return 0
 	case "finish":
 		next(signals)
 		return 0
@@ -62,10 +72,14 @@ func command(file string, orders []string) int {
 		next(signals)
 		fmt.Println("caught")
 		return int(next(signals).(syscall.Signal))
-	case "hang":
-		time.Sleep(patience)
+	case "hang": // no signal gets to the channel: one ends the command itself
+		next(signals)
+		return 0
 	}
-	code, _ := strconv.Atoi(order)
+	code, err := strconv.Atoi(order)
+	if err != nil {
+		panic(err)
+	}
 	return code
 }
 
@@ -96,7 +110,7 @@ func (c *call) run(t *testing.T, orders ...string) int {
 	t.Setenv(ledger, file)
 	t.Setenv("GORACE", "atexit_sleep_ms=0") // the detector would hold each command for a second
 	start := time.Now()
-	code := run(append([]string{os.Args[0]}, orders...), c.signals, c.stdout, c.stderr)
+	code := run(t.Context(), append([]string{os.Args[0]}, orders...), c.signals, c.stdout, c.stderr)
 	c.took = time.Since(start)
 	body, err := os.ReadFile(file)
 	if err != nil {
@@ -161,7 +175,7 @@ func TestWhatDoesNotStartIsNotRepeated(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				var stderr strings.Builder
 				start := time.Now()
-				code := run(test.args, nil, io.Discard, &stderr)
+				code := run(t.Context(), test.args, nil, io.Discard, &stderr)
 				if took := time.Since(start); code != test.code || took != 0 || !strings.HasPrefix(stderr.String(), test.said) ||
 					strings.Count(stderr.String(), "\n") != 1 {
 					t.Errorf("it ended with %d in %s and said %q", code, took, &stderr)
@@ -178,8 +192,10 @@ func TestTheCommandGetsNoInput(t *testing.T) {
 	}
 	defer func(stdin *os.File) { os.Stdin = stdin; _ = read.Close() }(os.Stdin)
 	os.Stdin = read
-	_, _ = write.WriteString("input")
-	_ = write.Close()
+	_, err = write.WriteString("input")
+	if err := errors.Join(err, write.Close()); err != nil {
+		t.Fatal(err)
+	}
 	synctest.Test(t, func(t *testing.T) {
 		var stdout strings.Builder
 		(&call{stdout: &stdout, stderr: io.Discard}).run(t, "read")

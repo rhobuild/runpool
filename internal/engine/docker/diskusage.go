@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -109,7 +110,7 @@ func parseDFProbe(out string) (engine.FilesystemFree, error) {
 			total, err1 := strconv.ParseInt(fields[1], 10, 64)
 			avail, err2 := strconv.ParseInt(fields[3], 10, 64)
 			if err1 != nil || err2 != nil {
-				return free, fmt.Errorf("df inodes row %q: %v %v", line, err1, err2)
+				return free, fmt.Errorf("df inodes row %q: %w", line, errors.Join(err1, err2))
 			}
 			// A zero inode total is a filesystem that does not account
 			// inodes, not one that ran out.

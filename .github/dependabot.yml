@@ -26,6 +26,16 @@ updates:
       go-tools:
         patterns: ["*"]
 
+  # The linter alone: the modules that it links move with it.
+  - package-ecosystem: gomod
+    directory: /tools/golangci
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      golangci-lint:
+        patterns: ["*"]
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

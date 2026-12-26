@@ -13,6 +13,7 @@ package cache
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/rhobuild/runpool/v2/internal/engine"
@@ -87,7 +88,7 @@ func (m *LaneManager) Acquire(ctx context.Context, sourceProjectKey, generation 
 		lane, err = tx.LeaseCacheLane(projectID, generation, leaseID, maxLanes)
 		return err
 	})
-	if err == store.ErrNoLane {
+	if errors.Is(err, store.ErrNoLane) {
 		return LaneMount{}, false, nil
 	}
 	if err != nil {
@@ -110,7 +111,7 @@ func (m *LaneManager) Acquire(ctx context.Context, sourceProjectKey, generation 
 			return tx.ReleaseCacheLane(leaseID)
 		})
 		if rerr != nil {
-			return LaneMount{}, false, fmt.Errorf("ensure lane volume: %w (and the lane lease could not be returned: %v)", err, rerr)
+			return LaneMount{}, false, fmt.Errorf("ensure lane volume: %w (and the lane lease could not be returned: %w)", err, rerr)
 		}
 		return LaneMount{}, false, fmt.Errorf("ensure lane volume: %w", err)
 	}

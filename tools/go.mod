@@ -1,8 +1,9 @@
-// The programs that check the code. They have a module of their own, so
-// that an update or an alert of one is not read as one of what ships,
-// and each is pinned here: a gate that resolves a linter or a scanner
-// when it runs cannot be reproduced. Run one from the root of the
-// repository, with go tool -modfile=tools/go.mod NAME.
+// The programs that check the tree, but for the linter, whose module is in
+// golangci/. They have a module of their own, so that an update or an alert
+// of one is not read as one of what ships, and each is pinned here: a gate
+// that resolves a linter or a scanner when it runs cannot be reproduced. Run
+// one from the root of the repository, with
+// go tool -modfile=tools/go.mod NAME.
 module github.com/rhobuild/runpool/tools
 
 go 1.26.0
@@ -11,13 +12,11 @@ tool (
 	github.com/rhysd/actionlint/cmd/actionlint
 	github.com/sqlc-dev/sqlc/cmd/sqlc
 	golang.org/x/vuln/cmd/govulncheck
-	honnef.co/go/tools/cmd/staticcheck
 )
 
 require (
 	cel.dev/expr v0.25.2 // indirect
 	filippo.io/edwards25519 v1.1.1 // indirect
-	github.com/BurntSushi/toml v1.4.1-0.20240526193622-a339e1f7089c // indirect
 	github.com/antlr4-go/antlr/v4 v4.13.1 // indirect
 	github.com/bmatcuk/doublestar/v4 v4.10.0 // indirect
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
@@ -61,7 +60,6 @@ require (
 	go.yaml.in/yaml/v3 v3.0.4 // indirect
 	go.yaml.in/yaml/v4 v4.0.0-rc.3 // indirect
 	golang.org/x/exp v0.0.0-20250620022241-b7579e27df2b // indirect
-	golang.org/x/exp/typeparams v0.0.0-20231108232855-2478ac86f678 // indirect
 	golang.org/x/mod v0.44.0 // indirect
 	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
@@ -76,5 +74,4 @@ require (
 	google.golang.org/protobuf v1.36.11 // indirect
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
-	honnef.co/go/tools v0.8.2 // indirect
 )
