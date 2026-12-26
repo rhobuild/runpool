@@ -95,10 +95,8 @@ func givesOneLine(t *testing.T, h Host) {
 	if err := h.Engine.Input(t.Context(), id, "early"); err == nil {
 		t.Error("a container that had not started took a line")
 	}
-	for range 2 { // whoever lost the first answer asks again, and it still runs
-		if err := h.Engine.Start(t.Context(), id); err != nil {
-			t.Fatal(err)
-		}
+	if err := h.Engine.Start(t.Context(), id); err != nil {
+		t.Fatal(err)
 	}
 	if err := h.Engine.Input(t.Context(), id, "one\ntwo"); err == nil {
 		t.Error("two lines were taken for one")
@@ -120,6 +118,23 @@ func givesOneLine(t *testing.T, h Host) {
 	}
 	if state := h.wait(t, h.start(t, h.proof("empty", "repeats"))); state.Code != 0 { // there is nothing to wait for
 		t.Errorf("one that takes no input ended with %+v", state)
+	}
+}
+
+func startsOnce(t *testing.T, h Host) {
+	id := h.start(t, h.proof("worker", "waits"))
+	if err := h.Engine.Start(t.Context(), id); err != nil {
+		t.Errorf("to start one that runs gave %v", err)
+	}
+	if err := h.Engine.Stop(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	ended := h.wait(t, id)
+	if err := h.Engine.Start(t.Context(), id); err == nil {
+		t.Error("a container that ended started again")
+	}
+	if state, err := h.Engine.State(t.Context(), id); err != nil || state != ended {
+		t.Errorf("it ended as %+v, and now it is %+v, %v", ended, state, err)
 	}
 }
 
@@ -168,10 +183,7 @@ func endsWhatDoesNotEnd(t *testing.T, h Host) {
 			c.Limits.Stop = time.Minute // a slow machine is no reason to kill it
 		}
 		id := h.start(t, c)
-		ctx, hear := context.WithCancel(t.Context())
-		if _, err := h.Engine.Output(ctx, id, time.Time{}, plenty, func([]byte) { hear() }); !errors.Is(err, context.Canceled) {
-			t.Fatalf("it did not say that it was ready: %v", err)
-		}
+		h.hearsReady(t, id)
 		ctx, leave := context.WithTimeout(t.Context(), 10*time.Millisecond)
 		if err := h.Engine.Stop(ctx, id); err != nil && !errors.Is(err, context.DeadlineExceeded) {
 			t.Error(err)

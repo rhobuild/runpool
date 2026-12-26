@@ -4,6 +4,8 @@
 package enginetest
 
 import (
+	"context"
+	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -26,17 +28,24 @@ type Host struct {
 	// Place makes a network or a volume by no call of the port, and whoever gives
 	// it removes what it made.
 	Place func(kind engine.ObjectKind, name string, labels map[string]string)
+
+	// These are for RealSuite alone. Checked is an image with Guest whose health
+	// check is Guest with GuestCheck, each tenth of a second. Bare runs the guest
+	// of an image by no call of the port, as the engine does when nobody says more.
+	Checked string
+	Bare    func(t *testing.T, image string, does ...string) (code int)
 }
 
 // Suite holds an engine to what the port says of it. A bubble of testing/synctest
 // has no tests inside, so on is asked once for each case.
 func Suite(t *testing.T, on func(t *testing.T, judge func(t *testing.T, h Host))) {
-	for name, judge := range map[string]func(*testing.T, Host){
+	each(t, on, map[string]func(*testing.T, Host){
 		"says what its machine is":                    saysItsMachine,
 		"tells how a container ended":                 tellsHowOneEnded,
 		"starts an image with no digest by its ID":    startsByID,
 		"hears the standard output from a moment on":  hearsFromAMoment,
 		"gives one line and no more":                  givesOneLine,
+		"starts a container once":                     startsOnce,
 		"copies nothing after the start":              copiesBeforeTheStart,
 		"ends one that does not end by itself":        endsWhatDoesNotEnd,
 		"ends each call with its context":             endsEachCall,
@@ -55,7 +64,12 @@ func Suite(t *testing.T, on func(t *testing.T, judge func(t *testing.T, h Host))
 		"leaves what has another owner":               leavesAnotherOwners,
 		"pulls the image that was named and no other": pullsWhatWasNamed,
 		"keeps an image that a container uses":        keepsAUsedImage,
-	} {
+	})
+}
+
+func each(t *testing.T, on func(t *testing.T, judge func(t *testing.T, h Host)), cases map[string]func(*testing.T, Host)) {
+	t.Helper()
+	for name, judge := range cases {
 		t.Run(name, func(t *testing.T) {
 			on(t, func(t *testing.T, h Host) {
 				defer h.clean(t)
@@ -123,6 +137,17 @@ func (h Host) wait(t *testing.T, id string) engine.State {
 		t.Fatal(err)
 	}
 	return state
+}
+
+// hearsReady waits for the first word of a guest, which it says once it can be
+// told to stop.
+func (h Host) hearsReady(t *testing.T, id string) {
+	t.Helper()
+	ctx, hear := context.WithCancel(t.Context())
+	defer hear()
+	if _, err := h.Engine.Output(ctx, id, time.Time{}, plenty, func([]byte) { hear() }); !errors.Is(err, context.Canceled) {
+		t.Fatalf("it did not say that it was ready: %v", err)
+	}
 }
 
 // said is all that a container wrote from a moment on, once it ended.

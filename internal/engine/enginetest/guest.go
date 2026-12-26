@@ -58,6 +58,14 @@ func Guest(ctx context.Context, p Process) (code int) {
 		case <-p.Stop:
 		case <-ctx.Done():
 		}
+	case GuestCheck:
+		<-time.After(time.Second) // it is there long enough to be seen
+	case "watches":
+		fmt.Fprintln(p.Out, ready)
+		var found bool
+		if found, err = watch(ctx, p.Files, p.Stop); found {
+			return spoken
+		}
 	case "refuses to end":
 		fmt.Fprintln(p.Out, ready)
 		<-ctx.Done()
