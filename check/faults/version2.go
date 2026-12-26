@@ -92,6 +92,34 @@ var fieldsOfVersion2 = []Fault{
 		Test: "TestAFieldIsRequiredWhereItsMappingIs",
 	},
 	{
+		Name: "an App of GitHub needs no installation",
+		File: version2Table,
+		Old:  `{name: "installationID", required: true,`,
+		New:  `{name: "installationID",`,
+		Test: "TestEachRequiredFieldIsAskedFor",
+	},
+	{
+		Name: "a profile needs no processors",
+		File: version2Table,
+		Old:  `{name: "cpu", required: true, text: put(&p.CPU,`,
+		New:  `{name: "cpu", text: put(&p.CPU,`,
+		Test: "TestEachRequiredFieldIsAskedFor",
+	},
+	{
+		Name: "a label may say nothing",
+		File: version2Reader,
+		Old:  "field{text: f.texts}",
+		New:  "field{text: f.texts, empty: true}",
+		Test: "TestNothingWrittenIsRefused",
+	},
+	{
+		Name: "the problems of one line are in the order of the table",
+		File: version2Reader,
+		Old:  "cmp.Compare(a.Place.Column, b.Place.Column)",
+		New:  "0",
+		Test: "TestTheProblemsOfOneLineAreInItsOrder",
+	},
+	{
 		Name: "the problems are in the order of the table",
 		File: version2Reader,
 		Old:  "cmp.Compare(a.Place.Line, b.Place.Line)",
@@ -108,8 +136,15 @@ var fieldsOfVersion2 = []Fault{
 	{
 		Name: "one thing is told twice",
 		File: version2Reader,
-		Old:  "r.told[spot{p.Place, p.Field}] = true",
+		Old:  "r.told[p.Place] = true",
 		New:  "_ = p",
+		Test: "TestWhatTheDocumentTellsIsToldOnce",
+	},
+	{
+		Name: "the last of two equal keys is read",
+		File: version2Reader,
+		Old:  "; !twice {",
+		New:  "; !twice || true {",
 		Test: "TestWhatTheDocumentTellsIsToldOnce",
 	},
 	{
@@ -124,6 +159,20 @@ var fieldsOfVersion2 = []Fault{
 		File: version2Reader,
 		Old:  `v.Name() == "apiVersion"`,
 		New:  `v.Name() == "version"`,
+		Test: "TestAnotherVersionIsToldAlone",
+	},
+	{
+		Name: "this version with a character that nobody sees is another one",
+		File: version2Reader,
+		Old:  " && !r.told[v.Place] {",
+		New:  " {",
+		Test: "TestAnotherVersionIsToldAlone",
+	},
+	{
+		Name: "a version that says nothing is another one",
+		File: version2Reader,
+		Old:  ` && v.Text() != ""`,
+		New:  "",
 		Test: "TestAnotherVersionIsToldAlone",
 	},
 	{

@@ -87,14 +87,29 @@ func TestWhatTheDocumentTellsIsToldOnce(t *testing.T) {
 	refuses(t, with(t, "{cpu: 1, memory: 2GiB, freeDisk: 20GiB}", "&a {cpu: 1, memory: 2GiB}"),
 		"config.yaml:3:10: reserve: it begins with & or *, which name another value: write the value itself, or put the text in quotes",
 		"config.yaml:3:10: reserve.freeDisk: "+required)
+	refuses(t, with(t, "cpu: 1.5", "cpu: 1.5\n    cpu:"),
+		"config.yaml:7:5: profiles[0].cpu: it is here again, and the first is on line 6")
 	refuses(t, "a: 1\n  b: 2\n",
 		"config.yaml:2:4: a colon does not go here: put a text that has one in quotes, or indent the line as those above")
 }
 
+// TestTheProblemsOfOneLineAreInItsOrder, and not in that of the table.
+func TestTheProblemsOfOneLineAreInItsOrder(t *testing.T) {
+	refuses(t, with(t, "{cpu: 1, memory: 2GiB, freeDisk: 20GiB}", "{freeDisk: 20GiB, memory: , cpu: }"),
+		"config.yaml:3:36: reserve.memory: "+nothing, "config.yaml:3:43: reserve.cpu: "+nothing)
+}
+
 // TestAnotherVersionIsToldAlone, since each of its fields would be a problem here.
+// One that says nothing, or that shows this version and has a character that nobody
+// sees, is told as any other field.
 func TestAnotherVersionIsToldAlone(t *testing.T) {
 	refuses(t, "apiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\ntiers: []\n",
 		"config.yaml:1:13: apiVersion: it has to be runpool.rhobuild.com/v2")
+	refuses(t, with(t, "/v2\nisolation: none", "/v2\u200b\nisolation:"),
+		"config.yaml:1:13: apiVersion: a line break, a tab, a space of another kind or a character that nobody sees stands in it",
+		"config.yaml:2:11: isolation: "+nothing)
+	refuses(t, with(t, "runpool.rhobuild.com/v2\nisolation: none", "''\nisolation:"),
+		"config.yaml:1:13: apiVersion: "+nothing, "config.yaml:2:11: isolation: "+nothing)
 }
 
 // TestAZeroIsAZero, and where none means anything it is refused.
@@ -127,6 +142,7 @@ func TestNothingWrittenIsRefused(t *testing.T) {
 		with(t, "credential: github", `credential: ""`):                       "10:17: targets[0].credential: " + nothing,
 		smallest + "log:\n":                                                   "15:5: log: " + nothing,
 		smallest + "everyProfile: {labels: [a, ~]}\n":                         "15:28: everyProfile.labels[1]: " + nothing,
+		smallest + "everyProfile: {labels: ['']}\n":                           "15:25: everyProfile.labels[0]: " + nothing,
 		smallest + "everyProfile: {env: {A: }}\n":                             "15:25: everyProfile.env.?: " + nothing,
 		smallest + "everyProfile: {files: {/opt/a: ''}}\n":                    "15:32: everyProfile.files.?: " + nothing,
 		with(t, "[runpool-standard]", "[]"):                                   "11:15: targets[0].profiles: " + noneInIt,
@@ -168,6 +184,39 @@ func TestAFieldIsRequiredWhereItsMappingIs(t *testing.T) {
 		"config.yaml:1:1: targets: "+required, "config.yaml:1:1: credentials: "+required)
 }
 
+// TestEachRequiredFieldIsAskedFor: the smallest file has none to spare, and neither
+// have the two forms of a credential that have more than one field.
+func TestEachRequiredFieldIsAskedFor(t *testing.T) {
+	file := with(t, "githubTokenFile: /run/token",
+		"githubApp: {clientID: a, installationID: 1, privateKeyFile: b}\n    registry: {username: a, passwordFile: b}")
+	parsed(t, file)
+	top, err := document.Read("config.yaml", []byte(file), names(new(File).fields()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var walk func(v document.Value)
+	walk = func(v document.Value) {
+		if v.Key != v.Place && v.Name() != "githubApp" && v.Name() != "registry" {
+			_, err := Parse("config.yaml", []byte(instead(file, v.Key, v.Name(), "another")))
+			if !strings.Contains(fmt.Sprint(err), v.Field+": "+required) {
+				t.Errorf("without %s it is told as\n%v", v.Field, err)
+			}
+		}
+		for _, inside := range v.Inside() {
+			walk(inside)
+		}
+	}
+	walk(top)
+}
+
+// instead is a file with another text in one place.
+func instead(file string, place document.Place, old, other string) string {
+	lines := strings.Split(file, "\n")
+	line, at := lines[place.Line-1], place.Column-1
+	lines[place.Line-1] = line[:at] + other + line[at+len(old):]
+	return strings.Join(lines, "\n")
+}
+
 // TestNoProblemRepeatsTheFile: a token may stand in any place of it, and what is
 // said is the same with another one there. The two have no character in the same
 // place, so a single one would be seen.
@@ -179,10 +228,7 @@ func TestNoProblemRepeatsTheFile(t *testing.T) {
 	refused := 0
 	judge := func(place document.Place, text string) {
 		said := func(secret string) string {
-			lines := strings.Split(whole, "\n")
-			line, at := lines[place.Line-1], place.Column-1
-			lines[place.Line-1] = line[:at] + secret + line[at+len(text):]
-			_, err := Parse("config.yaml", []byte(strings.Join(lines, "\n")))
+			_, err := Parse("config.yaml", []byte(instead(whole, place, text, secret)))
 			return fmt.Sprint(err)
 		}
 		one, other := said("ghp7Qz"), said("z_oB19")

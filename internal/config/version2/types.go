@@ -64,7 +64,8 @@ type Variable struct{ Name, Value string }
 type Placed struct{ Path, Name string }
 
 // Profile is the whole description of a job's machine. Its variables and files are
-// in the order of their names, so two files that say the same give the same one.
+// in the order of their names, whatever the order of the file. Its labels and ranges
+// are as they were written, and those of every profile come first.
 type Profile struct {
 	Name string
 	Shared

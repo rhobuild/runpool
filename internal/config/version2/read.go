@@ -16,7 +16,7 @@ import (
 // Parse reads a configuration. The name is the one of its file, for the places.
 // Its error is document.Problems, with all that is wrong in the order of the file.
 func Parse(name string, data []byte) (*File, error) {
-	r := reading{told: map[spot]bool{}}
+	r := reading{told: map[document.Place]bool{}}
 	top, err := document.Read(name, data, names(new(File).fields()))
 	if err != nil && !errors.As(err, &r.problems) {
 		return nil, err
@@ -24,11 +24,11 @@ func Parse(name string, data []byte) (*File, error) {
 	if top.Kind() != document.Mapping { // nothing of it can be read
 		return nil, r.problems
 	}
-	if other := otherVersion(top); other != nil {
-		return nil, other
-	}
 	for _, p := range r.problems {
-		r.told[spot{p.Place, p.Field}] = true
+		r.told[p.Place] = true
+	}
+	if other := r.otherVersion(top); other != nil {
+		return nil, other
 	}
 	f := new(File)
 	r.mapping(top, f.fields())
@@ -45,10 +45,11 @@ func Parse(name string, data []byte) (*File, error) {
 }
 
 // otherVersion refuses a file that says it is of another version, and tells that
-// alone: it has other fields, and each of them would be a problem here.
-func otherVersion(top document.Value) error {
+// alone: it has other fields, and each of them would be a problem here. One that
+// says none, or that the document has refused, may well be of this one.
+func (r *reading) otherVersion(top document.Value) error {
 	for _, v := range top.Inside() {
-		if v.Name() == "apiVersion" && v.Kind() == document.Text {
+		if v.Name() == "apiVersion" && v.Kind() == document.Text && v.Text() != "" && !r.told[v.Place] {
 			if err := thisVersion(v.Text()); err != nil {
 				return document.Problems{{Place: v.Place, Field: v.Field, What: err.Error()}}
 			}
@@ -95,14 +96,7 @@ func lastOf[T any](all []T, name func(T) string) []T {
 // reading is a file while it is read.
 type reading struct {
 	problems document.Problems
-	told     map[spot]bool // what the document has told already
-}
-
-// spot is a value or a key. A mapping begins where its first key does, so a place
-// alone is not enough to know which of the two it is.
-type spot struct {
-	place document.Place
-	field string
+	told     map[document.Place]bool // where the document has told something already
 }
 
 func (r *reading) refuse(place document.Place, path, what string) {
@@ -117,7 +111,7 @@ func (r *reading) mapping(at document.Value, fields []field) {
 		if _, twice := given[v.Name()]; !twice {
 			given[v.Name()] = v
 		}
-		if !slices.ContainsFunc(fields, func(f field) bool { return f.name == v.Name() }) && !r.told[spot{v.Key, v.Field}] {
+		if !slices.ContainsFunc(fields, func(f field) bool { return f.name == v.Name() }) && !r.told[v.Key] {
 			r.refuse(v.Key, v.Field, "there is no such field here, and there are "+listed(fields))
 		}
 	}
@@ -155,11 +149,13 @@ func absent(f field) error {
 	return nil
 }
 
-// value reads what a field says.
+// value reads what a field says. What the document told is not told again, and a
+// mapping is still read then: it begins where its first key does, and that one may
+// be what was told.
 func (r *reading) value(v document.Value, f field) {
 	want, form := f.form()
 	switch kind := v.Kind(); {
-	case r.told[spot{v.Place, v.Field}] && len(v.Inside()) == 0:
+	case r.told[v.Place] && len(v.Inside()) == 0:
 	case kind == document.Nothing, kind == document.Text && v.Text() == "" && !f.empty:
 		r.refuse(v.Place, v.Field, "nothing is written in it")
 	case kind != want:

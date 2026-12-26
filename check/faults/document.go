@@ -298,8 +298,15 @@ var documents = []Fault{
 	{
 		Name: "a file that was not read whole is given",
 		File: documentRead,
-		Old:  "case !whole:",
-		New:  "case !whole && len(found.problems) == 0:",
+		Old:  "case !whole, top.Kind() != Mapping:",
+		New:  "case !whole && top.Kind() != Mapping:",
+		Test: "TestAWrongFormHidesNoField",
+	},
+	{
+		Name: "a file that is a list is given for its fields",
+		File: documentRead,
+		Old:  "case !whole, top.Kind() != Mapping:",
+		New:  "case !whole:",
 		Test: "TestAWrongFormHidesNoField",
 	},
 }

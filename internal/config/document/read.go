@@ -38,8 +38,9 @@ var deep = fmt.Sprintf("it goes deeper than %d levels", maxLevels)
 // A file is one document of plain YAML. An anchor, an alias, a merge key and a tag
 // make a value of something that is written elsewhere or not at all, and of two
 // equal keys one would be lost in silence. All that is wrong is told at once,
-// unless the file cannot be read further. With an error that is only of what a file
-// may not have, the mapping comes too, so its fields can be judged at the same time.
+// unless the file cannot be read further. With an error that is only of what a
+// mapping may not have, the mapping comes too, so that its fields can be judged at
+// the same time. What it says is not to be used: an alias has its own name for a text.
 func Read(name string, data []byte, fields []string) (Value, error) {
 	f := &file{name: name, fields: fields}
 	node, mark, what := parse(data)
@@ -53,7 +54,7 @@ func Read(name string, data []byte, fields []string) (Value, error) {
 		found.add(top.Place, "", "it has to begin with a field, which has a colon and a space after its name")
 	}
 	switch {
-	case !whole:
+	case !whole, top.Kind() != Mapping:
 		return Value{}, found.problems
 	case len(found.problems) > 0:
 		return top, found.problems
