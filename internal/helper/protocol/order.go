@@ -30,6 +30,9 @@ const (
 	BinFolder = "/runpool/bin"
 )
 
+// ListenerName is the program of GitHub's runner that asks for a job, and its process.
+const ListenerName = "Runner.Listener"
+
 // Order is everything that a helper is told about its job. The helper takes
 // nothing from its own environment, where a variable of the image could speak
 // to it.

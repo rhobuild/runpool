@@ -94,9 +94,9 @@ func TestTheDockerOfAJobTakesTheSettingsOfItsImage(t *testing.T) {
 // GitHub's does, its listener starts the worker without the credential.
 const runner = `set -e
 printf %s "$` + helper.CredentialName + `" | sha256sum
-cp /bin/bash /tmp/` + helper.ListenerName + `
+cp /bin/bash /tmp/` + protocol.ListenerName + `
 cp /bin/sleep /tmp/` + helper.WorkerName + `
-exec /tmp/` + helper.ListenerName + ` -c 'env --unset=` + helper.CredentialName + ` /tmp/` + helper.WorkerName + ` 900 & wait'`
+exec /tmp/` + protocol.ListenerName + ` -c 'env --unset=` + helper.CredentialName + ` /tmp/` + helper.WorkerName + ` 900 & wait'`
 
 // processes gives the name, the command line and the environment of each process.
 const processes = `cd /proc
@@ -135,11 +135,11 @@ func TestOnlyTheRunnerIsGivenItsCredential(t *testing.T) {
 		if strings.Contains(each[1], secret) {
 			t.Errorf("the command line of %s has the credential", each[0])
 		}
-		if has := strings.Contains(each[2], secret); has != (each[0] == helper.ListenerName) {
+		if has := strings.Contains(each[2], secret); has != (each[0] == protocol.ListenerName) {
 			t.Errorf("that the environment of %s has the credential is %t", each[0], has)
 		}
 	}
-	for _, name := range []string{"helper", "dockerd", helper.ListenerName, helper.WorkerName} {
+	for _, name := range []string{"helper", "dockerd", protocol.ListenerName, helper.WorkerName} {
 		if !slices.Contains(seen, name) {
 			t.Errorf("no process is %s: %q", name, seen)
 		}
