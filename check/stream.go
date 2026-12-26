@@ -114,9 +114,10 @@ func (s *stream) hung(one *test) bool {
 }
 
 // judge reads the stream against the tests that the files hold: all of them, or
-// those of a pattern. In a call that was cut, a test that had not ended is no
-// fault of the tree, and the caller names it.
-func (s *stream) judge(t *tree, suites map[string]suite, pattern string, cut bool) verdict {
+// those of a pattern. The tests of the folders that wait may skip, and no other.
+// In a call that was cut, a test that had not ended is no fault of the tree, and
+// the caller names it.
+func (s *stream) judge(t *tree, suites map[string]suite, waiting map[string]string, pattern string, cut bool) verdict {
 	v := verdict{unit: "tests"}
 	for _, one := range s.order {
 		in := suites[one.pack]
@@ -150,7 +151,7 @@ func (s *stream) judge(t *tree, suites map[string]suite, pattern string, cut boo
 	if pattern == "" && !cut {
 		v.left = append(v.left, s.unread(suites)...)
 	}
-	v.waits = s.waits(suites)
+	v.waits = s.waits(suites, waiting)
 	return v
 }
 
@@ -307,7 +308,7 @@ func (s *stream) unread(suites map[string]suite) (left []string) {
 }
 
 // waits counts the tests of the folders that another command runs.
-func (s *stream) waits(suites map[string]suite) (told []string) {
+func (s *stream) waits(suites map[string]suite, waiting map[string]string) (told []string) {
 	count := map[string]int{}
 	for _, one := range s.order {
 		if folder := suites[one.pack].folder; one.state == "skip" && one.name != "" && waiting[folder] != "" {

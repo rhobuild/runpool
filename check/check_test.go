@@ -40,7 +40,7 @@ func plant(t *testing.T, files map[string]string) *tree {
 
 // shown gives the problems as a person reads them.
 func shown(problems []problem) (lines []string) {
-	r := newReport(&strings.Builder{}, false)
+	r := newReport(&strings.Builder{}, false, callLimit)
 	for _, p := range problems {
 		r.problem("", p)
 	}
@@ -171,7 +171,7 @@ func TestAWrongModuleEndsTheCall(t *testing.T) {
 
 func TestAReportTellsEachProblemOnce(t *testing.T) {
 	var out strings.Builder
-	r := newReport(&out, false)
+	r := newReport(&out, false, callLimit)
 	r.add("modules", verdict{read: 1, unit: "modules", problems: []problem{{path: "a.go", line: 3, what: "not of a compiler"}}}, 0)
 	r.add("code", verdict{read: 2, unit: "files", problems: []problem{
 		{path: "a.go", line: 3, what: "wrong", compile: true}, {path: "b.go", what: "dead", detail: []string{"::error::no order"}}}}, 0)
@@ -218,7 +218,7 @@ func TestACallThatLeavesEverythingJudgesNothing(t *testing.T) {
 		{[]verdict{{read: 1, unit: "files"}}, holds, "check: 0, the tree holds, but for what is left to another call"},
 	} {
 		var out strings.Builder
-		r := newReport(&out, false)
+		r := newReport(&out, false, callLimit)
 		r.add("scripts", waits, 0)
 		for _, v := range test.others {
 			r.add("code", v, 0)
@@ -234,7 +234,7 @@ func TestACallThatLeavesEverythingJudgesNothing(t *testing.T) {
 
 func TestGitHubShowsEachProblemOnItsLine(t *testing.T) {
 	var out strings.Builder
-	r := newReport(&out, true)
+	r := newReport(&out, true, callLimit)
 	many := []problem{{path: "a,b.go", line: 3, what: "50% of\nit: wrong"}, {path: "c.go", what: "dead"}}
 	for i := range annotations {
 		many = append(many, problem{path: "d.go", line: i + 1, what: "x"})
@@ -293,8 +293,8 @@ func TestADownloadThatHangsIsTriedAgain(t *testing.T) {
 	})
 }
 
-// TestACallEndsByItsLimit: what hung is named by the call. The machine of a job
-// that is cut says nothing of it.
+// TestACallEndsByItsLimit, which is the one of the check that needs the most. What
+// hung is named by the call: the machine of a job that is cut says nothing of it.
 func TestACallEndsByItsLimit(t *testing.T) {
 	planted := plant(t, map[string]string{"go.mod": "module example.test/a\n\ngo 1.25\n"})
 	if out, err := exec.Command("git", "init", "-q", planted.root).CombinedOutput(); err != nil {
@@ -303,18 +303,22 @@ func TestACallEndsByItsLimit(t *testing.T) {
 	t.Chdir(planted.root)
 	all := checks
 	t.Cleanup(func() { checks = all })
-	checks = []check{{name: "hangs", judge: func(ctx context.Context, _ *tree, _ asked) verdict {
+	hangs := func(ctx context.Context, _ *tree, _ asked) verdict {
 		<-ctx.Done()
 		return verdict{err: context.Cause(ctx)}
-	}}}
-	synctest.Test(t, func(t *testing.T) {
-		var out strings.Builder
-		start := time.Now()
-		got := run(t.Context(), []string{"hangs"}, &out)
-		if took := time.Since(start); got != stopped || took != limit || !strings.Contains(out.String(), "hangs") {
-			t.Errorf("it ended with %d after %s and said %s", got, took, out.String())
-		}
-	})
+	}
+	checks = []check{{name: "slow", limit: 2 * callLimit, judge: hangs}, {name: "hangs", limit: callLimit, judge: hangs}}
+	for call, want := range map[string]time.Duration{"hangs": callLimit, "slow": 2 * callLimit, "hangs slow": 2 * callLimit} {
+		synctest.Test(t, func(t *testing.T) {
+			var out strings.Builder
+			start := time.Now()
+			got := run(t.Context(), strings.Fields(call), &out)
+			if took := time.Since(start); got != stopped || took != want || !strings.Contains(out.String(), "the limit of "+want.String()+" ended") ||
+				!strings.HasSuffix(out.String(), " more than half of the "+want.String()+" that a call has\n") {
+				t.Errorf("%s ended with %d after %s and said %s", call, got, took, out.String())
+			}
+		})
+	}
 }
 
 // TestASlowCallSaysSo: a call goes on being slower than the one before it, and no
@@ -323,22 +327,24 @@ func TestASlowCallSaysSo(t *testing.T) {
 	const late = "; it took 6m1s, more than half of the 12m0s that a call has"
 	for _, test := range []struct {
 		name   string
+		limit  time.Duration
 		took   time.Duration
 		github bool
 		v      verdict
 		last   string
 		warned bool
 	}{
-		{"half of it", slow, true, verdict{read: 1}, "check: 0, the tree holds", false},
-		{"more than half of it", slow + time.Second, true, verdict{read: 1}, "check: 0, the tree holds" + late, true},
-		{"on a computer", slow + time.Second, false, verdict{read: 1}, "check: 0, the tree holds" + late, false},
-		{"a tree that does not hold", slow + time.Second, true, verdict{read: 1, problems: []problem{{path: "a.go", what: "wrong"}}},
+		{"half of it", callLimit, callLimit / 2, true, verdict{read: 1}, "check: 0, the tree holds", false},
+		{"more than half of it", callLimit, callLimit/2 + time.Second, true, verdict{read: 1}, "check: 0, the tree holds" + late, true},
+		{"half of a longer one", 2 * callLimit, callLimit, true, verdict{read: 1}, "check: 0, the tree holds", false},
+		{"on a computer", callLimit, callLimit/2 + time.Second, false, verdict{read: 1}, "check: 0, the tree holds" + late, false},
+		{"a tree that does not hold", callLimit, callLimit/2 + time.Second, true, verdict{read: 1, problems: []problem{{path: "a.go", what: "wrong"}}},
 			"check: 1, it does not hold: tests" + late, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				var out strings.Builder
-				r := newReport(&out, test.github)
+				r := newReport(&out, test.github, test.limit)
 				<-time.After(test.took)
 				r.add("tests", test.v, test.took)
 				r.close()

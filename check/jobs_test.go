@@ -29,26 +29,53 @@ const command = "go tool check "
 // judged gives what a step asks the command for, and each is true when every leg
 // of the matrix asks for its own.
 func judged(step workflow.Step) (name string, each, ok bool) {
-	name, ok = strings.CutPrefix(strings.TrimSpace(step.Run), command)
+	name, ok = strings.CutPrefix(strings.TrimSpace(step.Run)+" ", command)
+	name = strings.TrimSpace(name)
 	return name, name == `"$JUDGE"` && step.Env["JUDGE"] == "${{ matrix.judge }}", ok
 }
 
-// What hung is named only while each limit is under the next: the one of a
-// package, the one of the call and the one of the job.
-func TestEachLimitIsUnderTheNext(t *testing.T) {
-	if of, err := time.ParseDuration(testLimit); err != nil || of >= limit {
-		t.Errorf("a package has %s and the call %s: %v", testLimit, limit, err)
+// asks gives what each leg of a job judges.
+func asks(job workflow.Job) (names []string) {
+	for _, one := range job.Strategy.Matrix.Include {
+		name, _ := one["judge"].(string)
+		names = append(names, name)
 	}
-	jobs := 0
+	return names
+}
+
+// What hung is named only while each limit is under the next: the one of a test
+// with its fault, the one of a package, the one of the call and the one of the job.
+func TestEachLimitIsUnderTheNext(t *testing.T) {
+	limit := func(call string) time.Duration {
+		ask, err := read(strings.Fields(call))
+		if err != nil {
+			t.Error(err)
+		}
+		return ask.limit()
+	}
+	if anywhere.each >= anywhere.whole || anywhere.whole >= limit(tests) {
+		t.Errorf("a fault has %s, a package %s and the call %s", anywhere.each, anywhere.whole, limit(tests))
+	}
+	calls := 0
 	for id, job := range gate(t) {
-		if slices.ContainsFunc(job.Steps, func(s workflow.Step) bool { return strings.HasPrefix(strings.TrimSpace(s.Run)+" ", command) }) {
-			jobs++
-			if of := time.Duration(job.Minutes) * time.Minute; limit >= of {
-				t.Errorf("the call has %s and its job %s has %s", limit, id, of)
+		for _, step := range job.Steps {
+			name, each, ok := judged(step)
+			if !ok {
+				continue
+			}
+			names := []string{name}
+			if each {
+				names = asks(job)
+			}
+			for _, name := range names {
+				calls++
+				if of := time.Duration(job.Minutes) * time.Minute; limit(name) >= of {
+					t.Errorf("the call of %q has %s and its job %s has %s", name, limit(name), id, of)
+				}
 			}
 		}
 	}
-	if jobs == 0 {
+	if calls == 0 {
 		t.Error("no job gives this command, so this proves nothing")
 	}
 }
@@ -63,10 +90,7 @@ func TestEachGroupHasAJob(t *testing.T) {
 			switch {
 			case !ok:
 			case each:
-				for _, one := range job.Strategy.Matrix.Include {
-					judge, _ := one["judge"].(string)
-					macos = append(macos, judge)
-				}
+				macos = append(macos, asks(job)...)
 			default:
 				linux = append(linux, name)
 			}
