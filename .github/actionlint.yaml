@@ -16,7 +16,7 @@ self-hosted-runner:
 # GitHub reads `queue` under `concurrency`, and actionlint 1.7.12 does not know
 # it yet. This goes when the pinned version accepts the key.
 paths:
-  .github/workflows/scheduled-runs.yml:
+  .github/workflows/report-failures.yml:
     ignore:
       - 'unexpected key "queue" for "concurrency" section'
 

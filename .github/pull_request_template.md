@@ -3,9 +3,9 @@ Fixes #
 ## What changes
 
 <!--
-The observable behaviour that differs after this merges. Two or three
-sentences: the commits carry the detail, and this is the reviewer's map
-of what to expect across them.
+The observable behaviour that differs after this merges, in two or three
+sentences. The title and this description become the text of the commit on
+`main`, so write them for whoever reads them there too.
 -->
 
 ## What was found

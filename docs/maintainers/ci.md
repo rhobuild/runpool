@@ -7,7 +7,7 @@ GitHub rather than in this tree.
 ## The gates
 
 Every gate is a job. A gate that needs a real Docker daemon says so, because
-that is what decides whether it can run on a pull request at all.
+that is what decides which machine can run it.
 
 | Workflow | Job | Proves | Runs on |
 | --- | --- | --- | --- |
@@ -18,14 +18,15 @@ that is what decides whether it can run on a pull request at all.
 | `ci` | `the Go tree on macOS (test)`, `the Go tree on macOS (lint)`, `the Go tree on macOS (build)` | `go tool check`, as a contributor runs it there, one part on each machine | Hosted, macOS |
 | `ci` | `known vulnerabilities` | `go tool check vulnerabilities`: no package in the build has a known vulnerability | Hosted |
 | `ci` | `controller image` | The Dockerfiles lint, the reference deployment resolves, and the controller image builds, carries no shell, and runs the program that was built before it | Hosted; needs a daemon |
-| `ci` | `hermetic evidence` | Every other job of `ci` passed, but for `dependency changes`, and each one of Linux is a case of the qualification evidence | Hosted; uploaded for release qualification |
+| `ci` | `moby adapter, cache lanes and disk` | The Docker adapter, cache lanes and disk pressure against a real daemon | Hosted daemon |
+| `ci` | `outer capsule, JIT and the egress sandbox` | A real capsule, its credential channel and the egress sandbox, leaving no managed object behind | Hosted daemon |
+| `ci` | `lifecycle drills` | Install, backup, restore, upgrade and uninstall, end to end | Hosted daemon |
+| `ci` | `sqlite durability` | Durability on a named volume, including the disk-full case, across kills, and no data race inside the driver in the tests of the store, since the hermetic suite compiles it without the detector | Hosted daemon |
+| `ci` | `hermetic evidence` | Every job above passed, but for `dependency changes` and the four of the live Docker contracts, and each one of Linux is a case of the qualification evidence | Hosted; uploaded for release qualification |
+| `ci` | `ci-gate` | Every other job of `ci` passed, as [What a merge waits for](#what-a-merge-waits-for) tells | Hosted |
 | `codeql` | `security analysis` | Static security analysis of the built tree | Hosted |
-| `integration-docker` | `moby adapter, cache lanes and disk` | The Docker adapter, cache lanes and disk pressure against a real daemon | Hosted daemon; path-filtered on pull requests, on every push to `main`, and weekly |
-| `integration-docker` | `outer capsule, JIT and the egress sandbox` | A real capsule, its credential channel and the egress sandbox, leaving no managed object behind | Hosted daemon |
-| `integration-docker` | `lifecycle drills` | Install, backup, restore, upgrade and uninstall, end to end | Hosted daemon |
-| `integration-docker` | `sqlite durability` | Durability on a named volume, including the disk-full case, across kills, and no data race inside the driver in the tests of the store, since the hermetic suite compiles it without the detector | Hosted daemon |
 | `contracts-github-actions` | `runner scale set API` | The provider adapter against the real scale-set API | Hosted; weekly and non-qualifying runs from `main` use `upstream-observation`, while qualification and branch validation use the reviewed `upstream-contracts` |
-| `scheduled-runs` | `issue of a failing schedule` | Nothing about the tree: it says in an issue that a scheduled run failed, as [Scheduled runs](#scheduled-runs) tells | Hosted; after each run of a scheduled workflow on `main` |
+| `report-failures` | `issue of a failing run` | Nothing about the tree: it says in an issue that a run of `main` failed, as [Runs of `main`](#runs-of-main) tells | Hosted; after each run on `main` of a workflow that it follows |
 | `skeleton` | `the skeleton on` one machine | Nothing about what ships: whether the [skeleton of version 2](../../test/skeleton/README.md) holds on that machine | Hosted, one leg for each of four machines; a person starts it |
 | `controller-e2e` | `real assignment, SIGKILL, cache and cleanup (portable)` | The exact controller and capsule candidates running real assignments, including crash adoption, on infrastructure that does not depend on the reference host | Hosted, protected `release-qualification` |
 | `controller-e2e` | `real assignment, SIGKILL, cache and cleanup (reference)` | The same workload on the exact release platform | Self-hosted, protected `release-qualification` |
@@ -47,6 +48,16 @@ contract. A branch that needs the live contracts before merge uses
 non-qualifying dispatch from any other branch fails closed at the observation
 environment's branch policy.
 
+`ci` and `codeql` run on each pull request, on each change in the merge queue,
+on each push to `main`, and weekly on `main`. The weekly run finds what changed
+in the machines, in the daemon or in the pinned images when nobody changes the
+tree.
+
+The Docker jobs of `ci` have no list of paths. The suites depend on the compiler,
+on the modules and on the images as much as on the packages that they test, and a
+check that some changes do not get cannot be one that every merge waits for. They
+qualify no release: the machine is not the reference platform.
+
 ### One command for a computer and for GitHub
 
 In `ci`, the jobs that judge the tree and not an image check it out, install its
@@ -60,7 +71,8 @@ GitHub shows ten for a step, and the tenth says how many more the log has.
 
 The time has three limits, each under the next, so that what hung is named
 before the machine is taken away: four minutes for the tests of a package,
-seven for the call and ten for the job.
+seven for the call and ten for the job. A Docker suite has two: ten minutes of
+its own, which its harness gives it, and fifteen for the job.
 
 The seven minutes have to hold with no cache and on a slow machine. With `lint`
 and `test` in one call, two machines of macOS took 223 seconds and more than 420
@@ -87,20 +99,25 @@ read the scripts that a step calls, and those have one try: the drills build the
 controller image with no pull before, and they and the durability suite leave to
 `docker run` the images that they start.
 
-### Scheduled runs
+### Runs of `main`
 
-Nobody waits for the result of a scheduled run, and GitHub writes only to the
-last person who changed the cron line. So `scheduled-runs` keeps one issue for
-each workflow that fails on its schedule: the first failure opens it, each
-later one adds a comment, and it closes when the workflow passes on `main`, on
-its schedule or not. Whoever watches the repository hears of it, which is why
-[the settings](repository-settings.md#actions-and-environments) ask for a
-maintainer who does.
+Each run of `main` has a group of its own, so a change that lands does not cancel
+the run of the one before it, and each commit is judged. The runs do not wait for
+each other either.
+
+Nobody waits for the result of a run of `main`, whether a schedule or a landed
+change started it, and GitHub writes to one person at most. So `report-failures`
+keeps one issue for each workflow that fails there: the first failure opens it,
+each later one adds a comment, and it closes when the workflow passes on `main`.
+A run that ends after a newer one of its workflow changes nothing, since the newer
+one says how `main` stands. Whoever watches the repository hears of the issue,
+which is why [the settings](repository-settings.md#actions-and-environments) ask
+for a maintainer who does.
 
 It is a workflow of its own because it may write issues. No job that runs the
 code under test has that permission, and `test/consistency` holds both that and
-the list of the workflows it follows: one that gains a schedule and is not on
-the list fails the suite.
+the list of the workflows it follows: one that `main` starts by itself and is not
+on the list fails the suite.
 
 `qualify-release` also calls `ci`, `contracts-github-actions` and
 `controller-e2e` rather than restating them: two definitions of one gate drift,
@@ -130,20 +147,72 @@ Checks that are not gates in a Go file live beside the code they check.
 `test/consistency` holds the ones that tie together values in different
 ecosystems — a documented path and the file it names, the release of Go and the
 one file that may name it — `test/architecture` holds the import rules, and
-`test/tree` keeps the exceptions of `.golangci.yml` from growing. They run inside
-the suite, which is why none has a step of its own.
+`test/tree` holds what each merge waits for and keeps the exceptions of
+`.golangci.yml` from growing. They run inside the suite, which is why none has a step
+of its own.
 
-`test/tree` compares that list with the one of the commit that a change starts
-from. On GitHub that is the first parent of the commit under test, in a pull request
-and on `main` alike, so the jobs that run the tests check out two commits. On a
-computer it is where the branch left `origin/main`. Where that commit is missing the
-test is skipped, and `go tool check` then ends with 3 and not with 0.
+`test/tree` compares that list of exceptions with the one of the commit that a
+change starts from. On GitHub that is the first parent of the commit under test, in
+a pull request, in the merge queue and on `main` alike, so the jobs that run the
+tests check out two commits. On a computer it is where the branch left
+`origin/main`. Where that commit is missing the test is skipped, and `go tool check`
+then ends with 3 and not with 0.
 
-## Required checks
+## What a merge waits for
 
-Seven job names are required status checks on `main`. `the programs and the generated
-files` and the three on macOS are not among them, and `hermetic evidence` asks for
-all four:
+Once the rulesets that ask for them are in force, a merge waits for two checks. Until
+then it waits for [seven jobs by name](#while-the-branch-protection-stands).
+
+- **`ci-gate`,** the last job of `ci`. It needs every other job of that file,
+  always runs, and fails when one of them failed, was cancelled or was skipped. It
+  names each one. Only `dependency changes` may be skipped, and only outside a
+  pull request, since it judges what a change adds.
+- **`security analysis`,** the one job of `codeql`, a workflow of its own.
+
+GitHub takes a job that was skipped for one that passed, and it skips a job when
+one that it needs fails. So a job that failed, with no gate that reads its
+result, could leave a green check behind. `internal/ci/gate` reads the results,
+and `test/tree` refuses each workflow that would leave one unread: a job that the
+gate does not need, a gate or another job that a condition may skip,
+`continue-on-error`, an event that does not start both workflows or starts them
+for some paths alone, and a run that another one may cancel. It also refuses a job
+that names a secret, so a pull request from a fork runs every job. A new job of
+`ci` goes in the `needs` of `ci-gate`, and a new workflow does not start on a pull
+request.
+
+### The merge queue
+
+Once the queue is in force, a change lands through it. GitHub joins the change
+with the newest `main` and with the changes that wait ahead of it, starts `ci` and
+`codeql` on the result by the event `merge_group`, and lands what they judged. So
+two changes that pass alone and break each other do not land together.
+
+- The queue takes a check that gives no answer in 30 minutes for one that failed.
+  So no job may take that long with those that it needs, by their own limits, and
+  `test/tree` holds it.
+- `merge_group` has no pull request in its event: a step that reads
+  `github.event.pull_request` finds nothing there.
+- The commit names as its author whoever opened the pull request. So an update of
+  Dependabot lands by [a maintainer's own](repository-settings.md#actions-and-environments).
+
+### The text of the commit
+
+A change lands as one commit, which GitHub writes and signs: its title and its text
+are those of the pull request. GitHub puts the signature in the wrong place when a
+line of that text begins with the word `committer` and a space, and it breaks the
+lines of a description anew. So `message`, a check of `go tool check lint`, refuses
+the word wherever a space or the end of a line is on both of its sides. In backticks
+it passes.
+
+The check reads the text from the event that started the run, in a pull request and
+again in the queue, since a description may change after its checks. A computer has
+no such event, so there the check says that it is left to another call. A run that
+is started again reads the text of before: after a correction push a commit, or
+close the pull request and open it again.
+
+### While the branch protection stands
+
+A branch protection of `main` asks for seven jobs by name:
 
 ```text
 the Go tree, its tests and its generated files
@@ -155,23 +224,12 @@ controller image
 hermetic evidence
 ```
 
-GitHub matches a required check by its name, and the branch requires strict
-status checks with `enforce_admins` on, so a renamed job leaves a required
-check that never reports and nobody — including an administrator — can merge
-until the setting is edited.
-
-Renaming one is three operations in one sitting, in this order: push the rename
-and let the run report the new name, replace the old context with the new one in
-a single write to the branch protection, then merge. The API takes a context
-that has never reported, so the requirement is switched rather than removed, and
-the branch is never without it. What the window costs is that any other open
-pull request, still carrying the old name, cannot merge until it picks up the
-rename.
-
-Two of these names tell of what their jobs held before: the first has the tests
-alone, and the second has all that `go tool check lint` judges and no container.
-They stay until the branch asks for one check, so that no pull request waits for
-a name that nobody reports.
+GitHub matches a required check by its name. When a job loses the name, the check
+never reports, and nobody can merge, an administrator included. So these names stay
+until that protection is gone, although two of them tell of what their jobs held
+before: the first has the tests alone, and the second has all that
+`go tool check lint` judges and no container. After that, only `ci-gate` and
+`security analysis` are asked for by name.
 
 ## Names
 

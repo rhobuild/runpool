@@ -1,15 +1,24 @@
 # The gate every change passes. It runs on GitHub-hosted runners on
 # purpose: Runpool's own CI must not depend on Runpool, so a bug here
 # cannot hide behind the thing it is testing.
+#
+# One job, ci-gate, reads how each other one ended, so that a merge has one to
+# wait for. test/tree refuses what would leave a result unread.
 name: ci
 
 on:
   pull_request:
+  # The merge queue: the change on the newest main, behind those ahead of it.
+  merge_group:
   push:
     branches: [main]
+  schedule:
+    # Weekly, so that what changed in the machines, the daemon or the pinned
+    # images is found when nobody changes the tree.
+    - cron: "17 5 * * 1"
   # Release qualification runs this same gate rather than a copy of it: two
-  # definitions of "the hermetic gate" would drift, and the one that
-  # decides a release must be the one every change already passed.
+  # definitions would drift, and the one that decides a release must be the
+  # one every change already passed.
   workflow_call:
 
 defaults:
@@ -23,12 +32,17 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # A push to a pull request cancels the run before it. Every other run has a
+  # group of its own, since GitHub cancels one that waits in a group when
+  # another arrives, and the queue takes a cancelled run for a failed one.
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   dependency-review:
     name: dependency changes
+    # The one job that may be skipped. It judges what a change adds, which its
+    # pull request has settled before the queue takes it.
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -85,7 +99,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - name: Check out the tree
+      - &checkout
+        name: Check out the tree
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -107,10 +122,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - name: Check out the tree
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -175,10 +187,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - name: Check out the tree
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -194,13 +203,11 @@ jobs:
   image:
     name: controller image
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
-      - name: Check out the tree
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Set up Go
+      - *checkout
+      - &go
+        name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -221,7 +228,8 @@ jobs:
             RUNPOOL_CONFIG_PATH="$GITHUB_WORKSPACE/deploy/compose/config.example.yaml" \
             RUNPOOL_CREDENTIALS_PATH=/tmp/runpool-ci-credentials \
             docker compose -f deploy/compose/compose.yaml config --quiet
-      - name: Fetch modules
+      - &modules
+        name: Fetch modules
         run: go tool retry go mod download
       - name: Build the controller image
         # Built but not pushed: publishing is a release decision, and a
@@ -242,35 +250,117 @@ jobs:
           docker run --rm runpool:ci version --json | tee dist/image.json
           dist/linux/amd64/runpool version --json | diff dist/image.json -
 
+  # The four jobs below are the live Docker contracts: what only a kernel and a
+  # daemon can answer for, which the suite of the job `test` skips. They qualify
+  # no release: this machine is not the reference platform, so they run without
+  # RUNPOOL_CONTRACT_QUALIFY and ask only what any conforming host must do.
+  daemon:
+    name: moby adapter, cache lanes and disk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *go
+      - *modules
+      - name: Report the host contract
+        # The suite asserts against this host, so what it was is part of
+        # the record: engine, cgroup driver and security options.
+        run: |
+          docker version --format 'engine {{.Server.Version}} api {{.Server.APIVersion}}'
+          docker info --format 'cgroup {{.CgroupVersion}} driver {{.CgroupDriver}} rootless {{.SecurityOptions}}'
+      - name: Run the Docker contracts
+        # The harness that the release gate and the SSH driver run too.
+        run: |
+          dir=$(mktemp -d)
+          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go test -c -o "$dir/docker-contract.test" ./test/contract/docker
+          bash test/contract/docker/remote-harness.sh "$dir"
+
+  capsule:
+    name: outer capsule, JIT and the egress sandbox
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *go
+      - *modules
+      - name: Build the capsule image from the pinned inputs
+        run: |
+          go run ./build
+          go tool retry docker pull "$(sed -n 's/^FROM //p' build/capsule/Dockerfile)"
+          docker build -f build/capsule/Dockerfile -t runpool-capsule:dev .
+      - name: Run the capsule, egress and budget contracts
+        run: |
+          dir=$(mktemp -d)
+          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go test -c -o "$dir/capsule-contract.test" ./test/contract/capsule
+          bash test/contract/capsule/remote-harness.sh "$dir"
+      - name: Verify no managed objects were left behind
+        # Every object carries ownership labels; a leak here is a
+        # cleanup bug that would leak on an operator's host too.
+        run: |
+          containers=$(docker ps -aq --filter label=io.runpool.managed=true)
+          networks=$(docker network ls -q --filter label=io.runpool.managed=true)
+          volumes=$(docker volume ls -q --filter label=io.runpool.managed=true)
+          if [ -n "$containers$networks$volumes" ]; then
+            echo "managed capsule objects remain"
+            docker ps -a --filter label=io.runpool.managed=true
+            docker network ls --filter label=io.runpool.managed=true
+            docker volume ls --filter label=io.runpool.managed=true
+            exit 1
+          fi
+
+  lifecycle:
+    name: lifecycle drills
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *go
+      - *modules
+      - name: Run the lifecycle drills
+        # The runbook's procedures, against the real image and a volume.
+        run: |
+          dir=$(mktemp -d)
+          bash test/drills/pack.sh "$dir"
+          bash test/drills/remote-harness.sh "$dir"
+
+  sqlite:
+    name: sqlite durability
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *go
+      - *modules
+      - name: Test the store with the race detector in the driver
+        # The hermetic suite compiles the driver without it. A race shows
+        # only between two goroutines, and the driver starts one for each
+        # call whose context can end. These packages make such calls. The
+        # suite below makes none, and its writers are processes.
+        run: go test -race -count=1 ./internal/store ./internal/app ./internal/lease
+      - name: Run the durability suite on a named volume
+        # The state database lives on a named volume in production, so it is
+        # tested on one here: WAL behaviour, contention, and SQLITE_FULL on a
+        # capped filesystem.
+        run: |
+          dir=$(mktemp -d)
+          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go test -c -o "$dir/sqlite-contract.test" ./test/contract/sqlite
+          cp test/contract/sqlite/testdata/remote-harness.sh "$dir/"
+          bash "$dir/remote-harness.sh" "$dir"
+
   qualification-evidence:
     name: hermetic evidence
     if: always()
     needs: [test, lint, build, macos, vulnerabilities, image]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
+      - *checkout
+      - *go
+
       - name: Require every hermetic boundary
         env:
-          BUILD_RESULT: ${{ needs.build.result }}
-          IMAGE_RESULT: ${{ needs.image.result }}
-          LINT_RESULT: ${{ needs.lint.result }}
-          MACOS_RESULT: ${{ needs.macos.result }}
-          TEST_RESULT: ${{ needs.test.result }}
-          VULNERABILITIES_RESULT: ${{ needs.vulnerabilities.result }}
-        run: |
-          for result in "$TEST_RESULT" "$LINT_RESULT" "$BUILD_RESULT" "$MACOS_RESULT" "$VULNERABILITIES_RESULT" "$IMAGE_RESULT"; do
-            [ "$result" = success ] || { echo "a hermetic boundary ended as $result"; exit 1; }
-          done
-
-      - name: Check out the tree
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
+          NEEDS: ${{ toJSON(needs) }}
+        run: go run ./internal/ci/gate
 
       - name: Record the hermetic boundary
         env:
@@ -292,3 +382,22 @@ jobs:
           path: suite.json
           retention-days: 90
           if-no-files-found: error
+
+  ci-gate:
+    name: ci-gate
+    # GitHub takes a job that was skipped for one that passed, and skips each
+    # job whose need failed. So this one always runs, and needs each other one.
+    if: always()
+    needs:
+      [dependency-review, test, lint, build, macos, vulnerabilities, image,
+       daemon, capsule, lifecycle, sqlite, qualification-evidence]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - *checkout
+      - *go
+
+      - name: Require every job
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: go run ./internal/ci/gate -only-in-pull-request dependency-review

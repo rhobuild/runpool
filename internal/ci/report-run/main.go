@@ -1,9 +1,9 @@
-// Command report-run tells the repository that a scheduled run failed.
+// Command report-run tells the repository that a run of `main` failed.
 //
-// Nobody waits for a scheduled run, and GitHub writes only to the last
-// person who changed its cron line. So a workflow that fails on its
-// schedule has one issue: the first failure opens it, each later one adds
-// a comment, and it closes when the workflow passes on `main`.
+// Nobody waits for a run that a schedule or a landed change started, and
+// GitHub writes to one person at most. So a workflow that fails there has one
+// issue: the first failure opens it, each later one adds a comment, and it
+// closes when the workflow passes on `main`.
 //
 // It asks GitHub for the run by its identifier and takes nothing else from
 // the event that started it. The token comes from GITHUB_TOKEN and needs

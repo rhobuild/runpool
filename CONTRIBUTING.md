@@ -167,16 +167,22 @@ Paste evidence only where continuous integration cannot reach. A committed test
 is the better record everywhere else, and the provider contracts are the one
 surface that never runs on a pull request.
 
-Use imperative, scoped commit subjects where helpful, for example
+A pull request lands as one commit, whose title and text are the title and the
+description of the pull request. They are what someone reads while bisecting, long
+after the review is gone, so keep them true until the merge. The commits of your
+branch do not reach `main`, and need no squash of yours.
+
+Give it an imperative, scoped title, for example
 `fix(store): retain ambiguous attempts for review`. Keep generated outputs in
-the same commit as their source.
+the same pull request as their source.
 
-Pull requests merge by merge commit, so your commits reach `main` unchanged.
-The message you write is what someone reads while bisecting, long after the
-review is gone; the pull request body is a review document and is not kept.
+One logical change in each pull request. Do not hide a meaningful design change
+inside a general cleanup.
 
-One commit per logical change. Squash fixup-only commits before merge, and do
-not hide a meaningful design change inside a general cleanup.
+Every change runs every job of `ci` and `codeql`, the Docker suites included, and so
+does a pull request from a fork.
+[What a merge waits for](docs/maintainers/ci.md#what-a-merge-waits-for) says how they
+are read, and which word of a description is refused.
 
 By participating, you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 Report vulnerabilities privately according to [SECURITY.md](SECURITY.md).

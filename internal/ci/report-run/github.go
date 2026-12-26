@@ -26,7 +26,9 @@ type github struct {
 
 type run struct {
 	ID         int64     `json:"id"`
+	Number     int64     `json:"run_number"` // in its workflow, in the order in which they began
 	Workflow   string    `json:"name"`
+	WorkflowID int64     `json:"workflow_id"`
 	Event      string    `json:"event"`
 	Branch     string    `json:"head_branch"`
 	Commit     string    `json:"head_sha"`
@@ -50,6 +52,22 @@ type issue struct {
 func (g github) run(ctx context.Context, id int64) (run, error) {
 	var got run
 	return got, g.call(ctx, http.MethodGet, fmt.Sprintf("/actions/runs/%d", id), nil, &got)
+}
+
+// finishedSince gives the finished runs of the branch of r, of its workflow,
+// that began with it or after it: the newest ones, as many as one answer has.
+func (g github) finishedSince(ctx context.Context, r run) ([]run, error) {
+	var got struct {
+		Runs []run `json:"workflow_runs"`
+	}
+	ask := url.Values{
+		"branch":   {r.Branch},
+		"status":   {"completed"},
+		"created":  {">=" + r.Created.UTC().Format(time.RFC3339)},
+		"per_page": {fmt.Sprint(pageSize)},
+	}
+	path := fmt.Sprintf("/actions/workflows/%d/runs?%s", r.WorkflowID, ask.Encode())
+	return got.Runs, g.call(ctx, http.MethodGet, path, nil, &got)
 }
 
 func (g github) jobs(ctx context.Context, id int64) ([]job, error) {

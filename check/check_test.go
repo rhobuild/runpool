@@ -152,67 +152,6 @@ func TestARunThatJudgesNothingSaysSo(t *testing.T) {
 	}
 }
 
-// What hung is named only while each limit is under the next: the one of a
-// package, the one of the call and the one of the job.
-func TestEachLimitIsUnderTheNext(t *testing.T) {
-	if of, err := time.ParseDuration(testLimit); err != nil || of >= limit {
-		t.Errorf("a package has %s and the call %s: %v", testLimit, limit, err)
-	}
-	ci, err := os.ReadFile("../.github/workflows/ci.yml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	jobs := 0
-	for _, job := range strings.Split(string(ci), "timeout-minutes: ")[1:] {
-		if !strings.Contains(job, "run: go tool check") {
-			continue
-		}
-		jobs++
-		minutes, _, _ := strings.Cut(job, "\n")
-		if of, err := time.ParseDuration(minutes + "m"); err != nil || limit >= of {
-			t.Errorf("the call has %s and its job %s minutes: %v", limit, minutes, err)
-		}
-	}
-	if jobs == 0 {
-		t.Error("no job gives this command, so this proves nothing")
-	}
-}
-
-// A group has a machine of its own, so a new one is judged nowhere until a job
-// names it. The checks of macOS are what a contributor runs there.
-func TestEachGroupHasAJob(t *testing.T) {
-	ci, err := os.ReadFile("../.github/workflows/ci.yml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	named := func(before string) (names []string) {
-		for line := range strings.Lines(string(ci)) {
-			if name, ok := strings.CutPrefix(strings.TrimSpace(line), before); ok && !strings.HasPrefix(name, "${{") {
-				names = append(names, name)
-			}
-		}
-		slices.Sort(names)
-		return names
-	}
-	var groups, alone []string
-	for _, c := range checks {
-		if c.group == "" {
-			alone = append(alone, c.name)
-		} else if !slices.Contains(groups, c.group) {
-			groups = append(groups, c.group)
-		}
-	}
-	slices.Sort(groups)
-	if got := named("- judge: "); !slices.Equal(got, groups) {
-		t.Errorf("macOS judges %v, and the groups are %v", got, groups)
-	}
-	every := append(alone, groups...)
-	slices.Sort(every)
-	if got := named("run: go tool check "); !slices.Equal(got, every) {
-		t.Errorf("Linux judges %v, and there are %v", got, every)
-	}
-}
-
 // A module that is wrong is told before any check begins, and by its own name.
 func TestAWrongModuleEndsTheCall(t *testing.T) {
 	planted := plant(t, map[string]string{"go.mod": "module example.test/a\n\ngo 1.25\n", "tools/go.mod": "nonsense\n",

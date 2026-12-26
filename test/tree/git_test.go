@@ -14,9 +14,9 @@ import (
 )
 
 // startOf gives the commit that a change starts from. GitHub judges a commit
-// that joins the change to main, in a pull request and on main alike, and its
-// first parent is main as it was. A computer has the branch itself, with any
-// number of commits since it left main.
+// that joins the change to main, in a pull request, in the merge queue and on
+// main alike, and its first parent is what it lands on. A computer has the
+// branch itself, with any number of commits since it left main.
 func startOf(dir string, onGitHub bool) (string, error) {
 	if onGitHub {
 		return ask(dir, "rev-parse", "--verify", "HEAD^1^{commit}")

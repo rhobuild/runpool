@@ -1,14 +1,16 @@
-# Keeps one issue open for each workflow that fails on its schedule, since
-# nobody waits for a scheduled run. docs/maintainers/ci.md says how.
+# Keeps one issue open for each workflow that fails on main, on its schedule or
+# after a change, since nobody waits for those runs. docs/maintainers/ci.md
+# says how.
 #
 # It runs from main and reads the finished run by its identifier, so nothing
 # that a pull request writes reaches the job that may write issues.
-name: scheduled-runs
+name: report-failures
 
 on:
   workflow_run:
-    # Every workflow with a schedule. The consistency suite holds the list.
-    workflows: [codeql, contracts-github-actions, integration-docker]
+    # Every workflow that runs on main by itself. The consistency suite holds
+    # the list.
+    workflows: [ci, codeql, contracts-github-actions]
     types: [completed]
     branches: [main]
 
@@ -25,13 +27,13 @@ concurrency:
   # One workflow, one report at a time: two would open two issues. Each one
   # waits for its turn, because GitHub keeps one in the queue by default and
   # cancels it for the next, and a cancelled report is a failure nobody hears of.
-  group: scheduled-runs-${{ github.event.workflow_run.name }}
+  group: report-failures-${{ github.event.workflow_run.name }}
   cancel-in-progress: false
   queue: max
 
 jobs:
   report:
-    name: issue of a failing schedule
+    name: issue of a failing run
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

@@ -19,6 +19,7 @@ func TestMain(m *testing.M) {
 	if call, ok := os.LookupEnv("CHECK_TEST_CALL"); ok {
 		os.Args = append(os.Args[:1], strings.Fields(call)...)
 		main()
+		os.Exit(0) // a main that comes back may not run the tests, which start this program again
 	}
 	if said, ok := os.LookupEnv("CHECK_TEST_SAYS"); ok {
 		fmt.Println(said)
