@@ -137,7 +137,7 @@ var github = []Fault{
 		Test: "TestACallThatIsStoppedGivesTheErrorOfItsContext",
 	},
 	endless("a call that GitHub does not answer keeps the program for minutes",
-		call, inherited, "how.limit", "TestACallEndsInItsTime/next,_no_answer"),
+		call, inherited, "how.limit", "TestACallEndsInItsTime/Poll,_no_answer"),
 	{
 		Name: "a poll that was cut, and that GitHub holds again, is told as no answer",
 		File: session,
@@ -193,7 +193,7 @@ var github = []Fault{
 		File: transport,
 		Old:  "req.Method == c.how.once && a.place != exchange",
 		New:  "false",
-		Test: "TestWhatFailsForAMomentIsAskedAgain/acquire,_no_answer",
+		Test: "TestWhatFailsForAMomentIsAskedAgain/Poll,_with_an_offer,_no_answer",
 	},
 	{
 		Name: "a scale set is made twice when the first answer fails",
@@ -276,14 +276,14 @@ var github = []Fault{
 		File: session,
 		Old:  "		e.kind, e.Words = ErrSessionLost, \"its renewal gave no address\"",
 		New:  "		return err",
-		Test: "TestARenewalWithNoAddressIsALostSession/address,_next",
+		Test: "TestARenewalWithNoAddressIsALostSession/address,_Poll",
 	},
 	{
 		Name: "a session that was renewed with no token is asked for ever",
 		File: session,
 		Old:  "		e.kind, e.Words = ErrSessionLost, \"its renewal gave no token\"",
 		New:  "		return err",
-		Test: "TestARenewalWithNoAddressIsALostSession/token,_next",
+		Test: "TestARenewalWithNoAddressIsALostSession/token,_Poll",
 	},
 	{
 		Name: "the wait that GitHub asks for goes with the session that is lost",

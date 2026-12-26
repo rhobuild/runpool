@@ -79,8 +79,8 @@ func TestARenewalChangesNoNumber(t *testing.T) {
 					t.Fatal(err)
 				}
 				opened := session.Assigned()
-				if m, err := session.next(t.Context(), polling, 1); err != nil || m == nil || renewals.Load() != 1 {
-					t.Fatalf("the message is %+v after %d renewals: %v; want one after one", m, renewals.Load(), err)
+				if u, err := session.Poll(t.Context(), 1); err != nil || u.ID == 0 || renewals.Load() != 1 {
+					t.Fatalf("the message is %+v after %d renewals: %v; want one after one", u, renewals.Load(), err)
 				}
 				if now := session.Assigned(); opened != 3 || now != 3 {
 					t.Errorf("%d jobs at the opening and %d after the renewal; want 3 in both", opened, now)
@@ -95,7 +95,7 @@ func TestARenewalChangesNoNumber(t *testing.T) {
 // one went nowhere or was cut.
 func TestARenewalWithNoAddressIsALostSession(t *testing.T) {
 	for lack, field := range map[string]string{"address": "messageQueueUrl", "token": "messageQueueAccessToken"} {
-		for use, request := range map[string]string{"next": poll, "acquire": takeJobs, "Acknowledge": acknowledge} {
+		for use, request := range map[string]string{"Poll": poll, "Poll, with an offer": takeJobs, "Acknowledge": acknowledge, "Handled": acknowledge} {
 			t.Run(lack+", "+use, func(t *testing.T) {
 				e := asOurs(t, failure(t, use, answers{
 					request: inTurn(says(http.StatusUnauthorized, ""), dies),
@@ -112,7 +112,7 @@ func TestARenewalWithNoAddressIsALostSession(t *testing.T) {
 // TestWhatGitHubGrantedOutlastsTheSession: jobs are asked for at the service and not at
 // the address of the session, so they may be granted right after the renewal lost it.
 func TestWhatGitHubGrantedOutlastsTheSession(t *testing.T) {
-	if err := failure(t, "acquire", answers{
+	if err := failure(t, "Poll, with an offer", answers{
 		takeJobs: inTurn(says(http.StatusUnauthorized, ""), usual(takeJobs)),
 		renew:    sessionWith(t, "messageQueueUrl", nil),
 	}); err != nil {
