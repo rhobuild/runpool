@@ -24,8 +24,7 @@ type Fault struct {
 }
 
 // List is what the tests of any computer refuse. Each file of this package adds
-// its own faults to it, so that two changes that bring some touch no line in
-// common.
+// its own faults to it, so a change that brings a new file touches no other.
 var List []Fault
 
 // Engine is what only a real engine shows, and its tests need a Docker host.

@@ -91,6 +91,13 @@ var itself = []Fault{
 		Test: cut + "with_none",
 	},
 	{
+		Name: "a fault that two files add is judged and counted twice",
+		File: "check/overlay.go",
+		Old:  "if named[p.Name] {",
+		New:  "if false {",
+		Test: ways,
+	},
+	{
 		Name: "a fault whose text is there twice is planted at the first place",
 		File: "check/overlay.go",
 		Old:  "	case count > 1:",

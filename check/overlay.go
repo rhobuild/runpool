@@ -84,8 +84,15 @@ func (p *placed) find(text string, parsed *ast.File, set *token.FileSet) error {
 func (t *tree) plant(list []faults.Fault, folder string) (overlay map[string]string, good []placed, bad []problem, err error) {
 	overlay = map[string]string{}
 	byFile := map[string][]placed{}
+	named := map[string]bool{}
 	for i, fault := range list {
-		byFile[fault.File] = append(byFile[fault.File], placed{Fault: fault, number: i})
+		p := placed{Fault: fault, number: i}
+		if named[p.Name] {
+			bad = append(bad, p.problem("the list has it twice"))
+			continue
+		}
+		named[p.Name] = true
+		byFile[p.File] = append(byFile[p.File], p)
 	}
 	apart := &tree{root: folder}
 	write := func(name, text string) error {

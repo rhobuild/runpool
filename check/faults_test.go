@@ -67,6 +67,7 @@ func TestEachWayInWhichAFaultPasses(t *testing.T) {
 		wrong("no word", func(f *faults.Fault) { f.New = "go func() { panic(n) }(); select {}" }),
 		wrong("a test that fails", func(f *faults.Fault) { f.Test = "TestFails" }),
 		wrong("a test that skips", func(f *faults.Fault) { f.Test = "TestSkips" }),
+		wrong("a value", nil),
 	}
 	v := refused(t.Context(), small(t), list, time.Minute)
 	if v.err != nil {
@@ -75,6 +76,7 @@ func TestEachWayInWhichAFaultPasses(t *testing.T) {
 	got := shown(v.problems)
 	slices.Sort(got)
 	same(t, got,
+		"a/a.go: the fault “a value”: the list has it twice",
 		"a/a.go: the fault “empty”: its old text is gone",
 		"a/a.go: the fault “gone”: its old text is gone",
 		"a/a.go: the fault “no change”: it changes nothing",
