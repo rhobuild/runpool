@@ -38,6 +38,9 @@ type Engine struct {
 	news    chan struct{} // closed, and made again, when a network comes or goes
 	changes int           // how many times that was
 	calls   map[Call]int
+	faults  map[Call]*broken
+	here    context.Context // ends when the engine goes away
+	leave   context.CancelCauseFunc
 }
 
 // Machine is one that Runpool supports, with room for some jobs.
@@ -50,7 +53,8 @@ func Machine() engine.Facts {
 
 // New gives an engine on a machine.
 func New(t testing.TB, machine engine.Facts) *Engine {
-	e := &Engine{t: t, facts: machine, life: t.Context(), news: make(chan struct{}), calls: map[Call]int{}}
+	e := &Engine{t: t, facts: machine, life: t.Context(), news: make(chan struct{}), calls: map[Call]int{}, faults: map[Call]*broken{}}
+	e.here, e.leave = context.WithCancelCause(e.life)
 	t.Cleanup(e.running.Wait) // the context of the test has ended by then
 	return e
 }

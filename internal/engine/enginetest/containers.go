@@ -190,7 +190,11 @@ func (e *Engine) Output(ctx context.Context, id string, since time.Time, b engin
 		if state.Started.IsZero() {
 			return 0, fmt.Errorf("read what the container %q writes, which has not started", c.spec.Name)
 		}
-		return engine.Lines(c.out.from(ctx, since), b, each)
+		var from io.Reader = c.out.from(ctx, since)
+		if ctx.Value(endless) != nil {
+			from = drip{ctx}
+		}
+		return engine.Lines(from, b, each)
 	})
 }
 
