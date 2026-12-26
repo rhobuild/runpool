@@ -11,6 +11,14 @@ on:
         description: Digest-qualified capsule candidate
         required: true
         type: string
+    # Each is kept in the environment of the job that reads it. A job gets it
+    # from there only when every workflow above it passes on that name, although
+    # the value is empty there.
+    secrets:
+      RUNPOOL_CONTRACT_APP_PRIVATE_KEY:
+        required: true
+      RUNPOOL_E2E_APP_PRIVATE_KEY:
+        required: true
     outputs:
       qualified_commit:
         description: Commit covered by the release-qualification record
@@ -130,7 +138,7 @@ jobs:
           mkdir -p "$docker_config"
           echo "DOCKER_CONFIG=$docker_config" >> "$GITHUB_ENV"
           echo "$GHCR_TOKEN" | docker --config "$docker_config" login ghcr.io \
-            -u "${{ github.actor }}" --password-stdin
+            -u "$GITHUB_ACTOR" --password-stdin
 
       - name: Pull the exact capsule candidate
         env:
@@ -252,7 +260,8 @@ jobs:
     uses: ./.github/workflows/contracts-github-actions.yml
     with:
       qualify: true
-    secrets: inherit
+    secrets:
+      RUNPOOL_CONTRACT_APP_PRIVATE_KEY: ${{ secrets.RUNPOOL_CONTRACT_APP_PRIVATE_KEY }}
 
   controller-e2e:
     name: controller end-to-end
@@ -261,7 +270,8 @@ jobs:
     with:
       controller_image: ${{ inputs.controller_image }}
       capsule_image: ${{ inputs.capsule_image }}
-    secrets: inherit
+    secrets:
+      RUNPOOL_E2E_APP_PRIVATE_KEY: ${{ secrets.RUNPOOL_E2E_APP_PRIVATE_KEY }}
 
   record:
     name: release-qualification record

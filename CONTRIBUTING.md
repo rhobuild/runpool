@@ -13,7 +13,9 @@ reproducible, and supported by evidence proportionate to their risk.
 - on Linux, a C compiler such as `gcc`, which Go's race detector asks for there;
 - Linux with rootful Docker Engine and Buildx for live container contracts;
 - `shellcheck` for shell changes. On Linux the check asks for it. Elsewhere it
-  says that the scripts are left to GitHub.
+  says that the scripts are left to GitHub;
+- Python with `pip` for changes of a workflow. `go tool check workflow-safety`
+  brings by it the program that it runs, into `dist/`, and compares its checksum.
 
 One command judges the tree, and it is the one that GitHub runs:
 
@@ -31,7 +33,10 @@ go tool check code sql
 go tool check faults
 go tool check test -run TestName ./internal/gateway
 go tool check vulnerabilities
+go tool check workflow-safety
 ```
+
+The last two run by their name alone, and GitHub runs them for each change.
 
 `go tool check -h` lists the checks. All of them start together and none stops
 another, and each failure is told once, with its file and line. The call ends

@@ -9,8 +9,10 @@ package workflow
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"gopkg.in/yaml.v3"
 )
@@ -33,6 +35,7 @@ type Job struct {
 	If          string
 	Needs       Names
 	Minutes     int `yaml:"timeout-minutes"`
+	Machine     any `yaml:"runs-on"` // a label, a list of them or a group
 	Proceeds    any `yaml:"continue-on-error"`
 	Permissions Permissions
 	Concurrency *Concurrency
@@ -162,3 +165,11 @@ func (p Permissions) Declared() bool { return p.All != "" || p.Of != nil }
 
 // Writes says whether the token may write what the name is of.
 func (p Permissions) Writes(name string) bool { return p.All == "write-all" || p.Of[name] == "write" }
+
+// Written names each thing that the token may write.
+func (p Permissions) Written() []string {
+	if p.All == "write-all" {
+		return []string{"everything"}
+	}
+	return slices.DeleteFunc(slices.Sorted(maps.Keys(p.Of)), func(name string) bool { return !p.Writes(name) })
+}

@@ -43,6 +43,7 @@ var checks = []check{
 	{"test", tests, "every test that needs no Docker and no GitHub, with the race detector", nil, judgeTests},
 	{"faults", tests, "each fault of check/faults is refused by its test", nil, judgeFaults},
 	{"vulnerabilities", "", "govulncheck: a known fault in what the programs call", []string{"tools"}, judgeVulnerabilities},
+	{"workflow-safety", "", "zizmor: what a workflow gives to somebody who should not have it", nil, judgeSafety},
 }
 
 func usage() string {

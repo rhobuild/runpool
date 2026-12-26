@@ -18,6 +18,9 @@ on:
       qualify:
         type: boolean
         default: true
+    secrets:
+      RUNPOOL_CONTRACT_APP_PRIVATE_KEY:
+        required: true
 
 defaults:
   run:

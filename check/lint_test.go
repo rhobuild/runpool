@@ -16,6 +16,9 @@ import (
 // TestMain lets this program stand for the command, and for the tools that a
 // check starts: with the variable set it says and ends as the variable tells it.
 func TestMain(m *testing.M) {
+	if stand, ok := standIns[filepath.Base(os.Args[0])]; ok {
+		os.Exit(stand(os.Args[1:]))
+	}
 	if call, ok := os.LookupEnv("CHECK_TEST_CALL"); ok {
 		os.Args = append(os.Args[:1], strings.Fields(call)...)
 		main()

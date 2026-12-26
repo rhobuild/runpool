@@ -16,9 +16,8 @@ on:
     # Weekly, so that what changed in the machines, the daemon or the pinned
     # images is found when nobody changes the tree.
     - cron: "17 5 * * 1"
-  # Release qualification runs this same gate rather than a copy of it: two
-  # definitions would drift, and the one that decides a release must be the
-  # one every change already passed.
+  # Release qualification runs this same gate and no copy of it, since the one
+  # that decides a release must be the one every change already passed.
   workflow_call:
 
 defaults:
@@ -73,15 +72,9 @@ jobs:
           # pins the compiler. The action also stops the go command from
           # fetching another one.
           go-version-file: go.mod
-          # These files are the key of the cache, and a job never replaces
-          # one that is there. So the key of each job has a file of its own,
-          # the one with the flags that its objects are built with: with one
-          # key for two, the job that ends first leaves the other without.
-          # The sums of what the job brings are there too, or a new version of
-          # one is brought in every run and never kept. The action puts the
-          # system in the key, so the jobs of macOS name the same files as
-          # those of Linux.
-          cache-dependency-path: |
+          # The key of the cache: the sums of what the job brings and a file of
+          # its own. docs/maintainers/ci.md says why.
+          cache-dependency-path: &key-of-test |
             go.sum
             check/tests.go
 
@@ -102,7 +95,7 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache-dependency-path: |
+          cache-dependency-path: &key-of-lint |
             go.sum
             tools/go.sum
             tools/golangci/go.sum
@@ -121,7 +114,7 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache-dependency-path: |
+          cache-dependency-path: &key-of-build |
             go.sum
             tools/go.sum
             tools/golangci/go.sum
@@ -131,9 +124,8 @@ jobs:
       - name: Build what the tree makes
         run: go tool check build
 
-  # What a contributor runs on a Mac, whole, in three parts. A machine of macOS
-  # has three processors, and one may be half as fast as the next, so the whole
-  # call with no cache does not fit its limit on every one of them.
+  # What a contributor runs on a Mac, whole, in three parts, since one call does
+  # not fit its limit on every machine of macOS when there is no cache.
   macos:
     name: the Go tree on macOS (${{ matrix.judge }})
     runs-on: macos-26
@@ -144,22 +136,11 @@ jobs:
       matrix:
         include:
           - judge: test
-            key: |
-              go.sum
-              check/tests.go
+            key: *key-of-test
           - judge: lint
-            key: |
-              go.sum
-              tools/go.sum
-              tools/golangci/go.sum
-              check/lint.go
+            key: *key-of-lint
           - judge: build
-            key: |
-              go.sum
-              tools/go.sum
-              tools/golangci/go.sum
-              build/main.go
-              check/build.go
+            key: *key-of-build
     steps:
       - *checkout-with-parent
       - name: Set up Go
@@ -169,7 +150,9 @@ jobs:
           cache-dependency-path: ${{ matrix.key }}
 
       - name: Check the tree
-        run: go tool check ${{ matrix.judge }}
+        env:
+          JUDGE: ${{ matrix.judge }}
+        run: go tool check "$JUDGE"
 
   vulnerabilities:
     name: known vulnerabilities
@@ -189,6 +172,23 @@ jobs:
       - name: Scan for known vulnerabilities
         run: go tool check vulnerabilities
 
+  workflow-safety:
+    name: safety of the workflows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            check/safety.go
+
+      - name: Verify what the workflows allow
+        run: go tool check workflow-safety
+
   image:
     name: controller image
     runs-on: ubuntu-24.04
@@ -206,9 +206,8 @@ jobs:
         with:
           recursive: true
           dockerfile: build/*/Dockerfile
-          # DL3008 (pin apt versions) is answered by the digest-pinned
-          # base image; pinning apt versions on top of that pins us to a
-          # distribution's mirror lifetime.
+          # DL3008 asks for a version of each package of apt. The digest of the
+          # base image answers it, and a mirror keeps no version for long.
           ignore: DL3008
       - name: Verify the reference deployment
         run: |
@@ -259,7 +258,9 @@ jobs:
       - *go
       - *modules
       - name: Compile it from its sources
-        run: go run ./build iptables -architecture ${{ matrix.architecture }} -archive dist/runpool-tools.tar
+        env:
+          ARCHITECTURE: ${{ matrix.architecture }}
+        run: go run ./build iptables -architecture "$ARCHITECTURE" -archive dist/runpool-tools.tar
       # Whoever can read this repository can take what a run keeps, and the
       # licences of the program ask that he is given its sources as well.
       - name: Gather its sources
@@ -358,10 +359,9 @@ jobs:
       - *go
       - *modules
       - name: Test the store with the race detector in the driver
-        # The hermetic suite compiles the driver without it. A race shows
-        # only between two goroutines, and the driver starts one for each
-        # call whose context can end. These packages make such calls. The
-        # suite below makes none, and its writers are processes.
+        # The hermetic suite compiles the driver without it. A race needs two
+        # goroutines, and the driver starts one for a call whose context can
+        # end. These packages make such calls, and the suite below makes none.
         run: go test -race -count=1 ./internal/store ./internal/app ./internal/lease
       - name: Test the store of version 2 the same way, and on a disk that is full
         # Its tests use the disk of the machine, and one of them fills this
@@ -385,7 +385,7 @@ jobs:
   qualification-evidence:
     name: hermetic evidence
     if: always()
-    needs: [test, lint, build, macos, vulnerabilities, image]
+    needs: [test, lint, build, macos, vulnerabilities, workflow-safety, image]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -407,7 +407,7 @@ jobs:
             -started-at "$observed" -completed-at "$observed" \
             -environment github-hosted -runner ubuntu-24.04 -log-format cases \
             -case test=passed -case lint=passed -case build=passed \
-            -case vulnerabilities=passed -case image=passed \
+            -case vulnerabilities=passed -case workflow-safety=passed -case image=passed \
             > suite.json
 
       - name: Keep the hermetic evidence
@@ -424,8 +424,8 @@ jobs:
     # job whose need failed. So this one always runs, and needs each other one.
     if: always()
     needs:
-      [dependency-review, test, lint, build, macos, vulnerabilities, image,
-       iptables, daemon, capsule, lifecycle, sqlite, qualification-evidence]
+      [dependency-review, test, lint, build, macos, vulnerabilities, workflow-safety,
+       image, iptables, daemon, capsule, lifecycle, sqlite, qualification-evidence]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

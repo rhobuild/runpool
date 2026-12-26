@@ -3,6 +3,7 @@ package consistency
 import (
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/rhobuild/runpool/v2/test/workflow"
@@ -70,6 +71,26 @@ func TestNoReportIsDropped(t *testing.T) {
 	got := workflows(t)[reporter].Concurrency
 	if want := "report-failures-${{ github.event.workflow_run.name }}"; got.Group != want || got.Queue != "max" {
 		t.Errorf("%s waits in the group %q with the queue %q, want %q and max", reporter, got.Group, got.Queue, want)
+	}
+}
+
+// TestTheReportTakesOnlyTheNumberOfTheRun: a run of a pull request starts this
+// workflow too, and its token writes issues. .github/zizmor.yml lets that be,
+// because no step takes more of that run than its number.
+func TestTheReportTakesOnlyTheNumberOfTheRun(t *testing.T) {
+	const report = `go run ./internal/ci/report-run -repository "$GITHUB_REPOSITORY" -run "$RUN"`
+	for id, job := range workflows(t)[reporter].Jobs {
+		for _, step := range job.Steps {
+			action, _, _ := strings.Cut(step.Uses, "@")
+			if !slices.Contains([]string{"", "actions/checkout", "actions/setup-go"}, action) || step.Uses == "" && step.Run != report {
+				t.Errorf("%s, job %s: the step %q does more than set up Go and report", reporter, id, step.Name)
+			}
+			for _, value := range slices.Concat(slices.Collect(maps.Values(step.With)), slices.Collect(maps.Values(step.Env))) {
+				if strings.Contains(value, "github.event") && value != "${{ github.event.workflow_run.id }}" {
+					t.Errorf("%s, job %s: the step %q takes %s from the run that ended", reporter, id, step.Name, value)
+				}
+			}
+		}
 	}
 }
 
