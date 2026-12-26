@@ -22,7 +22,7 @@ func (q *Queries) AddHost(ctx context.Context, instance string) error {
 }
 
 const host = `-- name: Host :one
-SELECT id, instance, disks_json, disks_at, disks_error, disks_since, networks_json, networks_at, engine_json, proof_at, proof_failed_json, proof_since, admission_code, admission_text, admission_since, entries_json FROM host WHERE id = 1
+SELECT id, instance, disks_json, disks_at, disks_error, disks_since, networks_json, networks_at, engine_json, proof_at, proof_failed_json, proof_since, admission_code, admission_text, admission_since, entries_json, sets_made FROM host WHERE id = 1
 `
 
 func (q *Queries) Host(ctx context.Context) (Host, error) {
@@ -45,6 +45,7 @@ func (q *Queries) Host(ctx context.Context) (Host, error) {
 		&i.AdmissionText,
 		&i.AdmissionSince,
 		&i.EntriesJSON,
+		&i.SetsMade,
 	)
 	return i, err
 }

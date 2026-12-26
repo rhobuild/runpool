@@ -12,11 +12,11 @@ import (
 const state = module + "/internal/state"
 
 // TestTheStoreNeedsOnlyWhatItKeeps: everything that decides asks the store, so
-// it links nothing of ours but the refusal of 1.x and what is in its own folder:
-// the queries, and the place where a test stands. That leaves out GitHub's client
-// and Docker's too.
+// it links nothing of ours but what a scale set is called by, which is addresses
+// and labels, the refusal of 1.x, and what is in its own folder: the queries, and
+// the place where a test stands. That leaves out GitHub's client and Docker's too.
 func TestTheStoreNeedsOnlyWhatItKeeps(t *testing.T) {
-	want := []string{state, state + "/internal/seam", state + "/internal/sqlitedb", versionOne}
+	want := []string{module + "/internal/address", module + "/internal/labels", state, state + "/internal/seam", state + "/internal/sqlitedb", versionOne}
 	var have []string
 	for pkg := range deps(t, state) {
 		if strings.HasPrefix(pkg, module+"/") {

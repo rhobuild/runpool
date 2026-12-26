@@ -265,7 +265,7 @@ func connect(path, mode string) (*sql.DB, error) {
 
 // connectTelling is connect for who has to hear when SQLite undoes a transaction.
 func connectTelling(path, mode string, undone func(), between seam.Between) (*sql.DB, error) {
-	at, err := address(path, mode)
+	at, err := addressOf(path, mode)
 	if err != nil {
 		return nil, err
 	}

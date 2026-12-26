@@ -21,6 +21,7 @@ type Host struct {
 	AdmissionText   string
 	AdmissionSince  int64
 	EntriesJSON     string
+	SetsMade        int64
 }
 
 type RunnerImage struct {
@@ -37,4 +38,29 @@ type RunnerImage struct {
 	Failures     int64
 	EndsAt       int64
 	EndsSource   string
+}
+
+type ScaleSet struct {
+	ID           int64
+	Name         string
+	Server       string
+	Scope        string
+	Address      string
+	URL          string
+	RunnerGroup  int64
+	GroupName    string
+	Profile      string
+	Architecture string
+	LabelsJSON   string
+	AskedJSON    string
+	SetNumber    int64
+	State        string
+	TroubleCode  string
+	TroubleText  string
+	TroubleSince int64
+	Assigned     int64
+	AssignedAt   int64
+	ContactAt    int64
+	Failures     int64
+	NotBefore    int64
 }
