@@ -12,6 +12,8 @@ reproducible, and supported by evidence proportionate to their risk.
 - Git;
 - on Linux, a C compiler such as `gcc`, which Go's race detector asks for there;
 - Linux with rootful Docker Engine and Buildx for live container contracts;
+- a Docker Engine of Linux containers with Buildx, on any system, for
+  `go tool check images`;
 - `shellcheck` for shell changes. On Linux the check asks for it. Elsewhere it
   says that the scripts are left to GitHub;
 - Python with `pip` for changes of a workflow. `go tool check workflow-safety`
@@ -34,9 +36,14 @@ go tool check faults
 go tool check test -run TestName ./internal/gateway
 go tool check vulnerabilities
 go tool check workflow-safety
+go tool check images
 ```
 
-The last two run by their name alone, and GitHub runs them for each change.
+The last three run by their name alone, and GitHub runs them for each change.
+`images` builds the two images and compares them with the programs. Its containers
+have no network and no privilege, and none is left. The images stay, as
+`runpool-check:controller` and `runpool-check:capsule`, and the next call takes the
+names. Where no engine of Docker answers it ends with 3.
 
 `go tool check -h` lists the checks. All of them start together and none stops
 another, and each failure is told once, with its file and line. The call ends

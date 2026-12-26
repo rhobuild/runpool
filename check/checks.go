@@ -46,6 +46,7 @@ var checks = []check{
 	{"faults", tests, "each fault of check/faults is refused by its test", nil, callLimit, judgeFaults},
 	{"vulnerabilities", "", "govulncheck: a known fault in what the programs call", []string{"tools"}, callLimit, judgeVulnerabilities},
 	{"workflow-safety", "", "zizmor: what a workflow gives to somebody who should not have it", nil, callLimit, judgeSafety},
+	{"images", "", "the two images hold the programs that were compiled, and the controller no shell; it needs Docker", nil, callLimit, judgeImages},
 }
 
 func usage() string {

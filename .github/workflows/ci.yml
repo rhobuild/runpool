@@ -190,16 +190,19 @@ jobs:
         run: go tool check workflow-safety
 
   image:
-    name: controller image
+    name: the images of the controller and the capsule
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - *checkout
-      - &go
-        name: Set up Go
+      - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            build/main.go
+            check/images.go
 
       - name: Lint the Dockerfiles
         uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
@@ -216,27 +219,10 @@ jobs:
             RUNPOOL_CONFIG_PATH="$GITHUB_WORKSPACE/deploy/compose/config.example.yaml" \
             RUNPOOL_CREDENTIALS_PATH=/tmp/runpool-ci-credentials \
             docker compose -f deploy/compose/compose.yaml config --quiet
-      - &modules
-        name: Fetch modules
-        run: go tool retry go mod download
-      - name: Build the controller image
-        # Built but not pushed: publishing is a release decision, and a
-        # pull request must never be able to publish.
-        run: |
-          go run ./build
-          go tool retry docker pull "$(sed -n 's/^FROM //p' build/controller/Dockerfile)"
-          docker build -f build/controller/Dockerfile -t runpool:ci .
-      - name: Verify the runtime layer carries no shell
-        run: |
-          if docker run --rm --entrypoint sh runpool:ci -c true 2>/dev/null; then
-            echo "a shell is reachable in the runtime layer"; exit 1
-          fi
-      - name: Verify the image runs the program that was built
-        # The whole of what it says, so the version, the commit and its
-        # date reach the image as Go wrote them.
-        run: |
-          docker run --rm runpool:ci version --json | tee dist/image.json
-          dist/linux/amd64/runpool version --json | diff dist/image.json -
+      # Built and not pushed: publishing is a decision of a release, and a pull
+      # request must never be able to do it.
+      - name: Verify the two images hold the programs that were built
+        run: go tool check images
 
   # Each architecture on a machine of its own. The recipe holds the checksum of
   # what comes out, so this ends well only where the same bytes do.
@@ -255,8 +241,14 @@ jobs:
             machine: ubuntu-24.04-arm
     steps:
       - *checkout
-      - *go
-      - *modules
+      - &go
+        name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - &modules
+        name: Fetch modules
+        run: go tool retry go mod download
       - name: Compile it from its sources
         env:
           ARCHITECTURE: ${{ matrix.architecture }}

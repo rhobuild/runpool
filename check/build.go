@@ -24,23 +24,9 @@ func judgePrograms(ctx context.Context, t *tree, _ asked) verdict {
 	if !slices.Contains(platforms, here) {
 		platforms = append(platforms, here)
 	}
-	args := []string{"run", "./build"}
-	for _, platform := range platforms {
-		args = append(args, "-platform", platform)
-	}
-	o, err := t.start(ctx, t.root, offline, "go", args...)
-	v := verdict{unit: "platforms", read: len(strings.Fields(o.stdout)), err: err}
-	if err != nil {
-		return v
-	}
-	if o.code != 0 {
-		if v.problems = t.places(o.stderr); len(v.problems) == 0 {
-			v.err = fmt.Errorf("the build failed: %s", o.said())
-		}
-		for i := range v.problems {
-			v.problems[i].compile = true
-			v.problems[i].detail = nil // the noise of go run
-		}
+	read, wrong, err := t.compile(ctx, platforms...)
+	v := verdict{unit: "platforms", read: read, problems: wrong, err: err}
+	if v.err != nil || len(v.problems) > 0 {
 		return v
 	}
 	if v.read != len(platforms) {
@@ -58,6 +44,28 @@ func judgePrograms(ctx context.Context, t *tree, _ asked) verdict {
 		}
 	}
 	return v
+}
+
+// compile puts the programs of some platforms in dist/ and gives how many of them
+// it did, or what the compiler refuses.
+func (t *tree) compile(ctx context.Context, platforms ...string) (read int, wrong []problem, err error) {
+	args := []string{"run", "./build"}
+	for _, platform := range platforms {
+		args = append(args, "-platform", platform)
+	}
+	o, err := t.start(ctx, t.root, offline, "go", args...)
+	read = len(strings.Fields(o.stdout))
+	if err != nil || o.code == 0 {
+		return read, nil, err
+	}
+	if wrong = t.places(o.stderr); len(wrong) == 0 {
+		err = fmt.Errorf("the build failed: %s", o.said())
+	}
+	for i := range wrong {
+		wrong[i].compile = true
+		wrong[i].detail = nil // the noise of go run
+	}
+	return read, wrong, err
 }
 
 // workflows are the files that GitHub runs, or that a reader copies.
