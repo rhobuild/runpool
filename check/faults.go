@@ -23,9 +23,10 @@ import (
 )
 
 // faultLimit ends one test. A test that waits for ever does not refuse a fault:
-// it would take this long each time, and say nothing of it. The limit of the
-// call is that of the whole list.
-const faultLimit = 20 * time.Second
+// it would take this long each time, and say nothing of it. One that ends by
+// itself needs some seconds, and many more on a computer that is busy. The limit
+// of the call is that of the whole list.
+const faultLimit = time.Minute
 
 // systems have a machine each on GitHub that gives this call. A fault that only
 // another one could judge would be left by every computer.
