@@ -112,6 +112,7 @@ func (c cut) Read([]byte) (int, error) { return 0, c.why }
 // answer had begun, and when the context ended with a cause: that one is what the
 // library of Go gives in its place.
 func TestACallEndsWithItsContext(t *testing.T) {
+	cache := engine.Owner{Instance: "mine", Part: engine.PartCache}
 	for name, call := range map[string]func(context.Context, *Engine) error{
 		"Facts":  func(ctx context.Context, e *Engine) error { _, err := e.Facts(ctx); return err },
 		"Self":   func(ctx context.Context, e *Engine) error { _, err := e.Self(ctx); return err },
@@ -123,6 +124,14 @@ func TestACallEndsWithItsContext(t *testing.T) {
 		},
 		"Images":      func(ctx context.Context, e *Engine) error { _, err := e.Images(ctx); return err },
 		"RemoveImage": func(ctx context.Context, e *Engine) error { return e.RemoveImage(ctx, "sha256:"+sixtyFour) },
+		"Uplink":      func(ctx context.Context, e *Engine) error { _, err := e.Uplink(ctx, "mine"); return err },
+		"Ranges":      func(ctx context.Context, e *Engine) error { _, err := e.Ranges(ctx); return err },
+		"Changes":     func(ctx context.Context, e *Engine) error { return e.Changes(ctx, func() {}) },
+		"MakeVolume":  func(ctx context.Context, e *Engine) error { return e.MakeVolume(ctx, "lane", cache) },
+		"Owned":       func(ctx context.Context, e *Engine) error { _, err := e.Owned(ctx, "mine"); return err },
+		"Remove": func(ctx context.Context, e *Engine) error {
+			return e.Remove(ctx, engine.Object{Kind: engine.KindVolume, ID: "lane", Owner: cache})
+		},
 	} {
 		for moment, c := range map[string]struct {
 			begun bool

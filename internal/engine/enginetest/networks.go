@@ -5,7 +5,6 @@ package enginetest
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/netip"
 	"slices"
@@ -15,8 +14,8 @@ import (
 
 func (e *Engine) Uplink(ctx context.Context, instance string) (engine.Network, error) {
 	return ask(ctx, e, Uplink, func(context.Context) (engine.Network, error) {
-		if instance == "" {
-			return engine.Network{}, errors.New("an uplink of no instance")
+		if instance == "" || instance == engine.AnyInstance {
+			return engine.Network{}, fmt.Errorf("an uplink is of one instance, and %q is none", instance)
 		}
 		owner := engine.Owner{Instance: instance, Part: engine.PartUplink}
 		e.mu.Lock()
@@ -27,8 +26,8 @@ func (e *Engine) Uplink(ctx context.Context, instance string) (engine.Network, e
 			}
 		}
 		made, err := e.put(engine.KindNetwork, "runpool-"+instance+"-uplink", owner.Labels())
-		if err != nil {
-			return engine.Network{}, err
+		if err != nil { // its name is of somebody else
+			return engine.Network{}, fmt.Errorf("make the uplink of %s: %w", instance, engine.ErrForeignResource)
 		}
 		return engine.Network{ID: made.ID, Range: made.span}, nil
 	})

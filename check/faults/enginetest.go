@@ -200,6 +200,27 @@ var fake = []Fault{
 		Test: suite + "makes_one_uplink_for_an_instance",
 	},
 	{
+		Name: "a test takes the network of somebody else for a name that is taken",
+		File: fakeNetworks,
+		Old:  `fmt.Errorf("make the uplink of %s: %w", instance, engine.ErrForeignResource)`,
+		New:  "err",
+		Test: "TestTheFakeGivesNobodysNetworkForAnUplink",
+	},
+	{
+		Name: "a test makes the uplink of every instance",
+		File: fakeNetworks,
+		Old:  `instance == "" || instance == engine.AnyInstance`,
+		New:  `instance == ""`,
+		Test: suite + "makes_one_uplink_for_an_instance",
+	},
+	{
+		Name: "a test makes a volume that has no name",
+		File: fakeObjects,
+		Old:  `name == "" || o.Instance == ""`,
+		New:  `o.Instance == ""`,
+		Test: suite + "keeps_a_volume_that_has_a_name",
+	},
+	{
 		Name: "a test is not told of the networks of others",
 		File: fakeNetworks,
 		Old:  "		if o.Kind == engine.KindNetwork {\n			all",

@@ -57,6 +57,15 @@ func ofRegistry(ctx context.Context, err error) error {
 	return ofDocker(ctx, err)
 }
 
+// ofRemoval is ofDocker for what is taken away. There a conflict is a thing in
+// use, or one that is going already, and no name that is taken.
+func ofRemoval(ctx context.Context, err error) error {
+	if cerrdefs.IsConflict(err) {
+		return err
+	}
+	return ofDocker(ctx, err)
+}
+
 // lost says whether Docker did not answer, or went away in the middle. What a
 // registry does to Docker comes as a text, so it is none of these.
 func lost(err error) bool {
