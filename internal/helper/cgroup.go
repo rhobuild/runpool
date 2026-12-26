@@ -2,9 +2,9 @@
 // SPDX-FileCopyrightText: 2026 Rhobuild
 
 // Package helper prepares the inside of a capsule: the limits that a Docker of
-// its own may give, the gateway as the only way out, and what the image has to
-// bring. It links nothing but the standard library, because it runs beside steps
-// that nobody trusts.
+// its own may give, the gateway as the only way out, what the image has to bring,
+// and that Docker. It links nothing but the standard library, because it runs
+// beside steps that nobody trusts.
 package helper
 
 import (
