@@ -47,38 +47,37 @@ func (g *gatedSession) Close(ctx context.Context) error {
 // grows with the binding count, and no grace period an operator chose
 // would keep holding it.
 func TestSessionsCloseTogether(t *testing.T) {
-	started := make(chan string, 3)
-	release := make(chan struct{})
-	defer close(release)
+	synctest.Test(t, func(t *testing.T) {
+		started := make(chan string, 3)
+		release := make(chan struct{})
+		defer close(release)
 
-	s := &bindingSupervisor{log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	for _, key := range []assignment.BindingKey{"a", "b", "c"} {
-		s.bindings = append(s.bindings, &binding{
-			key:     key,
-			session: &gatedSession{started: started, release: release, key: string(key)},
-		})
-	}
-	// A binding whose loop never opened a session has nothing to close;
-	// it must be skipped, not dereferenced.
-	s.bindings = append(s.bindings, &binding{key: "never-opened"})
-
-	done := make(chan struct{})
-	go func() { s.closeSessions(); close(done) }()
-
-	for i := 0; i < 3; i++ {
-		select {
-		case <-started:
-		case <-time.After(2 * time.Second):
-			t.Fatalf("after %d of 3 closes began no further close arrived; "+
-				"sessions are closing one at a time", i)
+		s := &bindingSupervisor{log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+		for _, key := range []assignment.BindingKey{"a", "b", "c"} {
+			s.bindings = append(s.bindings, &binding{
+				key:     key,
+				session: &gatedSession{started: started, release: release, key: string(key)},
+			})
 		}
-	}
-	// All three are in flight at once; releasing them ends the shutdown.
-	select {
-	case <-done:
-		t.Fatal("closeSessions returned while sessions were still closing")
-	default:
-	}
+		// A binding whose loop never opened a session has nothing to close;
+		// it must be skipped, not dereferenced.
+		s.bindings = append(s.bindings, &binding{key: "never-opened"})
+
+		done := make(chan struct{})
+		go func() { s.closeSessions(); close(done) }()
+
+		synctest.Wait()
+		if got := len(started); got != 3 {
+			t.Fatalf("after %d of 3 closes began no further close arrived; "+
+				"sessions are closing one at a time", got)
+		}
+		// All three are in flight at once; releasing them ends the shutdown.
+		select {
+		case <-done:
+			t.Fatal("closeSessions returned while sessions were still closing")
+		default:
+		}
+	})
 }
 
 // countingRemover is the daemon's removal surface, succeeding and

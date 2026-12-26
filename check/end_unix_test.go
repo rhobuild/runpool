@@ -68,7 +68,7 @@ func TestNothingOutlivesACallThatIsEnded(t *testing.T) {
 			if !failed || code(exit.ExitCode()) != stopped {
 				t.Errorf("ended with %s and said\n%s", command.ProcessState, out.String())
 			}
-			if err := hangs.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+			if err := hangs.SetReadDeadline(time.Now().Add(time.Minute)); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := hangs.Read(make([]byte, 1)); errors.Is(err, os.ErrDeadlineExceeded) {

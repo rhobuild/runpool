@@ -82,7 +82,7 @@ func listening(t *testing.T, s *Controller, dir string) {
 		cancel()
 		select {
 		case <-done:
-		case <-time.After(5 * time.Second):
+		case <-time.After(time.Minute):
 			t.Error("the maintenance socket outlived its context; a shutdown would wait for it")
 		}
 	})

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/capsule"
@@ -625,12 +626,17 @@ func TestARefreshPaysItsExecBoundsInParallel(t *testing.T) {
 		})
 	}
 	d := &fakeDaemon{containers: containers, delay: perCall}
-	n := newTestSandbox(t, d, &capsule.Sandbox{UplinkNetworkID: "up-1"})
 
-	failed, err := n.reloadGateways(t.Context(), nil, []string{"10.0.0.0/8"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	// In a bubble the time of a command goes by once every slot that can be
+	// filled is, so the peak does not depend on how fast the machine starts them.
+	var failed []string
+	synctest.Test(t, func(t *testing.T) {
+		n := newTestSandbox(t, d, &capsule.Sandbox{UplinkNetworkID: "up-1"})
+		var err error
+		if failed, err = n.reloadGateways(t.Context(), nil, []string{"10.0.0.0/8"}); err != nil {
+			t.Fatal(err)
+		}
+	})
 	if len(failed) != 0 {
 		t.Fatalf("gateways refused the policy: %v", failed)
 	}
@@ -800,32 +806,32 @@ func TestEnumeratingGatewaysIsBounded(t *testing.T) {
 // deployment's grace period the difference is a SIGKILL, which leaves
 // every message session open for the next start to wait out.
 func TestARefreshGivesUpWhenItsCallerIsDone(t *testing.T) {
-	n := newTestSandbox(t, &fakeDaemon{}, &capsule.Sandbox{})
+	synctest.Test(t, func(t *testing.T) {
+		n := newTestSandbox(t, &fakeDaemon{}, &capsule.Sandbox{})
 
-	// Stand in for the launch that is holding it.
-	n.state.refreshing <- struct{}{}
-	defer func() { <-n.state.refreshing }()
+		// Stand in for the launch that is holding it.
+		n.state.refreshing <- struct{}{}
+		defer func() { <-n.state.refreshing }()
 
-	ctx, cancel := context.WithCancel(context.Background())
-	gaveUp := make(chan error, 1)
-	go func() { gaveUp <- n.refresh(ctx) }()
+		ctx, cancel := context.WithCancel(t.Context())
+		gaveUp := make(chan error, 1)
+		go func() { gaveUp <- n.refresh(ctx) }()
 
-	select {
-	case err := <-gaveUp:
-		t.Fatalf("the refresh did not wait for the one in flight: %v", err)
-	case <-time.After(50 * time.Millisecond):
-	}
+		synctest.Wait()
+		if len(gaveUp) != 0 {
+			t.Fatalf("the refresh did not wait for the one in flight: %v", <-gaveUp)
+		}
 
-	cancel()
-	select {
-	case err := <-gaveUp:
-		if !errors.Is(err, context.Canceled) {
+		cancel()
+		synctest.Wait()
+		if len(gaveUp) == 0 {
+			t.Fatal("the refresh did not give up; shutdown waits on a launch it cannot see, " +
+				"and the grace period ends in a kill with every session still open")
+		}
+		if err := <-gaveUp; !errors.Is(err, context.Canceled) {
 			t.Errorf("gave up with %v; want the caller's own cancellation", err)
 		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("the refresh never gave up; shutdown waits on a launch it cannot see, " +
-			"and the grace period ends in a kill with every session still open")
-	}
+	})
 }
 
 // TestARediscoveryThatIsStoppedDoesNotAnnounceAnEmergency: a pass that
@@ -1100,33 +1106,33 @@ func TestAConfirmationWaitsForAPassThatHasNotRecordedYet(t *testing.T) {
 			{ID: "gw-late", Role: engine.RoleGateway, LeaseID: "lse-late", Running: true},
 		},
 	}
-	n := newTestSandbox(t, d, older)
+	synctest.Test(t, func(t *testing.T) {
+		n := newTestSandbox(t, d, older)
 
-	// A pass mid-flight: past its enumeration, not yet at its record.
-	n.state.refreshing <- struct{}{}
+		// A pass mid-flight: past its enumeration, not yet at its record.
+		n.state.refreshing <- struct{}{}
 
-	done := make(chan error, 1)
-	go func() { done <- n.ConfirmLaunch(t.Context(), "lse-late", older) }()
+		done := make(chan error, 1)
+		go func() { done <- n.ConfirmLaunch(t.Context(), "lse-late", older) }()
 
-	select {
-	case err := <-done:
-		t.Fatalf("the confirmation returned (%v) while a pass had not recorded its set; "+
-			"it compared against a snapshot the pass was about to replace", err)
-	case <-time.After(100 * time.Millisecond):
-	}
+		synctest.Wait()
+		if len(done) != 0 {
+			t.Fatalf("the confirmation returned (%v) while a pass had not recorded its set; "+
+				"it compared against a snapshot the pass was about to replace", <-done)
+		}
 
-	// The pass records and releases.
-	n.state.replace(newer)
-	<-n.state.refreshing
+		// The pass records and releases.
+		n.state.replace(newer)
+		<-n.state.refreshing
 
-	select {
-	case err := <-done:
-		if err != nil {
+		synctest.Wait()
+		if len(done) == 0 {
+			t.Fatal("the confirmation did not complete once the slot was released")
+		}
+		if err := <-done; err != nil {
 			t.Fatalf("confirming after the pass recorded: %v", err)
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the confirmation never completed after the slot was released")
-	}
+	})
 	if got := d.reloads(); !slices.Equal(got, []string{"gw-late"}) {
 		t.Errorf("reloaded %v; the gateway created after the pass enumerated has to receive "+
 			"the set that pass recorded, which is the one it was too late to be given", got)
