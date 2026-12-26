@@ -38,14 +38,12 @@ func gather(ctx context.Context, m machine.Machine, architecture, tools, output 
 	if err := build.Run(); err != nil {
 		return fmt.Errorf("build the programs: %w", err)
 	}
-	for _, name := range []string{"Dockerfile", "ubuntu.Dockerfile"} {
-		text, err := os.ReadFile(filepath.Join(source, name))
-		if err != nil {
-			return err
-		}
-		if err := atomicfile.Replace(filepath.Join(output, name), text, 0o644, -1, -1); err != nil {
-			return err
-		}
+	text, err := os.ReadFile(filepath.Join(source, "Dockerfile"))
+	if err != nil {
+		return err
+	}
+	if err := atomicfile.Replace(filepath.Join(output, "Dockerfile"), text, 0o644, -1, -1); err != nil {
+		return err
 	}
 	return os.CopyFS(filepath.Join(output, "runpool-tools"), os.DirFS(tools))
 }

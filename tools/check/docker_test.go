@@ -48,8 +48,21 @@ func refuse(code int, why ...any) int {
 	return code
 }
 
+// realGo is the variable that has the path of the true command, for a test whose check
+// runs one of its suites.
+const realGo = "STANDS_FOR_GO"
+
 // standForGo compiles the two programs, as `go run ./tools/build` does.
 func standForGo(args []string) int {
+	if real := os.Getenv(realGo); real != "" && args[0] != "run" {
+		c := exec.Command(real, args...)
+		c.Stdout, c.Stderr = os.Stdout, os.Stderr
+		var ended *exec.ExitError
+		if err := c.Run(); err != nil && !errors.As(err, &ended) {
+			return refuse(2, err)
+		}
+		return c.ProcessState.ExitCode()
+	}
 	if strings.Join(args, " ") == "run ./tools/build image" {
 		cache := os.Getenv("GOCACHE")
 		if _, err := os.Stat(cache); cache == "" || !errors.Is(err, fs.ErrNotExist) {
@@ -342,6 +355,9 @@ func standForRun(args []string) int {
 	container := host + "containers/" + *name
 	if *removes {
 		defer os.Remove(container)
+	}
+	if other, ok := here(host + "beside"); ok { // what another program makes meanwhile
+		keep(host+"networks/"+other, "")
 	}
 	for _, state := range []string{"created", "running"} {
 		keep(container, state)

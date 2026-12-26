@@ -46,9 +46,6 @@ type Task struct {
 	// Image is the one of the capsule, and Lane the volume of its cache.
 	Image string `json:"image"`
 	Lane  string `json:"lane"`
-	// Aside puts our iptables beside the job and not before Docker's eyes,
-	// so that the Docker inside takes the one of the image.
-	Aside bool `json:"aside,omitempty"`
 	// Silent sends no credential.
 	Silent bool `json:"silent,omitempty"`
 	// Watch answers what the controller's own network lets it do.

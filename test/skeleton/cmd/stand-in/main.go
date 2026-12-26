@@ -15,13 +15,13 @@ import (
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/job"
 )
 
-const usage = "usage: stand-in run | work | fetch ADDRESS SHA256 | gateway-rules FOLDER"
+const usage = "usage: stand-in run | work | fetch ADDRESS SHA256"
 
 func main() {
-	os.Exit(run(context.Background(), os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) //nolint:forbidigo // the first context of the program
+	os.Exit(run(context.Background(), os.Args[1:], os.Stdin, os.Stderr)) //nolint:forbidigo // the first context of the program
 }
 
-func run(ctx context.Context, arguments []string, in io.Reader, out, log io.Writer) int {
+func run(ctx context.Context, arguments []string, in io.Reader, log io.Writer) int {
 	verb := ""
 	if len(arguments) > 0 {
 		verb = arguments[0]
@@ -35,8 +35,6 @@ func run(ctx context.Context, arguments []string, in io.Reader, out, log io.Writ
 		code, err = job.Work(ctx, in, log)
 	case verb == "fetch" && len(arguments) == 3:
 		_, err = job.Fetch(ctx, http.DefaultClient, log, arguments[1], arguments[2])
-	case verb == "gateway-rules" && len(arguments) == 2:
-		err = job.GatewayRules(ctx, arguments[1], out)
 	default:
 		code, err = 2, fmt.Errorf("%s", usage)
 	}

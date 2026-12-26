@@ -19,6 +19,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/engine"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/gateway"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/job"
@@ -28,7 +29,7 @@ import (
 func TestEachContainerHasTheFormOfItsPart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d := newDocker()
-		life(t, t.Context(), d, nil, func(task *Task) { task.Aside = true })
+		life(t, t.Context(), d, nil, func(*Task) {})
 		network := Name("one", "network")
 
 		got := d.specs[gatewayName]
@@ -50,8 +51,8 @@ func TestEachContainerHasTheFormOfItsPart(t *testing.T) {
 		if !got.AsRoot || len(got.Capabilities) > 0 || !maps.Equal(got.Volumes, map[string]string{"/var/lib/docker": "", job.Folder: "lane"}) {
 			t.Errorf("the rights of the capsule are %+v", got)
 		}
-		if !bytes.Contains(d.given, []byte(strings.TrimPrefix(job.AsideFolder, "/")+"/iptables")) {
-			t.Error("the task asked for the iptables beside, and the capsule did not get it there")
+		if !bytes.Contains(d.given, []byte(strings.TrimPrefix(protocol.BinFolder, "/")+"/iptables")) {
+			t.Error("the capsule did not get the iptables where its Docker looks")
 		}
 
 		// Each starts one program, by its path in the image or in what it is given.

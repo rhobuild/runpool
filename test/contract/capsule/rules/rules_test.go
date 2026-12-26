@@ -4,6 +4,7 @@
 package rules
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -103,6 +104,39 @@ func TestAShapeIsTheSameHoweverItIsWritten(t *testing.T) {
 				t.Errorf("%q", wrong)
 			}
 		})
+	}
+}
+
+// TestTwoTextsAreTheSame: what a program lost, or wrote in another way, is told by the
+// name of its chain.
+func TestTwoTextsAreTheSame(t *testing.T) {
+	const lost = "-A FORWARD -s 10.0.0.0/8 -i eth0 -j DROP\n"
+	for _, test := range []struct {
+		name, from, to string
+		names          []string
+		says           string
+	}{
+		{name: "nothing differs", names: []string{"eth0", "10.0.0.0/8", "DROP"}},
+		{name: "a port of the resolver of the machine", from: ":41234", to: ":51234"},
+		{name: "the second lost a rule", from: lost, says: "filter FORWARD: rule 1 is"},
+		{name: "a policy is another", from: "FORWARD DROP", to: "FORWARD ACCEPT", says: "filter FORWARD: the policy is DROP and ACCEPT"},
+		{name: "the second was cut", from: "COMMIT\n*filter", to: "*filter", says: "the second: line"},
+		{name: "both lost a rule", names: []string{"eth0", "eth9"}, says: "nothing in the first is for eth9"},
+		{name: "a name is only the beginning of another", names: []string{"eth"}, says: "nothing in the first is for eth"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			err := Same(example, strings.Replace(example, test.from, test.to, 1), test.names...)
+			if (err == nil) != (test.says == "") || err != nil && !strings.HasPrefix(err.Error(), test.says) {
+				t.Errorf("it says %v, and not %q", err, test.says)
+			}
+		})
+	}
+	const closed = "*filter\n:FORWARD DROP [0:0]\nCOMMIT\n"
+	if err := errors.Join(Same("", ""), Same(closed, closed, "DROP")); err != nil {
+		t.Errorf("no rule, and nobody asks for one: %v", err)
+	}
+	if err := Same("", "", "DROP"); err == nil {
+		t.Error("two empty texts have what they have to")
 	}
 }
 

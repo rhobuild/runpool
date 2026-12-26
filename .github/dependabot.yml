@@ -64,6 +64,16 @@ updates:
       image:
         patterns: ["*"]
 
+  # What the programs of the image are tried in.
+  - package-ecosystem: docker
+    directory: /test/contract/capsule
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      capsule-images:
+        patterns: ["*"]
+
   - package-ecosystem: docker
     directory: /build/controller
     schedule:

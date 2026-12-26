@@ -128,45 +128,36 @@ func TestWhatACapsuleIsGivenIsRootsAlone(t *testing.T) {
 		Version: protocol.Version, Gateway: netip.MustParseAddr("10.1.0.2"), User: "runner", Folder: "/home/runner",
 		Runner: []string{"/run"}, Listener: "/listener", Wait: 1,
 	}
-	for _, aside := range []bool{false, true} {
-		folder, another := protocol.BinFolder, job.AsideFolder
-		if aside {
-			folder, another = another, folder
+	out, err := delivery(ownRoot(t), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := make(map[string]*tar.Header)
+	for archive := tar.NewReader(out); ; {
+		header, err := archive.Next()
+		if errors.Is(err, io.EOF) {
+			break
 		}
-		out, err := delivery(ownRoot(t), o, aside)
 		if err != nil {
 			t.Fatal(err)
 		}
-		found := make(map[string]*tar.Header)
-		for archive := tar.NewReader(out); ; {
-			header, err := archive.Next()
-			if errors.Is(err, io.EOF) {
-				break
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			found["/"+strings.TrimSuffix(header.Name, "/")] = header
-			if header.Uid != 0 || header.Gid != 0 || header.Typeflag != tar.TypeSymlink && header.Mode&0o022 != 0 {
-				t.Errorf("%s is of %d:%d with %o", header.Name, header.Uid, header.Gid, header.Mode)
-			}
-			if strings.HasPrefix("/"+header.Name, another+"/") {
-				t.Errorf("%s lies where it is not to be found", header.Name)
-			}
+		found["/"+strings.TrimSuffix(header.Name, "/")] = header
+		if header.Uid != 0 || header.Gid != 0 || header.Typeflag != tar.TypeSymlink && header.Mode&0o022 != 0 {
+			t.Errorf("%s is of %d:%d with %o", header.Name, header.Uid, header.Gid, header.Mode)
 		}
-		// The order names whom the job runs as, and is of no use to him.
-		if got := found[protocol.Path]; got == nil || got.Mode != 0o600 {
-			t.Errorf("the order is %+v", got)
+	}
+	// The order names whom the job runs as, and is of no use to him.
+	if got := found[protocol.Path]; got == nil || got.Mode != 0o600 {
+		t.Errorf("the order is %+v", got)
+	}
+	for _, name := range iptables.Names() {
+		if got := found[protocol.BinFolder+"/"+name]; got == nil || got.Linkname != iptables.Program {
+			t.Errorf("%s is %+v", name, got)
 		}
-		for _, name := range iptables.Names() {
-			if got := found[folder+"/"+name]; got == nil || got.Linkname != iptables.Program {
-				t.Errorf("%s/%s is %+v", folder, name, got)
-			}
-		}
-		for _, path := range []string{protocol.HelperPath, job.StandInPath, folder + "/" + iptables.Program} {
-			if got := found[path]; got == nil || got.Mode != 0o755 {
-				t.Errorf("%s is %+v", path, got)
-			}
+	}
+	for _, path := range []string{protocol.HelperPath, job.StandInPath, protocol.BinFolder + "/" + iptables.Program} {
+		if got := found[path]; got == nil || got.Mode != 0o755 {
+			t.Errorf("%s is %+v", path, got)
 		}
 	}
 }

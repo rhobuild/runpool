@@ -162,7 +162,7 @@ func (c *Controller) capsule(ctx context.Context, image engine.Image, neighbour 
 		User: image.User, Folder: image.Folder, Variables: image.Variables,
 		Runner: []string{job.StandInPath, "run"}, Listener: image.Folder + "/bin/" + helper.ListenerName,
 		Cache: job.Folder, Wait: c.task.Patience,
-	}, c.task.Aside)
+	})
 	if err != nil {
 		return 0, err
 	}

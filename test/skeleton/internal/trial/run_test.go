@@ -24,6 +24,13 @@ import (
 // programs are those that a trial asks.
 var programs = []string{"docker", "systemctl"}
 
+func put(t *testing.T, folder, name, text string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(folder, name), []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestMain lets the program of the tests be each of them, when it is started by
 // that name.
 func TestMain(m *testing.M) {
@@ -256,7 +263,7 @@ func TestABuildFindsWhatItBeginsFromOnTheMachine(t *testing.T) {
 		}
 		kinds = append(kinds, kind)
 	}
-	if want := []string{"--quiet base:1@sha256:0", "--quiet " + runnerImage, "build", "build"}; !slices.Equal(kinds, want) {
+	if want := []string{"--quiet base:1@sha256:0", "--quiet " + runnerImage, "build"}; !slices.Equal(kinds, want) {
 		t.Errorf("it was asked for %q", asked())
 	}
 	put(t, one.Image, "Dockerfile", "COPY a /\n")

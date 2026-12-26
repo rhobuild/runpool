@@ -29,7 +29,7 @@ result of its own, and none has a secret. On each one:
 | --- | --- |
 | `steps` | GitHub's own image, unchanged, does the fixed steps, while the controller says what the network of the machine lets it do |
 | `silent`, `no-order-engine-away` | A capsule that never gets its credential, and one more that Docker leaves meanwhile and finds again, with `live-restore` on |
-| `rules-static`, `rules-ubuntu` | The same networks and ports twice: Docker writes their rules once with the static iptables and once with that of Ubuntu |
+| `again` | A second job, which looks for what the first left in its cache |
 | One for each way to lose the engine, six in all | Docker is restarted, or killed, five seconds or more after the job began, with `live-restore` off and on. A kill is tried with a controller of each restart policy, `unless-stopped` and `always` |
 
 `run` and `install` refuse a machine that GitHub does not host.
@@ -59,7 +59,7 @@ tells, in this order:
    job that ended with 143 was asked to end, and one with 137 was killed.
 
 The artifact also keeps, for each job, the journal of the controller and the
-logs of its containers, and every text of rules that was compared.
+logs of its containers.
 
 ## What the first run has to show
 
@@ -69,7 +69,6 @@ All four cells pass, and these questions have an answer:
 | --- | --- | --- |
 | Can the gateway start from the controller's own image? | `gateway-image`, `gateway-rules` | The controller brings a small image of its own for the gateway |
 | Can the controller live on the network of the machine, as root with no capability? | The four lines that begin with `controller-` | One lasting container of the same image reads the networks for it |
-| Does Docker write the same rules with the static iptables? | The lines that begin with `rules-` | A second image carries the iptables of its distribution |
 | Does the unchanged image of the runner do? | `capsule-ready` | The helper says by name what the image lacks |
 | Does `docker run --memory` work inside a capsule? | `memory-limit` | The helper did not give the controllers of its cgroup on |
 | What do a restart and a kill of Docker do to a job? | The third part of the six lines whose names hold `live-restore` | No answer is wrong. They decide what an operator is told |
@@ -83,7 +82,7 @@ All four cells pass, and these questions have an answer:
 | --- | --- | --- |
 | `engine` fails | GitHub changed the machine, or Docker's repository has not that version for it | The step that installs |
 | The build of iptables fails before its first step | An author's address and the mirror are both away, or the build image is | The step that builds, which names each address |
-| No line but `engine` | The image or the comparison image could not be made | The log of the step that runs |
+| No line but `engine` | The image could not be made | The log of the step that runs |
 | `gateway-rules` fails with a rule that is not there | The kernel of the machine lacks a match or a target that a rule needs, or writes it in another way | `gateway.log` of the job, which names the rule |
 | `gateway-rules` fails with a time that ended | The gateway did not get its policy, or its network did not come up | `journal.jsonl` and `gateway.log` |
 | `capsule-ready` fails | The image lacks something, or the Docker inside did not start: storage, cgroup or firewall | The detail, where the helper says why, and `capsule.log` |
@@ -93,8 +92,6 @@ All four cells pass, and these questions have an answer:
 | `closed-address-refused` fails after some seconds | The gateway refuses with a silence: its answers are limited, or do not come back | The setting `icmp_ratemask` of the gateway |
 | `build-other-architecture` alone fails | Docker Hub did not give the emulator, or it did not start. Nothing of the form depends on it | The detail, and `capsule.log` |
 | `download`, `build` or `container-network` fail and `docker-answers` holds | Names are not answered, the size of the packets does not fit the way out, or a server answered three times that it cannot | `gateway.log`, the first of them that failed, and `capsule.log`, which has each answer |
-| `rules-of-docker-ipv4` or `-ipv6` fails | The two versions write a rule in another way. The detail names each rule: another text of the same meaning is one thing, and another meaning is another | The folder `rules` of the artifact |
-| A line that begins with `rule` is not judged | The job that writes the rules ended before it left them, or an iptables ended with another code than 1 for a rule that is not there | `capsule.log` of `rules-static` and `rules-ubuntu` |
 | `nothing-left` fails | A network outlived its containers, or a job could not be removed | `journal.jsonl`, event `removed` |
 | `nothing-left` is not judged | A controller fell before it told what was left, or no job came to its end | `controller.log` of the job that the detail names |
 | `host-state` fails | A rule, a link or a setting outlived the jobs. The detail names each line | The detail itself |

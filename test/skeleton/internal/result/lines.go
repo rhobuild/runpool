@@ -46,12 +46,6 @@ const (
 	CacheKept   = "cache-kept"
 	Download    = "download"
 	InputOutput = "input-output"
-	Writer      = "rules-writer"
-	RulesFour   = "rules-of-docker-ipv4"
-	RulesSix    = "rules-of-docker-ipv6"
-	RulesOurs   = "rules-of-the-gateway"
-	RuleAbsent  = "rule-that-is-absent"
-	Ubuntu      = "ubuntu-iptables"
 
 	// The ways in which Docker goes away during a job. A name says whether
 	// live-restore is on and, after a kill, the restart policy of the controller.
@@ -93,14 +87,8 @@ func All() []Asked {
 		{Name: CacheKept, What: "a later job reads what the first left there"},
 		{Name: Download, What: "a large file arrives whole"},
 		{Name: InputOutput, What: "input, both outputs and exit code of a container inside pass whole"},
-		{Name: Writer, What: "each of the two Dockers wrote its rules with the iptables that it was meant to"},
-		{Name: RulesFour, What: "Docker's IPv4 rules are the same by the static iptables and by Ubuntu's"},
-		{Name: RulesSix, What: "Docker's IPv6 rules are the same by the static iptables and by Ubuntu's"},
-		{Name: RulesOurs, What: "the gateway's rules are the same by both"},
-		{Name: RuleAbsent, What: "both say with 1 that a rule is not there, and with 0 that one is"},
 		{Name: HostState, What: "the machine's links, routes, rules, settings and Docker are as before the jobs"},
 		{Name: Emulators, Told: true, What: "the machine's list of emulators before and after the jobs"},
-		{Name: Ubuntu, Told: true, What: "the version of Ubuntu's iptables that was compared"},
 		{Name: RestartOff, Told: true, What: "a restart of Docker during a job, without live-restore, and a controller with always"},
 		{Name: RestartOn, Told: true, What: "a restart of Docker during a job, with live-restore, and a controller with always"},
 		{Name: KillOffUnless, Told: true, What: "a Docker that is killed during a job, without live-restore, and a controller with unless-stopped"},

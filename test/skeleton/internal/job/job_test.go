@@ -219,35 +219,3 @@ func TestAProgramIsToldApartFromItsFailure(t *testing.T) {
 		t.Error("a program that is not there ran")
 	}
 }
-
-func TestTheWriterIsTheFirstThatDockerFinds(t *testing.T) {
-	folders := func(all ...string) func(string) bool {
-		return func(folder string) bool { return strings.Contains(strings.Join(all, " "), folder) }
-	}
-	const path = "/runpool/bin:/usr/local/sbin:/usr/sbin"
-	for _, test := range []struct {
-		name, static string
-		has          func(string) bool
-		want         string
-	}{
-		{"ours comes first", "/runpool/bin", folders("/runpool/bin", "/usr/sbin"), Static},
-		{"ours lies aside", "/runpool/aside", folders("/runpool/aside", "/usr/sbin"), Distro},
-		{"there is none", "/runpool/aside", folders("/runpool/aside"), ""},
-	} {
-		if got, err := firstWriter(path, test.static, test.has); got != test.want || (err == nil) != (test.want != "") {
-			t.Errorf("%s: %q, %v", test.name, got, err)
-		}
-	}
-}
-
-func TestOursIsFoundInEitherPlace(t *testing.T) {
-	root := t.TempDir()
-	places := []string{filepath.Join(root, "bin"), filepath.Join(root, "aside")}
-	if got, err := staticFolder(places); err == nil {
-		t.Errorf("%q holds nothing", got)
-	}
-	put(t, places[1]+"/iptables", "")
-	if got, err := staticFolder(places); got != places[1] || err != nil {
-		t.Errorf("%q, %v", got, err)
-	}
-}
