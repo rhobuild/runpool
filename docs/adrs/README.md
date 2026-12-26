@@ -52,3 +52,4 @@ status two readers summarise differently.
 | 2026-12-25 | [A job asks by an exact name or by labels](2026-12-25-a-job-asks-by-an-exact-name-or-by-labels.md) — a profile has one name that gets it alone, and labels that others may share | accepted |
 | 2026-12-25 | [Docker Engine 29 is the one engine of 2.0.0](2026-12-25-docker-engine-29-is-the-one-engine.md) — what each other engine lacks, and what would change the answer | accepted |
 | 2026-12-25 | [A job has a closed network of its own, and a gateway that routes](2026-12-25-a-job-has-a-closed-network-and-a-gateway-that-routes.md) — the network of 2.0.0: nothing leaves it but by the gateway, and no proxy is set | accepted |
+| 2026-12-25 | [A new instance with no migration](2026-12-25-a-new-instance-with-no-migration.md) — 2.0.0 refuses what 1.x left, changes nothing and prints the steps to move | accepted |
