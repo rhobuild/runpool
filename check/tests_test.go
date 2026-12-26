@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // suiteOf writes a module with a test in each way of ending.
@@ -78,6 +79,47 @@ func TestACallForSomeTests(t *testing.T) {
 				t.Errorf("ended with %d and read %d: %+v", v.code(), v.read, v)
 			}
 		})
+	}
+}
+
+// TestTheTestsRunWhereTheyAreAskedTo: with its flags, its environment and its limit,
+// and only what waits there may skip.
+func TestTheTestsRunWhereTheyAreAskedTo(t *testing.T) {
+	t.Parallel()
+	const folder = "test/contract/docker"
+	planted := plant(t, map[string]string{
+		"go.mod":             "module example.test/a\n\ngo 1.25\n",
+		folder + "/with.go":  "//go:build engine\n\npackage a\n\nconst Built = \"with it\"\n",
+		folder + "/plain.go": "//go:build !engine\n\npackage a\n\nconst Built = \"plain\"\n",
+		folder + "/a_test.go": "package a\n\nimport (\n\t\"flag\"\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestGood(t *testing.T) {}\n\n" +
+			"func TestSkips(t *testing.T) { t.Skip(Built, os.Getenv(\"DOCKER_HOST\"), flag.Lookup(\"test.timeout\").Value) }\n",
+	})
+	engine := where{flags: []string{"-tags=engine"}, environment: []string{"DOCKER_HOST=unix:///an/engine.sock"}, whole: 7 * time.Minute}
+	v := planted.tested(t.Context(), asked{}, engine)
+	same(t, v.left, folder+"/a_test.go:11: TestSkips was skipped: with it unix:///an/engine.sock 7m0s")
+	if v.code() != partial || v.read != 1 || len(v.waits) > 0 {
+		t.Errorf("ended with %d and read %d: %+v", v.code(), v.read, v)
+	}
+	engine.waiting = map[string]string{folder: "an engine"}
+	if v = planted.tested(t.Context(), asked{}, engine); v.code() != holds || len(v.left) > 0 {
+		t.Errorf("ended with %d and left %q", v.code(), v.left)
+	}
+	same(t, v.waits, "1 tests of "+folder+", which need an engine")
+}
+
+// TestATagSaysWhichTestsThereAre, or one that it brings never runs and nobody says so.
+func TestATagSaysWhichTestsThereAre(t *testing.T) {
+	t.Parallel()
+	planted := plant(t, map[string]string{
+		"go.mod": "module example.test/a\n\ngo 1.25\n",
+		"a/with_test.go": "//go:build engine && !cgo\n\npackage a\n\nimport \"testing\"\n\n" +
+			"func TestMain(m *testing.M) {} // it runs none\n\nfunc TestWith(t *testing.T) {}\n",
+		"a/plain_test.go": "//go:build !engine || cgo\n\npackage a\n\nimport \"testing\"\n\nfunc TestPlain(t *testing.T) {}\n",
+	})
+	v := planted.tested(t.Context(), asked{}, where{flags: []string{"-tags=engine"}, environment: []string{"CGO_ENABLED=0"}, whole: testLimit})
+	same(t, v.left, "a: 1 tests never ran: TestWith")
+	if v.code() != partial {
+		t.Errorf("ended with %d: %+v", v.code(), v)
 	}
 }
 

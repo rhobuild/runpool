@@ -26,6 +26,7 @@ func TestTheHermeticSuiteIsEachJobOfCI(t *testing.T) {
 		asks, "ci-gate",
 		"dependency-review", // of pull requests alone
 		"iptables",          // of the next image, which no release has yet
+		"engine",            // of the engine of each machine, which no suite runs on yet
 		// The live Docker contracts: a release has them from the machine that it names.
 		"daemon", "capsule", "lifecycle", "sqlite",
 	}

@@ -26,6 +26,9 @@ paths:
       - 'unexpected key "cache-mode" for "workflow" section'
 
   # Nor does it know the machines of Ubuntu 26.04 that GitHub hosts.
+  .github/workflows/ci.yml:
+    ignore:
+      - 'label "ubuntu-26\.04(-arm)?" is unknown'
   .github/workflows/skeleton.yml:
     ignore:
       - 'label "ubuntu-26\.04(-arm)?" is unknown'

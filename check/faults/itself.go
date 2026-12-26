@@ -24,8 +24,8 @@ var itself = []Fault{
 	{
 		Name: "a call that comes near its limit says nothing until it fails",
 		File: "check/report.go",
-		Old:  "took > slow",
-		New:  "took > limit",
+		Old:  "took > r.limit/2",
+		New:  "took > r.limit",
 		Test: "TestASlowCallSaysSo",
 	},
 	{
@@ -87,7 +87,7 @@ var itself = []Fault{
 	{
 		Name: "a planted fault reaches the Docker of the computer",
 		File: judged,
-		Old:  "slices.Concat(offline, nowhere, []string{chosen",
+		Old:  "slices.Concat(offline, w.environment, []string{chosen",
 		New:  "slices.Concat(offline, []string{chosen",
 		Test: ways,
 	},

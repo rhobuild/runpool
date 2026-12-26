@@ -43,24 +43,27 @@ controller's part is computing the policy and handing it over.
 everything that Runpool may ask of an engine, by its property and never by the
 name of a driver. Nothing asks through it yet.
 
-The tree above is what hangs off the two binaries. Five things under
+The tree above is what hangs off the two binaries. Seven things under
 `internal/` hang off neither, and are not meant to. Four run through `go run`:
 `internal/command/gen` and `internal/store/schema/gen`, which write generated
 files, `internal/qualification`, which assembles and checks the record a
 release is authorized against, and `internal/ci`, which a workflow runs and
 which shares nothing with the product. Of the last, `internal/ci/retry` is a
 tool of `go.mod` instead, so that its code and the signals that it gets are
-kept. The first three live beside the packages whose types they drive. The
-fifth is `internal/githubactions/simulator`, which answers over HTTP as GitHub
-does and which tests alone import.
+kept. The first three live beside the packages whose types they drive. Tests
+alone import the other three: `internal/githubactions/simulator`, which answers
+over HTTP as GitHub does, `internal/engine/enginetest`, which is an engine in
+memory, and `internal/state/statetest`, whose store is a real one that fails
+when a test asks for it.
 
 What version 2 is made of also stands under `internal/` before a program calls
 it. The comment of each package says what it is for, and its place in the tree
 comes with the change that connects it.
 
-Architecture tests keep `internal/qualification` and the simulator out of the
-product: a gate that links into what it gates is a gate measuring itself, and
-a server that accepts a known token has no place in a release.
+Architecture tests keep `internal/qualification` and those three out of the
+product: a gate that links into what it gates is a gate measuring itself, and a
+server that accepts a known token, or a store that loses what it was told, has no
+place in a release.
 
 The arrow never points from lifecycle or state domains to a provider. An
 architecture test enforces it: core packages may not depend on

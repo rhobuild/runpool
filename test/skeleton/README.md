@@ -70,7 +70,7 @@ All four cells pass, and these questions have an answer:
 | `controller-is-witness` is not judged | A firewall of the machine drops what an open container sends, so silence proves nothing there | The counts of the event `heard` in `journal.jsonl` |
 | `controller-is-witness` fails | Something of a job arrived at the machine: the form is wrong, and nothing is built on it | The same |
 | `closed-address-refused` fails after some seconds | The gateway refuses with a silence: its answers are limited, or do not come back | The setting `icmp_ratemask` of the gateway |
-| `build-other-architecture` alone fails | Docker Hub, which has a limit of downloads, did not give the emulator, or it did not start. Nothing of the form depends on it | The detail, and `capsule.log` |
+| `build-other-architecture` alone fails | Docker Hub did not give the emulator, or it did not start. Nothing of the form depends on it | The detail, and `capsule.log` |
 | `download`, `build` or `container-network` fail and `docker-answers` holds | Names are not answered, or the size of the packets does not fit the way out | `gateway.log`, and the first of them that failed |
 | `rules-of-docker-ipv4` or `-ipv6` fails | The two versions write a rule in another way. The detail names each rule: another text of the same meaning is one thing, and another meaning is another | The folder `rules` of the artifact |
 | A line that begins with `rule` is not judged | The job that writes the rules ended before it left them, or an iptables ended with another code than 1 for a rule that is not there | `capsule.log` of `rules-static` and `rules-ubuntu` |

@@ -13,7 +13,9 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/state/internal/sqlitedb"
 )
 
-// limit ends a call on a store that does not answer, its wait included.
+// limit ends a call on a store that does not answer, its wait included. SQLite
+// hears it between two calls to the disk, and not in a commit: a disk that hangs
+// holds the call for as long as it hangs.
 const limit = 5 * time.Second
 
 // View is one look at the store: all that it reads is of one moment. It is good
@@ -41,8 +43,8 @@ func (s *Store) View(ctx context.Context, do func(*View) error) error {
 // error, of do or of the store, says that nothing of it stayed, and the one of
 // do is given as it is. The first statement that fails ends the change, also
 // when do goes on. One case is open: when the disk fails as the change is kept,
-// and the program is killed before the next one, the next start may find it
-// there.
+// this program does not find it, and the next start may, unless another one was
+// kept since.
 //
 // While do runs it has the only connection, so it calls neither Update nor View:
 // they would wait until the limit had ended this change, and then make their own.
