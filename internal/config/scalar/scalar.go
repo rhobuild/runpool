@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // Size is a number of bytes.
@@ -43,7 +44,8 @@ var (
 	processorsForm = regexp.MustCompile(`^` + number + `(?:\.([0-9]{1,9}))?$`)
 	timeForm       = regexp.MustCompile(`^(?:` + number + `h)?(?:` + number + `m)?(?:` + number + `s)?$`)
 	wholeForm      = regexp.MustCompile(`^` + number + `$`)
-	zeroFirst      = regexp.MustCompile(`(?:^|[hm])0[0-9]`)
+	negative       = regexp.MustCompile(`^-[.0-9]`)
+	zeroFirst      = regexp.MustCompile(`(?:^|[0-9][hm])0[0-9]`)
 )
 
 var units = map[string]Size{"B": 1, "KiB": 1 << 10, "MiB": 1 << 20, "GiB": 1 << 30, "TiB": 1 << 40}
@@ -59,7 +61,8 @@ var (
 
 	errNegative  = errors.New("it cannot be less than zero")
 	errZero      = errors.New("it has to be more than zero")
-	errZeroFirst = errors.New("a number that begins with 0 is counted by eight for some: write it without that 0")
+	errZeroFirst = errors.New("no number begins with 0 and another digit, since 010 is eight for some: write it without that 0")
+	errNotASCII  = errors.New("it has a character that is not ASCII, and may look like one that is: type it again")
 
 	errMostSize       = fmt.Errorf("it is over %dTiB, the largest size that is read", mostSize>>40)
 	errMostProcessors = fmt.Errorf("it is over %d, the most processors that are read", mostProcessors/1_000_000_000)
@@ -127,7 +130,7 @@ func ParseWhole(text string) (int64, error) {
 // as true, and in YAML 1.2 they are texts.
 func ParseBool(text string) (bool, error) {
 	if text != "true" && text != "false" {
-		return false, errBool
+		return false, notASCII(text, errBool)
 	}
 	return text == "true", nil
 }
@@ -145,10 +148,19 @@ func Positive[N ~int64](n N, err error) (N, error) {
 // in another way is told by itself, since whoever wrote it sees nothing wrong.
 func refusal(text string, form error) error {
 	switch {
-	case strings.HasPrefix(text, "-"):
+	case negative.MatchString(text):
 		return errNegative
 	case zeroFirst.MatchString(text):
 		return errZeroFirst
+	}
+	return notASCII(text, form)
+}
+
+// notASCII is the reason for a text that may look as it has to be and is not, such
+// as 4GiB with a letter of Cyrillic, and the form for any other.
+func notASCII(text string, form error) error {
+	if strings.ContainsFunc(text, func(r rune) bool { return r > unicode.MaxASCII }) {
+		return errNotASCII
 	}
 	return form
 }

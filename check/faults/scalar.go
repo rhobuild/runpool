@@ -95,7 +95,7 @@ var scalars = []Fault{
 		Name: "yes is read as no",
 		File: scalarFile,
 		Old: `	if text != "true" && text != "false" {
-		return false, errBool
+		return false, notASCII(text, errBool)
 	}
 `,
 		New:  "",
@@ -111,9 +111,23 @@ var scalars = []Fault{
 	{
 		Name: "a number below zero is told as one with a wrong form",
 		File: scalarFile,
-		Old:  `strings.HasPrefix(text, "-")`,
+		Old:  "negative.MatchString(text)",
 		New:  "false",
 		Test: "TestAWholeNumberIsItsDigits",
+	},
+	{
+		Name: "a word that begins with a line is told as a number below zero",
+		File: scalarFile,
+		Old:  "negative.MatchString(text)",
+		New:  `strings.HasPrefix(text, "-")`,
+		Test: "TestAWholeNumberIsItsDigits",
+	},
+	{
+		Name: "a size that seems to be right is told as one with a wrong form",
+		File: scalarFile,
+		Old:  "r > unicode.MaxASCII",
+		New:  "r > unicode.MaxRune",
+		Test: "TestASizeHasOneUnit",
 	},
 	{
 		Name: "a 0 before a number is told as a wrong form",

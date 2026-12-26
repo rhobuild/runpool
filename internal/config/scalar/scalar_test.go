@@ -39,7 +39,8 @@ func TestASizeHasOneUnit(t *testing.T) {
 		"0B": 0, "0GiB": 0, "1B": 1, "1KiB": 1024, "3MiB": 3 * 1024 * 1024, "4GiB": 4294967296, "2TiB": 2199023255552,
 	})
 	refuses(t, ParseSize, errUnit, "4g", "4G", "4GB", "4Gi", "4gib", "4GIB", "4b", "4k", "4m")
-	refuses(t, ParseSize, errSize, "4 GiB", "4GiB ", "4096", "0", "", "GiB", "4GiB3MiB", "+4GiB", "1_000B", "1,000B", "0x10", "1e3", "٤GiB")
+	refuses(t, ParseSize, errSize, "4 GiB", "4GiB ", "4096", "0", "", "GiB", "4GiB3MiB", "+4GiB", "1_000B", "1,000B", "0x10", "1e3", "-", "-GiB")
+	refuses(t, ParseSize, errNotASCII, "٤GiB", "4Gi\u0412", "4\u00a0GiB")
 	refuses(t, ParseSize, errZeroFirst, "010GiB")
 	refuses(t, ParseSize, errNegative, "-4GiB")
 }
@@ -55,9 +56,10 @@ func TestProcessorsAreExact(t *testing.T) {
 		"0": 0, "0.0": 0, "2": 2_000_000_000, "90": 90_000_000_000, "0.5": 500_000_000, "1.50": 1_500_000_000,
 		"1.001": 1_001_000_000, "1.05": 1_050_000_000, "0.000000001": 1,
 	})
-	refuses(t, ParseProcessors, errProcessors, "0.0000000001", "1,5", "500m", ".5", "2.", "1/2", "1_000", "0x10", "1e3", "+1", " 1", "")
+	refuses(t, ParseProcessors, errProcessors, "0.0000000001", "1,5", "500m", ".5", "2.", "1/2", "1_000", "0x10", "1e3", "+1", " 1", "-", "")
+	refuses(t, ParseProcessors, errNotASCII, "2\u066b5")
 	refuses(t, ParseProcessors, errZeroFirst, "010", "00.5")
-	refuses(t, ParseProcessors, errNegative, "-1", "-0.5")
+	refuses(t, ParseProcessors, errNegative, "-1", "-0.5", "-.5")
 }
 
 // TestATimeSaysItsUnits. A month and a minute have one letter, and 90 has none.
@@ -67,7 +69,8 @@ func TestATimeSaysItsUnits(t *testing.T) {
 		"0h": 0, "45s": 45 * second, "90m": 5400 * second, "1h30m": 5400 * second, "1h0m0s": 3600 * second, "1h5s": 3605 * second,
 		"720h": 2592000 * second,
 	})
-	refuses(t, ParseDuration, errTime, "90", "0", "", "1.5h", "1d", "1M", "500ms", "1h 30m", "+1h", "30m1h", "1h1h", "1e3", "1_000s")
+	refuses(t, ParseDuration, errTime, "90", "0", "", "1.5h", "1d", "1M", "500ms", "1h 30m", "+1h", "30m1h", "1h1h", "1e3", "1_000s", "-h", "month05")
+	refuses(t, ParseDuration, errNotASCII, "1\u04bb")
 	refuses(t, ParseDuration, errZeroFirst, "010m", "1h05m", "1m05s")
 	refuses(t, ParseDuration, errNegative, "-1h")
 }
@@ -76,7 +79,8 @@ func TestATimeSaysItsUnits(t *testing.T) {
 // 1000 of 1e3.
 func TestAWholeNumberIsItsDigits(t *testing.T) {
 	reads(t, ParseWhole, map[string]int64{"0": 0, "90": 90, "1024": 1024})
-	refuses(t, ParseWhole, errWhole, "1_000", "1,000", "1.000", "0x10", "0o10", "1e3", "0.5", "1.9", "2.0", "+1", "1 ", "1\n", "٤", "yes", "")
+	refuses(t, ParseWhole, errWhole, "1_000", "1,000", "1.000", "0x10", "0o10", "1e3", "0.5", "1.9", "2.0", "+1", "1 ", "1\n", "yes", "-abc", "")
+	refuses(t, ParseWhole, errNotASCII, "٤", "\u22121")
 	refuses(t, ParseWhole, errZeroFirst, "010", "00")
 	refuses(t, ParseWhole, errNegative, "-1")
 }
@@ -88,7 +92,8 @@ func TestYesIsTrueAlone(t *testing.T) {
 			t.Errorf("%q is read as %t, %v", text, got, err)
 		}
 	}
-	refuses(t, ParseBool, errBool, "yes", "no", "on", "off", "y", "n", "True", "TRUE", "1", "0", "")
+	refuses(t, ParseBool, errBool, "yes", "no", "on", "off", "y", "n", "True", "TRUE", "1", "0", "-1", "")
+	refuses(t, ParseBool, errNotASCII, "tru\u0435")
 }
 
 // TestNothingPassesItsLimit: the most of each is read, and what is one over it is
@@ -111,6 +116,16 @@ func TestNothingPassesItsLimit(t *testing.T) {
 		reads(t, ParseWhole, map[string]int64{"999999999999999": 1e15 - 1})
 		refuses(t, ParseWhole, errMostWhole, "1000000000000000", huge)
 	})
+	for refusal, want := range map[error]string{
+		errMostSize:       "it is over 1024TiB, the largest size that is read",
+		errMostProcessors: "it is over 1000000, the most processors that are read",
+		errMostTime:       "it is over 87600h, the longest time that is read",
+		errMostWhole:      "it is over 999999999999999, the largest number that is read",
+	} {
+		if got := refusal.Error(); got != want {
+			t.Errorf("a limit is told as %q; want %q", got, want)
+		}
+	}
 }
 
 // TestAZeroIsRefusedWhereItMeansNothing, and what was refused keeps its reason.
