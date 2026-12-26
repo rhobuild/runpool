@@ -53,7 +53,12 @@ func prepare(t *testing.T) enginetest.Host {
 	t.Cleanup(func() { e.Close() })
 	architecture := command(t, nil, "version", "--format", "{{.Server.Arch}}")
 	guest := compiled(t, architecture)
-	drawn := oci.Drawn{Layers: []map[string][]byte{{enginetest.GuestPath: guest}}}
+	drawn := oci.Drawn{
+		// A run that was killed leaves its image. With the same bytes this one would be
+		// a second name of it, and Docker does not remove by its ID an image with two.
+		Image:  oci.Image{Labels: map[string]string{"io.runpool.suite": rand.Text()}},
+		Layers: []map[string][]byte{{enginetest.GuestPath: guest}},
+	}
 	layout, err := oci.Scratch(t.TempDir(), map[string]oci.Drawn{architecture: drawn}, nil)
 	if err != nil {
 		t.Fatal(err)
