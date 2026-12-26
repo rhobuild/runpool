@@ -56,15 +56,26 @@ func TestAJobCannotSpeakForTheHelper(t *testing.T) {
 	}
 }
 
+// TestALogThatIsReadAgainTellsNothing: after a gap it is asked for from its
+// start, and what the helper said comes a second time.
+func TestALogThatIsReadAgainTellsNothing(t *testing.T) {
+	const ready, busy = `{"word":"ready","runner":"2.339.1"}`, `{"word":"busy"}`
+	want := heard{words: []Word{{Word: Ready, Runner: "2.339.1"}, {Word: Busy}, {Word: Busy}}}
+	if got := hear(false, ready, busy, ready, busy); !reflect.DeepEqual(got, want) {
+		t.Errorf("it gives %+v", got)
+	}
+}
+
 // strange are lines that no helper says, one for each remark, with a mark that
 // a job may have written.
 func strange(mark string) []string {
-	return []string{mark, `{"word":"` + mark + `"}`, `{"word":"ready","runner":"` + mark + `"}`}
+	return []string{mark, `{"word":"` + mark + `"}`, `{"word":"failed","why":"` + mark + `"}`}
 }
 
 func TestWhatAJobWritesIsNotGivenOn(t *testing.T) {
 	const mark = "a-mark"
-	got := hear(true, append(strange(mark), `{"word":"busy","runner":"`+mark+`","names":["`+mark+`"],"why":"`+mark+`"}`)...)
+	rest := `"runner":"` + mark + `","names":["` + mark + `"],"why":"` + mark + `"}`
+	got := hear(true, append(strange(mark), `{"word":"ready",`+rest, `{"word":"busy",`+rest)...)
 	if !reflect.DeepEqual(got, heard{[]Word{{Word: Busy}}, []Remark{NoWord, UnknownWord, LateWord}}) {
 		t.Errorf("it gives %+v", got)
 	}

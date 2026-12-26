@@ -5,7 +5,9 @@ package order
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"reflect"
 	"slices"
 	"strings"
@@ -35,6 +37,26 @@ func TestAWordIsHeardAsItWasSaid(t *testing.T) {
 	} {
 		if got, err := Hear(said(t, word)); err != nil || !reflect.DeepEqual(got, word) {
 			t.Errorf("%+v, %v", got, err)
+		}
+	}
+}
+
+// TestAWordThatNobodyGetsIsAnError, since a helper that could not say ready
+// would wait for a credential that nobody sends.
+func TestAWordThatNobodyGetsIsAnError(t *testing.T) {
+	reader, writer := io.Pipe()
+	if err := reader.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := Say(writer, Word{Word: Ready, Runner: "2.339.1"}); !errors.Is(err, io.ErrClosedPipe) {
+		t.Errorf("it is said with %v", err)
+	}
+}
+
+func TestALineThatIsNotWholeIsNoWord(t *testing.T) {
+	for _, line := range []string{`{"word":"ready"`, `{"word":"ready"}{}`, `{"word":"ready","runner":2}`} {
+		if word, err := Hear([]byte(line)); err == nil {
+			t.Errorf("%s is heard as %+v", line, word)
 		}
 	}
 }

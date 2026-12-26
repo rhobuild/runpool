@@ -39,7 +39,8 @@ type Ear struct {
 }
 
 // NewEar listens to a capsule. begun says that its credential may have been sent
-// already, as when a controller starts again beside it.
+// already, as when a controller starts again beside it. word gets busy each time
+// that it is said, and a job may say it without end.
 func NewEar(begun bool, word func(Word), remark func(Remark)) *Ear {
 	return &Ear{begun: begun, word: word, remark: remark, told: map[Remark]bool{}}
 }
@@ -56,7 +57,9 @@ func (e *Ear) Line(line []byte) {
 		e.word(Word{Word: Busy}) // The other fields may be a job's.
 	case Ready, Lacks, Failed:
 		if e.begun {
-			e.tell(LateWord)
+			if word.Word != Ready { // A log that is read again has the helper's own.
+				e.tell(LateWord)
+			}
 			return
 		}
 		e.begun = word.Word == Ready

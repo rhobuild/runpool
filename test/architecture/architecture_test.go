@@ -101,8 +101,8 @@ var narrowDeps = map[string][]string{
 		module + "/internal/gateway",
 		module + "/internal/atomicfile",
 	},
-	// What the controller and the helper of a job say to each other. Both link
-	// it, and the helper runs beside steps that nobody trusts.
+	// What the controller and the helper of a job say to each other. It is for
+	// both to link, and the helper runs beside steps that nobody trusts.
 	module + "/internal/helper/order": {},
 	// The port names what a container engine does and holds no client.
 	module + "/internal/engine": {module + "/internal/assignment"},

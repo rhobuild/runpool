@@ -98,6 +98,20 @@ var helper = []Fault{
 		Test: "FuzzHear",
 	},
 	{
+		Name: "a line whose field has another form is taken for a word",
+		File: word,
+		Old:  "	if err := json.Unmarshal(line, &w); err != nil {",
+		New:  `	if err := json.Unmarshal(line, &w); err != nil && w.Word == "" {`,
+		Test: "TestALineThatIsNotWholeIsNoWord",
+	},
+	{
+		Name: "a helper that could not speak goes on as if it had",
+		File: word,
+		Old:  "		_, err = out.Write(line)",
+		New:  "		_, _ = out.Write(line)",
+		Test: "TestAWordThatNobodyGetsIsAnError",
+	},
+	{
 		Name: "what a job writes beside its word reaches the controller",
 		File: ear,
 		Old:  "		e.word(Word{Word: Busy})",
@@ -110,6 +124,13 @@ var helper = []Fault{
 		Old:  "		if e.begun {",
 		New:  "		if false {",
 		Test: "TestAJobCannotSpeakForTheHelper/after_ready",
+	},
+	{
+		Name: "a job is blamed for what the helper said before a gap in the log",
+		File: ear,
+		Old:  "			if word.Word != Ready {",
+		New:  "			if true {",
+		Test: "TestALogThatIsReadAgainTellsNothing",
 	},
 	{
 		Name: "a controller that starts again believes a job that was running",
