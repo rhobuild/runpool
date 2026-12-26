@@ -170,8 +170,9 @@ func (g *ground) gateway(t *testing.T, runner string, reach egress.Reach) *opene
 	if err != nil {
 		t.Fatal(err)
 	}
-	ask(t, "", "run", "--rm", "--network", "container:"+o.Gateway, "--user", "0", "--cap-add", "NET_ADMIN", "--entrypoint", busybox, g.job,
-		"ip", "route", "replace", "default", "via", g.way.String())
+	if err := g.goOut(o.Gateway); err != nil {
+		t.Fatal(err)
+	}
 	uplink := ask(t, "", "network", "inspect", "--format", `{{(index .Containers "`+o.Gateway+`").IPv4Address}}`, g.uplink.ID)
 	own, err := netip.ParsePrefix(uplink)
 	if err != nil {
@@ -199,6 +200,13 @@ func (g *ground) gateway(t *testing.T, runner string, reach egress.Reach) *opene
 		t.Fatalf("the gateway says %+v, %v, and is not ready", word, err)
 	}
 	return o
+}
+
+// goOut gives a gateway the internet of the ground as its way out.
+func (g *ground) goOut(gateway string) error {
+	_, err := docker("", "run", "--rm", "--network", "container:"+gateway, "--user", "0", "--cap-add", "NET_ADMIN", "--entrypoint", busybox, g.job,
+		"ip", "route", "replace", "default", "via", g.way.String())
+	return err
 }
 
 func (o *opened) line(t *testing.T) string {

@@ -40,9 +40,13 @@ const (
 	ubuntus  = "/runpool/ubuntus"
 )
 
-// jobs is the image that a job of these tests runs in.
+// jobName is that of the image that a job of these tests runs in. A build finds an image
+// of the engine by its name alone, and looks for an ID in a registry.
+const jobName = "runpool-check:job"
+
+// jobs is that image.
 var jobs = sync.OnceValues(func() (string, error) {
-	return docker("", "build", "--quiet", "--tag", "runpool-check:job", ".")
+	return docker("", "build", "--quiet", "--tag", jobName, ".")
 })
 
 // images gives the image of a job, and a folder with what a capsule is given of the
