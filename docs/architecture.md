@@ -57,7 +57,10 @@ architecture test enforces it: core packages may not depend on
 transitively. `internal/app` is deliberately exempt because injecting the
 adapter is its job -- which is why the egress policy lifecycle lives in
 `internal/netsandbox` rather than beside it: a security decision belongs
-under the rules, not in the one package that is outside them. The configuration schema names GitHub scale-set settings
+under the rules, not in the one package that is outside them. That exemption
+is for the adapter alone. Two packages import the provider SDK: the adapter,
+and the live contracts of the provider, which ask GitHub what the SDK does.
+The configuration schema names GitHub scale-set settings
 because GitHub Actions is the only supported provider; it does not claim a
 generic provider API that does not exist.
 
