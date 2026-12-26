@@ -57,6 +57,7 @@ var corePackages = []string{
 	module + "/internal/netsandbox",
 	module + "/internal/engine/docker",
 	module + "/internal/config",
+	module + "/internal/config/document",
 	module + "/internal/address",
 	module + "/internal/doctor",
 }
@@ -148,6 +149,9 @@ var narrowDeps = map[string][]string{
 		module + "/internal/egress",
 	},
 	module + "/internal/address": {},
+	// A file is read in the same way whatever its format is: the names of its
+	// fields come from the caller, and a new version asks for no change here.
+	module + "/internal/config/document": {},
 	// The lease machine settles attempts. It must never need a container
 	// runtime to do it — cleanup that depends on one stops working
 	// exactly when the runtime is the thing that failed.

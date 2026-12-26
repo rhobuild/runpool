@@ -48,6 +48,7 @@ var waiting = map[string]string{
 	"test/contract/githubactions": "GitHub",
 	"test/contract/sqlite":        "a disk of a host",
 	"test/e2e/controller":         "GitHub and a Docker host",
+	"test/suite/engine":           aDocker,
 }
 
 // where is what the tests of a call run with. A fault is planted where its test

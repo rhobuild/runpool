@@ -312,9 +312,9 @@ func TestCapsuleSwapAndOOMStayWithinTheLeaseEnvelope(t *testing.T) {
 	// victim so the property under test is deterministic: the workload dies,
 	// while supervisor and daemon remain available to report the hierarchical
 	// memory.events counter. The memory is that of a process and not of a folder,
-	// which would stay full when the process is killed. It has no zeros: the kernel
-	// gives those of a huge page back and counts nothing. It may also look for a
-	// second victim before the memory of the first is back, so the workload has
+	// which would stay full when the process is killed. It has no zeros: to swap a
+	// huge page, the kernel gives them back and counts nothing. It may also look for
+	// a second victim before the memory of the first is back, so the workload has
 	// eight more processes that it prefers to those of the capsule.
 	oomBefore := readCgroupCounter(f.ctx, t, f.dock, f.capsuleID, "memory.events", "oom_kill")
 	totalMiB := (f.capsuleLimits.memory + f.capsuleLimits.swap) >> 20
@@ -328,12 +328,11 @@ func TestCapsuleSwapAndOOMStayWithinTheLeaseEnvelope(t *testing.T) {
 	if code == 0 {
 		t.Fatalf("an inner workload wrote past memory+swap without being killed: %s", out)
 	}
-	state, err := f.dock.ContainerStatus(f.ctx, f.capsuleID)
-	if err != nil {
-		t.Fatalf("inspect the capsule after inner OOM: %v", err)
-	}
-	if state.Status != engine.StatusRunning {
-		t.Fatalf("the capsule stopped with its workload: status=%s exit=%d oom_killed=%t", state.Status, state.ExitCode, state.OOMKilled)
+	// The supervisor goes on without its engine, so a capsule that runs says nothing
+	// of it: the engine has to run one more container.
+	if code, out, err := f.innerDocker("run", "--rm", pressureImage, "true"); err != nil || code != 0 {
+		state, _ := f.dock.ContainerStatus(f.ctx, f.capsuleID)
+		t.Fatalf("the capsule did not outlive its workload: exit %d, %v: %s; it is %+v", code, err, out, state)
 	}
 	oomAfter := readCgroupCounter(f.ctx, t, f.dock, f.capsuleID, "memory.events", "oom_kill")
 	if oomAfter <= oomBefore {

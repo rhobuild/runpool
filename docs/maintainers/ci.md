@@ -32,7 +32,7 @@ that is what decides which machine can run it.
 | `controller-e2e` | `real assignment, SIGKILL, cache and cleanup (portable)` | The exact controller and capsule candidates running real assignments, including crash adoption, on infrastructure that does not depend on the reference host | Hosted, protected `release-qualification` |
 | `controller-e2e` | `real assignment, SIGKILL, cache and cleanup (reference)` | The same workload on the exact release platform | Self-hosted, protected `release-qualification` |
 | `qualify-release` | `validate release inputs` | The ref is a protected tag, the images are digest-qualified, and the standalone candidate is the tag it claims | Hosted |
-| `qualify-release` | `live contracts on the reference host` | Every live suite, without skips, on the reference host | Self-hosted, protected |
+| `qualify-release` | `live contracts on the reference host` | Every live suite of what ships, without skips, on the reference host | Self-hosted, protected |
 | `qualify-release` | `release-qualification record` | The evidence supports the claim the record makes | Hosted |
 | `release` | `validate release tag` | The program built from the commit is the release that the tag names, and the changelog's newest section names the tag being released | Hosted |
 | `release` | `capsule candidate`, `controller candidate` | Each platform built on a runner of its own architecture and pushed by digest; the controller also runs there, and the download is the same file as its image | Hosted, one leg per platform, protected `release-candidate` |
@@ -338,8 +338,8 @@ In a gate there is no ship: the runner *is* the host under test, so the workflow
 cross-compiles the suite and runs that same harness directly. That is what keeps
 one suite from having three spellings — the driver's, the pull request's and the
 release's. The suites of `go tool check docker` need no harness there: a test makes
-true by itself what it needs, and the harness that a release gives them holds their
-limit alone.
+true by itself what it needs, and the harness that a release gives those of what
+ships holds their limit alone.
 
 Every script carries `#!/usr/bin/env bash`, `set -euo pipefail`, a header saying
 what it proves and why it exists, a `# Usage:` line, and the executable bit. All

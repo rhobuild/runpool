@@ -91,30 +91,29 @@ func TestExecHonoursItsContext(t *testing.T) {
 	// close, and an exec that never began says nothing of one that did.
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
-	ended := make(chan time.Time, 1)
+	ended := make(chan error, 1)
 	go func() {
-		defer close(ended)
-		if until(ctx, func() bool {
-			code, _, err := c.Exec(ctx, id, []string{"test", "-e", "/began"})
-			return err == nil && code == 0
-		}) {
-			ended <- time.Now()
-		}
+		// The command outlasts every wait of this test, so an exec that ends owes it
+		// to its context.
+		_, _, err := c.Exec(ctx, id, []string{"sh", "-c", "touch /began && exec sleep 300"})
+		ended <- err
 		cancel()
 	}()
-	_, _, err = c.Exec(ctx, id, []string{"sh", "-c", "touch /began && exec sleep 30"})
+	began := until(ctx, func() bool {
+		code, _, err := c.Exec(ctx, id, []string{"test", "-e", "/began"})
+		return err == nil && code == 0
+	})
 	cancel()
-	at, began := <-ended
-	if !began {
-		t.Fatalf("the command never ran, so nothing was cut short: %v", err)
-	}
-	if err == nil {
-		t.Error("exec returned no error after its context ended; the caller cannot tell it was cut short")
-	}
-	// Ten seconds is a third of the command. A looser window would let a return
-	// that owes nothing to the context pass for one that does.
-	if elapsed := time.Since(at); elapsed > 10*time.Second {
-		t.Fatalf("exec returned %v after its context ended; it is bounded by the command, not the caller", elapsed)
+	select {
+	case err := <-ended:
+		if !began {
+			t.Fatalf("the command never ran, so nothing was cut short: %v", err)
+		}
+		if err == nil {
+			t.Error("exec returned no error after its context ended; the caller cannot tell it was cut short")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("exec goes on 10 s after its context ended; it is bounded by the command, not the caller")
 	}
 }
 
