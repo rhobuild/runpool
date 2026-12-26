@@ -147,11 +147,11 @@ Checks that are not gates in a Go file live beside the code they check.
 `test/consistency` holds the ones that tie together values in different
 ecosystems — a documented path and the file it names, the release of Go and the
 one file that may name it — `test/architecture` holds the import rules, and
-`test/tree` holds what each merge waits for and keeps the exceptions of
-`.golangci.yml` from growing. They run inside the suite, which is why none has a step
-of its own.
+`test/tree` holds what each merge waits for and keeps two lists from growing: the
+exceptions of `.golangci.yml`, and the words of Docker that still stand outside its
+adapter. They run inside the suite, which is why none has a step of its own.
 
-`test/tree` compares that list of exceptions with the one of the commit that a
+`test/tree` compares each of the two lists with the one of the commit that a
 change starts from. On GitHub that is the first parent of the commit under test, in
 a pull request, in the merge queue and on `main` alike, so the jobs that run the
 tests check out two commits. On a computer it is where the branch left
