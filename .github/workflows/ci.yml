@@ -54,7 +54,7 @@ jobs:
   # The command ends by its own limit of twelve minutes, so that what hung is
   # named, and the limit of the job is only for a machine that hangs.
   test:
-    name: the Go tree, its tests and its generated files
+    name: the tests of the Go tree
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -82,7 +82,7 @@ jobs:
         run: go tool check test
 
   lint:
-    name: workflows, scripts and containers
+    name: the Go code, the workflows and the scripts
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
