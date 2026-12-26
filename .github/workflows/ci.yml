@@ -365,9 +365,10 @@ jobs:
       - *go
       - *modules
       - name: Test the store with the race detector in the driver
-        # The hermetic suite compiles the driver without it. A race needs two
-        # goroutines, and the driver starts one for a call whose context can
-        # end. These packages make such calls, and the suite below makes none.
+        # The hermetic suite compiles the C of the driver without it. A race
+        # needs two goroutines, and the driver starts one for a call whose
+        # context can end. These packages make such calls, and the suite below
+        # makes none.
         run: go test -race -count=1 ./internal/store ./internal/app ./internal/lease
       - name: Test the store of version 2 the same way, and on a disk that is full
         # Its tests use the disk of the machine, and one of them fills this
