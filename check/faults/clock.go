@@ -32,8 +32,8 @@ var clock = []Fault{
 	{
 		Name: "a busy tunnel goes on to an address that the policy no longer allows",
 		File: proxy,
-		Old:  "				nextCheck = elapsed + poll\n				if !stillAllowed()",
-		New:  "				nextCheck = elapsed + idle\n				if !stillAllowed()",
+		Old:  "				if !stillAllowed() {\n					break\n				}\n",
+		New:  "				_ = stillAllowed()\n",
 		Test: "TestARevokedDestinationEndsALiveTunnel",
 	},
 	{
@@ -49,6 +49,20 @@ var clock = []Fault{
 		Old:  "		_ = src.Close()\n		_ = dst.Close()\n",
 		New:  "		_ = src.Close()\n",
 		Test: "TestADeadTunnelReleasesItsSlotAtOnce",
+	},
+	{
+		Name: "a server that was reset is taken for one that has said everything",
+		File: proxy,
+		Old:  "			case errors.Is(err, io.EOF):\n",
+		New:  "			default:\n",
+		Test: "TestADeadTunnelReleasesItsSlotAtOnce",
+	},
+	{
+		Name: "a correction of the clock of the computer ends a tunnel",
+		File: proxy,
+		Old:  "return &tunnelClock{start: time.Now()}",
+		New:  "return &tunnelClock{start: time.Now().Round(0)}",
+		Test: "TestTheTunnelClockIsMonotonic",
 	},
 	{
 		Name: "the gateways take a new policy one after the other",
@@ -67,6 +81,24 @@ var clock = []Fault{
 		Test: "TestARefreshGivesUpWhenItsCallerIsDone",
 	},
 	{
+		Name: "a launch is confirmed while the policy that it had is being replaced",
+		File: sandbox,
+		Old: `	case n.state.refreshing <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	defer func() { <-n.state.refreshing }()
+
+	inForce :=`,
+		New: `	case n.state.refreshing <- struct{}{}:
+		defer func() { <-n.state.refreshing }()
+	default:
+	}
+
+	inForce :=`,
+		Test: "TestAConfirmationWaitsForAPassThatHasNotRecordedYet",
+	},
+	{
 		Name: "a command in a container that does not answer has no end",
 		File: "internal/engine/docker/exec.go",
 		Old:  "			attach.Close()\n",
@@ -78,5 +110,26 @@ var clock = []Fault{
 		Old:  "					b.conflictSince = time.Time{}\n					s.log.Error(\"cannot open a message session",
 		New:  "					s.log.Error(\"cannot open a message session",
 		Test: "TestAnUnrelatedOutageDoesNotAgeTheConflict",
+	},
+	{
+		Name: "the sessions are closed one after the other",
+		File: bindings,
+		Old:  "		go func(b *binding) {\n			defer closes.Done()",
+		New:  "		func(b *binding) {\n			defer closes.Done()",
+		Test: "TestSessionsCloseTogether",
+	},
+	{
+		Name: "a stop waits for a daemon that does not answer a removal",
+		File: reconcile,
+		Old:  "r.executor.recoverCapsuleFailure(ctx, b, lease.ID, assignment.NoObservation)",
+		New:  "r.executor.recoverCapsuleFailure(context.WithoutCancel(ctx), b, lease.ID, assignment.NoObservation)",
+		Test: "TestTheReconcilerStopsRecoveringWhenTheShutdownBegins",
+	},
+	{
+		Name: "a capsule that has exited is waited for until the limit",
+		File: capsule,
+		Old:  "serr == nil && state.Status != engine.StatusRunning {",
+		New:  "serr != nil && state.Status != engine.StatusRunning {",
+		Test: "TestAwaitStateStopsWhenTheContainerHasExited",
 	},
 }

@@ -811,6 +811,7 @@ func TestARefreshGivesUpWhenItsCallerIsDone(t *testing.T) {
 
 		// Stand in for the launch that is holding it.
 		n.state.refreshing <- struct{}{}
+		defer func() { <-n.state.refreshing }()
 
 		ctx, cancel := context.WithCancel(t.Context())
 		gaveUp := make(chan error, 1)
@@ -822,6 +823,11 @@ func TestARefreshGivesUpWhenItsCallerIsDone(t *testing.T) {
 		}
 
 		cancel()
+		synctest.Wait()
+		if len(gaveUp) == 0 {
+			t.Fatal("the refresh did not give up; shutdown waits on a launch it cannot see, " +
+				"and the grace period ends in a kill with every session still open")
+		}
 		if err := <-gaveUp; !errors.Is(err, context.Canceled) {
 			t.Errorf("gave up with %v; want the caller's own cancellation", err)
 		}
@@ -1119,6 +1125,10 @@ func TestAConfirmationWaitsForAPassThatHasNotRecordedYet(t *testing.T) {
 		n.state.replace(newer)
 		<-n.state.refreshing
 
+		synctest.Wait()
+		if len(done) == 0 {
+			t.Fatal("the confirmation did not complete once the slot was released")
+		}
 		if err := <-done; err != nil {
 			t.Fatalf("confirming after the pass recorded: %v", err)
 		}

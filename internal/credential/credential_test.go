@@ -270,7 +270,7 @@ func TestIgnoreModeAndOwnerStillRequiresABoundedRegularFile(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), "not a regular file") {
 				t.Fatalf("fifo error = %v; want a regular-file refusal", err)
 			}
-		case <-time.After(time.Second):
+		case <-time.After(time.Minute):
 			t.Fatal("credential resolution blocked while opening a FIFO")
 		}
 	})

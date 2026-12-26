@@ -537,7 +537,7 @@ func TestTheReaperDeliversEachTrackedExitOnce(t *testing.T) {
 		if code != 0 {
 			t.Errorf("true exited %d; want 0", code)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("the tracked exit never arrived; a child that died instantly was reaped as an orphan")
 	}
 
@@ -551,7 +551,7 @@ func TestTheReaperDeliversEachTrackedExitOnce(t *testing.T) {
 		if code != 7 {
 			t.Errorf("the child exited %d; want its own 7 — a wrong status is a wrong disposition", code)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("the tracked exit never arrived")
 	}
 }

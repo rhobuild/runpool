@@ -762,37 +762,44 @@ func (b blockingRemover) RemoveOwnedVolume(ctx context.Context, _ string, _ assi
 // bound the deployment is sized against has to be one the process
 // actually keeps.
 func TestTheReconcilerStopsRecoveringWhenTheShutdownBegins(t *testing.T) {
-	h := newHarness(t, 1)
-	h.useRemover(blockingRemover{})
-	if err := h.deliver(demand("job-blocked", "app", 81)); err != nil {
-		t.Fatal(err)
-	}
-	lease, _ := leaseFor(t, h, "job-blocked")
-	if err := h.store.Tx(t.Context(), func(tx *store.Tx) error {
-		id, err := tx.PlanResource(lease.ID, store.ResourceContainer, store.ResourceRoleCapsule, "runpool-runner-blocked")
-		if err != nil {
-			return err
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, 1)
+		h.useRemover(blockingRemover{})
+		if err := h.deliver(demand("job-blocked", "app", 81)); err != nil {
+			t.Fatal(err)
 		}
-		return tx.MarkResourcePresent(id, "blocked-1")
-	}); err != nil {
-		t.Fatal(err)
-	}
+		lease, _ := leaseFor(t, h, "job-blocked")
+		if err := h.store.Tx(t.Context(), func(tx *store.Tx) error {
+			id, err := tx.PlanResource(lease.ID, store.ResourceContainer, store.ResourceRoleCapsule, "runpool-runner-blocked")
+			if err != nil {
+				return err
+			}
+			return tx.MarkResourcePresent(id, "blocked-1")
+		}); err != nil {
+			t.Fatal(err)
+		}
 
-	ctx, cancel := context.WithCancel(t.Context())
-	go func() {
-		time.Sleep(100 * time.Millisecond)
-		cancel()
-	}()
+		ctx, cancel := context.WithCancel(t.Context())
+		go func() {
+			// In a bubble it goes by once the removal waits for the daemon.
+			time.Sleep(2 * moment)
+			cancel()
+		}()
 
-	start := time.Now()
-	h.srv.reconciler.retryStranded(ctx)
-	elapsed := time.Since(start)
+		time.Sleep(moment) // a lease that was touched just now has an owner
+		start := time.Now()
+		h.srv.reconciler.retryStranded(ctx)
+		elapsed := time.Since(start)
 
-	if elapsed > LoopStopBudget {
-		t.Errorf("the pass held the shutdown for %s against a %s budget; a recovery detached "+
-			"from the loop outlives the grace period the deployment is sized for",
-			elapsed.Round(time.Second), LoopStopBudget)
-	}
+		if elapsed == 0 {
+			t.Fatal("the pass waited for no removal, so nothing here held it")
+		}
+		if elapsed > LoopStopBudget {
+			t.Errorf("the pass held the shutdown for %s against a %s budget; a recovery detached "+
+				"from the loop outlives the grace period the deployment is sized for",
+				elapsed.Round(time.Second), LoopStopBudget)
+		}
+	})
 }
 
 // TestALostWalkEdgeDoesNotAbortTheLaunch: an observability write that

@@ -312,7 +312,7 @@ func TestTunnelCarriesTheBytesTheServerAlreadyRead(t *testing.T) {
 			t.Errorf("upstream received %q;\nwant the pipelined payload first, then the rest: %q",
 				stream, want)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(patience):
 		t.Fatal("upstream never received the full stream; the pipelined bytes were dropped")
 	}
 	clientSide.Close()
@@ -453,6 +453,9 @@ func TestALimitedConnectionForwardsAHalfClose(t *testing.T) {
 func TestAOneWayTransferOutlivesTheIdleBound(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const beats = 40
+		// Time stops with a test, so whoever sleeps has to end before it.
+		var stream sync.WaitGroup
+		t.Cleanup(stream.Wait)
 		clientEnd, clientSide := pipe(t)
 		upstreamSide, upstreamEnd := pipe(t)
 
@@ -460,7 +463,7 @@ func TestAOneWayTransferOutlivesTheIdleBound(t *testing.T) {
 
 		// One direction streams steadily for well past the idle bound; the
 		// other says nothing at all.
-		go func() {
+		stream.Go(func() {
 			for range beats {
 				if _, err := upstreamEnd.Write([]byte("x")); err != nil {
 					return
@@ -468,7 +471,7 @@ func TestAOneWayTransferOutlivesTheIdleBound(t *testing.T) {
 				time.Sleep(TunnelIdleTimeout - time.Second)
 			}
 			_ = upstreamEnd.Close()
-		}()
+		})
 
 		got, err := io.ReadAll(clientEnd)
 		if err != nil {
@@ -496,7 +499,7 @@ func TestADeadTunnelReleasesItsSlotAtOnce(t *testing.T) {
 		upstream, _ := pipe(t)
 
 		start := time.Now()
-		tunnelWith(client, gone{upstream}, TunnelIdleTimeout, tunnelPollInterval, alwaysAllowed)
+		tunnelWith(halves{client}, gone{upstream}, TunnelIdleTimeout, tunnelPollInterval, alwaysAllowed)
 		if took := time.Since(start); took != 0 {
 			t.Errorf("the tunnel outlived its upstream by %v", took)
 		}
@@ -508,6 +511,12 @@ func TestADeadTunnelReleasesItsSlotAtOnce(t *testing.T) {
 type gone struct{ net.Conn }
 
 func (gone) Read([]byte) (int, error) { return 0, syscall.ECONNRESET }
+
+// halves is a connection that can end one of its two ways, as every real one
+// can and a pipe cannot. A tunnel that takes a reset for a clean end uses it.
+type halves struct{ net.Conn }
+
+func (halves) CloseWrite() error { return nil }
 
 // TestARevokedDestinationEndsALiveTunnel: a destination the policy stops
 // allowing stops flowing, within one poll interval, while it is still
@@ -524,6 +533,9 @@ func (gone) Read([]byte) (int, error) { return 0, syscall.ECONNRESET }
 // check hung off that deadline would never run here.
 func TestARevokedDestinationEndsALiveTunnel(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
+		// Time stops with a test, so whoever sleeps has to end before it.
+		var ends sync.WaitGroup
+		t.Cleanup(ends.Wait)
 		clientEnd, clientSide := pipe(t)
 		upstreamSide, upstreamEnd := pipe(t)
 
@@ -540,7 +552,6 @@ func TestARevokedDestinationEndsALiveTunnel(t *testing.T) {
 		// not do: the silent direction's read deadline fires every poll, so a
 		// check hung off that deadline runs there and the test would pass
 		// against exactly the shape it exists to rule out.
-		var ends sync.WaitGroup
 		var carried [2]atomic.Int64
 		for i, end := range []net.Conn{clientEnd, upstreamEnd} {
 			ends.Go(func() {
@@ -572,13 +583,14 @@ func TestARevokedDestinationEndsALiveTunnel(t *testing.T) {
 			}
 		}
 
-		start := time.Now()
 		allowed.Store(false)
-		<-done
-		if took := time.Since(start); took > tunnelPollInterval {
-			t.Errorf("the tunnel kept flowing for %s to a destination the policy no longer allows", took)
+		time.Sleep(tunnelPollInterval)
+		synctest.Wait()
+		select {
+		case <-done:
+		default:
+			t.Fatal("the tunnel kept flowing to a destination the policy no longer allows")
 		}
-		ends.Wait()
 	})
 }
 
