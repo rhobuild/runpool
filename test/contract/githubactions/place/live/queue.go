@@ -95,7 +95,7 @@ func (p *Place) Queue(ctx context.Context, in place.Address, jobs ...place.Job) 
 	return batch, nil
 }
 
-// ended says whether every job of a run was seen to end.
+// ended says whether every job of a run was seen to end, or the run was cancelled.
 func (p *Place) ended(batch place.Batch) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -133,7 +133,15 @@ func (p *Place) Jobs(ctx context.Context, of place.Batch) ([]place.Record, error
 	return records, nil
 }
 
-// Cancel is a place.Place's.
+// Cancel is a place.Place's. What GitHub accepted once is not asked again: with a
+// turn for each run, Clear would have no time left for the sets.
 func (p *Place) Cancel(ctx context.Context, batch place.Batch) error {
-	return p.pace.ask(ctx, func() error { return p.github.Cancel(ctx, p.repository(batch.In), batch.Run) })
+	err := p.pace.ask(ctx, func() error { return p.github.Cancel(ctx, p.repository(batch.In), batch.Run) })
+	if err != nil {
+		return err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.left[batch.Run] = 0
+	return nil
 }

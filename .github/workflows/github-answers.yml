@@ -1,0 +1,55 @@
+# Asks the real GitHub what Runpool rests on and GitHub does not document, in a test
+# organization. A person starts it by hand. `test/contract/githubactions/questions` has
+# the questions, and the page of the run gets the answers.
+name: GitHub answers
+
+on:
+  workflow_dispatch:
+    inputs:
+      whole:
+        description: Ask as many times as it takes to decide, for half an hour or so
+        type: boolean
+        default: false
+
+# Two runs would share the limits that GitHub has for the App.
+concurrency:
+  group: github-answers
+  cancel-in-progress: false
+
+defaults:
+  run:
+    # GitHub's default shell omits pipefail.
+    shell: bash
+
+permissions:
+  contents: read
+
+jobs:
+  answers:
+    name: answers
+    runs-on: ubuntu-24.04
+    # Over the 100 minutes of the check.
+    timeout-minutes: 110
+    # `contract-tests` takes `main` alone, and nobody has to approve it. Any other branch
+    # takes the other one, which waits for a reviewer.
+    environment:
+      name: ${{ github.ref == 'refs/heads/main' && 'contract-tests' || 'contract-tests-approval' }}
+    steps:
+      - name: Check out the tree
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # A cache that another branch wrote does not enter where a key is.
+          cache: false
+      - name: Fetch modules
+        run: go tool retry go mod download
+      - name: Ask
+        env:
+          RUNPOOL_CONTRACT_APP_CLIENT_ID: ${{ vars.RUNPOOL_CONTRACT_APP_CLIENT_ID }}
+          RUNPOOL_CONTRACT_APP_PRIVATE_KEY: ${{ secrets.RUNPOOL_CONTRACT_APP_PRIVATE_KEY }}
+          RUNPOOL_CONTRACT_WHOLE: ${{ inputs.whole }}
+        run: go tool check answers
