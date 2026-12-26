@@ -6,6 +6,7 @@ package faults
 const (
 	inner      = "internal/helper/daemon.go"
 	unanswered = "TestDockerIsNotWaitedForWithoutEnd"
+	lastWords  = "TestTheEndOfDockerIsToldAfterItsLastWords"
 	mayUse     = "TestWhoMayUseDockerIsReadAsTheKernelReadsIt"
 )
 
@@ -38,8 +39,8 @@ func init() {
 		Fault{
 			Name: "a Docker that ends with 0 leaves its job without a word",
 			File: inner,
-			Old:  `cmp.Or(cmd.Wait(), errors.New("exit status 0"))`,
-			New:  "cmd.Wait()",
+			Old:  `cmp.Or(how, errors.New("exit status 0"))`,
+			New:  "how",
 			Test: "TestTheFallOfDockerIsHeard/with_0",
 		},
 		Fault{
@@ -59,21 +60,21 @@ func init() {
 		Fault{
 			Name: "a program that Docker left hides that Docker fell",
 			File: inner,
-			Old:  "		case <-time.After(time.Second):\n",
-			Test: "TestTheFallOfDockerIsHeard/with_a_child_that_holds_its_pipe",
+			Old:  "	case <-time.After(time.Second):\n",
+			Test: lastWords + "/which_have_no_end",
 		},
 		Fault{
 			Name: "the end of Docker is told before its last words are read",
 			File: inner,
-			Old:  "		case <-d.read:\n",
-			New:  "		default:\n",
-			Test: "TestTheLastWordsAreReadBeforeTheEndIsTold",
+			Old:  "	case <-d.read:\n",
+			New:  "	default:\n",
+			Test: lastWords + "/which_come_after_it",
 		},
 		Fault{
 			Name: "each fall of Docker is told a second late, since the helper holds the pipe too",
 			File: inner,
 			Old:  "	_ = writer.Close() // Docker has its own.\n",
-			Test: "TestTheLastWordsAreReadBeforeTheEndIsTold",
+			Test: "TestWhatDockerRefusesIsNamed",
 		},
 		Fault{
 			Name: "the reason of iptables is lost, since it is not on the last line",
@@ -85,9 +86,9 @@ func init() {
 		Fault{
 			Name: "only the first who looks sees that Docker fell",
 			File: inner,
-			Old:  "		close(d.done)\n",
-			New:  "		d.done <- struct{}{}\n",
-			Test: "TestTheFallOfDockerIsHeard/in_silence",
+			Old:  "	close(d.done)\n",
+			New:  "	d.done <- struct{}{}\n",
+			Test: lastWords + "/which_are_read_already",
 		},
 		Fault{
 			Name: "a Docker that never answers holds its place without end",
