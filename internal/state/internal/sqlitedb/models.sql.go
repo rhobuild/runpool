@@ -5,6 +5,20 @@
 package sqlitedb
 
 type Host struct {
-	ID       int64
-	Instance string
+	ID              int64
+	Instance        string
+	DisksJSON       string
+	DisksAt         int64
+	DisksError      string
+	DisksSince      int64
+	NetworksJSON    string
+	NetworksAt      int64
+	EngineJSON      string
+	ProofAt         int64
+	ProofFailedJSON string
+	ProofSince      int64
+	AdmissionCode   string
+	AdmissionText   string
+	AdmissionSince  int64
+	EntriesJSON     string
 }

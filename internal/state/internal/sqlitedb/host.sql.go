@@ -21,6 +21,34 @@ func (q *Queries) AddHost(ctx context.Context, instance string) error {
 	return err
 }
 
+const host = `-- name: Host :one
+SELECT id, instance, disks_json, disks_at, disks_error, disks_since, networks_json, networks_at, engine_json, proof_at, proof_failed_json, proof_since, admission_code, admission_text, admission_since, entries_json FROM host WHERE id = 1
+`
+
+func (q *Queries) Host(ctx context.Context) (Host, error) {
+	row := q.db.QueryRowContext(ctx, host)
+	var i Host
+	err := row.Scan(
+		&i.ID,
+		&i.Instance,
+		&i.DisksJSON,
+		&i.DisksAt,
+		&i.DisksError,
+		&i.DisksSince,
+		&i.NetworksJSON,
+		&i.NetworksAt,
+		&i.EngineJSON,
+		&i.ProofAt,
+		&i.ProofFailedJSON,
+		&i.ProofSince,
+		&i.AdmissionCode,
+		&i.AdmissionText,
+		&i.AdmissionSince,
+		&i.EntriesJSON,
+	)
+	return i, err
+}
+
 const instance = `-- name: Instance :one
 SELECT instance FROM host WHERE id = 1
 `
@@ -30,4 +58,89 @@ func (q *Queries) Instance(ctx context.Context) (string, error) {
 	var instance string
 	err := row.Scan(&instance)
 	return instance, err
+}
+
+const setAdmission = `-- name: SetAdmission :exec
+UPDATE host SET admission_code = ?1, admission_text = ?2, admission_since = ?3
+WHERE id = 1
+`
+
+type SetAdmissionParams struct {
+	AdmissionCode  string
+	AdmissionText  string
+	AdmissionSince int64
+}
+
+func (q *Queries) SetAdmission(ctx context.Context, arg SetAdmissionParams) error {
+	_, err := q.db.ExecContext(ctx, setAdmission, arg.AdmissionCode, arg.AdmissionText, arg.AdmissionSince)
+	return err
+}
+
+const setDisks = `-- name: SetDisks :exec
+UPDATE host SET disks_json = ?1, disks_at = ?2, disks_error = ?3, disks_since = ?4
+WHERE id = 1
+`
+
+type SetDisksParams struct {
+	DisksJSON  string
+	DisksAt    int64
+	DisksError string
+	DisksSince int64
+}
+
+func (q *Queries) SetDisks(ctx context.Context, arg SetDisksParams) error {
+	_, err := q.db.ExecContext(ctx, setDisks,
+		arg.DisksJSON,
+		arg.DisksAt,
+		arg.DisksError,
+		arg.DisksSince,
+	)
+	return err
+}
+
+const setEngine = `-- name: SetEngine :exec
+UPDATE host SET engine_json = ?1 WHERE id = 1
+`
+
+func (q *Queries) SetEngine(ctx context.Context, engineJson string) error {
+	_, err := q.db.ExecContext(ctx, setEngine, engineJson)
+	return err
+}
+
+const setEntries = `-- name: SetEntries :exec
+UPDATE host SET entries_json = ?1 WHERE id = 1
+`
+
+func (q *Queries) SetEntries(ctx context.Context, entriesJson string) error {
+	_, err := q.db.ExecContext(ctx, setEntries, entriesJson)
+	return err
+}
+
+const setNetworks = `-- name: SetNetworks :exec
+UPDATE host SET networks_json = ?1, networks_at = ?2 WHERE id = 1
+`
+
+type SetNetworksParams struct {
+	NetworksJSON string
+	NetworksAt   int64
+}
+
+func (q *Queries) SetNetworks(ctx context.Context, arg SetNetworksParams) error {
+	_, err := q.db.ExecContext(ctx, setNetworks, arg.NetworksJSON, arg.NetworksAt)
+	return err
+}
+
+const setProof = `-- name: SetProof :exec
+UPDATE host SET proof_at = ?1, proof_failed_json = ?2, proof_since = ?3 WHERE id = 1
+`
+
+type SetProofParams struct {
+	ProofAt         int64
+	ProofFailedJSON string
+	ProofSince      int64
+}
+
+func (q *Queries) SetProof(ctx context.Context, arg SetProofParams) error {
+	_, err := q.db.ExecContext(ctx, setProof, arg.ProofAt, arg.ProofFailedJSON, arg.ProofSince)
+	return err
 }

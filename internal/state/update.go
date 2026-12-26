@@ -26,7 +26,10 @@ type View struct {
 
 // Tx is one change of the store, and reads what a View does. Only a Tx can
 // write, so nothing is written outside a transaction.
-type Tx struct{ View }
+type Tx struct {
+	View
+	now time.Time // the one moment of all that it writes, in whole milliseconds
+}
 
 // View gives do a look at the store. It waits for nobody who writes by another
 // Store, and for whatever goes on by this one.
@@ -44,7 +47,9 @@ func (s *Store) View(ctx context.Context, do func(*View) error) error {
 // they would wait until the limit had ended this change, and then make their own.
 // It does not call Close, which waits for do.
 func (s *Store) Update(ctx context.Context, do func(*Tx) error) error {
-	return s.transact(ctx, false, func(v View) error { return do(&Tx{v}) })
+	return s.transact(ctx, false, func(v View) error {
+		return do(&Tx{v, time.Now().UTC().Truncate(time.Millisecond)})
+	})
 }
 
 func (s *Store) transact(ctx context.Context, readOnly bool, do func(View) error) error {
