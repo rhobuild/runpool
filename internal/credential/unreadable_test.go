@@ -12,8 +12,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/rhobuild/runpool/v2/internal/config"
 )
 
 // entry is a file or a folder that a test describes, so that it may be of any
@@ -120,16 +118,5 @@ func TestTheCommandsHaveThePathOfTheHost(t *testing.T) {
 	}
 	if typed := closed.Commands("/srv/my files/secrets/github/token"); !slices.Equal(typed, want) {
 		t.Errorf("the commands are %q; want %q", typed, want)
-	}
-}
-
-// TestARefusalOfAModeSaysWhoOwnsIt: a file that is only closed to others opens to
-// its owner alone, and the controller may be another user.
-func TestARefusalOfAModeSaysWhoOwnsIt(t *testing.T) {
-	for owner, want := range map[uint32]string{0: "refuses; chmod 600, or", 1000: "chown it to uid 0 and chmod 600, or"} {
-		err := checkSecretFileMetadata("/run/secrets/token", 0o644, owner, 0, config.CredentialFilePermissionsOwnerOnly)
-		if err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("a file of user %d: %v; want it to say %q", owner, err, want)
-		}
 	}
 }

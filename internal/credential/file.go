@@ -30,6 +30,14 @@ func Read(path string, othersMayRead bool) (secret.Text, error) {
 	return thisProcess().read(path, othersMayRead)
 }
 
+// ReadIf gives the secret that a file holds, without the space around it, once
+// accept has let its mode and its owner pass. A file with nothing in it gives the
+// zero Text. It is for the configuration of 1.x, which has rules of its own for a
+// mode, and leaves with it.
+func ReadIf(path string, accept func(fs.FileInfo) error) (secret.Text, error) {
+	return thisProcess().readIf(path, accept)
+}
+
 // reader is a user that opens files, and what it asks the system. Its groups
 // have the one that it runs as, which is gid.
 type reader struct {
@@ -53,23 +61,31 @@ func thisProcess() reader {
 }
 
 func (r reader) read(path string, othersMayRead bool) (secret.Text, error) {
+	text, err := r.readIf(path, func(info fs.FileInfo) error {
+		if info.Mode().Perm()&0o077 != 0 && !othersMayRead {
+			return r.unreadable(path, OpenToOthers, info)
+		}
+		return nil
+	})
+	if err == nil && text.IsZero() {
+		err = fmt.Errorf("secret file %s is empty", path)
+	}
+	return text, err
+}
+
+// readIf reads by the descriptor that accept judged, so the bytes are those of the
+// file whose mode and owner passed.
+func (r reader) readIf(path string, accept func(fs.FileInfo) error) (secret.Text, error) {
 	file, info, err := r.openRegular(path)
 	if err != nil {
 		return secret.Text{}, err
 	}
 	defer file.Close()
-	if info.Mode().Perm()&0o077 != 0 && !othersMayRead {
-		return secret.Text{}, r.unreadable(path, OpenToOthers, info)
-	}
-	data, err := contents(file, path)
-	if err != nil {
+	if err := accept(info); err != nil {
 		return secret.Text{}, err
 	}
-	text := secret.Hide(strings.TrimSpace(string(data)))
-	if text.IsZero() {
-		return secret.Text{}, fmt.Errorf("secret file %s is empty", path)
-	}
-	return text, nil
+	data, err := contents(file, path)
+	return secret.Hide(strings.TrimSpace(string(data))), err
 }
 
 // openRegular opens a regular file, and says what it is by the descriptor that

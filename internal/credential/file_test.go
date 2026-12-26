@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rhobuild/runpool/v2/internal/config"
 	"github.com/rhobuild/runpool/v2/internal/secret"
 )
 
@@ -58,6 +57,45 @@ func TestOthersMayNotRead(t *testing.T) {
 	}
 }
 
+// TestReadIfAsksItsCaller: whoever reads by a rule of its own sees the mode and the
+// owner of the file, and gets nothing of one that it refuses.
+func TestReadIfAsksItsCaller(t *testing.T) {
+	path, no := written(t, "a-made-up-token\n", 0o640), errors.New("no")
+	var seen fs.FileMode
+	got, err := ReadIf(path, func(info fs.FileInfo) error { seen = info.Mode().Perm(); return no })
+	if !errors.Is(err, no) || !got.IsZero() || seen != 0o640 {
+		t.Errorf("a file that its caller refuses: %v, for the mode %#o; want its own error and no text", err, seen)
+	}
+	accept := func(fs.FileInfo) error { return nil }
+	if got, err := ReadIf(path, accept); err != nil || !got.Equal(secret.Hide("a-made-up-token")) {
+		t.Errorf("a file that its caller accepts: %v; want its text without its end of line", err)
+	}
+	if got, err := ReadIf(written(t, " \n", 0o600), accept); err != nil || !got.IsZero() {
+		t.Errorf("a file with nothing in it: %v; want no text and no error", err)
+	}
+}
+
+// TestTheFileThatWasJudgedIsRead: the path leads to another file as soon as one is
+// open, and nothing of that one is judged or read. The first is closed after it.
+func TestTheFileThatWasJudgedIsRead(t *testing.T) {
+	path, other := written(t, "a-made-up-token", 0o600), written(t, "another-token", 0o644)
+	var opened *os.File
+	r := thisProcess()
+	r.open = func(path string) (*os.File, error) {
+		file, err := os.Open(path)
+		opened = file
+		return file, errors.Join(err, os.Remove(path), os.Symlink(other, path))
+	}
+	var seen fs.FileMode
+	got, err := r.readIf(path, func(info fs.FileInfo) error { seen = info.Mode().Perm(); return nil })
+	if err != nil || seen != 0o600 || !got.Equal(secret.Hide("a-made-up-token")) {
+		t.Errorf("%v, for the mode %#o; want the mode and the text of the file that was opened", err, seen)
+	}
+	if err := opened.Close(); !errors.Is(err, os.ErrClosed) {
+		t.Errorf("the file is still open once it was read: %v", err)
+	}
+}
+
 // TestWhatIsNoSecretIsRefused, also where every mode is accepted.
 func TestWhatIsNoSecretIsRefused(t *testing.T) {
 	for _, test := range []struct {
@@ -88,7 +126,10 @@ func TestWhatIsNoSecretIsRefused(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			path, done := test.make(t), make(chan error, 1)
 			go func() {
-				_, err := Read(path, true)
+				got, err := Read(path, true)
+				if !got.IsZero() {
+					err = errors.New("a text of the file")
+				}
 				done <- err
 			}()
 			select {
@@ -134,8 +175,8 @@ func TestTheSystemClosesAFile(t *testing.T) {
 			}
 			_, byItself := Read(path, false)
 			_, byLink := Read(link, false)
-			_, byToken := Token(nil, config.Credential{ID: "gh", TokenFile: path})
-			for way, err := range map[string]error{"Read": byItself, "Read by a link": byLink, "Token": byToken} {
+			_, byItsCaller := ReadIf(path, func(fs.FileInfo) error { return nil })
+			for way, err := range map[string]error{"Read": byItself, "Read by a link": byLink, "ReadIf": byItsCaller} {
 				if closed, ok := errors.AsType[*Unreadable](err); !ok || closed.Why != why || closed.Owner != uint32(os.Geteuid()) {
 					t.Errorf("%s: %v; want %s, of this user", way, err, why)
 				}

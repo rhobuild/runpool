@@ -8,9 +8,9 @@ import (
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/config"
-	"github.com/rhobuild/runpool/v2/internal/credential"
 	"github.com/rhobuild/runpool/v2/internal/engine"
 	"github.com/rhobuild/runpool/v2/internal/githubactions"
+	"github.com/rhobuild/runpool/v2/internal/legacy/credential"
 	"github.com/rhobuild/runpool/v2/internal/store"
 
 	"github.com/rhobuild/runpool/v2/internal/assignment"
