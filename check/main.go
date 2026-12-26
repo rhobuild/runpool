@@ -28,9 +28,13 @@ import (
 	"time"
 )
 
-// limit is how long a call may take. It is under the limit of the job that
+// limit is how long a call may take. It ends what hangs and measures no speed, so
+// it leaves room for the slowest machine. It is under the limit of the job that
 // makes it, so that what hung is named here and not lost with the machine.
-const limit = 7 * time.Minute
+const limit = 12 * time.Minute
+
+// slow is how long a call may take before its last line says so. It fails nothing.
+const slow = limit / 2
 
 func main() {
 	// A terminal that closes tells this command alone, since each program of a

@@ -71,15 +71,18 @@ GitHub shows ten for a step, and the tenth says how many more the log has.
 
 The time has three limits, each under the next, so that what hung is named
 before the machine is taken away: four minutes for the tests of a package,
-seven for the call and ten for the job. A Docker suite has two: ten minutes of
-its own, which its harness gives it, and fifteen for the job.
+twelve for the call and fifteen for the job. A Docker suite has two: ten minutes
+of its own, which its harness gives it, and fifteen for the job.
 
-The seven minutes have to hold with no cache and on a slow machine. With `lint`
-and `test` in one call, two machines of macOS took 223 seconds and more than 420
-for the same tree, and the second was slower from its first step. So on macOS, as
-on Linux, each group of `go tool check` has a machine: `lint` and `build` share next
-to no work, and together they took 337 seconds on a machine that was not a slow
-one. A limit is not raised for a call that has too much in it.
+The limit of the call ends what hangs, and is no measure of speed. One machine of
+macOS has taken twice as long as another for the same tree, so a limit close to
+what a call needs fails trees that hold. A call that takes more than half of it
+says so in its last line, and on GitHub in a warning too. That fails nothing, and
+is the sign that the call has too much in it: what it judges is then divided, and
+the limit stays.
+
+So on macOS, as on Linux, each group of `go tool check` has a machine. `lint` and
+`build` share next to no work.
 
 ### What is tried again
 

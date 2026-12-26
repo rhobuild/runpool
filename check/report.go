@@ -24,6 +24,7 @@ const (
 type report struct {
 	mu     sync.Mutex
 	out    io.Writer
+	start  time.Time
 	github bool
 	code   code
 	read   int               // what all the checks read together
@@ -35,7 +36,7 @@ type report struct {
 }
 
 func newReport(out io.Writer, github bool) *report {
-	return &report{out: out, github: github, by: map[code][]string{}, told: map[string]string{}}
+	return &report{out: out, start: time.Now(), github: github, by: map[code][]string{}, told: map[string]string{}}
 }
 
 func (r *report) add(name string, v verdict, took time.Duration) {
@@ -103,17 +104,27 @@ func (r *report) close() code {
 			r.line("%s", note)
 		}
 	}
-	if r.code == holds && r.read == 0 {
-		r.line("check: %d, all that it asked for is left to another call", partial)
-		return partial
-	}
-	if r.code == holds {
-		what := "the tree holds"
-		if r.waits {
-			what += ", but for what is left to another call"
+	ended, what := r.ended()
+	if took := time.Since(r.start); took > slow {
+		late := fmt.Sprintf("it took %s, more than half of the %s that a call has", took.Round(time.Second), limit)
+		if r.github {
+			r.line("::warning title=check::%s", late)
 		}
-		r.line("check: 0, %s", what)
-		return r.code
+		what += "; " + late
+	}
+	r.line("check: %d, %s", ended, what)
+	return ended
+}
+
+// ended is the code of the call, and what it means here.
+func (r *report) ended() (ended code, what string) {
+	switch {
+	case r.code == holds && r.read == 0:
+		return partial, "all that it asked for is left to another call"
+	case r.code == holds && r.waits:
+		return holds, "the tree holds, but for what is left to another call"
+	case r.code == holds:
+		return holds, "the tree holds"
 	}
 	var why []string
 	for _, one := range []struct {
@@ -125,8 +136,7 @@ func (r *report) close() code {
 			why = append(why, one.what+": "+strings.Join(names, ", "))
 		}
 	}
-	r.line("check: %d, %s", r.code, strings.Join(why, "; "))
-	return r.code
+	return r.code, strings.Join(why, "; ")
 }
 
 func (r *report) line(format string, args ...any) {
