@@ -5,6 +5,7 @@ package faults
 
 const (
 	documentValues = "internal/config/document/document.go"
+	documentPlaces = "internal/config/document/place.go"
 	documentRead   = "internal/config/document/read.go"
 	documentBroken = "internal/config/document/broken.go"
 )
@@ -78,6 +79,20 @@ var documents = []Fault{
 		Test: "TestAFileHasLimits/the_library's",
 	},
 	{
+		Name: "the limit of the library on lists in lists is told as a file that is broken",
+		File: documentBroken,
+		Old:  `case "while increasing flow level", "while increasing indent level":`,
+		New:  `case "while increasing flow level":`,
+		Test: "TestAFileHasLimits/the_library's",
+	},
+	{
+		Name: "a character that is refused is placed by bytes",
+		File: documentRead,
+		Old:  "at.Column++",
+		New:  "at.Column += size",
+		Test: "TestOnlyPlainYAML/a_control_character_after_a_tab_and_letters_of_more_bytes",
+	},
+	{
 		Name: "a file has no limit of bytes",
 		File: documentRead,
 		Old:  "len(data) > maxBytes",
@@ -104,6 +119,13 @@ var documents = []Fault{
 		Old:  `case n.Kind == yaml.AliasNode, n.Anchor != "":`,
 		New:  "case n.Kind == yaml.AliasNode:",
 		Test: "TestOnlyPlainYAML/an_anchor",
+	},
+	{
+		Name: "an anchor on a key is accepted",
+		File: documentRead,
+		Old:  "unplain(inside.key)",
+		New:  "unplain(inside.node)",
+		Test: "TestOnlyPlainYAML/an_anchor_on_a_key",
 	},
 	{
 		Name: "an alias is read as the name that it has",
@@ -164,9 +186,79 @@ var documents = []Fault{
 	{
 		Name: "what is no character is told by the library, with no line",
 		File: documentRead,
-		Old:  ", unicode.Noncharacter_Code_Point)",
-		New:  ")",
+		Old:  "unicode.Zp, unicode.Noncharacter_Code_Point)",
+		New:  "unicode.Zp)",
 		Test: "TestOnlyPlainYAML/what_is_no_character",
+	},
+	{
+		Name: "a line that is commented out is a field, after a mark in a comment",
+		File: documentRead,
+		Old:  `r == '\ufeff' || `,
+		New:  "",
+		Test: "TestOnlyPlainYAML/a_mark_of_byte_order_in_a_comment",
+	},
+	{
+		Name: "a comment turns round the line that it is in",
+		File: documentRead,
+		Old:  `'\u202a' <= r && r <= '\u202e' || `,
+		New:  "",
+		Test: "TestOnlyPlainYAML/what_turns_a_line_round",
+	},
+	{
+		Name: "a comment moves a part of the line that it is in",
+		File: documentRead,
+		Old:  `'\u2066' <= r && r <= '\u2069' ||`,
+		New:  "",
+		Test: "TestOnlyPlainYAML/what_isolates_a_part_of_a_line",
+	},
+	{
+		Name: "a mark that an editor does not show moves the places of its line",
+		File: documentRead,
+		Old:  `bytes.TrimPrefix(data, []byte("\ufeff"))`,
+		New:  "bytes.TrimPrefix(data, nil)",
+		Test: "TestEachValueHasItsPlace",
+	},
+	{
+		Name: "a comment is a part of the text before it, after a space that joins",
+		File: documentRead,
+		Old:  "unicode.Cf, unicode.Z,",
+		New:  "unicode.Cf, unicode.Zl, unicode.Zp,",
+		Test: "TestOnlyPlainYAML/a_space_that_joins",
+	},
+	{
+		Name: "a name has a space of no width",
+		File: documentRead,
+		Old:  "unicode.Cc, unicode.Cf,",
+		New:  "unicode.Cc,",
+		Test: "TestOnlyPlainYAML/a_space_of_no_width",
+	},
+	{
+		Name: "a name is a letter that shows nothing",
+		File: documentRead,
+		Old:  "unicode.Other_Default_Ignorable_Code_Point, ",
+		New:  "",
+		Test: "TestOnlyPlainYAML/a_letter_that_shows_nothing",
+	},
+	{
+		Name: "a name has what chooses the form of a letter",
+		File: documentRead,
+		Old:  ", unicode.Variation_Selector)",
+		New:  ")",
+		Test: "TestOnlyPlainYAML/what_chooses_the_form_of_a_letter",
+	},
+	{
+		Name: "a comment may not have an emoji",
+		File: documentRead,
+		Old:  "case misleads(r):",
+		New:  "case misleads(r) || hidden(r):",
+		Test: "TestOnlyPlainYAML",
+	},
+	{
+		Name: "an error is as long as the file has problems",
+		File: documentPlaces,
+		Old:  "p[:min(len(p), maxTold)]",
+		New:  "p",
+		Test: "TestAnErrorSaysAHundredProblems",
 	},
 	{
 		Name: "a control character enters by its number",

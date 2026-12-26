@@ -18,7 +18,7 @@ import (
 )
 
 // Value is one thing that a file says. What prints it shows its places and its
-// path: its text and its key stay behind an address.
+// path, with any verb: its text and its key do not show.
 type Value struct {
 	// Place is where it begins, and Key where its key does. An item of a list has
 	// no key, and there the two are the same.
@@ -27,6 +27,12 @@ type Value struct {
 	// is a question mark in it.
 	Field string
 
+	*written
+}
+
+// written is what a value was read from. fmt follows the first address of what it
+// prints when a verb does not fit, as %s here, and the node is behind a second one.
+type written struct {
 	file      *file
 	key, node *yaml.Node
 }
@@ -98,7 +104,7 @@ type file struct {
 }
 
 func (f *file) value(path string, key, node *yaml.Node) Value {
-	v := Value{Place: f.place(node.Line, node.Column), Field: path, file: f, key: key, node: node}
+	v := Value{Place: f.place(node.Line, node.Column), Field: path, written: &written{file: f, key: key, node: node}}
 	v.Key = v.Place
 	if key != nil {
 		v.Key = f.place(key.Line, key.Column)

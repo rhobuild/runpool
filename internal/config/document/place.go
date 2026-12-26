@@ -38,14 +38,21 @@ func (p Problem) String() string {
 	return p.Place.String() + ": " + p.Field + ": " + p.What
 }
 
+// maxTold is how many problems an error says. It goes to the log of a program that
+// starts again and again, and a file of 1 MiB can have 40,000.
+const maxTold = 100
+
 // Problems is all that is wrong in a file, in its order. It is an error that has
-// one line for each.
+// one line for each, up to a hundred, and then says how many are left.
 type Problems []Problem
 
 func (p Problems) Error() string {
-	lines := make([]string, len(p))
-	for i, problem := range p {
-		lines[i] = problem.String()
+	var lines []string
+	for _, problem := range p[:min(len(p), maxTold)] {
+		lines = append(lines, problem.String())
+	}
+	if left := len(p) - len(lines); left > 0 {
+		lines = append(lines, fmt.Sprintf("and %d more", left))
 	}
 	return strings.Join(lines, "\n")
 }

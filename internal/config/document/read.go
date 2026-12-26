@@ -24,7 +24,7 @@ const (
 )
 
 const (
-	unseen  = "a line break, a tab or a character that nobody sees stands in it"
+	unseen  = "a line break, a tab, a space of another kind or a character that nobody sees stands in it"
 	another = "it begins with & or *, which name another value: write the value itself, or put the text in quotes"
 	typed   = "it begins with !, which gives a type: write the text alone, or put it in quotes"
 	empty   = "nothing is written in it"
@@ -62,6 +62,7 @@ func parse(data []byte) (*yaml.Node, yaml.Mark, string) {
 	if len(data) > maxBytes {
 		return nil, yaml.Mark{}, fmt.Sprintf("it has more than %d bytes", maxBytes)
 	}
+	data = bytes.TrimPrefix(data, []byte("\ufeff")) // an editor may put it there, and does not show it
 	if mark, what := illegible(data); what != "" {
 		return nil, mark, what
 	}
@@ -87,9 +88,8 @@ func parse(data []byte) (*yaml.Node, yaml.Mark, string) {
 	return first.Content[0], yaml.Mark{}, ""
 }
 
-// illegible finds the first character of a file that is not UTF-8 or that nobody
-// sees. YAML ends a line at some that no editor shows as an end, and what comes
-// after one would be a field that is not seen.
+// illegible finds the first character of a file that is not UTF-8 or that has no
+// place in it, a comment included, since with it the file is not read as it shows.
 func illegible(data []byte) (yaml.Mark, string) {
 	at := yaml.Mark{Line: 1, Column: 1}
 	for len(data) > 0 {
@@ -101,7 +101,7 @@ func illegible(data []byte) (yaml.Mark, string) {
 		case r == '\n':
 			at = yaml.Mark{Line: at.Line + 1}
 		case r == '\t', r == '\r' && bytes.HasPrefix(data, []byte("\n")):
-		case hidden(r):
+		case misleads(r):
 			return at, "a character here is one that nobody sees"
 		}
 		at.Column++
@@ -109,10 +109,22 @@ func illegible(data []byte) (yaml.Mark, string) {
 	return yaml.Mark{}, ""
 }
 
-// hidden is a control character, which a tab and the end of a line are too, one of
-// the two separators that Unicode adds to them, or what it says is no character.
+// misleads is a character that changes what a file says or shows from inside a
+// comment too. YAML ends a line at some controls and separators, and no editor
+// does. The library drops the first letter of each line after some marks of byte
+// order (its issue 570). The marks of direction show a line in another order. The
+// rest that nobody sees does nothing in a comment, where an emoji may have it.
+func misleads(r rune) bool {
+	return r == '\ufeff' || '\u202a' <= r && r <= '\u202e' || '\u2066' <= r && r <= '\u2069' ||
+		unicode.In(r, unicode.Cc, unicode.Zl, unicode.Zp, unicode.Noncharacter_Code_Point)
+}
+
+// hidden is a character that a text or a key may not have: one that shows nothing,
+// by the properties of Unicode, or a space that is not the plain one. U+2800 has
+// neither property, and it is blank.
 func hidden(r rune) bool {
-	return unicode.In(r, unicode.Cc, unicode.Zl, unicode.Zp, unicode.Noncharacter_Code_Point)
+	return r == '\u2800' || r != ' ' && unicode.In(r, unicode.Cc, unicode.Cf, unicode.Z, unicode.Noncharacter_Code_Point,
+		unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
 }
 
 // form judges what the library accepts and a plain file does not have.

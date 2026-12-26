@@ -105,6 +105,8 @@ func TestOnlyPlainYAML(t *testing.T) {
 		{"an anchor", "name: &a b\n", "config.yaml:1:7: name: " + another},
 		{"an alias", "name: &a b\nmemory: *a\n", "config.yaml:1:7: name: " + another + "\nconfig.yaml:2:9: memory: " + another},
 		{"an alias of nothing", "name: *a\n", "config.yaml:1:7: " + another},
+		{"an anchor on a key", "&a name: b\n", "config.yaml:1:1: name: " + another},
+		{"a tag on a key", "!!str name: b\n", "config.yaml:1:1: name: " + typed},
 		{"an alias as a key", "name: &a b\n*a : c\n", "config.yaml:1:7: name: " + another + "\nconfig.yaml:2:1: ?: " + another},
 		{"a text that looks like one", "name: *.example.com\n", "config.yaml:1:7: " + another},
 		{"a sign alone", "name: &\n", "config.yaml:1:7: " + another},
@@ -120,9 +122,22 @@ func TestOnlyPlainYAML(t *testing.T) {
 		{"UTF-16", "\xff\xfen\x00:\x00 \x00a\x00", "config.yaml:1:1: a character here is not UTF-8"},
 		{"Latin-1", "name: a\n# caf\xe9\n", "config.yaml:2:6: a character here is not UTF-8"},
 		{"a control character", "name: a\x7fb\n", "config.yaml:1:8: a character here is one that nobody sees"},
+		{"a control character after a tab and letters of more bytes", "é:\t日\x7f\n", "config.yaml:1:5: a character here is one that nobody sees"},
 		{"an end of line that no editor shows", "name: a\u2028memory: 1\n", "config.yaml:1:8: a character here is one that nobody sees"},
 		{"what is no character", "name: a\ufffe\n", "config.yaml:1:8: a character here is one that nobody sees"},
 		{"half an end of line", "name: a\rmemory: 1\n", "config.yaml:1:8: a character here is one that nobody sees"},
+		{"a mark of byte order in a comment", "# a\ufeff\n#name: a\nmemory: 1\n", "config.yaml:1:4: a character here is one that nobody sees"},
+		{"two marks of byte order", "\ufeff\ufeff#\n#name: a\nmemory: 1\n", "config.yaml:1:1: a character here is one that nobody sees"},
+		{"what turns a line round", "name: a # \u202eb\n", "config.yaml:1:11: a character here is one that nobody sees"},
+		{"what isolates a part of a line", "name: a # \u2069b\n", "config.yaml:1:11: a character here is one that nobody sees"},
+		{"after a mark at the start", "\ufeffname: a\x7f\n", "config.yaml:1:8: a character here is one that nobody sees"},
+		{"a space that joins", "name: a\u00a0# b\n", "config.yaml:1:7: name: " + unseen},
+		{"a space that joins before a key", "env:\n\u00a0\u00a0a: 1\n", "config.yaml:2:1: ?: " + unseen},
+		{"a space of no width", "name: a\u200bb\n", "config.yaml:1:7: name: " + unseen},
+		{"a space of no width by its number", `name: "a\u200bb"`, "config.yaml:1:7: name: " + unseen},
+		{"a letter that shows nothing", "name: \u3164\n", "config.yaml:1:7: name: " + unseen},
+		{"what chooses the form of a letter", "name: a\ufe0f\n", "config.yaml:1:7: name: " + unseen},
+		{"an empty pattern of Braille", "name: \u2800\n", "config.yaml:1:7: name: " + unseen},
 		{"a control character by its number", `name: "a\x07"`, "config.yaml:1:7: name: " + unseen},
 		{"a control character in a key", `"a\0": b`, "config.yaml:1:1: ?: " + unseen},
 		{"a text of two lines", "name: |\n  a\n  b\n", "config.yaml:1:7: name: " + unseen},
@@ -131,6 +146,10 @@ func TestOnlyPlainYAML(t *testing.T) {
 	}
 	if got := read(t, "---\r\nname:\t'é * & ! <<'\r\n...\r\n").Inside()[0].Text(); got != "é * & ! <<" {
 		t.Errorf("a plain file with the lines of Windows is read as %q", got)
+	}
+	const seen = "ñ é 日本 👩 \ue000 \U000e1000"
+	if got := read(t, "name: "+seen+" # a\u00a0: \u26a0\ufe0f \U0001f469\u200d\U0001f4bb \u200f\n").Inside()[0].Text(); got != seen {
+		t.Errorf("a text that shows, before a comment with what does not, is read as %q", got)
 	}
 }
 
@@ -170,7 +189,25 @@ func TestAFileHasLimits(t *testing.T) {
 	}
 	t.Run("the library's", func(t *testing.T) {
 		refuses(t, nested(20_000), "config.yaml:1:10007: it goes deeper than 32 levels")
+		refuses(t, strings.Repeat("- ", 20_000)+"a\n", "config.yaml:1:20001: it goes deeper than 32 levels")
 	})
+}
+
+// TestAnErrorSaysAHundredProblems, and how many are left. All of them are in it.
+func TestAnErrorSaysAHundredProblems(t *testing.T) {
+	for repeated, last := range map[int]string{
+		100: "config.yaml:101:1: name: it is here again, and the first is on line 1",
+		101: "and 1 more",
+	} {
+		_, err := Read("config.yaml", []byte(strings.Repeat("name: a\n", repeated+1)), fields)
+		var problems Problems
+		if !errors.As(err, &problems) || len(problems) != repeated {
+			t.Fatalf("%d keys that are repeated are %d problems", repeated, len(problems))
+		}
+		if lines := strings.Split(err.Error(), "\n"); lines[len(lines)-1] != last {
+			t.Errorf("%d problems end with %q; want %q", repeated, lines[len(lines)-1], last)
+		}
+	}
 }
 
 // TestABrokenFileNamesItsLine, and what is wrong there in words of ours.
@@ -276,7 +313,7 @@ func TestNoRefusalRepeatsTheFile(t *testing.T) {
 }
 
 // TestAValueDoesNotShowItsText, nor its key: whoever prints one, alone or in what
-// holds it, did not ask for them.
+// holds it, did not ask for them. A verb that does not fit shows more than %v.
 func TestAValueDoesNotShowItsText(t *testing.T) {
 	top := read(t, "env: {ghp7Qz: ghp7Qz}\n")
 	document, err := json.Marshal(struct{ Kept Value }{top.Inside()[0].Inside()[0]})
@@ -284,7 +321,13 @@ func TestAValueDoesNotShowItsText(t *testing.T) {
 		t.Fatal(err)
 	}
 	held := struct{ kept []Value }{top.Inside()[0].Inside()}
-	for _, shown := range []string{fmt.Sprintf("%v %+v %#v", top, top, top), fmt.Sprintf("%v %+v %#v", held, held, held), string(document)} {
+	all := []string{string(document)}
+	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%d", "%t", "%c"} {
+		for _, value := range []any{top, top.Inside()[0].Inside()[0], held, &held.kept[0]} {
+			all = append(all, fmt.Sprintf(verb, value))
+		}
+	}
+	for _, shown := range all {
 		if !strings.Contains(shown, "config.yaml") || strings.Contains(shown, "ghp7Qz") {
 			t.Errorf("it is shown as %s", shown)
 		}
