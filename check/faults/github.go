@@ -147,6 +147,13 @@ var github = []Fault{
 		In:   "internal/githubactions/simulator",
 	},
 	{
+		Name: "a poll that goes on by a new connection has no time to be held",
+		File: session,
+		Old:  "way{limit: twoPollsLimit}",
+		New:  "way{limit: pollLimit + callLimit}",
+		Test: "TestARepairedPollMayBeHeld",
+	},
+	{
 		Name: "a connection that died is used until each call has spent its time",
 		File: client,
 		Old:  "	httpClient := scaleset.NewHTTPClient(scaleset.HTTPClientConfig{})",

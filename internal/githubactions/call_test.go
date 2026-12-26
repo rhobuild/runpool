@@ -71,7 +71,7 @@ func TestACallEndsInItsTime(t *testing.T) {
 		case "next":
 			limit, said = 90*time.Second, "it took more than 1m30s"
 		case "Receive":
-			limit, said = 110*time.Second, "it took more than 1m50s"
+			limit, said = 140*time.Second, "it took more than 2m20s"
 		}
 		for name, answer := range map[string]http.HandlerFunc{"no answer": silent, "an answer with no end": endless} {
 			t.Run(u.name+", "+name, func(t *testing.T) {
