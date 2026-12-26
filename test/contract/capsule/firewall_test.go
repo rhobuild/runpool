@@ -5,11 +5,8 @@ package capsule_test
 
 import (
 	"embed"
-	"errors"
 	"fmt"
 	"maps"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,13 +14,6 @@ import (
 
 	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 	"github.com/rhobuild/runpool/v2/test/contract/capsule/rules"
-)
-
-// The folders in which each of the two lies in a container, by the same names. The
-// folder where the Docker inside looks is a link to one of them.
-const (
-	runpools = "/runpool/runpools"
-	ubuntus  = "/runpool/ubuntus"
 )
 
 // save are the programs that tell the rules, by the kind of them.
@@ -39,21 +29,18 @@ type (
 // writes with each of them inside a capsule and by those of a gateway. A program that
 // loses a rule says nothing of it, and every service of a job still answers.
 func TestTheRulesAreThoseThatUbuntuWrites(t *testing.T) {
-	image := os.Getenv(contract)
-	if image == "" {
-		t.Skip("set " + contract + " to an image of Runpool that the engine has: this starts containers with every right there")
-	}
-	job := ask(t, "", "build", "--quiet", "--tag", "runpool-check:job", ".")
-	files := gathered(t, image, job)
+	t.Parallel()
+	job, files := images(t)
 	written := map[string]texts{runpools: {}, ubuntus: {}}
 	t.Run("written by", func(t *testing.T) {
 		for writer, all := range written {
 			t.Run(filepath.Base(writer), func(t *testing.T) {
 				t.Parallel()
-				its := writtenBy(t, files, writer)
-				capsule(t, job, its)
-				networks(t)
-				read(t, name(t, "capsule"), "Docker", all)
+				its := with(t, files, writer)
+				in := start(t, job, its, nil)
+				in.ready(t)
+				networks(t, in)
+				read(t, in.name, "Docker", all)
 				gateway(t, job, its)
 				read(t, name(t, "gateway"), "the gateway", all)
 			})
@@ -78,46 +65,19 @@ var has = map[string][]string{
 	"the gateway IPv6": {"DROP"},
 }
 
-// gathered gives a folder with the helper and the iptables of the image, and with that
-// of Ubuntu below the same names.
-func gathered(t *testing.T, image, job string) string {
-	t.Helper()
-	folder := t.TempDir()
-	from := func(image, path, to string) {
-		id := ask(t, "", "create", image, "nothing")
-		defer ask(t, "", "rm", "--volumes", id)
-		ask(t, "", "cp", id+":"+path, filepath.Join(folder, to))
-	}
-	from(image, "/runpool-helper", "helper")
-	from(image, "/runpool-tools", filepath.Base(runpools))
-	from(image, "/runpool-tools", filepath.Base(ubuntus))
-	from(job, "/ubuntu", filepath.Base(ubuntus)+"/xtables-nft-multi")
-	return folder
-}
-
-// writtenBy gives a copy of the folder in which one of the two is where Docker looks.
-func writtenBy(t *testing.T, files, writer string) string {
-	t.Helper()
-	folder := filepath.Join(t.TempDir(), "runpool")
-	if err := errors.Join(os.CopyFS(folder, os.DirFS(files)), os.Symlink(writer, filepath.Join(folder, filepath.Base(protocol.BinFolder)))); err != nil {
-		t.Fatal(err)
-	}
-	return folder
-}
-
 // networks makes, in the Docker of a capsule, one network of each kind that a job may
 // ask for, with a container on it, and ports by TCP and UDP on some and on all
 // addresses. All of them have fixed names and addresses.
-func networks(t *testing.T) {
+func networks(t *testing.T, in *capsule) {
 	t.Helper()
-	inside := func(args ...string) { ask(t, "", append([]string{"exec", name(t, "capsule"), "docker"}, args...)...) }
+	inside := func(args ...string) { in.docker(t, args...) }
 	container := func(network string, more ...string) {
-		inside(slices.Concat([]string{"run", "--detach", "--name", "at-" + network}, more, []string{"idle:1", "/bin/busybox", "sleep", "3600"})...)
+		inside(slices.Concat([]string{"run", "--detach", "--name", "at-" + network}, more, []string{idle, "/bin/busybox", "sleep", "3600"})...)
 	}
 	network := func(name, subnet string, more ...string) {
 		inside(slices.Concat([]string{"network", "create", "--subnet", subnet, "--opt", "com.docker.network.bridge.name=" + name}, more, []string{name})...)
 	}
-	inside("import", "/idle.tar", "idle:1")
+	in.idle(t)
 	container("docker0", "--publish", "18081:80/tcp", "--publish", "127.0.0.1:18082:81/udp")
 	network("all0", "10.201.0.0/24")
 	container("all0", "--network", "all0", "--ip", "10.201.0.10", "--publish", "18083:80/tcp", "--publish", "18084:81/udp")
@@ -175,8 +135,7 @@ func gateway(t *testing.T, job, files string) {
 func there(t *testing.T, gateway, program, table, rule string) bool {
 	t.Helper()
 	_, err := docker("", slices.Concat([]string{"exec", gateway, protocol.BinFolder + "/" + program, "--table", table, "--check"}, strings.Fields(rule))...)
-	var ended *exec.ExitError
-	if errors.As(err, &ended) && ended.ExitCode() == 1 {
+	if code(err) == 1 {
 		return false
 	}
 	if err != nil {

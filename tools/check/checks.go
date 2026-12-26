@@ -47,7 +47,7 @@ var checks = []check{
 	{"vulnerabilities", "", "govulncheck: a known fault in what the programs call", []string{"tools/govulncheck"}, callLimit, judgeVulnerabilities},
 	{"workflow-safety", "", "zizmor: what a workflow gives to somebody who should not have it", nil, callLimit, judgeSafety},
 	{"images", "", "the two images hold the programs that were compiled, and the controller no shell; it needs Docker", nil, callLimit, judgeImages},
-	{"image", "", "the image that `go run ./tools/build image` made starts its programs, its iptables writes the rules that Ubuntu's does, and a clean checkout gives the same; it needs Docker, and only a machine of GitHub starts the capsules of its suite", nil, imageLimit, judgeImage},
+	{"image", "", "the image that `go run ./tools/build image` made starts its programs, its helper runs a capsule, its iptables writes the rules that Ubuntu's does, and a clean checkout gives the same; it needs Docker, and only a machine of GitHub starts the capsules of its suite", nil, imageLimit, judgeImage},
 	{docker, docker, "the suites that need a Docker host, and what they leave there", nil, dockerLimit, judgeDocker},
 }
 
