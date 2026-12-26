@@ -67,8 +67,8 @@ type controllerE2E struct {
 // The platform entry is selected by the architecture the *facts* report,
 // not by the one this process runs on: the facts came from a host, and
 // it is that host being qualified. A platform with no entry is not a
-// host that failed the reference — it is one nobody has run the suites
-// on, and the two are reported differently.
+// host that failed the reference — it is one that nobody has
+// qualified, and the two are reported differently.
 func Assemble(ref platform.Reference, evidenceDir string, build Build, at time.Time) (Record, error) {
 	var observed platform.Facts
 	if err := readJSON(filepath.Join(evidenceDir, "live", "platform-facts.json"), &observed); err != nil {

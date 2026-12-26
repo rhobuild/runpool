@@ -45,7 +45,7 @@ var manifestJSON []byte
 // list is where that would show, rather than in a rule written beside it.
 //
 // It is not the list of qualified platforms. A release may build for a
-// platform nobody has run the suites on, and keeping the two apart is
+// platform that nobody has qualified, and keeping the two apart is
 // what lets either be said without implying the other.
 var buildablePlatforms = []string{"linux/amd64", "linux/arm64"}
 
@@ -102,7 +102,7 @@ func (r Reference) For(arch string) (Qualified, bool) {
 // Arches lists the architectures this release records a qualification
 // for, in the order the file names them. It is what a failure on an
 // unqualified platform says instead of "wrong architecture": the
-// distinction between a host that failed and a host nobody has run.
+// distinction between a host that failed and a host nobody has qualified.
 func (r Reference) Arches() []string {
 	out := make([]string, 0, len(r.Platforms))
 	for _, q := range r.Platforms {
