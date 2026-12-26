@@ -15,7 +15,7 @@ import (
 // acts are the programs that these tests start, each by the name that the binary
 // of the tests was started by. The variable ACT, which is one of the order, says
 // what the program does.
-var acts = map[string]func(act string) int{"dockerd": dockerd}
+var acts = map[string]func(act string) int{"dockerd": dockerd, "Runner.Listener": listener, "run.sh": runOnce}
 
 func TestMain(m *testing.M) {
 	if program, ok := acts[filepath.Base(os.Args[0])]; ok {

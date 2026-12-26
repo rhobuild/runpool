@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 Rhobuild
 
-// Package helper prepares the inside of a capsule: the limits that a Docker of
-// its own may give, the gateway as the only way out, what the image has to bring,
-// and that Docker. It links nothing but the standard library, because it runs
-// beside steps that nobody trusts.
+// Package helper prepares the inside of a capsule and stays beside its job: the
+// limits that a Docker of its own may give, the gateway as the only way out, what
+// the image has to bring, that Docker, and the runner with its credential. It links
+// nothing but the standard library, because it runs beside steps that nobody trusts.
 package helper
 
 import (
