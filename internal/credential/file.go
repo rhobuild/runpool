@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Rhobuild
+
+package credential
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"math"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+
+	"github.com/rhobuild/runpool/v2/internal/secret"
+)
+
+// maxSecretFileBytes bounds what a wrong mount can make the controller hold. A
+// token or a key is many orders of magnitude smaller.
+const maxSecretFileBytes = 1 << 20
+
+// Read gives the secret that a file holds, without the space around it. It
+// refuses a file whose mode gives anything to its group or to others, unless
+// othersMayRead. What it may not open, or refuses for its mode, is an
+// *Unreadable, which has the commands that correct it.
+func Read(path string, othersMayRead bool) (secret.Text, error) {
+	return thisProcess().read(path, othersMayRead)
+}
+
+// reader is a user that opens files, and what it asks the system.
+type reader struct {
+	uid    uint32
+	groups []int
+	open   func(path string) (*os.File, error)
+	stat   func(path string) (fs.FileInfo, error)
+}
+
+func thisProcess() reader {
+	groups, err := os.Getgroups()
+	if err != nil {
+		groups = nil // the group that it runs as is still known
+	}
+	return reader{
+		uid: uint32(os.Geteuid()), groups: append(groups, os.Getegid()), stat: os.Stat,
+		// Without O_NONBLOCK a pipe holds whoever opens it until somebody
+		// writes there. It changes nothing for a regular file.
+		open: func(path string) (*os.File, error) { return os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0) },
+	}
+}
+
+func (r reader) read(path string, othersMayRead bool) (secret.Text, error) {
+	file, info, err := r.openRegular(path)
+	if err != nil {
+		return secret.Text{}, err
+	}
+	defer file.Close()
+	if info.Mode().Perm()&0o077 != 0 && !othersMayRead {
+		return secret.Text{}, r.unreadable(path, OpenToOthers, info)
+	}
+	data, err := contents(file, path)
+	if err != nil {
+		return secret.Text{}, err
+	}
+	text := secret.Hide(strings.TrimSpace(string(data)))
+	if text.IsZero() {
+		return secret.Text{}, fmt.Errorf("secret file %s is empty", path)
+	}
+	return text, nil
+}
+
+// openRegular opens a regular file, and says what it is by the descriptor that
+// will be read: a path may lead to another file from one moment to the next.
+func (r reader) openRegular(path string) (*os.File, fs.FileInfo, error) {
+	file, err := r.open(path)
+	if errors.Is(err, fs.ErrPermission) {
+		return nil, nil, r.whyClosed(path)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	info, err := file.Stat()
+	if err == nil && !info.Mode().IsRegular() {
+		err = fmt.Errorf("secret file %s is not a regular file", path)
+	}
+	if err != nil {
+		file.Close()
+		return nil, nil, err
+	}
+	return file, info, nil
+}
+
+func contents(file io.Reader, path string) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(file, maxSecretFileBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxSecretFileBytes {
+		return nil, fmt.Errorf("secret file %s exceeds the %d-byte limit", path, maxSecretFileBytes)
+	}
+	return data, nil
+}
+
+// whyClosed says what keeps the reader out: the first folder on the way that does
+// not let it pass, or the file itself.
+func (r reader) whyClosed(path string) *Unreadable {
+	path = filepath.Clean(path)
+	way := []string{path}
+	for at := path; at != filepath.Dir(at); at = filepath.Dir(at) {
+		way = append(way, filepath.Dir(at))
+	}
+	for _, at := range slices.Backward(way) {
+		info, err := r.stat(at)
+		if err != nil {
+			break
+		}
+		if at == path && !r.may(0o4, info) {
+			return r.unreadable(path, ClosedFile, info)
+		}
+		if at != path && !r.may(0o1, info) {
+			closed := r.unreadable(path, ClosedFolder, info)
+			closed.Folder = at
+			return closed
+		}
+	}
+	return &Unreadable{Path: path, Why: AnotherRule, Reader: r.uid}
+}
+
+// may says whether a mode gives the reader what it needs, one bit of the three.
+// The system looks at the bits of the owner, of the group or of the others,
+// whichever the reader is first, and at no more.
+func (r reader) may(need fs.FileMode, info fs.FileInfo) bool {
+	owner, group := ownership(info)
+	switch {
+	case owner == r.uid:
+		need <<= 6
+	case slices.Contains(r.groups, int(group)):
+		need <<= 3
+	}
+	return info.Mode()&need != 0
+}
+
+// ownership is the user and the group of a file, as the systems that the product
+// runs on give them. Another one would give no user, which is the last number.
+func ownership(info fs.FileInfo) (owner, group uint32) {
+	if stat, ok := info.Sys().(*syscall.Stat_t); ok {
+		return stat.Uid, stat.Gid
+	}
+	return math.MaxUint32, math.MaxUint32
+}
+
+func (r reader) unreadable(path string, why Reason, info fs.FileInfo) *Unreadable {
+	owner, _ := ownership(info)
+	return &Unreadable{Path: path, Why: why, Mode: info.Mode().Perm(), Owner: owner, Reader: r.uid}
+}

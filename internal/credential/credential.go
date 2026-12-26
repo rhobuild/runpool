@@ -6,7 +6,6 @@ package credential
 
 import (
 	"fmt"
-	"io"
 	"os"
 	"strings"
 	"syscall"
@@ -14,12 +13,6 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/config"
 	"github.com/rhobuild/runpool/v2/internal/secret"
 )
-
-// maxSecretFileBytes bounds what a broken mount or a writer can make the
-// controller retain while resolving one credential. Tokens and PEM keys are
-// many orders of magnitude smaller; one MiB leaves ample room without making
-// a credential path an unbounded input.
-const maxSecretFileBytes = 1 << 20
 
 // Token resolves a credential's token from its environment-variable or
 // file reference. Errors name the reference, never the value.
@@ -94,22 +87,11 @@ func readSecret(environ func(string) string, credID string, ref secretRef) (secr
 // A symlink is resolved before the check: the mode that matters is the
 // file's own, not the link's, and Lstat on a link reports 0777.
 func readSecretFile(path string, policy config.CredentialFilePermissions) ([]byte, error) {
-	// Non-blocking matters only for special files and lets us reject a FIFO
-	// without hanging before f.Stat can identify it. It has no effect on a
-	// regular file.
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	f, info, err := thisProcess().openRegular(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-
-	info, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("secret file %s is not a regular file", path)
-	}
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	if !ok {
 		return nil, fmt.Errorf("secret file %s ownership cannot be determined", path)
@@ -117,14 +99,7 @@ func readSecretFile(path string, policy config.CredentialFilePermissions) ([]byt
 	if err := checkSecretFileMetadata(path, info.Mode().Perm(), stat.Uid, uint32(os.Geteuid()), policy); err != nil {
 		return nil, err
 	}
-	data, err := io.ReadAll(io.LimitReader(f, maxSecretFileBytes+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(data) > maxSecretFileBytes {
-		return nil, fmt.Errorf("secret file %s exceeds the %d-byte limit", path, maxSecretFileBytes)
-	}
-	return data, nil
+	return contents(f, path)
 }
 
 // checkSecretFileMetadata keeps the ownership and bit policy in one pure

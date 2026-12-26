@@ -142,10 +142,19 @@ enter the Compose model or the container environment. Start from
 [`deploy/compose/config.example.yaml`](../deploy/compose/config.example.yaml).
 
 Each `credentials[].tokenFile` names a file below the mounted credential
-directory. Create each source file with mode `0600`, give it a distinct name,
-and restrict access to the deployment operator. When a platform creates the
-file wider and offers no control over its mode, `credentials[].filePermissions`
-names the exact width the deployment accepts; the
+directory. Give each source file a distinct name, make root its owner and
+`0600` its mode:
+
+```console
+sudo chown root:root PATH && sudo chmod 600 PATH
+```
+
+The controller runs as root with no capability, so a mode binds it as it binds
+any user, and it opens no `0600` file of another one. `doctor` and the startup
+name a file that it cannot open, with the commands that correct it.
+
+When a platform creates the file wider and offers no control over its mode,
+`credentials[].filePermissions` names the exact width the deployment accepts; the
 [configuration reference](reference/configuration.md#credentials) has the
 ladder. Every policy above the default is an explicit local disclosure, warned
 by `doctor` and at startup. Mode policy never waives the requirement that a
