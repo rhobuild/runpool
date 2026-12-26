@@ -32,7 +32,7 @@ remote_dir=$(ssh "$host" 'mktemp -d /tmp/runpool-capsule-contract.XXXXXX')
 remote_dir_q=$(printf '%q' "$remote_dir")
 trap 'rm -rf "$out"; ssh "$host" "rm -rf $remote_dir_q" || true' EXIT
 # The harness goes with it: the deadline the suite is allowed lives there,
-# so this driver and both CI gates give it the same one.
+# so this driver and the release gate give it the same one.
 scp -q "$out/src.tgz" "$out/capsule-contract.test" \
   test/contract/capsule/remote-harness.sh "$host":"$remote_dir/"
 # shellcheck disable=SC2029 # client-side expansion is intended: remote_dir comes from the remote mktemp above

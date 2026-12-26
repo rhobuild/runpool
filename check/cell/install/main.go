@@ -20,7 +20,6 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/rhobuild/runpool/v2/check/cell"
 )
@@ -34,7 +33,7 @@ const (
 
 // callLimit ends a call that hangs. With the steps before it, it is under the
 // limit of the job, so that what hung is named before the machine is taken away.
-const callLimit = 7 * time.Minute
+const callLimit = cell.InstallLimit
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM) //nolint:forbidigo // the first context of the program

@@ -24,12 +24,13 @@ type check struct {
 	judge func(context.Context, *tree, asked) verdict
 }
 
-// The groups: what reads the tree, what is built or written from it, and what
-// runs it. Each has a machine of its own on GitHub.
+// The groups: what reads the tree, what is built or written from it, what runs it,
+// and what an engine of Docker answers. Each has a machine of its own on GitHub.
 const (
-	lint  = "lint"
-	made  = "build"
-	tests = "test"
+	lint   = "lint"
+	made   = "build"
+	tests  = "test"
+	docker = "docker"
 )
 
 // checks is every check that there is, in the order in which they are listed.
@@ -47,11 +48,13 @@ var checks = []check{
 	{"vulnerabilities", "", "govulncheck: a known fault in what the programs call", []string{"tools"}, callLimit, judgeVulnerabilities},
 	{"workflow-safety", "", "zizmor: what a workflow gives to somebody who should not have it", nil, callLimit, judgeSafety},
 	{"images", "", "the two images hold the programs that were compiled, and the controller no shell; it needs Docker", nil, callLimit, judgeImages},
+	{docker, docker, "the suites that need a Docker host, what they leave there, and each fault that only one shows", nil, dockerLimit, judgeDocker},
 }
 
 func usage() string {
 	var b strings.Builder
-	b.WriteString("usage: go tool check [lint|build|test|NAME]...\n       go tool check test [-run PATTERN] [PACKAGE]...\n\n")
+	b.WriteString("usage: go tool check [lint|build|test|NAME]...\n       go tool check test [-run PATTERN] [PACKAGE]...\n" +
+		"       go tool check docker -cell NAME\n\n")
 	for _, c := range checks {
 		group := c.group
 		if group == "" {
@@ -59,8 +62,9 @@ func usage() string {
 		}
 		fmt.Fprintf(&b, "  %-16s %-6s %s\n", c.name, group, c.what)
 	}
-	b.WriteString("\nWith no name it runs each group. The second column is the group, and - is a check that runs by its name alone.\n" +
-		"A call for some of the tests plants no fault.\n")
+	b.WriteString("\nWith no name it runs lint, build and test. The second column is the group, and - is a check that runs by its name alone.\n" +
+		"A call for some of the tests plants no fault. docker makes networks and containers with every right, so it is for a\n" +
+		"machine that is thrown away after it, and names it.\n")
 	return b.String()
 }
 
@@ -72,6 +76,9 @@ func read(args []string) (asked, error) {
 	if args[0] == tests && (len(args) == 1 || !known(args[1])) {
 		return readTests(args[1:])
 	}
+	if args[0] == docker {
+		return readDocker(args[1:])
+	}
 	var a asked
 	for _, name := range args {
 		if slices.Contains([]string{"-h", "-help", "--help", "help"}, name) {
@@ -79,6 +86,9 @@ func read(args []string) (asked, error) {
 		}
 		if !known(name) {
 			return a, fmt.Errorf("there is no check %q", name)
+		}
+		if name == docker {
+			return a, fmt.Errorf("%s is asked for alone", docker)
 		}
 	}
 	for _, c := range checks {

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Cell is one machine with its engine. Its words make its name, in this order.
@@ -31,6 +32,10 @@ var All = []Cell{
 	{"29.10.1", "overlay2", "none", "24.04", "amd64"},
 	{"29.10.1", "overlay2", "none", "24.04", "arm64"},
 }
+
+// InstallLimit is how long check/cell/install may take to put an engine in its place.
+// What a job calls after it comes on top of that.
+const InstallLimit = 7 * time.Minute
 
 // String is the name, such as 29.10.2-overlay2-none-24.04-amd64.
 func (c Cell) String() string {

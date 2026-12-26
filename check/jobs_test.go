@@ -4,13 +4,16 @@
 package main
 
 import (
+	"fmt"
 	"path"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/rhobuild/runpool/v2/check/cell"
 	"github.com/rhobuild/runpool/v2/test/workflow"
 )
 
@@ -26,25 +29,34 @@ func gate(t *testing.T) map[string]workflow.Job {
 
 const command = "go tool check "
 
-// judged gives what a step asks the command for, and each is true when every leg
-// of the matrix asks for its own.
-func judged(step workflow.Step) (name string, each, ok bool) {
-	name, ok = strings.CutPrefix(strings.TrimSpace(step.Run)+" ", command)
-	name = strings.TrimSpace(name)
-	return name, name == `"$JUDGE"` && step.Env["JUDGE"] == "${{ matrix.judge }}", ok
-}
+// ofTheLeg is what a call takes from the environment of its step.
+var ofTheLeg = regexp.MustCompile(`"\$([A-Z]+)"`)
 
-// asks gives what each leg of a job judges.
-func asks(job workflow.Job) (names []string) {
-	for _, one := range job.Strategy.Matrix.Include {
-		name, _ := one["judge"].(string)
-		names = append(names, name)
+// calls gives what a step asks the command for: once, or once for each leg of the
+// matrix when it takes a word from there.
+func calls(job workflow.Job, step workflow.Step) (all []string) {
+	call, ok := strings.CutPrefix(strings.TrimSpace(step.Run)+" ", command)
+	if !ok {
+		return nil
 	}
-	return names
+	call = strings.TrimSpace(call)
+	word := ofTheLeg.FindStringSubmatch(call)
+	if word == nil {
+		return []string{call}
+	}
+	for _, leg := range job.Strategy.Matrix.Include {
+		for column, value := range leg {
+			if step.Env[word[1]] == "${{ matrix."+column+" }}" {
+				all = append(all, strings.Replace(call, word[0], fmt.Sprint(value), 1))
+			}
+		}
+	}
+	return all
 }
 
 // What hung is named only while each limit is under the next: the one of a test
-// with its fault, the one of a package, the one of the call and the one of the job.
+// with its fault, the one of a package, the one of the call and the one of the job,
+// which has the installation of an engine in it too.
 func TestEachLimitIsUnderTheNext(t *testing.T) {
 	limit := func(call string) time.Duration {
 		ask, err := read(strings.Fields(call))
@@ -56,43 +68,43 @@ func TestEachLimitIsUnderTheNext(t *testing.T) {
 	if anywhere.each >= anywhere.whole || anywhere.whole >= limit(tests) {
 		t.Errorf("a fault has %s, a package %s and the call %s", anywhere.each, anywhere.whole, limit(tests))
 	}
-	calls := 0
+	if each, whole := besideDocker.each, besideDocker.whole; each >= whole || whole >= dockerLimit {
+		t.Errorf("beside Docker a fault has %s, a suite %s and the call %s", each, whole, dockerLimit)
+	}
+	made := 0
 	for id, job := range gate(t) {
+		before := time.Duration(0) // what a step before the call may take
 		for _, step := range job.Steps {
-			name, each, ok := judged(step)
-			if !ok {
-				continue
+			if strings.HasSuffix(strings.TrimSpace(step.Run), `/install" "$CELL"`) {
+				before = cell.InstallLimit
 			}
-			names := []string{name}
-			if each {
-				names = asks(job)
-			}
-			for _, name := range names {
-				calls++
-				if of := time.Duration(job.Minutes) * time.Minute; limit(name) >= of {
-					t.Errorf("the call of %q has %s and its job %s has %s", name, limit(name), id, of)
+			for _, call := range calls(job, step) {
+				made++
+				if of := time.Duration(job.Minutes) * time.Minute; before+limit(call) >= of {
+					t.Errorf("the call of %q may end after %s and its job %s has %s", call, before+limit(call), id, of)
 				}
 			}
 		}
 	}
-	if calls == 0 {
+	if made == 0 {
 		t.Error("no job gives this command, so this proves nothing")
 	}
 }
 
 // A group has a machine of its own, so a new one is judged nowhere until a job
-// names it. The checks of macOS are what a contributor runs there.
+// names it. The checks of macOS are what a contributor runs there, and GitHub has
+// no Docker on it.
 func TestEachGroupHasAJob(t *testing.T) {
 	var linux, macos []string
 	for _, job := range gate(t) {
 		for _, step := range job.Steps {
-			name, each, ok := judged(step)
-			switch {
-			case !ok:
-			case each:
-				macos = append(macos, asks(job)...)
-			default:
-				linux = append(linux, name)
+			for _, call := range calls(job, step) {
+				name, _, _ := strings.Cut(call, " ")
+				if on, _ := job.Machine.(string); strings.HasPrefix(on, "macos-") {
+					macos = append(macos, name)
+				} else if name != docker || !slices.Contains(linux, name) { // each machine with Docker has its own
+					linux = append(linux, name)
+				}
 			}
 		}
 	}
@@ -106,8 +118,8 @@ func TestEachGroupHasAJob(t *testing.T) {
 	}
 	slices.Sort(macos)
 	slices.Sort(groups)
-	if !slices.Equal(macos, groups) {
-		t.Errorf("macOS judges %v, and the groups are %v", macos, groups)
+	if want := slices.DeleteFunc(slices.Clone(groups), func(name string) bool { return name == docker }); !slices.Equal(macos, want) {
+		t.Errorf("macOS judges %v, and the groups that it can judge are %v", macos, want)
 	}
 	every := append(alone, groups...)
 	slices.Sort(linux)
@@ -131,7 +143,7 @@ func TestEachCheckHasAFunctionOfItsOwn(t *testing.T) {
 }
 
 // keys gives the files that the key of a cache names, for what each job of a
-// system judges.
+// system judges. The legs of one job have one key, or each one its own.
 func keys(t *testing.T) (linux, macos map[string][]string) {
 	t.Helper()
 	linux, macos = map[string][]string{}, map[string][]string{}
@@ -141,15 +153,14 @@ func keys(t *testing.T) (linux, macos map[string][]string) {
 			if strings.HasPrefix(step.Uses, "actions/setup-go@") {
 				key = step.With["cache-dependency-path"]
 			}
-			name, each, ok := judged(step)
-			if ok && !each {
-				linux[name] = strings.Fields(key)
-			} else if ok && key == "${{ matrix.key }}" {
-				for _, one := range job.Strategy.Matrix.Include {
-					judge, _ := one["judge"].(string)
-					files, _ := one["key"].(string)
-					macos[judge] = strings.Fields(files)
-				}
+			made := calls(job, step)
+			if len(made) > 0 && key != "${{ matrix.key }}" {
+				linux[made[0]] = strings.Fields(key)
+				continue
+			}
+			for i, call := range made {
+				files, _ := job.Strategy.Matrix.Include[i]["key"].(string)
+				macos[call] = strings.Fields(files)
 			}
 		}
 	}
@@ -167,7 +178,7 @@ func TestTheKeyOfACacheNamesWhatItsJobBrings(t *testing.T) {
 		}
 		of := map[string]string{}
 		for judged, key := range jobs {
-			a, err := read([]string{judged})
+			a, err := read(strings.Fields(judged))
 			if err != nil {
 				t.Fatal(err)
 			}

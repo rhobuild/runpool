@@ -119,7 +119,7 @@ var suiteDefinitions = []suiteDefinition{
 			"TestTheDaemonSpellingSelectsTheEntry", "TestHostInfo", "TestEnsureOwnedVolume",
 			"TestCreateVolumeRefusesATakenName", "TestCacheLaneVolumes", "TestFilesystemProbe",
 			"TestOwnedVolumeUsage", "TestContainerDiskFull", "TestCleanupSurvivesCancellation",
-			"TestContainerRemovalSparesNamedVolumes",
+			"TestContainerRemovalSparesNamedVolumes", "TestAnIsolatedNetworkHasNoGateway",
 		},
 	},
 	{

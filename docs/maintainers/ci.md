@@ -20,12 +20,11 @@ that is what decides which machine can run it.
 | `ci` | `safety of the workflows` | `go tool check workflow-safety`: no workflow gives a permission, a credential or a script to somebody who should not have it, as [The safety of the workflows](#the-safety-of-the-workflows) tells | Hosted |
 | `ci` | `the images of the controller and the capsule` | The Dockerfiles lint and the reference deployment resolves. `go tool check images`: the images of the controller and of the capsule build and hold the programs that were compiled before them, and the one of the controller starts and has no other program, so no shell | Hosted; needs a daemon |
 | `ci` | `static iptables (amd64)`, `static iptables (arm64)` | `go run ./build iptables`: the program that writes firewall rules compiles from its pinned sources, asks for no library and has the bytes that its recipe records | Hosted, a machine of each architecture; needs a daemon |
-| `ci` | `Docker Engine` with the name of one machine | Nothing about what ships yet: a machine of GitHub gets the exact engine of that name, and what the engine says of itself agrees with it, as [The engines by their exact version](#the-engines-by-their-exact-version) tells | Hosted, one leg for each name of `check/cell` |
-| `ci` | `moby adapter, cache lanes and disk` | The Docker adapter, cache lanes and disk pressure against a real daemon | Hosted daemon |
-| `ci` | `outer capsule, JIT and the egress sandbox` | A real capsule, its credential channel and the egress sandbox, leaving no managed object behind | Hosted daemon |
+| `ci` | `Docker Engine` with the name of one machine | Nothing about what ships yet: a machine of GitHub gets the exact engine of that name, and what the engine says of itself agrees with it, as [The engines by their exact version](#the-engines-by-their-exact-version) tells | Hosted, one leg for each name of `check/cell` that `Docker suites` does not have |
+| `ci` | `Docker suites` with the name of one machine | `go tool check docker`: on the exact engine of that name, the Docker adapter, its cache lanes and disk pressure, a real capsule, its credential channel and the egress sandbox; that no test leaves a container, a network or a volume; and a test that refuses each planted fault that only an engine shows | Hosted, on the engine that it installs |
 | `ci` | `lifecycle drills` | Install, backup, restore, upgrade and uninstall, end to end | Hosted daemon |
 | `ci` | `sqlite durability` | Durability on a named volume, including the disk-full case, across kills; the store of version 2 on a small disk that is filled; and no data race inside the driver in the tests of both, since the hermetic suite compiles it without the detector | Hosted daemon |
-| `ci` | `hermetic evidence` | Every job above passed, but for `dependency changes`, `static iptables`, `Docker Engine` and the four of the live Docker contracts, and each one of Linux is a case of the qualification evidence | Hosted; uploaded for release qualification |
+| `ci` | `hermetic evidence` | Every job above passed, but for `dependency changes`, `static iptables`, `Docker Engine` and the three of the live Docker contracts, which are `Docker suites`, `lifecycle drills` and `sqlite durability`, and each one of Linux is a case of the qualification evidence | Hosted; uploaded for release qualification |
 | `ci` | `ci-gate` | Every other job of `ci` passed, as [What a merge waits for](#what-a-merge-waits-for) tells | Hosted |
 | `codeql` | `security analysis` | Static security analysis of the built tree | Hosted |
 | `contracts-github-actions` | `runner scale set API` | The provider adapter against the real scale-set API | Hosted; weekly and non-qualifying runs from `main` use `upstream-observation`, while qualification and branch validation use the reviewed `upstream-contracts` |
@@ -65,7 +64,8 @@ qualify no release: the machine is not the reference platform.
 
 In `ci`, the jobs that judge the tree alone check it out, install its Go and give
 one command, `go tool check`, with what to judge. The job of the images gives it
-too. So a job finds what the same command finds on a computer.
+too, and `Docker suites` for what needs an engine. So a job finds what the same
+command finds on a computer.
 [The contributor's page](../../CONTRIBUTING.md#development-prerequisites) says how
 to run it.
 
@@ -74,8 +74,11 @@ GitHub shows ten for a step, and the tenth says how many more the log has.
 
 The time has three limits, each under the next, so that what hung is named
 before the machine is taken away: four minutes for the tests of a package,
-twelve for the call and fifteen for the job. A Docker suite has two: ten minutes
-of its own, which its harness gives it, and fifteen for the job.
+twelve for the call and fifteen for the job. `Docker suites` has eight, fifteen and
+twenty-four, since its suites go one after the other: some measure the whole machine.
+Its job also has the seven minutes that the installation of the engine may take. The
+drills and the durability suite have two: ten minutes, which their harness gives
+them, and fifteen for the job.
 
 The limit of the call ends what hangs, and is no measure of speed. One machine of
 macOS has taken twice as long as another for the same tree, so a limit close to
@@ -151,19 +154,19 @@ Nothing else is tried again. A build, a test or a comparison can fail for a
 fault of the tree, and a second try that passes would hide it. So a step that
 builds an image first pulls its base, with three tries, and then builds once.
 `test/consistency` holds this of the commands that a step writes, and the tests of
-`check` hold it of `go tool check images`. Neither reads the scripts that a step
-calls, and those have one try: the drills build the controller image with no pull
-before, and they and the durability suite leave to `docker run` the images that
-they start.
+`check` hold it of the images that `go tool check` builds. Neither reads the scripts
+that a step calls, and those have one try: the drills build the controller image with
+no pull before, and they and the durability suite leave to `docker run` the images
+that they start.
 
 ### The engines by their exact version
 
 A machine of GitHub has the engine that GitHub chose for it, and it changes with no
-change here. So each job `Docker Engine` installs its own first, from Docker's
-repository of packages. The name of the job has five words: the version of the
-engine, where it keeps its images, what isolates a container, the Ubuntu and the
-architecture. The program then asks the engine what it is, and fails the job when a
-word of the name is not true. It ends with 1 for that, and with 2 when it could not
+change here. So each job `Docker Engine` or `Docker suites` installs its own first,
+from Docker's repository of packages. The name of the job has five words: the version
+of the engine, where it keeps its images, what isolates a container, the Ubuntu and
+the architecture. The program then asks the engine what it is, and fails the job when
+a word of the name is not true. It ends with 1 for that, and with 2 when it could not
 tell.
 
 - **`check/cell` has the names,** and its tests hold that the jobs are the same ones
@@ -304,9 +307,9 @@ one act it performs.** `Verify the module is tidy`, not `Module tidy check`;
 `Verify the image runs`, not `The image must run`. A check uses `Verify` unless
 the tool's own word is the act, as in `Lint the workflows`.
 
-**One act has one name.** The capsule suite, the lifecycle drills and the
-durability suite each run in two workflows, and the names have to match; where
-they drifted, the pull request that ran them side by side is what found it. A
+**One act has one name.** The lifecycle drills and the durability suite each run
+in two workflows, and the names have to match; where they drifted, the pull
+request that ran them side by side is what found it. A
 step that does two things gets two names, which is why closing the registry
 session is its own step rather than a clause inside a cleanup check.
 
@@ -323,9 +326,9 @@ beside its suite under `test/`, named `remote-harness.sh`.
 In a gate there is no ship: the runner *is* the host under test, so the workflow
 cross-compiles the suite and runs that same harness directly. That is what keeps
 one suite from having three spellings — the driver's, the pull request's and the
-release's — and it is where anything the suite needs true before it starts
-belongs, such as clearing the image the Docker suite's pull test depends on
-being absent.
+release's. The suites of `go tool check docker` need no harness there: a test makes
+true by itself what it needs, and the harness that a release gives them holds their
+limit alone.
 
 Every script carries `#!/usr/bin/env bash`, `set -euo pipefail`, a header saying
 what it proves and why it exists, a `# Usage:` line, and the executable bit. All

@@ -7,6 +7,7 @@
 //	go tool check lint                  one group
 //	go tool check code sql              some checks, by name
 //	go tool check test -run X ./internal/gateway
+//	go tool check docker -cell NAME     what needs an engine, on that machine
 //
 // The checks of a call start together and none stops another. Each failure is
 // told once, with its file and line, and on GitHub it is an annotation too.
@@ -26,6 +27,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/rhobuild/runpool/v2/check/cell"
 )
 
 // callLimit is how long a call may take. It ends what hangs and measures no speed,
@@ -81,8 +84,9 @@ func run(ctx context.Context, args []string, out io.Writer) code {
 type asked struct {
 	help     bool
 	checks   []check
-	pattern  string   // of the tests to run; empty for all
-	packages []string // to test; empty for all
+	pattern  string    // of the tests to run; empty for all
+	packages []string  // to test; empty for all
+	machine  cell.Cell // that the suites of Docker run on
 }
 
 // limit is how long the call may take: what the check that needs the most does,

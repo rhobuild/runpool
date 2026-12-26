@@ -37,13 +37,21 @@ go tool check test -run TestName ./internal/gateway
 go tool check vulnerabilities
 go tool check workflow-safety
 go tool check images
+go tool check docker -cell NAME
 ```
 
-The last three run by their name alone, and GitHub runs them for each change.
+The last four run by their name alone, and GitHub runs them for each change.
 `images` builds the two images and compares them with the programs. Its containers
 have no network and no privilege, and none is left. The images stay, as
 `runpool-check:controller` and `runpool-check:capsule`, and the next call takes the
 names. Where no engine of Docker answers it ends with 3.
+
+`docker` runs the suites that need a real engine, one after the other, fails when
+one leaves a container, a network or a volume, and then plants the faults that only
+an engine shows. No test may skip there. The suites make networks and containers
+with every right, so it is for a machine that is thrown away after it. `NAME` says
+which one, as `go tool check docker` lists them, and on another one it ends with 2
+before it makes anything. A new suite is one line of `waiting`, in `check/tests.go`.
 
 `go tool check -h` lists the checks. All of them start together and none stops
 another, and each failure is told once, with its file and line. The call ends
@@ -92,7 +100,8 @@ and the first is there once: when the code moves, the entry moves with it.
   limit of ten minutes takes no time.
 - When only one system has the test, the entry names it, as in `System: "linux"`.
   A computer of another system leaves the fault to GitHub, and says so.
-- What only a Docker engine shows goes in the second list, `Engine`.
+- What only a Docker engine shows goes in the second list, `Engine`, which
+  `go tool check docker` plants.
 - The list is public. A fault that shows how to attack a published version is
   reported as [SECURITY.md](SECURITY.md) says, and goes in the list once its
   correction is out.
@@ -122,7 +131,7 @@ for and are proved hermetically. What still needs a daemon:
 
 | Code | Proved by |
 | --- | --- |
-| Docker adapter, capsule lifecycle, cgroup and envelope enforcement | `scripts/contracts/docker.sh`, `scripts/contracts/capsule.sh` |
+| Docker adapter, capsule lifecycle, cgroup and envelope enforcement | `go tool check docker` for each change; `scripts/contracts/docker.sh`, `scripts/contracts/capsule.sh` on a host of your own |
 | Egress relay, DNS, firewall, bypass attempts | `test/contract/capsule` (`bypass_test.go`, `budget_test.go`) |
 | Installing a policy into the kernel: `gateway.installPolicy`, `ApplyFirewall`, `ClassifyLegs` | `test/contract/capsule/bypass_test.go` — these shell out to `iptables-restore` and read the container's own interfaces, so faking them would be simulating the platform rather than isolating a dependency. What is decidable without one — `RenderIPTables`, `Policy.Validate`, `ClassifyPolicy` — is tested hermetically. |
 | GitHub Actions adapter, scale sets, sessions, acquisition | `scripts/contracts/` provider suites under `test/contract/githubactions` |

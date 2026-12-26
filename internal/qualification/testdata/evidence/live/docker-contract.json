@@ -50,7 +50,8 @@
     "TestOwnedVolumeUsage",
     "TestContainerDiskFull",
     "TestCleanupSurvivesCancellation",
-    "TestContainerRemovalSparesNamedVolumes"
+    "TestContainerRemovalSparesNamedVolumes",
+    "TestAnIsolatedNetworkHasNoGateway"
   ],
   "cases": [
     {
@@ -157,12 +158,17 @@
       "id": "TestContainerRemovalSparesNamedVolumes",
       "outcome": "passed",
       "duration_ms": 10
+    },
+    {
+      "id": "TestAnIsolatedNetworkHasNoGateway",
+      "outcome": "passed",
+      "duration_ms": 10
     }
   ],
   "summary": {
-    "expected": 21,
-    "executed": 21,
-    "passed": 21,
+    "expected": 22,
+    "executed": 22,
+    "passed": 22,
     "failed": 0,
     "skipped": 0
   },

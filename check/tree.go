@@ -24,6 +24,7 @@ import (
 type tree struct {
 	root  string
 	files []string // those of git, added or not, from the root with slashes
+	set   []string // over the environment of the call, for all that it starts
 }
 
 // offline is what each program runs with, over the environment of the call: no
@@ -54,6 +55,13 @@ func openTree(ctx context.Context) (*tree, error) {
 		}
 	}
 	return t, nil
+}
+
+// over gives the same tree, whose programs all run with some variables more.
+func (t *tree) over(set ...string) *tree {
+	other := *t
+	other.set = slices.Concat(t.set, set)
+	return &other
 }
 
 func (t *tree) path(name string) string { return filepath.Join(t.root, filepath.FromSlash(name)) }
@@ -89,9 +97,9 @@ func (o output) said() string {
 func (t *tree) start(ctx context.Context, folder string, env []string, name string, args ...string) (output, error) {
 	command := exec.CommandContext(ctx, name, args...)
 	command.Dir = folder
-	command.Env = append(slices.DeleteFunc(os.Environ(), func(set string) bool {
+	command.Env = slices.Concat(slices.DeleteFunc(os.Environ(), func(set string) bool {
 		return strings.HasPrefix(set, "RUNPOOL_") // it opens the tests that need a host
-	}), env...)
+	}), t.set, env)
 	var stdout, stderr bytes.Buffer
 	command.Stdout, command.Stderr = &stdout, &stderr
 	command.WaitDelay = 5 * time.Second

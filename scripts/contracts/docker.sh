@@ -41,9 +41,8 @@ echo "== contract suite on $host =="
 remote_dir=$(ssh "$host" 'mktemp -d /tmp/runpool-docker-contract.XXXXXX')
 remote_dir_q=$(printf '%q' "$remote_dir")
 trap 'rm -rf "$out"; ssh "$host" "rm -rf $remote_dir_q" || true' EXIT
-# The harness goes with it: clearing the pull fixture and proving it gone
-# is the suite's precondition, and both CI gates run the same file rather
-# than a second spelling of it.
+# The harness goes with it: the deadline the suite is allowed lives there,
+# so this driver and the release gate give it the same one.
 scp -q "$out/docker-contract.test" test/contract/docker/remote-harness.sh "$host":"$remote_dir/"
 qualify_env=""
 if [ -n "${RUNPOOL_CONTRACT_QUALIFY:-}" ]; then

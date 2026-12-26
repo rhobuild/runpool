@@ -37,11 +37,8 @@ import (
 // test scaffolding" is how an unpinned dependency gets in.
 const busybox = "busybox:1.37@sha256:f85340bf132ae937d2c2a763b8335c9bab35d6e8293f70f606b9c6178d84f42b"
 
-// missingImage exercises the pull-on-missing path: the harness removes
-// it from the daemon before the suite runs, and verifies the removal,
-// so the pull is real on every run. It is digest-pinned like everything
-// else — what makes the path real is the daemon-side removal, not a
-// moving reference.
+// missingImage is what TestPullOnMissingImage removes and pulls again, and no
+// other test uses it.
 const missingImage = "busybox:1.36.1-uclibc@sha256:0872fb3a7632ba9d0ae46a8e832a62b30ce83a6f220b8bb52903d9cf477dabe3"
 
 func client(t *testing.T) (*docker.Client, string) {
@@ -116,12 +113,8 @@ func TestRemoveIsIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	// Registered here rather than left to the removals below: this suite
-	// runs against a daemon it does not own, and any t.Fatalf between
-	// the create and the last remove leaves a container behind that
-	// nothing else will ever collect. It cannot mask what is being
-	// tested — that removing what is already gone is success is the
-	// assertion two lines down.
+	// Any t.Fatalf before the last remove would leave the container on a
+	// daemon that this suite does not own.
 	t.Cleanup(func() { _ = c.RemoveContainer(context.Background(), id) })
 	if err := c.RemoveContainer(ctx, id); err != nil {
 		t.Fatalf("first remove: %v", err)
@@ -144,8 +137,18 @@ func TestPullOnMissingImage(t *testing.T) {
 	c, instance := client(t)
 	ctx := t.Context()
 
-	// A tag no local daemon has cached: create must fail not-found,
-	// pull, and succeed on the second attempt.
+	// A run before this one left the image, and with it nothing would be pulled.
+	e, err := docker.NewEngine(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	if err := e.RemoveImage(ctx, missingImage); err != nil && !errors.Is(err, engine.ErrNotFound) {
+		t.Fatal(err)
+	}
+	if _, err := e.Image(ctx, missingImage); !errors.Is(err, engine.ErrNotFound) {
+		t.Fatalf("the image is still there, so this proves nothing: %v", err)
+	}
 	id, err := c.CreateContainer(ctx, engine.ContainerSpec{
 		Name:   instance + "-pull",
 		Image:  missingImage,
@@ -984,12 +987,8 @@ func mustRemoveContainer(t *testing.T, c *docker.Client, ctx context.Context, id
 	}
 }
 
-// TestContainerRemovalSparesNamedVolumes. Removal takes a container's
-// anonymous volumes with it — an image that declares VOLUME grows one
-// per container wherever a mount does not cover the path, and nothing
-// labelled ever finds them. The half with data in it is the one this
-// suite has to pin: a named volume mounted into the container is not
-// touched by that flag.
+// TestContainerRemovalSparesNamedVolumes. Removal takes the anonymous volumes
+// of a container with it, and a named one, which has the data, stays.
 func TestContainerRemovalSparesNamedVolumes(t *testing.T) {
 	c, instance := client(t)
 	ctx := t.Context()

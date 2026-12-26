@@ -4,10 +4,10 @@ set -euo pipefail
 # under test.
 #
 # The capsule image is the caller's to prepare, always tagged
-# runpool-capsule:dev: the pull-request gate builds it from the pinned
-# inputs, and the release gate tags the exact candidate it is qualifying.
+# runpool-capsule:dev: the SSH driver builds it from the pinned inputs,
+# and the release gate tags the exact candidate it is qualifying.
 # What the caller does not choose is the deadline, which lives here so
-# both gates allow the suite the same time to finish.
+# both allow the suite the same time to finish.
 #
 # The lifecycle drives a real runner with a fake credential -- the runner
 # rejects it and exits, which proves it ran without needing a provider.
