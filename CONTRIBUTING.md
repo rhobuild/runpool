@@ -13,7 +13,7 @@ reproducible, and supported by evidence proportionate to their risk.
 - on Linux, a C compiler such as `gcc`, which Go's race detector asks for there;
 - Linux with rootful Docker Engine and Buildx for live container contracts;
 - a Docker Engine of Linux containers with Buildx, on any system, for
-  `go tool check images`;
+  `go tool check images` and `go tool check image`;
 - `shellcheck` for shell changes. On Linux the check asks for it. Elsewhere it
   says that the scripts are left to GitHub;
 - Python with `pip` for changes of a workflow. `go tool check workflow-safety`
@@ -36,14 +36,23 @@ go tool check test -run TestName ./internal/runners
 go tool check vulnerabilities
 go tool check workflow-safety
 go tool check images
+go run ./tools/build iptables -architecture amd64
+go run ./tools/build iptables -architecture arm64
+go run ./tools/build image
+go tool check image
 go tool check docker -cell NAME
 ```
 
-The last four run by their name alone, and GitHub runs them for each change.
+The checks from `vulnerabilities` on run by their name alone, and GitHub runs them for
+each change.
 `images` builds the two images and compares them with the programs. Its containers
 have no network and no privilege, and none is left. The images stay, as
 `runpool-check:controller` and `runpool-check:capsule`, and the next call takes the
 names. Where no engine of Docker answers it ends with 3.
+
+`image` judges the image of version 2 that `go run ./tools/build image` made: it starts
+each program, and makes the image again from a clean checkout. Each of the two builds
+starts a BuildKit in a container with every right on the engine, and removes it.
 
 `docker` runs the suites that need a real engine, one after the other, and fails when
 one leaves a container, a network or a volume. No test may skip there. The suites make
@@ -59,8 +68,8 @@ judge, and with 3 when it judged nothing or only a part, as with a pattern
 that matches no test. What is left to another call, such as the tests that need
 Docker, is named and changes no code.
 
-The command is `tools/check/`, a program of this tree that links the standard library
-alone. A rule that every change has to pass is a check there, and not a step of a
+The command is `tools/check/`, a program of this tree. Beside the standard library it
+links the types of the image layout, for `image`. A rule that every change has to pass is a check there, and not a step of a
 workflow.
 
 The rules of the Go code are in `.golangci.yml`, and `go tool check code` plants a

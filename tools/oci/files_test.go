@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/opencontainers/go-digest"
 )
@@ -168,6 +169,19 @@ func TestAPathIsToldAsWhatItIs(t *testing.T) {
 	}
 	if one := files["/tools"]; one.Mode != fs.ModeDir|0o755 {
 		t.Errorf("a folder is %+v", one)
+	}
+}
+
+func TestAFileHasItsHourItsOwnerAndItsAttributes(t *testing.T) {
+	one := file("program")
+	one.ModTime, one.Uid, one.Gid = time.Unix(1798300080, 0), 12, 34
+	one.PAXRecords = map[string]string{"SCHILY.xattr.user.b": "2", "SCHILY.xattr.user.a": "1"}
+	files, err := over(t, layer(t, one))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := files["/program"]; got.Time != 1798300080 || got.Owner != "12:34" || got.More != `user.a="1" user.b="2"` {
+		t.Errorf("it is %+v", got)
 	}
 }
 

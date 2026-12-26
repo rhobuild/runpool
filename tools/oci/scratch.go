@@ -26,6 +26,9 @@ type Drawn struct {
 	// Layers have the content of each file by its path, the lowest first. All
 	// of them are of root, and may be run.
 	Layers []map[string][]byte
+	// Packed are the layers over those, each one a tar already, for a file that has
+	// other rights, another owner or a time.
+	Packed [][]byte
 }
 
 // Scratch writes in a folder the layout of an image for each architecture, with
@@ -40,6 +43,7 @@ func Scratch(folder string, all map[string]Drawn, annotations map[string]string)
 			}
 			layers[architecture] = append(layers[architecture], packed)
 		}
+		layers[architecture] = append(layers[architecture], one.Packed...)
 	}
 	return draw(folder, all, layers, annotations)
 }
@@ -98,9 +102,11 @@ type drawing string
 
 func (d drawing) image(architecture string, from Image, layers [][]byte) (spec.Descriptor, error) {
 	platform := spec.Platform{Architecture: architecture, OS: "linux"}
+	config := from.Rest
+	config.User, config.Labels, config.Entrypoint, config.Cmd = from.User, from.Labels, from.Entrypoint, from.Command
 	s := spec.Image{
 		Platform: platform,
-		Config:   spec.ImageConfig{User: from.User, Labels: from.Labels, Entrypoint: from.Entrypoint, Cmd: from.Command},
+		Config:   config,
 		RootFS:   spec.RootFS{Type: "layers", DiffIDs: []digest.Digest{}},
 	}
 	one := spec.Manifest{Versioned: version, MediaType: spec.MediaTypeImageManifest, Layers: []spec.Descriptor{}}

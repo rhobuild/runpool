@@ -29,6 +29,7 @@ rules:
   # what it asks for with what it is given.
   self-repository:
     ignore:
+      - ci.yml
       - qualify-release.yml
       - release.yml
 

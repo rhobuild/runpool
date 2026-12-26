@@ -26,6 +26,7 @@ type Image struct {
 	Digest, User        string
 	Labels              map[string]string
 	Entrypoint, Command []string
+	Rest                spec.ImageConfig // what else the settings say: variables, folder, volumes, ports
 
 	layers []blob          // the first one is at the bottom
 	plain  []digest.Digest // of the tar of each layer, as the settings name it
@@ -61,17 +62,22 @@ func (l *Layout) Image(architecture string) (*Image, error) {
 	for _, d := range one.Layers {
 		image.layers = append(image.layers, l.blobs[d.Digest])
 	}
+	image.Rest = s.Config
+	image.Rest.User, image.Rest.Labels, image.Rest.Entrypoint, image.Rest.Cmd = "", nil, nil, nil
+	image.Rest.ArgsEscaped = false //nolint:staticcheck // BuildKit writes it, and it says nothing on Linux
 	return image, nil
 }
 
-// File is one path of an image, a folder too where a layer names it. Its owner,
-// its times and its extended attributes are not told.
+// File is one path of an image, a folder too where a layer names it.
 type File struct {
 	Path   string // from the root, which is "/"
 	SHA256 string // of what a regular file holds
 	Link   string // what a symbolic link says
 	Mode   fs.FileMode
 	Size   int64
+	Time   int64  // of its last change, in seconds since 1970
+	Owner  string // the numbers of its user and of its group, as "0:0"
+	More   string // its extended attributes, such as the rights that a program gets from its file
 }
 
 // Files gives what the image has once each layer is laid over the one below,
@@ -209,7 +215,10 @@ func entries(layer *tar.Reader) (map[string]File, hidden, error) {
 		if _, ok := own[name]; ok {
 			return nil, nil, fmt.Errorf("%s is there twice", name)
 		}
-		file := File{Path: name, Mode: header.FileInfo().Mode()}
+		file := File{
+			Path: name, Mode: header.FileInfo().Mode(), Time: header.ModTime.Unix(),
+			Owner: fmt.Sprintf("%d:%d", header.Uid, header.Gid), More: attributes(header.PAXRecords),
+		}
 		switch header.Typeflag {
 		case tar.TypeDir, tar.TypeChar, tar.TypeBlock, tar.TypeFifo:
 		case tar.TypeReg:
@@ -235,6 +244,18 @@ func entries(layer *tar.Reader) (map[string]File, hidden, error) {
 		}
 		own[name] = file
 	}
+}
+
+// attributes gives the extended ones of a file, in one order.
+func attributes(records map[string]string) string {
+	var all []string
+	for name, value := range records {
+		if of, ok := strings.CutPrefix(name, "SCHILY.xattr."); ok {
+			all = append(all, fmt.Sprintf("%s=%q", of, value))
+		}
+	}
+	slices.Sort(all)
+	return strings.Join(all, " ")
 }
 
 // rooted gives the path that a layer writes. One that leaves the root would be

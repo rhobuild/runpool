@@ -3,3 +3,6 @@ Copyright 2026 Rhobuild
 
 This product includes software developed by Rhobuild and third-party
 components identified by go.sum and by the FROM lines of the Dockerfiles.
+The image that the Dockerfile at the root makes has the licence of each part
+that is in it: in /licences, in /runpool-tools/licences and, for those of its
+base, in /usr/share/doc.

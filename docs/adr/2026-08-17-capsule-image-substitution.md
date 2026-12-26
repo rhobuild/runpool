@@ -1,7 +1,8 @@
 # An operator may name the capsule image, and the capsule declares its protocol
 
-**Status:** implemented
+**Status:** superseded
 **Date:** 2026-08-17
+**Superseded by:** [One image, and what a job needs is copied into it](2026-12-26-one-image-and-delivery-by-copy.md), in 2.0.0. 1.x ships what is written here
 
 A release binary refuses `RUNPOOL_CAPSULE_IMAGE` whenever its built-in
 capsule reference is digest-qualified (`internal/app/images.go`). The

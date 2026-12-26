@@ -94,6 +94,9 @@ func open(path string) (*Layout, error) {
 // Digest is the one of the index, by which the image is pulled on any platform.
 func (l *Layout) Digest() string { return l.digest.String() }
 
+// Len is how many images the index names, whatever each one is for.
+func (l *Layout) Len() int { return len(l.index.Manifests) }
+
 // Annotations are those of the index.
 func (l *Layout) Annotations() map[string]string { return l.index.Annotations }
 

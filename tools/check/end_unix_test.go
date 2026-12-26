@@ -11,6 +11,8 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -76,6 +78,72 @@ func TestNothingOutlivesACallThatIsEnded(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The builder of an image has every right on its engine, so a call that ends takes it
+// away, and does not only end who made it.
+func TestAMakingThatIsStoppedPutsItsBuilderAway(t *testing.T) {
+	builder := filepath.Join(t.TempDir(), "builder")
+	planted := engined(t, map[string]string{
+		built: "to come", host + "remade.waits": builder, "dist/linux/amd64/runpool-tools/iptables": "", "dist/linux/arm64/runpool-tools/iptables": "",
+	})
+	digest := draw(t, planted.path(built), "runs")
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	ended := make(chan verdict, 1)
+	go func() { ended <- planted.remake(ctx, digest) }()
+	there := func() bool { _, err := os.Stat(builder); return err == nil }
+	if !comes(there) {
+		t.Fatal("no builder was made")
+	}
+	stop()
+	if v := <-ended; !errors.Is(v.err, context.Canceled) || there() {
+		t.Errorf("it ended with %v, and that the builder is there is %t", v.err, there())
+	}
+}
+
+// One that does not end when it is asked is killed, and what it started too.
+func TestPatienceHasAnEnd(t *testing.T) {
+	t.Parallel()
+	planted := plant(t, nil)
+	planted.patience = 6 * time.Second // over what a program with none has
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	began := make(chan time.Time, 1)
+	go func() {
+		comes(func() bool { _, err := os.Stat(planted.path("ready")); return err == nil })
+		began <- time.Now()
+		stop()
+	}()
+	_, err := planted.start(ctx, planted.root, nil, "sh", "-c", `trap "" INT; sleep 600 & echo $! >part; mv part ready; wait`)
+	if took := time.Since(<-began); !errors.Is(err, context.Canceled) || took < planted.patience || took > 30*time.Second {
+		t.Errorf("it took %s: %v", took, err)
+	}
+	text, err := os.ReadFile(planted.path("ready"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := strconv.Atoi(strings.TrimSpace(string(text)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !comes(func() bool { return errors.Is(syscall.Kill(child, 0), syscall.ESRCH) }) {
+		t.Errorf("what it started goes on, and was ended by hand: %v", syscall.Kill(child, syscall.SIGKILL))
+	}
+}
+
+// comes looks until something is so, for a minute at most.
+func comes(so func() bool) bool {
+	look := time.NewTicker(10 * time.Millisecond)
+	defer look.Stop()
+	for end := time.After(time.Minute); !so(); {
+		select {
+		case <-look.C:
+		case <-end:
+			return false
+		}
+	}
+	return true
 }
 
 func accept(listener *net.TCPListener, within time.Duration) (net.Conn, error) {

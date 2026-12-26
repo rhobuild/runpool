@@ -5,7 +5,10 @@
 
 package main
 
-import "os/exec"
+import (
+	"os/exec"
+	"time"
+)
 
 // endWhole leaves the program to end alone: what it started may outlive it.
-func endWhole(*exec.Cmd) {}
+func endWhole(*exec.Cmd, time.Duration) (ended func()) { return func() {} }

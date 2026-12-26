@@ -1,0 +1,92 @@
+# The one image of version 2, from its sources to the programs that start in it. CI
+# calls it for every change. Nothing here publishes: that is a decision of a release.
+name: Image
+
+on:
+  workflow_call:
+
+defaults:
+  run:
+    # GitHub's default shell omits pipefail.
+    shell: bash
+
+permissions:
+  contents: read
+
+jobs:
+  # Each architecture on a machine of its own. The recipe holds the checksum of
+  # what comes out, so this ends well only where the same bytes do.
+  iptables:
+    name: iptables (${{ matrix.architecture }})
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 11
+    strategy:
+      # Each one says what it found, whatever the other did.
+      fail-fast: false
+      matrix: &each-architecture
+        include:
+          - {architecture: amd64, machine: ubuntu-24.04}
+          - {architecture: arm64, machine: ubuntu-24.04-arm}
+    steps:
+      - &checkout
+        name: Check out the tree
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Fetch modules
+        run: go tool retry go mod download
+      - name: Compile it from its sources
+        env:
+          ARCHITECTURE: ${{ matrix.architecture }}
+        run: go run ./tools/build iptables -architecture "$ARCHITECTURE" -archive dist/runpool-tools.tar
+      # Whoever can read this repository can take what a run keeps, and the
+      # licences of the program ask that he is given its sources as well.
+      - name: Gather its sources
+        run: go run ./tools/build sources
+      - name: Keep the program with its sources
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: runpool-tools-${{ matrix.architecture }}
+          # The program is in a tar, since an artifact keeps no link and no
+          # right to run.
+          path: |
+            dist/runpool-tools.tar
+            dist/runpool-sources.tar.gz
+          retention-days: 7
+          if-no-files-found: error
+
+  # Each machine makes the image for both architectures, twice, and starts the programs
+  # of its own. With the job above and the gate it has to stay under the 30 minutes
+  # that the merge queue waits.
+  build:
+    name: build (${{ matrix.architecture }})
+    needs: iptables
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix: *each-architecture
+    steps:
+      - *checkout
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            tools/build/image.go
+      - name: Fetch modules
+        run: go tool retry go mod download
+      - name: Download the static iptables
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: runpool-tools-*
+          path: dist/tools
+      - name: Build the image
+        run: go run ./tools/build image -tools dist/tools
+      - name: Verify the image starts, and that a clean checkout gives the same
+        run: go tool check image
