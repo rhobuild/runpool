@@ -182,12 +182,14 @@ func TestTheEndOfDockerIsToldAfterItsLastWords(t *testing.T) {
 func TestTheFallOfDockerIsHeardBesideALogThatTakesNothing(t *testing.T) {
 	reader, log := io.Pipe()
 	defer func() { _ = reader.Close() }() // From then on the log fails, and nobody waits for it.
+	// Docker may have ended by the first question, so the time begins before it.
+	alive := time.Now()
 	d := start(t, "refuse", log)
 	again := time.NewTicker(time.Millisecond)
 	defer again.Stop()
-	alive := time.Now()
-	for ; syscall.Kill(d.pid, 0) == nil; <-again.C {
-		alive = time.Now()
+	for asked := alive; syscall.Kill(d.pid, 0) == nil; asked = time.Now() {
+		alive = asked // and not the time of the answer, since it may have ended by then
+		<-again.C
 	}
 	if err := within(t, end(d)); err == nil || err.Error() != "exit status 1" {
 		t.Errorf("%v", err)
