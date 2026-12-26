@@ -14,6 +14,7 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/capsule/protocol"
 	"github.com/rhobuild/runpool/v2/internal/config"
 	"github.com/rhobuild/runpool/v2/internal/engine"
+	"github.com/rhobuild/runpool/v2/internal/secret"
 )
 
 // bootingDaemon makes whatever it is asked for, and its containers say what a
@@ -88,7 +89,7 @@ const theCredential = "the-credential-of-one-runner"
 // prepared launches a capsule whose jobs reach the network through a gateway.
 func (d *bootingDaemon) prepared(ctx context.Context) error {
 	_, err := NewLauncher(d, "gateway-image").Prepare(ctx, Spec{
-		LeaseID: "lease-0123456789ab", InstanceID: "instance", CapsuleImage: "capsule-image", JITConfig: theCredential,
+		LeaseID: "lease-0123456789ab", InstanceID: "instance", CapsuleImage: "capsule-image", JITConfig: secret.Hide(theCredential),
 		Resources: config.Resources{Memory: 2 << 30, CPU: 2e9, PIDs: 512}, CgroupDriver: "systemd",
 		Sandbox: &Sandbox{UplinkNetworkID: "uplink", UplinkSubnet: "172.21.0.0/24", Deny: []string{"10.0.0.0/8"}},
 	}, &recorder{})

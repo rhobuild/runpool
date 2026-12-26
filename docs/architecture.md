@@ -20,6 +20,7 @@ cmd/runpool
         -> internal/disk         the disk-pressure state machine
         -> internal/doctor       host preflight
         -> internal/credential   provider tokens, read and guarded
+        -> internal/secret       a text that is shown by nothing that prints it
         -> internal/store        all durable state: schema, migrations, queries
         -> internal/config       configuration, defaults, validation
 

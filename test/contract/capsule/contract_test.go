@@ -24,6 +24,7 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/config"
 	"github.com/rhobuild/runpool/v2/internal/engine"
 	"github.com/rhobuild/runpool/v2/internal/engine/docker"
+	"github.com/rhobuild/runpool/v2/internal/secret"
 )
 
 const (
@@ -33,6 +34,9 @@ const (
 	// so the real runner exercises configuration and exits without a provider.
 	fakeJITConfig = "eyIucnVubmVyIjoiZTMwPSIsIi5jcmVkZW50aWFscyI6ImUzMD0ifQ=="
 )
+
+// fakeCredential is what a capsule is given.
+var fakeCredential = secret.Hide(fakeJITConfig)
 
 func launcher(t *testing.T) (*capsule.Launcher, *docker.Client, string) {
 	t.Helper()
@@ -153,7 +157,7 @@ func TestCapsuleLifecycle(t *testing.T) {
 		LeaseID:      assignment.LeaseID(leaseID),
 		InstanceID:   "contract",
 		CapsuleImage: image,
-		JITConfig:    fakeJITConfig,
+		JITConfig:    fakeCredential,
 		Resources: config.Resources{
 			Memory: 2 << 30, Swap: 0, CPU: 2e9, PIDs: 512,
 		},

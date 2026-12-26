@@ -12,6 +12,7 @@ import (
 	"syscall"
 
 	"github.com/rhobuild/runpool/v2/internal/config"
+	"github.com/rhobuild/runpool/v2/internal/secret"
 )
 
 // maxSecretFileBytes bounds what a broken mount or a writer can make the
@@ -22,7 +23,7 @@ const maxSecretFileBytes = 1 << 20
 
 // Token resolves a credential's token from its environment-variable or
 // file reference. Errors name the reference, never the value.
-func Token(environ func(string) string, c config.Credential) (string, error) {
+func Token(environ func(string) string, c config.Credential) (secret.Text, error) {
 	return readSecret(environ, c.ID, secretRef{
 		kind: "token", envField: "tokenEnv", fileField: "tokenFile",
 		envName: c.TokenEnv, filePath: c.TokenFile, filePermissions: c.FilePermissions,
@@ -52,28 +53,28 @@ type secretRef struct {
 // conventionally end with a newline, a PEM's inner lines are untouched
 // by TrimSpace, and neither a token nor a key begins or ends with
 // meaningful whitespace.
-func readSecret(environ func(string) string, credID string, ref secretRef) (string, error) {
+func readSecret(environ func(string) string, credID string, ref secretRef) (secret.Text, error) {
 	switch {
 	case ref.envName != "" && ref.filePath != "":
-		return "", fmt.Errorf("credential %q: %s and %s are mutually exclusive", credID, ref.envField, ref.fileField)
+		return secret.Text{}, fmt.Errorf("credential %q: %s and %s are mutually exclusive", credID, ref.envField, ref.fileField)
 	case ref.envName != "":
 		v := strings.TrimSpace(environ(ref.envName))
 		if v == "" {
-			return "", fmt.Errorf("credential %q: environment variable %s is empty or unset", credID, ref.envName)
+			return secret.Text{}, fmt.Errorf("credential %q: environment variable %s is empty or unset", credID, ref.envName)
 		}
-		return v, nil
+		return secret.Hide(v), nil
 	case ref.filePath != "":
 		data, err := readSecretFile(ref.filePath, ref.filePermissions)
 		if err != nil {
-			return "", fmt.Errorf("credential %q: read %s: %w", credID, ref.fileField, err)
+			return secret.Text{}, fmt.Errorf("credential %q: read %s: %w", credID, ref.fileField, err)
 		}
 		v := strings.TrimSpace(string(data))
 		if v == "" {
-			return "", fmt.Errorf("credential %q: file %s is empty", credID, ref.filePath)
+			return secret.Text{}, fmt.Errorf("credential %q: file %s is empty", credID, ref.filePath)
 		}
-		return v, nil
+		return secret.Hide(v), nil
 	default:
-		return "", fmt.Errorf("credential %q: no %s reference configured", credID, ref.kind)
+		return secret.Text{}, fmt.Errorf("credential %q: no %s reference configured", credID, ref.kind)
 	}
 }
 
@@ -177,7 +178,7 @@ func describeGroupOtherBits(bits os.FileMode) string {
 // on a string it has to interpret.
 type Secret struct {
 	// Token authenticates as the person who minted it.
-	Token string
+	Token secret.Text
 	// App authenticates as an installation of a GitHub App. Nil unless
 	// the credential is one.
 	App *AppKey
@@ -189,7 +190,7 @@ type Secret struct {
 type AppKey struct {
 	ClientID       string
 	InstallationID int64
-	PrivateKey     string
+	PrivateKey     secret.Text
 }
 
 // Resolve turns a credential reference into the secret it names, at the

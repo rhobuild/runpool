@@ -24,8 +24,8 @@ func TestRepositoryScaleSetAndJitRunner(t *testing.T) {
 	if err != nil {
 		t.Fatalf("generate jit config: %v", err)
 	}
-	if jit.RunnerName != runnerName || jit.RunnerID == 0 || jit.Encoded == "" {
-		t.Fatalf("jit config incomplete: id=%d name=%q encoded=%d bytes", jit.RunnerID, jit.RunnerName, len(jit.Encoded))
+	if jit.RunnerName != runnerName || jit.RunnerID == 0 || jit.Encoded.IsZero() {
+		t.Fatalf("jit config incomplete: id=%d name=%q, with a credential = %t", jit.RunnerID, jit.RunnerName, !jit.Encoded.IsZero())
 	}
 	t.Logf("jit runner registered: id=%d name=%q (never started)", jit.RunnerID, jit.RunnerName)
 

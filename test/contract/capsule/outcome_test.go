@@ -41,7 +41,7 @@ func prepared(t *testing.T) (*capsule.Launcher, *docker.Client, capsule.Prepared
 		LeaseID:      assignment.LeaseID(leaseID),
 		InstanceID:   "contract",
 		CapsuleImage: image,
-		JITConfig:    fakeJITConfig,
+		JITConfig:    fakeCredential,
 		Resources: config.Resources{
 			Memory: 2 << 30, Swap: 0, CPU: 2e9, PIDs: 512,
 		},

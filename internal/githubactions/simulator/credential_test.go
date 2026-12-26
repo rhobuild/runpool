@@ -19,6 +19,7 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/credential"
 	"github.com/rhobuild/runpool/v2/internal/githubactions"
 	"github.com/rhobuild/runpool/v2/internal/githubactions/simulator"
+	"github.com/rhobuild/runpool/v2/internal/secret"
 )
 
 func TestAWrongTokenIsRefused(t *testing.T) {
@@ -26,7 +27,7 @@ func TestAWrongTokenIsRefused(t *testing.T) {
 		if _, err := w.client(repository).RunnerGroupID(w.Context(), ""); err != nil {
 			t.Fatalf("the known token was refused: %v", err)
 		}
-		wrong := w.clientWith(repository, credential.Secret{Token: "another"})
+		wrong := w.clientWith(repository, credential.Secret{Token: secret.Hide("another")})
 		if _, err := wrong.RunnerGroupID(w.Context(), ""); err == nil {
 			t.Error("a token that GitHub never gave was accepted")
 		}
@@ -147,8 +148,8 @@ func rsaKey(t *testing.T) *rsa.PrivateKey {
 	return key
 }
 
-func written(key *rsa.PrivateKey) string {
-	return string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}))
+func written(key *rsa.PrivateKey) secret.Text {
+	return secret.Hide(string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})))
 }
 
 // The token of the service ends when it says, and the client asks for another

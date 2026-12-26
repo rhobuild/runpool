@@ -13,6 +13,7 @@ import (
 
 	"github.com/rhobuild/runpool/v2/internal/assignment"
 	"github.com/rhobuild/runpool/v2/internal/credential"
+	"github.com/rhobuild/runpool/v2/internal/secret"
 )
 
 func offer(key assignment.SourceWorkloadKey, request int64) assignment.WorkloadAssignment {
@@ -125,7 +126,7 @@ func TestARefusedSessionIsAConflictByItsStatus(t *testing.T) {
 		defer server.Close()
 		client, err := NewClient(ClientConfig{
 			ConfigURL:  server.URL + "/acme/app",
-			Credential: credential.Secret{Token: "t0ken"},
+			Credential: credential.Secret{Token: secret.Hide("t0ken")},
 		})
 		if err != nil {
 			t.Fatal(err)

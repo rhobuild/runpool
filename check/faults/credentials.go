@@ -21,7 +21,7 @@ var credentials = []Fault{
 		Name: "the credential of a runner goes to the log when its capsule refuses it",
 		File: capsule,
 		Old:  `fmt.Errorf("deliver credential: exited %d: %s", code, out)`,
-		New:  `fmt.Errorf("deliver credential %s: exited %d: %s", spec.JITConfig, code, out)`,
+		New:  `fmt.Errorf("deliver credential %s: exited %d: %s", spec.JITConfig.Reveal(), code, out)`,
 		Test: "TestARefusedCredentialIsNotInTheError",
 	},
 	{

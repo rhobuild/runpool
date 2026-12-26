@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/rhobuild/runpool/v2/internal/secret"
 )
 
 const (
@@ -35,13 +37,16 @@ type settings struct {
 	owner           string
 	repositoryName  string
 	gitRevision     string
-	token           string
+	token           secret.Text
 	artifactDir     string
 	apiURL          string
 	dockerSocket    string
 	runID           string
 	runnerLabel     string
 }
+
+// showsToken says whether a text has the token.
+func (s settings) showsToken(text string) bool { return strings.Contains(text, s.token.Reveal()) }
 
 type qualificationEvidence struct {
 	StartedAt      time.Time          `json:"started_at"`
@@ -191,7 +196,7 @@ func loadSettings(t *testing.T) settings {
 		controllerImage: require(envControllerImage),
 		capsuleImage:    require(envCapsuleImage),
 		repository:      require(envRepository),
-		token:           require(envToken),
+		token:           secret.Hide(require(envToken)),
 		artifactDir:     require(envArtifactDir),
 		gitRevision:     valueOrDefault(envGitRevision, "main"),
 		apiURL:          valueOrDefault(envAPIURL, "https://api.github.com"),

@@ -16,6 +16,7 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/credential"
 	"github.com/rhobuild/runpool/v2/internal/githubactions"
 	"github.com/rhobuild/runpool/v2/internal/githubactions/simulator"
+	"github.com/rhobuild/runpool/v2/internal/secret"
 )
 
 const (
@@ -55,13 +56,13 @@ func (w *world) pass(d time.Duration) {
 // client is the product's own, for one address.
 func (w *world) client(address string) *githubactions.Client {
 	w.Helper()
-	return w.clientWith(address, credential.Secret{Token: simulator.Token})
+	return w.clientWith(address, credential.Secret{Token: secret.Hide(simulator.Token)})
 }
 
-func (w *world) clientWith(address string, secret credential.Secret) *githubactions.Client {
+func (w *world) clientWith(address string, used credential.Secret) *githubactions.Client {
 	w.Helper()
 	c, err := githubactions.NewClient(githubactions.ClientConfig{
-		ConfigURL: "https://github.com/" + address, Credential: secret, Transport: w.via})
+		ConfigURL: "https://github.com/" + address, Credential: used, Transport: w.via})
 	if err != nil {
 		w.Fatal(err)
 	}
@@ -130,7 +131,7 @@ func (l *listener) runner(name string) *simulator.Runner {
 	if err != nil {
 		l.w.Fatal(err)
 	}
-	r, err := l.w.StartRunner(jit.Encoded)
+	r, err := l.w.StartRunner(jit.Encoded.Reveal())
 	if err != nil {
 		l.w.Fatal(err)
 	}
