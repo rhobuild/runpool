@@ -60,8 +60,9 @@ func suited(t *testing.T, but map[string]string) *tree {
 	}
 	t.Setenv("DOCKER_CONTEXT", "another")
 	t.Setenv("DOCKER_HOST", "")
-	list := faults.Engine
-	t.Cleanup(func() { faults.Engine = list })
+	list, folders := faults.Engine, waiting
+	t.Cleanup(func() { faults.Engine, waiting = list, folders })
+	waiting = map[string]string{"test/contract/capsule": aDocker, "test/contract/docker": aDocker} // those of the planted tree
 	faults.Engine = []faults.Fault{{Name: "two", File: "a.go", Old: "return 1", New: "return 2", Test: "TestOne", In: "test/contract/docker"}}
 	return planted
 }
@@ -91,7 +92,6 @@ func TestEachThingThatASuiteLeavesIsTold(t *testing.T) {
 		"test/other/a_test.go":            "package a\n",
 	})
 	waiting["test/other"] = aDocker
-	t.Cleanup(func() { delete(waiting, "test/other") })
 	v := onDocker(t, planted)
 	same(t, shown(v.problems), "test/contract/capsule/a_test.go:14: TestFails: 1",
 		"test/contract/capsule: its tests leave the container c", "test/contract/capsule: its tests leave the network n",
