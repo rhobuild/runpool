@@ -1,6 +1,6 @@
 // golangci-lint, which judges the code by the rules of .golangci.yml. It has a
 // module of its own because it links some two hundred others, and in one with
-// sqlc and actionlint each would take the versions that the rest asks for: a
+// another program each would take the versions that the other asks for: a
 // linter that its authors never ran. Run it from the root of the repository,
 // with go tool -modfile=tools/golangci/go.mod golangci-lint.
 module github.com/rhobuild/runpool/tools/golangci

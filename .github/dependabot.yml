@@ -16,9 +16,9 @@ updates:
         exclude-patterns: ["github.com/actions/scaleset"]
         patterns: ["*"]
 
-  # The programs that check the code: nothing here ships.
+  # The programs that check the code, a module for each: nothing here ships.
   - package-ecosystem: gomod
-    directory: /tools
+    directories: [/tools/actionlint, /tools/govulncheck, /tools/sqlc]
     schedule:
       interval: weekly
       day: monday
