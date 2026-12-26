@@ -60,6 +60,7 @@ var corePackages = []string{
 	module + "/internal/config/document",
 	module + "/internal/address",
 	module + "/internal/doctor",
+	module + "/internal/config/scalar",
 }
 
 // narrowDeps pins the internal packages each listed package may import
@@ -84,6 +85,9 @@ var narrowDeps = map[string][]string{
 	// What a word of runs-on means is one answer for the configuration, the
 	// scale sets and the doctor, so it learns nothing of any of them.
 	module + "/internal/labels": {},
+	// What a number says is the same in every field and in every version of the
+	// file, so the reader of one knows neither.
+	module + "/internal/config/scalar": {},
 	// How many runners a scale set needs is decided from what its caller
 	// knows. A rule that could ask GitHub, the engine or the store by itself
 	// would have another answer for the same state.
