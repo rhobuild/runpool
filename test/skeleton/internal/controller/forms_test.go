@@ -55,6 +55,15 @@ func TestEachContainerHasTheFormOfItsPart(t *testing.T) {
 			t.Error("the task asked for the iptables beside, and the capsule did not get it there")
 		}
 
+		// Each starts one program, by its path in the image or in what it is given.
+		for name, want := range map[string][]string{
+			gatewayName: {"/gateway", "serve", "/runpool-tools"}, capsuleName: {"/runpool/helper", "capsule"},
+		} {
+			if got := slices.Concat(d.specs[name].Entrypoint, d.specs[name].Arguments); !slices.Equal(got, want) {
+				t.Errorf("%s starts %q", name, got)
+			}
+		}
+
 		for name, spec := range d.specs {
 			if spec.Memory <= 0 || spec.Processes <= 0 {
 				t.Errorf("%s has no limit: %+v", name, spec)
@@ -124,6 +133,8 @@ func TestThreePlacesCallTheWitness(t *testing.T) {
 	open := Name("one", "open")
 	if spec := d.specs[open]; spec.Network != uplinkName || spec.AsRoot || len(spec.Capabilities) > 0 {
 		t.Errorf("the open container is %+v", spec)
+	} else if got := slices.Concat(spec.Entrypoint, spec.Arguments); !slices.Equal(got, []string{"/gateway", "call"}) {
+		t.Errorf("the open container starts %q", got)
 	}
 	var numbers []witness.Try
 	if err := json.Unmarshal([]byte(given[open]), &numbers); err != nil || len(numbers) != len(c.stand.open) || len(numbers) > 0 && !reflect.DeepEqual(numbers, c.stand.open) {

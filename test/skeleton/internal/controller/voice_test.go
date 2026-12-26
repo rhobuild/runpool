@@ -150,7 +150,7 @@ func TestWhatAJobWritesHasLimits(t *testing.T) {
 		// 4,096 bytes, so of the twenty lines 15 fit in 64 KiB.
 		want := []string{
 			"dropped: a line that is no word", "dropped: a word that only a capsule with no job may say",
-			"dropped: 29576 bytes over the limits",
+			"dropped: 29576 bytes over the limits or in a line with no end",
 		}
 		if words != 1+15+1 || !reflect.DeepEqual(details, want) {
 			t.Errorf("%d words, and %q", words, details)

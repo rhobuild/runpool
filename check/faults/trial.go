@@ -42,6 +42,20 @@ var trialHelper = []Fault{
 		Test: noRunner + "its_log_has_no_end",
 	},
 	{
+		Name: "what a capsule of the trial says after Docker came back is not heard",
+		File: voiceCode,
+		Old:  "engine.Gone(err) ||",
+		New:  "err != nil ||",
+		Test: "TestAnEngineThatGoesAwayDoesNotEndTheJob",
+	},
+	{
+		Name: "the gateway of the trial is told a verb that it does not know",
+		File: "test/skeleton/internal/controller/life.go",
+		Old:  `"serve", ToolsPath`,
+		New:  `"gateway", ToolsPath`,
+		Test: "TestEachContainerHasTheFormOfItsPart",
+	},
+	{
 		Name: "the helper does not know what stands for the runner, and kills it at a stop",
 		File: "test/skeleton/internal/controller/life.go",
 		Old:  "Runner: []string{job.StandInPath,",

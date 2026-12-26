@@ -38,17 +38,18 @@ func TestAWrongOrderIsNoRun(t *testing.T) {
 		name, input string
 		arguments   []string
 		code        int
+		log         string
 	}{
-		{"none", "", nil, 2},
-		{"one that is not known", "", []string{"more"}, 2},
-		{"a gateway with no tools", "", []string{"serve"}, 2},
-		{"a gateway with no policy", "", []string{"serve", "/nowhere"}, 2},
-		{"a call with no list", "", []string{"call"}, 2},
-		{"a call with an empty list", "[]\n", []string{"call"}, 0},
+		{"none", "", nil, 2, usage},
+		{"one that is not known", "", []string{"more"}, 2, usage},
+		{"a gateway with no tools", "", []string{"serve"}, 2, usage},
+		{"a gateway with no policy", "", []string{"serve", "/nowhere"}, 2, "no whole policy came"},
+		{"a call with no list", "", []string{"call"}, 2, "the list of calls: EOF"},
+		{"a call with an empty list", "[]\n", []string{"call"}, 0, ""},
 	} {
 		var log bytes.Buffer
 		code := run(t.Context(), test.arguments, strings.NewReader(test.input), io.Discard, &log)
-		if code != test.code || (log.Len() > 0) != (code != 0) {
+		if code != test.code || (log.Len() > 0) != (code != 0) || !strings.Contains(log.String(), test.log) {
 			t.Errorf("%s: it ends with %d and says %q", test.name, code, log.String())
 		}
 	}

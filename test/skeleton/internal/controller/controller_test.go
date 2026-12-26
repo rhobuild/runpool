@@ -161,8 +161,13 @@ func TestAnEngineThatGoesAwayDoesNotEndTheJob(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d := newDocker()
 		d.awayAt, d.awayFor = time.Now().Add(time.Minute), 30*time.Second
+		// What the capsule says after that is heard too, and still as a job's.
+		time.AfterFunc(2*time.Minute, func() {
+			d.boxes[capsuleName].said <- `{"word":"busy"}`
+			d.boxes[capsuleName].said <- `{"word":"failed","why":"what a job says"}`
+		})
 		events := life(t, t.Context(), d, nil, nil)
-		if want := "began said:ready routes made said:ready sent said:busy lost back ended removed done"; told(events) != want {
+		if want := "began said:ready routes made said:ready sent said:busy lost back said:busy said ended removed done"; told(events) != want {
 			t.Errorf("the journal tells %s", told(events))
 		}
 		if ended, _ := Find(events, Ended); ended.Code == nil || *ended.Code != 23 {

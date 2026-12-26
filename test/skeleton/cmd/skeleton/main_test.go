@@ -97,7 +97,11 @@ func TestTheImageHoldsWhatTheControllerGives(t *testing.T) {
 	var held []string
 	for line := range strings.Lines(string(recipe)) {
 		names := strings.Fields(line)
-		if len(names) < 3 || names[0] != "COPY" || names[len(names)-1] != "/" {
+		if len(names) < 3 || names[0] != "COPY" {
+			continue
+		}
+		if to := names[len(names)-1]; to != "/" {
+			held = append(held, to) // a folder, by its own path
 			continue
 		}
 		for _, name := range names[1 : len(names)-1] {
@@ -107,7 +111,7 @@ func TestTheImageHoldsWhatTheControllerGives(t *testing.T) {
 			held = append(held, "/"+name)
 		}
 	}
-	for _, want := range []string{"/runpool", controller.HelperPath, controller.GatewayPath, controller.StandInPath} {
+	for _, want := range []string{"/runpool", controller.HelperPath, controller.GatewayPath, controller.StandInPath, controller.ToolsPath} {
 		if !slices.Contains(held, want) {
 			t.Errorf("the image has no %s: %q", want, held)
 		}

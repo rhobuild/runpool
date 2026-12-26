@@ -50,8 +50,15 @@ func TestAPolicyThatIsNotWholeIsRefused(t *testing.T) {
 			}
 		})
 	}
-	if _, err := DecodePolicy([]byte(`{"open":["10.0.0.0/8"]}`)); err == nil {
-		t.Error("a field that is not known was passed over")
+	text, err := json.Marshal(struct {
+		Policy
+		Open []string `json:"open"`
+	}{policy(), []string{"10.0.0.0/8"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DecodePolicy(text); err == nil {
+		t.Errorf("a field that is not known was passed over: %s", text)
 	}
 }
 

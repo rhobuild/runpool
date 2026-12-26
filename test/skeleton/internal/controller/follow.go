@@ -32,7 +32,7 @@ type voice struct {
 
 // follow tells the words of a container in the journal until it ends. begun says
 // that a job may already be the one who speaks. An engine that goes away and comes
-// back is followed again from where it left.
+// back is followed again, without what the container said meanwhile.
 func (c *Controller) follow(ctx context.Context, id string, since time.Time, begun bool) voice {
 	v := voice{words: make(chan order.Word, 16), silent: make(chan struct{})}
 	tell := func(event Event) {
@@ -53,7 +53,7 @@ func (c *Controller) follow(ctx context.Context, id string, since time.Time, beg
 		for ctx.Err() == nil {
 			dropped, err := c.listenTo(ctx, id, since, ear)
 			if dropped > 0 {
-				tell(Event{Detail: fmt.Sprintf("dropped: %d bytes over the limits", dropped)})
+				tell(Event{Detail: fmt.Sprintf("dropped: %d bytes over the limits or in a line with no end", dropped)})
 			}
 			since = time.Now()
 			if found, look := c.engine.Container(ctx, id); engine.Gone(err) || engine.Gone(look) || look == nil && !found.Running {
