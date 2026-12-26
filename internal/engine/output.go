@@ -23,7 +23,8 @@ type Bound struct {
 // Lines gives each whole line of r without its end, until r has no more, and
 // says how many bytes it dropped. A line that is too long, that is over what the
 // window takes or that has no end is dropped whole, and no part of it is given
-// as another line. What each is given is its own only until it returns.
+// as another line. What each is given is its own only until it returns. Only
+// io.EOF itself is the end: an error that has it inside says that a read broke.
 func Lines(r io.Reader, b Bound, each func(line []byte)) (dropped int64, err error) {
 	if b.Line <= 0 || b.Bytes <= 0 || b.Every < 0 {
 		return 0, fmt.Errorf("read what a container writes: the bound %+v is no limit", b)
@@ -44,10 +45,10 @@ func Lines(r io.Reader, b Bound, each func(line []byte)) (dropped int64, err err
 			}
 		}
 		dropped += int64(len(part))
-		cut = errors.Is(err, bufio.ErrBufferFull)
+		cut = len(part) == lines.Size() && errors.Is(err, bufio.ErrBufferFull) // and not an error of r with that name
 		switch {
 		case err == nil, cut:
-		case errors.Is(err, io.EOF):
+		case err == io.EOF:
 			return dropped, nil
 		default:
 			return dropped, fmt.Errorf("read what a container writes: %w", err)

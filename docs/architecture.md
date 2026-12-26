@@ -38,6 +38,11 @@ internal/engine/docker           the Moby adapter
 runs inside the gateway container, and `internal/app` does not import it. The
 controller's part is computing the policy and handing it over.
 
+`internal/engine` has two vocabularies. The controller speaks the one of
+`engine.go`. The interface `Engine`, with the types in the files beside it, is
+everything that Runpool may ask of an engine, by its property and never by the
+name of a driver. Nothing asks through it yet.
+
 The tree above is what hangs off the two binaries. Five things under
 `internal/` hang off neither, and are not meant to. Four run through `go run`:
 `internal/command/gen` and `internal/store/schema/gen`, which write generated

@@ -38,17 +38,17 @@ func TestAnImageIsNamedByItsBytes(t *testing.T) {
 func TestALoginIsNotPrinted(t *testing.T) {
 	const registry, user, password = "ghcr.io", "a-user", "a-password"
 	login := NewLogin(registry, user, password)
-	if login.Password() != password {
-		t.Fatal("the adapter gets another password")
+	if gotUser, gotPassword := login.Reveal(); gotUser != user || gotPassword != password {
+		t.Fatal("the adapter gets another login")
 	}
-	if got := (Login{Registry: registry}).Password(); got != "" {
-		t.Errorf("a login with no password has %q", got)
+	if gotUser, gotPassword := (Login{Registry: registry}).Reveal(); gotUser != "" || gotPassword != "" {
+		t.Errorf("a login that says nothing has %q and %q", gotUser, gotPassword)
 	}
-	type kept struct{ login *Login }
+	type kept struct{ Login *Login }
 	type copied struct{ login Login }
 	var log bytes.Buffer
 	both := slog.New(slog.NewMultiHandler(slog.NewTextHandler(&log, nil), slog.NewJSONHandler(&log, nil)))
-	both.Info("it asks", "login", login, "again", *login)
+	both.Info("it asks", "login", login, "again", *login, "inside", kept{login}, "all", []Login{*login}, "none", (*Login)(nil))
 	document, err := json.Marshal(login)
 	if err != nil {
 		t.Fatal(err)
@@ -56,16 +56,15 @@ func TestALoginIsNotPrinted(t *testing.T) {
 	printed := map[string]string{"a log": log.String(), "a document": string(document), "inside another value": fmt.Sprintf("%+v %#v", kept{login}, copied{*login})}
 	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x", "%d"} {
 		printed[verb] = fmt.Sprintf(verb+" "+verb, login, *login)
-		if strings.Contains(printed[verb], user) {
-			t.Errorf("%s shows the user: %s", verb, printed[verb])
-		}
-	}
-	if strings.Contains(log.String(), user) || !strings.Contains(log.String(), registry) {
-		t.Errorf("a log shows more, or less, than the registry: %s", log.String())
 	}
 	for where, text := range printed {
-		if strings.Contains(text, password) || strings.Contains(text, fmt.Sprintf("%x", password)) {
-			t.Errorf("%s shows the password: %s", where, text)
+		if !strings.Contains(text, registry) && where != "inside another value" {
+			t.Errorf("%s does not show the registry: %s", where, text)
+		}
+		for _, hidden := range []string{user, password, fmt.Sprintf("%x", password), "panicked"} {
+			if strings.Contains(text, hidden) {
+				t.Errorf("%s shows %q: %s", where, hidden, text)
+			}
 		}
 	}
 }

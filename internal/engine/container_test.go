@@ -9,15 +9,19 @@ import (
 	"time"
 )
 
-const someImage = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+const (
+	someID    = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	someImage = "sha256:" + someID
+)
 
 // capsule and gateway are what Check accepts, for a test to take one thing away.
 func capsule() Container {
 	return Container{
 		Name: "runpool-1a2b3c4d-7", Owner: Owner{Instance: "1a2b3c4d", Part: PartCapsule, Runner: "runpool-1a2b3c4d-7"},
 		Image: "ghcr.io/actions/actions-runner@" + someImage, Program: []string{"/runpool/helper", "capsule"},
-		Rights: RightsJob, Wall: WallNone, Volumes: map[string]string{"/var/lib/docker": ""}, Input: true,
-		Limits: Limits{Processors: 2 * Processor, Memory: 4 << 30, Processes: 4096, Log: 16 << 20, Stop: 10 * time.Second, Parent: "runpool1a2b3c4d7"},
+		Network: someID, Rights: RightsJob, Wall: WallNone, Input: true,
+		Volumes: map[string]string{"/var/lib/docker": "", "/cache": "runpool-1a2b3c4d-cache-3"},
+		Limits:  Limits{Processors: 2 * Processor, Memory: 4 << 30, Processes: 4096, Log: 16 << 20, Stop: 10 * time.Second, Parent: "runpool1a2b3c4d7"},
 	}
 }
 
@@ -81,6 +85,26 @@ func TestAContainerIsFoundAgain(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) { refused(t, capsule(), test.change, test.reason) })
 	}
+	t.Run("a gateway of no runner", func(t *testing.T) {
+		refused(t, gateway(), func(c *Container) { c.Owner.Runner = "" }, "a gateway says no runner")
+	})
+}
+
+func TestAContainerTakesNoPlaceOfTheMachine(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		from   func() Container
+		change func(*Container)
+		reason string
+	}{
+		{"a capsule with no network", capsule, func(c *Container) { c.Network = "" }, "a capsule says no network"},
+		{"the network of the machine", capsule, func(c *Container) { c.Network = "host" }, `the network "host" is no ID`},
+		{"the network of another container", capsule, func(c *Container) { c.Network = "container:" + someID }, "is no ID"},
+		{"a gateway that chooses its network", gateway, func(c *Container) { c.Network = someID }, "OpenJobNetwork gives it"},
+		{"a folder of the machine", capsule, func(c *Container) { c.Volumes["/cache"] = "/srv" }, `the volume "/srv" is a path`},
+	} {
+		t.Run(test.name, func(t *testing.T) { refused(t, test.from(), test.change, test.reason) })
+	}
 }
 
 func TestAContainerMayDoWhatItsPartAsks(t *testing.T) {
@@ -104,7 +128,7 @@ func TestAContainerMayDoWhatItsPartAsks(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) { refused(t, test.from(), test.change, test.reason) })
 	}
 	proof := capsule()
-	proof.Owner = Owner{Instance: "1a2b3c4d", Part: PartProof}
+	proof.Owner, proof.Network = Owner{Instance: "1a2b3c4d", Part: PartProof}, ""
 	if err := proof.Check(); err != nil {
 		t.Errorf("a proof that is as strong as a job: %v", err)
 	}

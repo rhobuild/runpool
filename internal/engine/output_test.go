@@ -4,8 +4,10 @@
 package engine
 
 import (
+	"bufio"
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -85,13 +87,29 @@ func TestEachReadHasALimit(t *testing.T) {
 	}
 }
 
+// breaks gives an error once, and then the end.
+type breaks struct{ err error }
+
+func (b *breaks) Read([]byte) (n int, err error) {
+	err, b.err = b.err, io.EOF
+	return 0, err
+}
+
 func TestAReadThatBreaksSaysSo(t *testing.T) {
-	broken := errors.New("the engine went away")
-	var got []string
-	dropped, err := Lines(io.MultiReader(strings.NewReader("one\ntw"), iotest.ErrReader(broken)), Bound{Line: 20, Bytes: 50},
-		func(line []byte) { got = append(got, string(line)) })
-	if !errors.Is(err, broken) || dropped != 2 || !slices.Equal(got, []string{"one"}) {
-		t.Errorf("it gave %q and dropped %d, %v", got, dropped, err)
+	for name, broken := range map[string]error{
+		"an error":                errors.New("the engine went away"),
+		"an end inside an error":  fmt.Errorf("the engine went away: %w", io.EOF),
+		"an error of its buffer":  bufio.ErrBufferFull,
+		"an end that comes early": io.ErrUnexpectedEOF,
+	} {
+		t.Run(name, func(t *testing.T) {
+			var got []string
+			dropped, err := Lines(io.MultiReader(strings.NewReader("one\ntw"), &breaks{broken}), Bound{Line: 20, Bytes: 50},
+				func(line []byte) { got = append(got, string(line)) })
+			if !errors.Is(err, broken) || dropped != 2 || !slices.Equal(got, []string{"one"}) {
+				t.Errorf("it gave %q and dropped %d, %v", got, dropped, err)
+			}
+		})
 	}
 }
 

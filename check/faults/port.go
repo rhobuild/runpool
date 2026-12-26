@@ -37,6 +37,27 @@ var port = []Fault{
 		Test: "TestAContainerIsFoundAgain/a_capsule_of_no_runner",
 	},
 	{
+		Name: "a gateway is made that a restart takes for nobody's",
+		File: portContainer,
+		Old:  "	case PartCapsule, PartGateway:",
+		New:  "	case PartGateway:\n	case PartCapsule:",
+		Test: "TestAContainerIsFoundAgain/a_gateway_of_no_runner",
+	},
+	{
+		Name: "a job is on the network of the machine",
+		File: portContainer,
+		Old:  "	case c.Network != \"\" && !networkID.MatchString(c.Network):",
+		New:  "	case false:",
+		Test: "TestAContainerTakesNoPlaceOfTheMachine/the_network_of_the_machine",
+	},
+	{
+		Name: "a job has a folder of the machine",
+		File: portContainer,
+		Old:  `strings.Contains(name, "/")`,
+		New:  "false",
+		Test: "TestAContainerTakesNoPlaceOfTheMachine/a_folder_of_the_machine",
+	},
+	{
 		Name: "a gateway has the rights of a job",
 		File: portContainer,
 		Old:  "	if (c.Rights == RightsGateway) != (c.Owner.Part == PartGateway) {",
@@ -66,15 +87,15 @@ var port = []Fault{
 	{
 		Name: "the password of a registry goes to a log",
 		File: portImage,
-		Old:  "slog.StringValue(l.Registry)",
-		New:  "slog.StringValue(l.Registry + l.User + l.Password())",
+		Old:  "&Login{Registry: registry,",
+		New:  "&Login{Registry: registry + user + password,",
 		Test: "TestALoginIsNotPrinted",
 	},
 	{
 		Name: "the password of a registry goes to an error",
 		File: portImage,
 		Old:  "fmt.Fprint(state, l.Registry)",
-		New:  "fmt.Fprint(state, l.Registry, l.User, l.Password())",
+		New:  "fmt.Fprint(state, l.Registry, fmt.Sprint(l.Reveal()))",
 		Test: "TestALoginIsNotPrinted",
 	},
 	{
@@ -108,9 +129,15 @@ var port = []Fault{
 	{
 		Name: "an engine that went away is taken for a container that ended",
 		File: portOutput,
-		Old:  "		case errors.Is(err, io.EOF):",
-		New:  "		case errors.Is(err, io.EOF), true:",
-		Test: "TestAReadThatBreaksSaysSo",
+		Old:  "		case err == io.EOF:",
+		New:  "		case errors.Is(err, io.EOF):",
+		Test: "TestAReadThatBreaksSaysSo/an_end_inside_an_error",
+	},
+	{
+		Name: "an engine that went away is asked for ever",
+		File: portOutput,
+		Old:  "len(part) == lines.Size() && ",
+		Test: "TestAReadThatBreaksSaysSo/an_error_of_its_buffer",
 	},
 	{
 		Name: "what version 2 makes has the label by which version 1 removes",

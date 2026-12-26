@@ -58,10 +58,14 @@ func OwnerOf(labels map[string]string) Owner {
 	return Owner{Instance: labels[labelInstance], Part: Part(labels[labelPart]), Runner: labels[labelRunner]}
 }
 
+// AnyInstance asks Owned for what is of every instance, and no instance has it
+// for its name.
+const AnyInstance = "*"
+
 // Object is a container, a network or a volume that has an owner.
 type Object struct {
 	Kind     ObjectKind
-	ID, Name string
+	ID, Name string // a volume has its name in both
 	Owner    Owner
 	Labels   map[string]string // all of them, for whoever tells what version 1 left
 	State    State             // of a container
@@ -69,8 +73,8 @@ type Object struct {
 }
 
 // RemoveAll takes away the containers, then the networks and then the volumes,
-// since the first hold the others. One that stays keeps no other, and the error
-// names each that did.
+// since the first hold the others. One that stays keeps no other, unless it takes
+// all the time of the context, and the error names each that did.
 func RemoveAll(ctx context.Context, from interface {
 	Remove(ctx context.Context, o Object) error
 }, all []Object) error {

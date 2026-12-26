@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -36,11 +37,11 @@ type Container struct {
 	Owner    Owner
 	Image    string   // Pinned
 	Program  []string // with its arguments
-	Network  string   // the ID of one; empty is none
+	Network  string   // the ID that OpenJobNetwork gave; empty is none, and so for a gateway, which it puts on its two
 	Rights   Rights
 	Wall     Wall              // around a job alone
 	Settings map[string]string // of the kernel, for the network of a gateway
-	Volumes  map[string]string // by the folder; one with no name goes with the container
+	Volumes  map[string]string // by the folder; one with no name goes with the container, and has its owner with PartWork
 	Memories []string          // folders that are in memory
 	ReadOnly bool              // the root
 	Input    bool              // it takes one line
@@ -52,7 +53,7 @@ type Container struct {
 type Limits struct {
 	Processors int64 // in billionths of one
 	Memory     int64
-	Swap       int64 // beside the memory
+	Swap       int64 // beside the memory; zero is none, and not what an engine gives by itself
 	Processes  int64
 	Log        int64         // bytes of its output that the engine keeps
 	Stop       time.Duration // from the word to end until it is ended
@@ -60,6 +61,10 @@ type Limits struct {
 	// adapter writes it as the machine wants it.
 	Parent string
 }
+
+// networkID is the form of an ID. An engine may take a name for more than one of
+// its networks, such as that of the machine itself.
+var networkID = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // State is how a container is, or how it ended. One that never started has no
 // time in Started.
@@ -71,9 +76,9 @@ type State struct {
 }
 
 // Check refuses a container that nobody would find again, that has no limit, or
-// that may do more than its part asks. Whoever makes one asks it first.
+// that may do or reach more than its part asks. Whoever makes one asks it first.
 func (c Container) Check() error {
-	for _, judge := range []func() error{c.named, c.allowed, c.Limits.said} {
+	for _, judge := range []func() error{c.named, c.allowed, c.placed, c.Limits.said} {
 		if err := judge(); err != nil {
 			return fmt.Errorf("the container %q: %w", c.Name, err)
 		}
@@ -83,11 +88,11 @@ func (c Container) Check() error {
 
 func (c Container) named() error {
 	switch c.Owner.Part {
-	case PartCapsule:
+	case PartCapsule, PartGateway:
 		if c.Owner.Runner == "" {
-			return errors.New("a capsule says no runner, so a restart would take it for nobody's")
+			return fmt.Errorf("a %s says no runner, so a restart would take it for nobody's", c.Owner.Part)
 		}
-	case PartGateway, PartProof:
+	case PartProof:
 	case PartNetwork, PartUplink, PartWork, PartCache:
 		return fmt.Errorf("the part %q is of no container", c.Owner.Part)
 	default:
@@ -130,6 +135,23 @@ func (c Container) allowed() error {
 	for _, name := range slices.Sorted(maps.Keys(c.Settings)) {
 		if c.Rights != RightsGateway || !strings.HasPrefix(name, "net.") {
 			return fmt.Errorf("it changes %q; only a gateway changes a setting, and only of its network", name)
+		}
+	}
+	return nil
+}
+
+func (c Container) placed() error {
+	switch {
+	case c.Owner.Part == PartGateway && c.Network != "":
+		return errors.New("a gateway says a network, and OpenJobNetwork gives it its two")
+	case c.Owner.Part == PartCapsule && c.Network == "":
+		return errors.New("a capsule says no network")
+	case c.Network != "" && !networkID.MatchString(c.Network):
+		return fmt.Errorf("the network %q is no ID, and a name may be that of the machine", c.Network)
+	}
+	for _, folder := range slices.Sorted(maps.Keys(c.Volumes)) {
+		if name := c.Volumes[folder]; strings.Contains(name, "/") {
+			return fmt.Errorf("the volume %q is a path, and may be a folder of the machine", name)
 		}
 	}
 	return nil
