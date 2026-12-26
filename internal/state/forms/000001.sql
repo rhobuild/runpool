@@ -149,3 +149,34 @@ CREATE TABLE runners (
 
 -- What is still open, beside a history that is much longer.
 CREATE INDEX runners_open ON runners (id) WHERE state <> 'gone' OR settled_at = 0 OR left_at = 0;
+
+-- The cache volumes, each from before the engine makes it until it is out of the
+-- engine. One that leaves is given to nobody, and goes once no runner has it.
+CREATE TABLE cache_volumes (
+    -- It is drawn, and no count gives it: with a former copy of the store the count
+    -- would begin again, and the engine still has what was made since.
+    name          TEXT NOT NULL PRIMARY KEY,
+    -- The one repository whose jobs use it, by GitHub's number of it.
+    server        TEXT NOT NULL,
+    address       TEXT NOT NULL,
+    url           TEXT NOT NULL,
+
+    -- The one that has it, which is never gone, or 0 while it is free.
+    runner        INTEGER NOT NULL,
+    used_at       INTEGER NOT NULL,
+    leaving       INTEGER NOT NULL DEFAULT 0 CHECK (leaving IN (0, 1)),
+
+    bytes         INTEGER NOT NULL DEFAULT 0,
+    measured_at   INTEGER NOT NULL DEFAULT 0
+) STRICT;
+
+CREATE UNIQUE INDEX cache_volumes_taken ON cache_volumes (runner) WHERE runner <> 0;
+
+-- The last sign of life of each loop of the controller, and since when its passes
+-- fail. A new loop needs no new form.
+CREATE TABLE loops (
+    name          TEXT NOT NULL PRIMARY KEY,
+    beat_at       INTEGER NOT NULL,
+    error         TEXT NOT NULL DEFAULT '',
+    error_since   INTEGER NOT NULL DEFAULT 0
+) STRICT;

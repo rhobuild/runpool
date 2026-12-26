@@ -103,7 +103,8 @@ func (y *year) machine(tx *Tx) error {
 	return errors.Join(tx.DisksMeasured(disks), tx.DisksUnmeasured("the disk does not answer"),
 		tx.NetworksProven(networks), tx.EngineSeen(engine), tx.Proved(nil), tx.Proved([]string{"memory"}),
 		tx.OpenAdmission(), tx.CloseAdmission("disk_low", "10 GiB are free"),
-		tx.EntriesClosed(nil), tx.EntriesClosed(closed))
+		tx.EntriesClosed(nil), tx.EntriesClosed(closed),
+		tx.Beat(LoopDisk, ""), tx.Beat(LoopDisk, "the disk does not answer"))
 }
 
 // sets has one that stays all the year, and beside it one whose labels change each
@@ -172,19 +173,25 @@ func (y *year) runners(tx *Tx) error {
 		endsBy(End{Exit: &code, Outcome: "job_timeout"}), goes, leaves)
 }
 
-// place serves a repository each Monday, which is deleted at GitHub before its
-// runner has left.
+// place serves a repository each Monday, with a cache volume, which is deleted at
+// GitHub before its runner has left.
 func (y *year) place(tx *Tx) error {
 	if y.day%7 != 0 {
 		return nil
 	}
-	set, err := tx.AddSet(but(func(n *NewSet) { n.Place.Number = fmt.Sprintf("9%03d", y.day) }))
+	set, err := tx.AddSet(ofRepository(fmt.Sprintf("9%03d", y.day)))
 	if err != nil {
 		return err
 	}
 	n := forJob(y.name())
 	n.Set = set.ID
-	return errors.Join(tx.SetMade(set.ID, 7), lives(tx, n, readies, orders, endsBy(End{}), goes),
+	caches := func(id int64) func(*Tx) error {
+		return func(tx *Tx) error {
+			volume, err := tx.TakeVolume(id)
+			return errors.Join(err, tx.VolumeMeasured(volume, 5e9))
+		}
+	}
+	return errors.Join(tx.SetMade(set.ID, 7), lives(tx, n, caches, readies, orders, endsBy(End{}), goes),
 		tx.RetireSet(set.ID), tx.SetTrouble(set.ID, "scale_set_left", "GitHub does not know the place"))
 }
 
@@ -203,8 +210,9 @@ func (y *year) images(tx *Tx) error {
 	return inOrder(serves(digest), finishes(digest), func(tx *Tx) error { return tx.ImageEnds(java, digest, tx.now, EndCounted) })(tx)
 }
 
-// cleans ends what leaves. Where GitHub answers, the runners of a set have left.
-// Where its place is gone nobody says so, and only time tells.
+// cleans ends what leaves, and what nobody uses any more. Where GitHub answers, the
+// runners of a set have left. Where its place is gone nobody says so, and only time
+// tells.
 func (y *year) cleans(tx *Tx) error {
 	long := tx.now.Add(-nowhere)
 	open, err := tx.Runners()
@@ -225,5 +233,11 @@ func (y *year) cleans(tx *Tx) error {
 			lost = errors.Join(lost, tx.ForgetImage(i.Reference, i.Digest))
 		}
 	}
-	return errors.Join(err, failed, lost)
+	have, missed := tx.Volumes()
+	for _, v := range have {
+		if v.Runner == 0 && !v.Used.After(long) {
+			missed = errors.Join(missed, tx.RetireVolume(v.Name), tx.ForgetVolume(v.Name))
+		}
+	}
+	return errors.Join(err, failed, lost, missed)
 }
