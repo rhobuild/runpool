@@ -93,7 +93,7 @@ func TestADeadConnectionIsAnErrorInTime(t *testing.T) {
 		asked        int32         // how many times GitHub heard it
 		kind         error
 	}{
-		"a poll":                     {"next", poll, 0, 1, ErrNoAnswer},
+		"a poll":                     {"Poll", poll, 0, 1, ErrNoAnswer},
 		"a poll that is asked again": {"Receive", poll, 0, 2, nil},
 		"a runner":                   {"NewRunner", makeRunner, 0, 1, ErrNoAnswer},
 		"a runner, by a connection that was dead": {"NewRunner", makeRunner, 20 * time.Second, 0, ErrNoAnswer},
@@ -150,7 +150,7 @@ func TestALivePollOutlastsThePings(t *testing.T) {
 		var asked, lines atomic.Int32
 		client := clientByItself(t, answers{poll: counted(&asked, holding)}, func(*line) { lines.Add(1) })
 		begun := time.Now()
-		err := useOf(t, "next")(t.Context(), client)
+		err := useOf(t, "Poll")(t.Context(), client)
 		if took := time.Since(begun); err != nil || took != held || asked.Load() != 1 || lines.Load() != 1 {
 			t.Errorf("asked %d times by %d connections in %s: %v; want one poll of %s, and no error", asked.Load(), lines.Load(), took, err, held)
 		}

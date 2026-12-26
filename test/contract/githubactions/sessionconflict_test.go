@@ -24,14 +24,14 @@ import (
 // is the deployment's business, not the protocol's.
 func TestASecondSessionIsRefusedRecognisably(t *testing.T) {
 	url, token := target(t, envRepoURL, envRepoToken)
-	c := newClient(t, url, token)
+	gh := newWrapper(t, url, token)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 
-	set := ensureSet(t, newWrapper(t, url, token), uniqueName(t))
+	set := ensureSet(t, gh, uniqueName(t))
 
-	held, err := c.MessageSessionClient(ctx, set.ID, "runpool-conflict-contract")
+	held, err := gh.OpenSession(ctx, set.ID, "runpool-conflict-contract")
 	if err != nil {
 		t.Fatalf("open the first message session: %v", err)
 	}
@@ -43,7 +43,7 @@ func TestASecondSessionIsRefusedRecognisably(t *testing.T) {
 		}
 	}()
 
-	second, err := c.MessageSessionClient(ctx, set.ID, "runpool-conflict-contract-successor")
+	second, err := gh.OpenSession(ctx, set.ID, "runpool-conflict-contract-successor")
 	if err == nil {
 		cctx, ccancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer ccancel()
