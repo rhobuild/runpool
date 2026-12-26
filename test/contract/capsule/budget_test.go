@@ -271,8 +271,8 @@ func TestLeaseResourceEnvelopeAndGatewayPIDRecovery(t *testing.T) {
 // egress or whether the kernel accounts swap and OOM to this capsule.
 func TestCapsuleSwapAndOOMStayWithinTheLeaseEnvelope(t *testing.T) {
 	f := newResourceContractFixture(t)
-	if code, out, err := f.innerDocker("pull", pressureImage); err != nil || code != 0 {
-		t.Fatalf("pull the locked memory-pressure image through the inner daemon: exit %d, %v: %s", code, err, out)
+	if err := f.pullInside(t, pressureImage); err != nil {
+		t.Fatalf("pull the locked memory-pressure image through the inner daemon: %v", err)
 	}
 
 	// Limits written into cgroup files are configuration evidence. Force
@@ -311,14 +311,17 @@ func TestCapsuleSwapAndOOMStayWithinTheLeaseEnvelope(t *testing.T) {
 	// to the capsule's cgroup. Mark the pressure process as the preferred OOM
 	// victim so the property under test is deterministic: the workload dies,
 	// while supervisor and daemon remain available to report the hierarchical
-	// memory.events counter.
+	// memory.events counter. The memory is that of a process and not of a folder,
+	// which would stay full when the process is killed. It has no zeros: the kernel
+	// gives those of a huge page back and counts nothing. It may also look for a
+	// second victim before the memory of the first is back, so the workload has
+	// eight more processes that it prefers to those of the capsule.
 	oomBefore := readCgroupCounter(f.ctx, t, f.dock, f.capsuleID, "memory.events", "oom_kill")
 	totalMiB := (f.capsuleLimits.memory + f.capsuleLimits.swap) >> 20
 	code, out, err = f.innerDocker("run", "--rm",
-		"--tmpfs", "/pressure:rw,size="+strconv.FormatInt(totalMiB+256, 10)+"m",
 		pressureImage, "sh", "-c",
-		"echo 1000 > /proc/self/oom_score_adj && exec dd if=/dev/zero of=/pressure/blob bs=1M count="+
-			strconv.FormatInt(totalMiB+128, 10)+" status=none")
+		"echo 1000 > /proc/self/oom_score_adj && for i in 1 2 3 4 5 6 7 8; do sleep 60 & done; dd if=/dev/urandom of=/dev/null count=1 bs="+
+			strconv.FormatInt(totalMiB+128, 10)+"M")
 	if err != nil {
 		t.Fatalf("drive the inner OOM boundary: %v", err)
 	}
@@ -329,20 +332,15 @@ func TestCapsuleSwapAndOOMStayWithinTheLeaseEnvelope(t *testing.T) {
 	if err != nil {
 		t.Fatalf("inspect the capsule after inner OOM: %v", err)
 	}
-	if state.Status == engine.StatusRunning {
-		oomAfter := readCgroupCounter(f.ctx, t, f.dock, f.capsuleID, "memory.events", "oom_kill")
-		if oomAfter <= oomBefore {
-			t.Fatalf("inner workload exited %d but capsule oom_kill stayed at %d; the failure was not attributed to this cgroup: %s",
-				code, oomBefore, out)
-		}
-		t.Logf("capsule oom_kill increased from %d to %d after inner workload exit %d", oomBefore, oomAfter, code)
-	} else if !state.OOMKilled || state.ExitCode != 137 {
-		t.Fatalf("capsule stopped after inner pressure as status=%s exit=%d oom_killed=%t; require an attributed kernel OOM",
-			state.Status, state.ExitCode, state.OOMKilled)
-	} else {
-		t.Logf("kernel attributed the inner pressure to the capsule: status=%s exit=%d oom_killed=%t",
-			state.Status, state.ExitCode, state.OOMKilled)
+	if state.Status != engine.StatusRunning {
+		t.Fatalf("the capsule stopped with its workload: status=%s exit=%d oom_killed=%t", state.Status, state.ExitCode, state.OOMKilled)
 	}
+	oomAfter := readCgroupCounter(f.ctx, t, f.dock, f.capsuleID, "memory.events", "oom_kill")
+	if oomAfter <= oomBefore {
+		t.Fatalf("inner workload exited %d but capsule oom_kill stayed at %d; the failure was not attributed to this cgroup: %s",
+			code, oomBefore, out)
+	}
+	t.Logf("capsule oom_kill increased from %d to %d after inner workload exit %d", oomBefore, oomAfter, code)
 }
 
 type cgroupLimits struct {

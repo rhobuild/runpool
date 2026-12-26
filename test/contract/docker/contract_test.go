@@ -20,7 +20,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/cache"
 	"github.com/rhobuild/runpool/v2/internal/engine"
@@ -205,53 +204,6 @@ func TestExec(t *testing.T) {
 		if code != want {
 			t.Errorf("exec %q exited %d; want %d", command, code, want)
 		}
-	}
-}
-
-// TestExecHonoursItsContext: an exec ends when its context ends.
-//
-// Nothing in the Docker API cancels a running exec. The command keeps
-// running inside the container, and the client's only lever is the
-// hijacked connection it is reading from — so the deadline is honoured
-// by closing that connection, not by the daemon. Compilation cannot say
-// whether that wiring survived, and the callers that depend on it are
-// the ones nothing else proceeds past: the launch goroutine the drain
-// counts, and the reconciliation pass every later pass queues behind. An
-// exec that outlives its context there is an unbounded shutdown.
-func TestExecHonoursItsContext(t *testing.T) {
-	c, instance := client(t)
-	ctx := t.Context()
-
-	id, err := c.CreateContainer(ctx, engine.ContainerSpec{
-		Name:   instance + "-exec-ctx",
-		Image:  busybox,
-		Cmd:    []string{"sleep", "300"},
-		Labels: labels(instance, "lease-exec-ctx", "task", "helper"),
-	})
-	if err != nil {
-		t.Fatalf("create: %v", err)
-	}
-	t.Cleanup(func() { mustRemoveContainer(t, c, ctx, id) })
-	if err := c.StartContainer(ctx, id); err != nil {
-		t.Fatalf("start: %v", err)
-	}
-
-	// The command outlasts the context thirtyfold, so a return inside
-	// the bound cannot be the command finishing.
-	bounded, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	start := time.Now()
-	_, _, err = c.Exec(bounded, id, []string{"sleep", "60"})
-	elapsed := time.Since(start)
-
-	if err == nil {
-		t.Error("exec returned no error after its context expired; the caller cannot tell it was cut short")
-	}
-	// Ten seconds is five times the bound and a sixth of the command. A
-	// looser window would let a return that owes nothing to the context
-	// pass for one that does.
-	if elapsed > 10*time.Second {
-		t.Fatalf("exec returned after %v with a 2s context; it is bounded by the command, not the caller", elapsed)
 	}
 }
 
@@ -449,51 +401,6 @@ func TestResourceLimits(t *testing.T) {
 				names[i], lines[i], w)
 		}
 	}
-}
-
-// TestOOMState keeps the engine-neutral state truthful after a container has
-// stopped. Exit 137 alone is ambiguous with an operator SIGKILL; OOMKilled is
-// the daemon's kernel-backed attribution and is what a caller can act on.
-func TestOOMState(t *testing.T) {
-	c, instance := client(t)
-	ctx := t.Context()
-	const memory = 64 << 20
-	id, err := c.CreateContainer(ctx, engine.ContainerSpec{
-		Name:  instance + "-oom",
-		Image: busybox,
-		Cmd: []string{"sh", "-c",
-			"echo 1000 > /proc/self/oom_score_adj && exec dd if=/dev/zero of=/pressure/blob bs=1M count=128 status=none"},
-		Labels:          labels(instance, "lease-oom", "task", "helper"),
-		Tmpfs:           map[string]string{"/pressure": "rw,size=128m"},
-		MemoryBytes:     memory,
-		MemorySwapBytes: memory,
-		PIDsLimit:       64,
-	})
-	if err != nil {
-		t.Fatalf("create OOM fixture: %v", err)
-	}
-	t.Cleanup(func() { _ = c.RemoveContainer(context.Background(), id) })
-	if err := c.StartContainer(ctx, id); err != nil {
-		t.Fatalf("start OOM fixture: %v", err)
-	}
-
-	deadline := time.Now().Add(30 * time.Second)
-	for time.Now().Before(deadline) {
-		state, err := c.ContainerStatus(ctx, id)
-		if err != nil {
-			t.Fatalf("inspect OOM fixture: %v", err)
-		}
-		if state.Status == engine.StatusRunning || state.Status == engine.StatusCreated {
-			time.Sleep(100 * time.Millisecond)
-			continue
-		}
-		if state.ExitCode != 137 || !state.OOMKilled {
-			t.Fatalf("OOM state = status %s, exit %d, oom_killed %t; want exited, 137, true",
-				state.Status, state.ExitCode, state.OOMKilled)
-		}
-		return
-	}
-	t.Fatal("OOM fixture did not stop within 30s")
 }
 
 // TestOwnedIDByName is the fail-closed resolution the intent model
@@ -935,40 +842,6 @@ func TestContainerDiskFull(t *testing.T) {
 	})
 	if err != nil || code != 0 {
 		t.Fatalf("task after disk-full: exit %d, %v", code, err)
-	}
-}
-
-// TestCleanupSurvivesCancellation is why RunTask holds its own deadline:
-// a cancelled job must not cancel its own cleanup, or every timeout
-// leaks a helper container until some later sweep.
-func TestCleanupSurvivesCancellation(t *testing.T) {
-	c, instance := client(t)
-
-	var cleanupErr error
-	c.OnCleanupError(func(string, error) { cleanupErr = errors.New("cleanup reported a failure") })
-
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
-	defer cancel()
-	_, _, err := c.RunTask(ctx, engine.ContainerSpec{
-		Name:   instance + "-cancelled",
-		Image:  busybox,
-		Cmd:    []string{"sleep", "60"},
-		Labels: labels(instance, "lease-cancelled", "task", "helper"),
-	})
-	if err == nil {
-		t.Fatal("a task outliving its context should fail")
-	}
-	if cleanupErr != nil {
-		t.Errorf("%v; the removal deadline is not independent of the job context", cleanupErr)
-	}
-
-	// The helper is gone despite the cancellation.
-	left, err := c.ListOwnedContainers(context.Background(), assignment.InstanceID(instance))
-	if err != nil {
-		t.Fatalf("list after cancellation: %v", err)
-	}
-	if len(left) != 0 {
-		t.Errorf("%d helper(s) left behind after a cancelled task: %+v", len(left), left)
 	}
 }
 

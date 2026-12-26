@@ -218,7 +218,8 @@ const (
 // it has stopped. ExitCode is carried alongside Status because a stopped
 // container's own filesystem is no longer reachable — no exec, and its
 // tmpfs control surface is gone — so the exit code is the only account of
-// itself a capsule can leave behind.
+// itself a capsule can leave behind. OOMKilled that is false proves nothing: the
+// daemon may lose the notice of the kernel when the container ends whole.
 type ContainerState struct {
 	Status    ContainerStatus
 	ExitCode  int
