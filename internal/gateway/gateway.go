@@ -23,6 +23,19 @@ const maxPolicy = 1 << 20
 // applyTime is how long the rules have to be written and read back.
 const applyTime = time.Minute
 
+// Settings are those of the kernel that a gateway needs for its networks. It cannot write them
+// itself, so whoever makes its container says them. The mask is the kernel's own without the
+// bit of "destination unreachable": with that bit, most refusals would be a silence. The last
+// one lets a gateway answer at the port of names, for which it has no right.
+func Settings() map[string]string {
+	return map[string]string{
+		"net.ipv4.ip_forward":                 "1",
+		"net.ipv6.conf.all.disable_ipv6":      "1",
+		"net.ipv4.icmp_ratemask":              "6160",
+		"net.ipv4.ip_unprivileged_port_start": "0",
+	}
+}
+
 // place is where a gateway finds what it works with. A test has one of its own.
 type place struct {
 	run      program // writes and tells the rules
