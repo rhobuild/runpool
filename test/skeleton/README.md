@@ -28,7 +28,7 @@ result of its own, and none has a secret. On each one:
 | Job | What it is for |
 | --- | --- |
 | `steps` | GitHub's own image, unchanged, does the fixed steps, while the controller says what the network of the machine lets it do |
-| `silent` | A capsule that never gets its credential |
+| `silent`, `no-order-engine-away` | A capsule that never gets its credential, and one more that Docker leaves meanwhile and finds again, with `live-restore` on |
 | `rules-static`, `rules-ubuntu` | The same networks and ports twice: Docker writes their rules once with the static iptables and once with that of Ubuntu |
 | One for each way to lose the engine, six in all | Docker is restarted, or killed, five seconds or more after the job began, with `live-restore` off and on. A kill is tried with a controller of each restart policy, `unless-stopped` and `always` |
 

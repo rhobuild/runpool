@@ -30,6 +30,7 @@ const (
 	Busy        = "capsule-busy"
 	Code        = "exit-code"
 	NoOrder     = "no-order"
+	NoOrderAway = "no-order-engine-away"
 	Nothing     = "nothing-left"
 	Secret      = "credential-hidden"
 	Path        = "job-path"
@@ -76,6 +77,7 @@ func All() []Asked {
 		{Name: Busy, What: "the helper says that a job runs"},
 		{Name: Code, What: "the exit code of the job arrives at the controller"},
 		{Name: NoOrder, What: "a capsule that gets no credential ends by itself with 79"},
+		{Name: NoOrderAway, What: "so does one that lived, by live-restore, through a restart of Docker"},
 		{Name: Nothing, What: "no container, network or volume of a job is left"},
 		{Name: Secret, What: "the credential came in the environment, and is in no command line"},
 		{Name: Path, What: "a job does not find the iptables of Runpool"},

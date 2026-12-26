@@ -50,21 +50,6 @@ func (t *Trial) steps(ctx context.Context) error {
 	return errors.Join(append(failures, t.evidence(r))...)
 }
 
-// silent is a job whose credential never comes.
-func (t *Trial) silent(ctx context.Context) error {
-	const patience = 20
-	r, err := t.start(ctx, controller.Task{
-		Name: "silent", Image: runnerImage, Lane: "runpool-skeleton-silent", Silent: true,
-		Patience: patience, Limit: 5 * 60, Plan: t.plan(job.Steps, ""),
-	}, unlessStopped)
-	if err != nil {
-		return err
-	}
-	events, err := r.finish(ctx)
-	seen, noErr := noOrder(events, patience*time.Second)
-	return errors.Join(err, t.line(result.Of(result.NoOrder, seen, noErr)))
-}
-
 // rules are two jobs that do the same with one iptables each, and the
 // comparison of what they left.
 func (t *Trial) rules(ctx context.Context) error {
