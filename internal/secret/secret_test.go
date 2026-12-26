@@ -69,6 +69,32 @@ func TestEachMethodHidesIt(t *testing.T) {
 	}
 }
 
+// A secret that comes in an answer is hidden from the first. One that was hidden
+// when its document was written would pass for a text that opens nothing.
+func TestASecretComesInAnAnswer(t *testing.T) {
+	for name, test := range map[string]struct {
+		answer string
+		want   string
+		read   bool
+	}{
+		"it is there":   {`{"token": "` + marked + `"}`, marked, true},
+		"it is not":     {`{}`, "", true},
+		"it was hidden": {`{"token": "` + hidden + `"}`, "", false},
+		"it is no text": {`{"token": {"of": "` + marked + `"}}`, "", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var kept struct{ Token Text }
+			err := json.Unmarshal([]byte(test.answer), &kept)
+			if (err == nil) != test.read || !kept.Token.Equal(Hide(test.want)) {
+				t.Errorf("it gave another secret, or the error %v", err)
+			}
+			if err != nil && shows(err.Error()) {
+				t.Errorf("the error shows the secret: %v", err)
+			}
+		})
+	}
+}
+
 func TestASecretIsComparedByItsText(t *testing.T) {
 	for _, test := range []struct {
 		name string
