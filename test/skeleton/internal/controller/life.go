@@ -17,7 +17,6 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/engine"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/gateway"
-	"github.com/rhobuild/runpool/v2/test/skeleton/internal/hostnet"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/job"
 )
 
@@ -134,30 +133,22 @@ func (c *Controller) gateway(ctx context.Context, closed, uplink netip.Prefix) (
 // policy closes what a job must not reach: what is private to anybody, and
 // every network of this machine and of its engine.
 func (c *Controller) policy(ctx context.Context, closed, uplink netip.Prefix) (string, error) {
-	links, err := hostnet.Links()
+	links, err := c.links()
 	if err != nil {
 		return "", err
 	}
-	var host, engines []string
+	var machine egress.Machine
 	for _, link := range links {
-		for _, prefix := range link.Addresses {
-			host = append(host, prefix.Masked().String())
-		}
+		machine.Networks = append(machine.Networks, link.Addresses...)
 	}
 	ranges, err := c.engine.Ranges(ctx)
 	if err != nil {
 		return "", err
 	}
-	for _, prefix := range ranges {
-		engines = append(engines, prefix.String())
-	}
-	policy := gateway.Policy{Version: gateway.PolicyVersion, Job: closed, Uplink: uplink, Connections: connections}
-	for _, text := range egress.BuildDeny(uplink.String(), host, engines) {
-		prefix, err := netip.ParsePrefix(text)
-		if err != nil {
-			return "", err
-		}
-		policy.Closed = append(policy.Closed, prefix)
+	machine.Engine = append(ranges, uplink)
+	policy := gateway.Policy{
+		Version: gateway.PolicyVersion, Job: closed, Uplink: uplink, Connections: connections,
+		Closed: machine.Reach(nil, nil).Closed,
 	}
 	line, err := json.Marshal(policy)
 	return string(line), err

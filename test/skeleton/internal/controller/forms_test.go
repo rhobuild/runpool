@@ -21,7 +21,6 @@ import (
 
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/engine"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/gateway"
-	"github.com/rhobuild/runpool/v2/test/skeleton/internal/hostnet"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/job"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/witness"
 )
@@ -76,27 +75,29 @@ func TestEachContainerHasTheFormOfItsPart(t *testing.T) {
 	})
 }
 
-func TestTheMachinesOwnNetworksAreClosed(t *testing.T) {
-	c := &Controller{engine: newDocker()}
-	text, err := c.policy(t.Context(), netip.MustParsePrefix("10.1.0.0/24"), netip.MustParsePrefix("10.2.0.0/24"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	policy, err := gateway.DecodePolicy([]byte(text))
-	if err != nil {
-		t.Fatal(err)
-	}
-	links, err := hostnet.Links()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, link := range links {
-		for _, prefix := range link.Addresses {
-			if prefix.Addr().Is4() && !slices.Contains(policy.Closed, prefix.Masked()) {
-				t.Errorf("%s of %s is open: %v", prefix, link.Name, policy.Closed)
+func TestTheNetworksOfTheMachineAndOfItsEngineAreClosed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := newDocker()
+		told := ""
+		d.input = func(name, line string) {
+			if name == gatewayName {
+				told = line
 			}
 		}
-	}
+		life(t, t.Context(), d, nil, nil)
+		policy, err := gateway.DecodePolicy([]byte(told))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if policy.Uplink.String() != "51.2.0.0/24" {
+			t.Errorf("the uplink is %s", policy.Uplink)
+		}
+		for _, closed := range []string{"51.5.0.0/24", "51.2.0.0/24", "51.4.0.0/16", "10.0.0.0/8"} {
+			if !slices.Contains(policy.Closed, netip.MustParsePrefix(closed)) {
+				t.Errorf("%s is open: %v", closed, policy.Closed)
+			}
+		}
+	})
 }
 
 func TestWhatCannotBeRemovedIsTold(t *testing.T) {
@@ -125,7 +126,7 @@ func TestThreePlacesCallTheWitness(t *testing.T) {
 	defer func() { _ = journal.Close() }() // Each line was made sure of.
 	c := &Controller{
 		task:    Task{Name: "one", Image: "image", Lane: "lane", Watch: true, Patience: 60, Limit: 3600, Plan: job.Plan{Do: job.Steps, Exit: 23}},
-		journal: journal, engine: d, own: engine.Container{ID: "self", Image: "ours"}, root: ownRoot(t), broken: make(chan error, 1),
+		journal: journal, engine: d, own: engine.Container{ID: "self", Image: "ours"}, links: machine, root: ownRoot(t), broken: make(chan error, 1),
 	}
 	if _, err := c.life(t.Context()); err != nil {
 		t.Fatal(err)

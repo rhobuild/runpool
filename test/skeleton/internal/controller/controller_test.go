@@ -6,7 +6,6 @@ package controller
 import (
 	"context"
 	"io"
-	"net/netip"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -35,7 +34,7 @@ func life(t *testing.T, ctx context.Context, d *docker, past []Event, change fun
 	}
 	c := &Controller{
 		task:    Task{Name: "one", Image: "image", Lane: "lane", Patience: 60, Limit: 3600, Plan: job.Plan{Do: job.Steps, Exit: 23}},
-		journal: journal, engine: d, own: engine.Container{ID: "self", Image: "ours"}, root: ownRoot(t), broken: make(chan error, 1),
+		journal: journal, engine: d, own: engine.Container{ID: "self", Image: "ours"}, links: machine, root: ownRoot(t), broken: make(chan error, 1),
 	}
 	if change != nil {
 		change(&c.task)
@@ -106,14 +105,9 @@ func TestAJobGoesFromItsNetworkToItsRemoval(t *testing.T) {
 		if plan, err := job.ReadCredential(credential); err != nil || plan.Do != job.Steps || plan.Exit != 23 {
 			t.Errorf("the job was told %+v, %v", plan, err)
 		}
-		// The gateway takes the policy, and it closes the engine's networks.
-		taken, err := gateway.DecodePolicy([]byte(policy))
-		if err != nil {
+		// The gateway takes the policy.
+		if _, err := gateway.DecodePolicy([]byte(policy)); err != nil {
 			t.Fatal(err)
-		}
-		if !slices.ContainsFunc(taken.Closed, func(p netip.Prefix) bool { return p.String() == "10.4.0.0/16" }) ||
-			!slices.ContainsFunc(taken.Closed, func(p netip.Prefix) bool { return p == taken.Uplink }) {
-			t.Errorf("it closes %v", taken.Closed)
 		}
 		if order := d.done; slices.Index(order, "copy "+capsuleName) > slices.Index(order, "start "+capsuleName) ||
 			slices.Index(order, "input "+gatewayName) > slices.Index(order, "create "+capsuleName) {

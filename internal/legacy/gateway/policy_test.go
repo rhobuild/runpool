@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/atomicfile"
-	"github.com/rhobuild/runpool/v2/internal/egress"
+	"github.com/rhobuild/runpool/v2/internal/legacy/egress"
 )
 
 // TestPolicyGenerationAdvancesOnlyOnChange: the relay drops pooled

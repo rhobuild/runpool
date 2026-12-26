@@ -12,7 +12,7 @@ import (
 	"syscall"
 
 	"github.com/rhobuild/runpool/v2/internal/atomicfile"
-	"github.com/rhobuild/runpool/v2/internal/egress"
+	"github.com/rhobuild/runpool/v2/internal/legacy/egress"
 )
 
 // MaxPolicyBytes bounds a policy document. The real one is a few
