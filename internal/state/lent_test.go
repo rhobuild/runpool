@@ -65,7 +65,7 @@ func TestAListThatIsCutEndsItsChange(t *testing.T) {
 			s := statetest.New(t)
 			if err := s.Update(t.Context(), func(tx *state.Tx) error {
 				for _, profile := range []string{"small", "standard", "large"} {
-					set, err := tx.AddSet(state.NewSet{Place: state.Place{Number: "41"}, Profile: profile})
+					set, err := tx.AddSet(state.NewSet{Place: state.Place{Number: "41"}, Profile: profile, Architecture: "x64"})
 					if err != nil {
 						return err
 					}

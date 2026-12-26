@@ -57,10 +57,10 @@ func told(t *testing.T, dir string) (string, error) {
 		images, failed := tx.Images()
 		sets, lost := tx.Sets()
 		runners, missed := tx.Runners()
-		next, refused := tx.AddSet(NewSet{Place: Place{Number: "next"}, Profile: "next"})
-		text, unwritten := encode([]any{h, images, sets, runners, next.ID})
+		next, uncounted := tx.q.NextSet(tx.ctx)
+		text, unwritten := encode([]any{h, images, sets, runners, next})
 		all += text
-		return cmp.Or(errors.Join(err, failed, lost, missed, refused, unwritten), undone)
+		return cmp.Or(errors.Join(err, failed, lost, missed, uncounted, unwritten), undone)
 	})
 	if errors.Is(err, undone) {
 		err = nil

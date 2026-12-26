@@ -63,6 +63,13 @@ var labelNames = []Fault{
 		Test: "TestAnotherMachineReadsWhoseASetIs",
 	},
 	{
+		Name: "a scale set is made of what its name cannot say",
+		File: scaleSets,
+		Old:  "if read, _ := labels.ParseName(name.String()); read != name {",
+		New:  "if false {",
+		Test: "TestASetHasANameThatIsRead",
+	},
+	{
 		Name: "a job that asks by a name gets either of two architectures",
 		File: labelClash,
 		Old:  "if other.Architecture != mine.Architecture {",
