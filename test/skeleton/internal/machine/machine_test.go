@@ -12,7 +12,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -57,19 +56,78 @@ func TestTheEngineIsAskedForByTheSystemOfTheMachine(t *testing.T) {
 	}
 }
 
+// wire answers a request with no network.
+type wire func(*http.Request) (*http.Response, error)
+
+func (w wire) RoundTrip(r *http.Request) (*http.Response, error) { return w(r) }
+
 func TestAKeyThatIsNotKnownIsNotTrusted(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		if _, err := io.WriteString(w, "a key"); err != nil {
-			t.Error(err)
-		}
-	}))
-	defer server.Close()
 	sum := sha256.Sum256([]byte("a key"))
-	if key, err := fetchKey(t.Context(), server.URL, hex.EncodeToString(sum[:])); err != nil || string(key) != "a key" {
-		t.Errorf("%q, %v", key, err)
+	for name, test := range map[string]struct {
+		busy  int // how many answers come before the key
+		sum   string
+		taken bool
+	}{
+		"the known one":      {0, hex.EncodeToString(sum[:]), true},
+		"from a busy server": {2, hex.EncodeToString(sum[:]), true},
+		"another one":        {0, keySum, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				left := test.busy
+				client := &http.Client{Transport: wire(func(*http.Request) (*http.Response, error) {
+					code, text := http.StatusOK, "a key"
+					if left > 0 {
+						code, text = http.StatusServiceUnavailable, "not now"
+					}
+					left--
+					return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(text))}, nil
+				})}
+				key, err := Machine{Log: io.Discard}.fetchKey(t.Context(), client, "http://example.test/", test.sum)
+				if (err == nil) != test.taken || test.taken && string(key) != "a key" {
+					t.Errorf("%q, %v", key, err)
+				}
+			})
+		})
 	}
-	if key, err := fetchKey(t.Context(), server.URL, keySum); err == nil {
-		t.Errorf("%q was trusted", key)
+}
+
+func TestTheFirstReadingIsOfAMachineAtRest(t *testing.T) {
+	for name, test := range map[string]struct {
+		says func(after time.Duration) (string, error)
+		want string
+	}{
+		"it rests": {func(time.Duration) (string, error) { return "a", nil }, "a"},
+		"a bridge goes down late": {func(after time.Duration) (string, error) {
+			if after < time.Second {
+				return "up", nil
+			}
+			return "down", nil
+		}, "down"},
+		"it rests an hour later": {func(after time.Duration) (string, error) { return min(after, time.Hour).String(), nil }, ""},
+		"a later reading fails": {func(after time.Duration) (string, error) {
+			if after > 0 {
+				return "", errors.New("ip ended with 1")
+			}
+			return "a", nil
+		}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				began := time.Now()
+				got, err := atRest(t.Context(), func(context.Context) (State, error) {
+					one, err := test.says(time.Since(began))
+					return State{one}, err
+				})
+				if test.want == "" {
+					if err == nil {
+						t.Errorf("it took %q", got)
+					}
+				} else if err != nil || !slices.Equal(got, State{test.want}) {
+					t.Errorf("%q, %v", got, err)
+				}
+			})
+		})
 	}
 }
 

@@ -156,26 +156,32 @@ func (t *Trial) jobs(ctx context.Context) error {
 	if err := t.settings(ctx); err != nil {
 		return err
 	}
-	before, err := t.ReadState(ctx)
-	if err != nil {
-		return err
-	}
+	before, unread := t.AtRest(ctx)
 	var failures []error
 	for _, one := range []func(context.Context) error{t.steps, t.silent, t.rules} {
 		failures = append(failures, one(ctx))
 	}
 	failures = append(failures, t.nothing(), t.clear(ctx))
-	changes, err := t.Settled(ctx, before)
-	if err == nil && len(changes) > 0 {
-		err = fmt.Errorf("%d lines are others: %s", len(changes), strings.Join(changes[:min(len(changes), 12)], "; "))
-	}
-	failures = append(failures, t.line(result.Of(result.HostState, fmt.Sprintf("%d lines, the same before and after", len(before)), err)))
+	failures = append(failures, t.line(t.hostState(ctx, before, unread)))
 	now, err := machine.Emulators(emulatorFolder)
 	if err != nil {
 		return errors.Join(append(failures, err)...)
 	}
 	return errors.Join(append(failures, t.line(told(result.Emulators,
 		fmt.Sprintf("before: %s; after: %s", list(emulators), list(now)))))...)
+}
+
+// hostState compares the machine with the reading of it before the jobs. With no such
+// reading nothing is judged, and the jobs have their answers all the same.
+func (t *Trial) hostState(ctx context.Context, before machine.State, unread error) result.Line {
+	if unread != nil {
+		return result.Of(result.HostState, "", fmt.Errorf("%w: %w", result.ErrNoControl, unread))
+	}
+	changes, err := t.Settled(ctx, before)
+	if err == nil && len(changes) > 0 {
+		err = fmt.Errorf("%d lines are others: %s", len(changes), strings.Join(changes[:min(len(changes), 12)], "; "))
+	}
+	return result.Of(result.HostState, fmt.Sprintf("%d lines, the same before and after", len(before)), err)
 }
 
 // settings makes and removes a network like the one that the gateways leave

@@ -92,12 +92,13 @@ All four cells pass, and these questions have an answer:
 | `controller-is-witness` fails | Something of a job arrived at the machine: the form is wrong, and nothing is built on it | The same |
 | `closed-address-refused` fails after some seconds | The gateway refuses with a silence: its answers are limited, or do not come back | The setting `icmp_ratemask` of the gateway |
 | `build-other-architecture` alone fails | Docker Hub did not give the emulator, or it did not start. Nothing of the form depends on it | The detail, and `capsule.log` |
-| `download`, `build` or `container-network` fail and `docker-answers` holds | Names are not answered, or the size of the packets does not fit the way out | `gateway.log`, and the first of them that failed |
+| `download`, `build` or `container-network` fail and `docker-answers` holds | Names are not answered, the size of the packets does not fit the way out, or a server answered three times that it cannot | `gateway.log`, the first of them that failed, and `capsule.log`, which has each answer |
 | `rules-of-docker-ipv4` or `-ipv6` fails | The two versions write a rule in another way. The detail names each rule: another text of the same meaning is one thing, and another meaning is another | The folder `rules` of the artifact |
 | A line that begins with `rule` is not judged | The job that writes the rules ended before it left them, or an iptables ended with another code than 1 for a rule that is not there | `capsule.log` of `rules-static` and `rules-ubuntu` |
 | `nothing-left` fails | A network outlived its containers, or a job could not be removed | `journal.jsonl`, event `removed` |
 | `nothing-left` is not judged | A controller fell before it told what was left, or no job came to its end | `controller.log` of the job that the detail names |
 | `host-state` fails | A rule, a link or a setting outlived the jobs. The detail names each line | The detail itself |
+| `host-state` is not judged | The machine did not come to rest in the minute before the jobs, or could not be read | The detail, which names what moved |
 | A line that holds `live-restore` is not judged | The job was not well before Docker went, its controller could not be started, or nobody told its end. What was seen before that is told first | `journal.jsonl` and `controller.log` of that job |
 
 `emulators` is told and not judged: a job that is root on the machine, as these
@@ -106,7 +107,8 @@ are, changes the list of the kernel that all share.
 `host-state` compares two readings of the machine. Before the first one a network
 like the one that the gateways leave by is made and removed: a module of the
 kernel that it asks for stays loaded, with settings of its own, and both readings
-have them.
+have them. The first one counts once two in a row, two seconds apart, are the same:
+the kernel tells up to a second later that the last container of a bridge has gone.
 
 By its sources, a Docker without `live-restore` that was killed finds its
 containers alive when it starts, and ends them as `docker stop` does. So one with

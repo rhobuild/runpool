@@ -4,9 +4,11 @@
 package job
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -17,6 +19,7 @@ import (
 
 	"github.com/rhobuild/runpool/v2/internal/atomicfile"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/result"
+	"github.com/rhobuild/runpool/v2/tools/again"
 )
 
 // RunnerVersion is the version of GitHub's runner that the trial runs on: that
@@ -40,17 +43,36 @@ var (
 	}
 )
 
-// Fetch downloads a file and compares its checksum.
-func Fetch(ctx context.Context, address, sum string) (int64, error) {
+// errBusy is an answer of a server that says nothing of the way to it.
+var errBusy = errors.New("the server answers that it cannot now")
+
+// Fetch downloads a file and compares its checksum. It asks again only a server that
+// answered that it cannot now: a way that fails once and not the next time is what this
+// trial looks for.
+func Fetch(ctx context.Context, client *http.Client, log io.Writer, address, sum string) (size int64, err error) {
+	tell := func(why string) { fmt.Fprintln(log, why) }
+	busy := again.Do(ctx, tell, func(ctx context.Context) error {
+		if size, err = fetch(ctx, client, address, sum); errors.Is(err, errBusy) {
+			return err
+		}
+		return nil
+	})
+	return size, cmp.Or(busy, err)
+}
+
+func fetch(ctx context.Context, client *http.Client, address, sum string) (int64, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return 0, err
 	}
-	answer, err := http.DefaultClient.Do(request)
+	answer, err := client.Do(request)
 	if err != nil {
 		return 0, err
 	}
 	defer func() { _ = answer.Body.Close() }() // The checksum judges what was read.
+	if answer.StatusCode >= http.StatusInternalServerError || answer.StatusCode == http.StatusTooManyRequests {
+		return 0, fmt.Errorf("%s: %s: %w", address, answer.Status, errBusy)
+	}
 	if answer.StatusCode != http.StatusOK {
 		return 0, fmt.Errorf("%s: %s", address, answer.Status)
 	}
@@ -67,7 +89,7 @@ func Fetch(ctx context.Context, address, sum string) (int64, error) {
 
 func (b *bench) download(ctx context.Context) (string, error) {
 	began := time.Now()
-	size, err := Fetch(ctx, large.address, large.sum)
+	size, err := Fetch(ctx, http.DefaultClient, b.log, large.address, large.sum)
 	return fmt.Sprintf("%d bytes in %s, with the right checksum", size, time.Since(began).Round(time.Millisecond)), err
 }
 
