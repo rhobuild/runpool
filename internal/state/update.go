@@ -66,6 +66,15 @@ func (s *Store) transact(ctx context.Context, readOnly bool, do func(View) error
 	// Before the answer, also after a panic: the end of the context would do it
 	// too, but a moment later.
 	defer tx.Rollback() //nolint:errcheck // after a commit there is nothing to undo, and that is its error
+	// A door with no lock may be open while a newer version moves the store, and
+	// what this one would write or read is then of tables that are no longer so.
+	var form int
+	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&form); err != nil {
+		return fmt.Errorf("ask for its form: %w", err)
+	}
+	if form != s.form {
+		return fmt.Errorf("%w (it was of form %d when it was opened, and is of form %d)", ErrNewer, s.form, form)
+	}
 	if err := do(View{ctx, tx, sqlitedb.New(tx)}); err != nil {
 		return err
 	}

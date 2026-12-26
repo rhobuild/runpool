@@ -34,15 +34,30 @@ func TestOneControllerHoldsAVolume(t *testing.T) {
 func TestAControllerWaitsForTheLastChange(t *testing.T) {
 	dir := t.TempDir()
 	s := enter(t, Open, dir)
+	endsWhileItChanges(t, s, dir, s.Close)
+	if got := enter(t, Open, dir).Instance(); got != "the last" {
+		t.Errorf("the next controller finds %q", got)
+	}
+}
+
+func TestARemovalWaitsForTheLastChange(t *testing.T) {
+	dir := t.TempDir()
+	s := enter(t, Open, dir)
+	endsWhileItChanges(t, s, dir, func() error { return s.Remove(t.Context()) })
+	has(t, dir, LockFile)
+}
+
+func endsWhileItChanges(t *testing.T, s *Store, dir string, end func() error) {
+	t.Helper()
 	ended := make(chan struct{})
 	if err := s.Update(t.Context(), func(tx *Tx) error {
 		go func() {
 			defer close(ended)
-			if err := s.Close(); err != nil {
+			if err := end(); err != nil {
 				t.Error(err)
 			}
 		}()
-		for s.running.TryRLock() { // until Close waits
+		for s.running.TryRLock() { // until it waits
 			s.running.RUnlock()
 			select {
 			case <-ended:
@@ -58,9 +73,6 @@ func TestAControllerWaitsForTheLastChange(t *testing.T) {
 		t.Error(err)
 	}
 	<-ended
-	if got := enter(t, Open, dir).Instance(); got != "the last" {
-		t.Errorf("the next controller finds %q", got)
-	}
 }
 
 // TestALockEndsWithItsStore gives the file of the lock to somebody else, as a

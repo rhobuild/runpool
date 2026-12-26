@@ -5,8 +5,9 @@
 // of SQLite, in a folder that the operator keeps, which says to which instance
 // it belongs. It holds no secret.
 //
-// There are four ways in, and one alone makes a store. Each refuses the folder
-// of 1.x, and a file that it does not know, before it changes anything.
+// There are four ways in, and one alone makes a store or moves it to a newer form.
+// Each refuses the folder of 1.x, and a file that it does not know, before it
+// changes anything.
 package state
 
 import (
@@ -40,14 +41,18 @@ var (
 	ErrNoState = errors.New("there is no state of Runpool here: `runpool serve` makes it at its first start")
 	// ErrNotOurs is of a file that another program made.
 	ErrNotOurs = errors.New("this file is not the state of Runpool, and was not changed: give Runpool a folder of its own")
+	// ErrOlder is of a store that this version has not moved forward yet.
+	ErrOlder = errors.New("an older version of Runpool wrote this state: `runpool serve` of this version moves it forward when it starts")
 	// ErrNewer is of a store that a newer version made or moved forward.
 	ErrNewer = errors.New("a newer version of Runpool wrote this state, and it was not changed: start that version, or a newer one")
 )
 
 // Store is an open store. Its methods may be called at the same time.
 type Store struct {
+	path     string
 	db       *sql.DB
 	lock     *os.File // none when the door asks for none
+	form     int      // the one that it had when it was opened
 	instance string
 	running  sync.RWMutex // each call reads it, and Close writes it
 }
@@ -58,14 +63,14 @@ type door struct {
 	locks bool   // it keeps every other controller out
 }
 
-// Open is of the controller: it keeps every other one out of the folder, and
-// makes the store at its first start.
+// Open is of the controller: it keeps every other one out of the folder, makes
+// the store at its first start, and moves forward the one of a former version.
 func Open(ctx context.Context, dir string) (*Store, error) {
 	return open(ctx, dir, door{mode: makes, locks: true}, forms())
 }
 
 // OpenExisting is of a command that takes the place of the controller. It keeps
-// every controller out, as Open does, and makes nothing.
+// every controller out, as Open does, and makes and moves nothing.
 func OpenExisting(ctx context.Context, dir string) (*Store, error) {
 	return open(ctx, dir, door{mode: writes, locks: true}, forms())
 }
@@ -92,7 +97,7 @@ func open(ctx context.Context, dir string, by door, forms []string) (*Store, err
 			return nil, fmt.Errorf("%s: %w", dir, ErrNoState)
 		}
 	}
-	s := &Store{}
+	s := &Store{path: path}
 	if by.locks {
 		lock, err := hold(dir)
 		if err != nil {
@@ -100,7 +105,7 @@ func open(ctx context.Context, dir string, by door, forms []string) (*Store, err
 		}
 		s.lock = lock
 	}
-	if err := s.enter(ctx, path, by.mode, forms); err != nil {
+	if err := s.enter(ctx, by.mode, forms); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, errors.Join(because(path, err), s.Close()))
 	}
 	return s, nil
@@ -108,20 +113,28 @@ func open(ctx context.Context, dir string, by door, forms []string) (*Store, err
 
 // enter judges the file by a connection that cannot write, and only then takes
 // the one that may: to connect for writing changes a file already.
-func (s *Store) enter(ctx context.Context, path, mode string, forms []string) error {
-	form, err := look(ctx, path, len(forms))
-	if err != nil {
+func (s *Store) enter(ctx context.Context, mode string, forms []string) error {
+	form, err := look(ctx, s.path, len(forms))
+	former := 0 < form && form < len(forms)
+	switch {
+	case err != nil:
 		return err
-	}
-	if form == 0 && mode != makes {
+	case form == 0 && mode != makes:
 		return ErrNoState
+	case former && mode != makes:
+		return fmt.Errorf("%w (it is of form %d, and this version needs %d)", ErrOlder, form, len(forms))
 	}
 	if mode != reads {
-		if err := writable(path); err != nil {
+		if err := writable(s.path); err != nil {
 			return err
 		}
 	}
-	if s.db, err = connect(path, mode); err != nil {
+	if former {
+		if err := forward(ctx, s.path, form, forms); err != nil {
+			return fmt.Errorf("move it from form %d to form %d: %w", form, len(forms), err)
+		}
+	}
+	if s.db, err = connect(s.path, mode); err != nil {
 		return err
 	}
 	if form == 0 {
@@ -129,10 +142,14 @@ func (s *Store) enter(ctx context.Context, path, mode string, forms []string) er
 			return err
 		}
 	}
-	return s.View(ctx, func(v *View) (err error) {
+	s.form = len(forms)
+	if err := s.View(ctx, func(v *View) (err error) {
 		s.instance, err = v.q.Instance(v.ctx)
 		return err
-	})
+	}); err != nil || mode != makes {
+		return err
+	}
+	return spare(filepath.Dir(s.path), s.form)
 }
 
 // look gives the number of the form of a store, or 0 when there is none: no
@@ -167,7 +184,7 @@ func look(ctx context.Context, path string, known int) (int, error) {
 	case id != mark || form < 1:
 		return 0, ErrNotOurs
 	case form > known:
-		return 0, fmt.Errorf("%w (it is of form %d, and this version knows up to %d)", ErrNewer, form, known)
+		return 0, fmt.Errorf("%w (it is of form %d, and this version knows up to %d)%s", ErrNewer, form, known, wayBack(ctx, path, form, known))
 	}
 	return form, nil
 }
@@ -193,15 +210,13 @@ func (s *Store) create(ctx context.Context, forms []string) error {
 		return err
 	}
 	return s.Update(ctx, func(tx *Tx) error {
-		for _, form := range forms {
-			if _, err := tx.tx.ExecContext(tx.ctx, form); err != nil {
-				return err
-			}
+		if err := build(tx.ctx, tx.tx, 0, forms); err != nil {
+			return err
 		}
 		if err := tx.q.AddHost(tx.ctx, hex.EncodeToString(id)); err != nil {
 			return err
 		}
-		_, err := tx.tx.ExecContext(tx.ctx, fmt.Sprintf("PRAGMA application_id = %d; PRAGMA user_version = %d", mark, len(forms)))
+		_, err := tx.tx.ExecContext(tx.ctx, fmt.Sprintf("PRAGMA application_id = %d", mark))
 		return err
 	})
 }
@@ -216,12 +231,17 @@ func (s *Store) Instance() string { return s.instance }
 func (s *Store) Close() error {
 	s.running.Lock()
 	defer s.running.Unlock()
+	return s.end()
+}
+
+func (s *Store) end() error {
 	var failed []error
 	if s.db != nil {
 		failed = append(failed, s.db.Close())
 	}
 	if s.lock != nil {
 		failed = append(failed, release(s.lock))
+		s.lock = nil
 	}
 	return errors.Join(failed...)
 }
