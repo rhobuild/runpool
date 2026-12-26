@@ -225,20 +225,21 @@ func (tx *Tx) RetireSet(id int64) error {
 // DeleteSet ends the record of a set that leaves. It comes after GitHub has
 // deleted it, or nobody would know there whose it is. It waits for each runner
 // of the set to be gone and to have left GitHub, where the set says how to ask
-// for it. Their jobs are settled, since no message of the set comes any more.
+// for it. Their jobs are settled, since no message of the set comes any more, and
+// their rows keep its id.
 func (tx *Tx) DeleteSet(id int64) error {
 	row, err := tx.set(id, SetLeaving)
 	if err != nil {
 		return err
 	}
-	stay, err := tx.q.RunnersThatStay(tx.ctx, inSet(id))
+	stay, err := tx.q.RunnersThatStay(tx.ctx, id)
 	if err != nil {
 		return err
 	}
 	if stay > 0 {
 		return fmt.Errorf("%w: the scale set %s has %d runners that are not gone, or that GitHub may have", ErrWrongState, row.Name, stay)
 	}
-	if err := tx.q.Settle(tx.ctx, sqlitedb.SettleParams{Now: stamp(tx.now), ScaleSet: inSet(id), EndedBefore: math.MaxInt64}); err != nil {
+	if err := tx.q.Settle(tx.ctx, sqlitedb.SettleParams{Now: stamp(tx.now), ScaleSet: id, EndedBefore: math.MaxInt64}); err != nil {
 		return err
 	}
 	return tx.q.DeleteSet(tx.ctx, id)

@@ -168,7 +168,7 @@ func TestASetIsDeletedAfterItsRunners(t *testing.T) {
 		other, want := keptRunner(t.T, s, 1), keptRunner(t.T, s, 2)
 		t.pass(time.Minute)
 		update(t.T, s, deletes)
-		want.Set, want.Settled = 0, now()
+		want.Settled = now() // and it is still known whose it was
 		same(t.T, "its runner", keptRunner(t.T, s, 2), want)
 		same(t.T, "the runner of the other set", keptRunner(t.T, s, 1), other)
 		if have := sets(t.T, s); len(have) != 1 || have[0].ID != 2 {

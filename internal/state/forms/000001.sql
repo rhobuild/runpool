@@ -115,8 +115,10 @@ CREATE TABLE runners (
     id            INTEGER PRIMARY KEY,
     name          TEXT NOT NULL UNIQUE,
     purpose       TEXT NOT NULL CHECK (purpose IN ('job', 'proof')),
-    -- NULL for a proof that is of no set, and once its set is deleted.
-    scale_set     INTEGER REFERENCES scale_sets (id) ON DELETE SET NULL,
+    -- The id of its set, or 0 for a proof that is of none. No other set ever has it,
+    -- so it stays once the set is deleted. A foreign key would empty it, and write
+    -- each row of a long history again.
+    scale_set     INTEGER NOT NULL,
     profile       TEXT NOT NULL,
     image         TEXT NOT NULL,
     cpu           INTEGER NOT NULL,

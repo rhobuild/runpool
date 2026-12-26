@@ -41,8 +41,11 @@ ON CONFLICT (id) DO UPDATE SET state = excluded.state, ready_at = excluded.ready
 UPDATE runners SET settled_at = @now
 WHERE settled_at = 0 AND scale_set = @scale_set AND state IN ('ended', 'gone') AND ended_at < @ended_before;
 
+-- The first condition leaves nobody out. It is that of the index runners_open,
+-- which SQLite does not find by the last one.
 -- name: RunnersThatStay :one
-SELECT count(*) FROM runners WHERE scale_set = @scale_set AND (state <> 'gone' OR left_at = 0);
+SELECT count(*) FROM runners WHERE (state <> 'gone' OR settled_at = 0 OR left_at = 0)
+    AND scale_set = @scale_set AND (state <> 'gone' OR left_at = 0);
 
 -- name: Forget :execrows
 DELETE FROM runners WHERE id IN (
