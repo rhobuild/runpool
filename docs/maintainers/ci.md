@@ -20,11 +20,12 @@ that is what decides which machine can run it.
 | `ci` | `safety of the workflows` | `go tool check workflow-safety`: no workflow gives a permission, a credential or a script to somebody who should not have it, as [The safety of the workflows](#the-safety-of-the-workflows) tells | Hosted |
 | `ci` | `controller image` | The Dockerfiles lint, the reference deployment resolves, and the controller image builds, carries no shell, and runs the program that was built before it | Hosted; needs a daemon |
 | `ci` | `static iptables (amd64)`, `static iptables (arm64)` | `go run ./build iptables`: the program that writes firewall rules compiles from its pinned sources, asks for no library and has the bytes that its recipe records | Hosted, a machine of each architecture; needs a daemon |
+| `ci` | `Docker Engine` with the name of one machine | Nothing about what ships yet: a machine of GitHub gets the exact engine of that name, and what the engine says of itself agrees with it, as [The engines by their exact version](#the-engines-by-their-exact-version) tells | Hosted, one leg for each name of `check/cell` |
 | `ci` | `moby adapter, cache lanes and disk` | The Docker adapter, cache lanes and disk pressure against a real daemon | Hosted daemon |
 | `ci` | `outer capsule, JIT and the egress sandbox` | A real capsule, its credential channel and the egress sandbox, leaving no managed object behind | Hosted daemon |
 | `ci` | `lifecycle drills` | Install, backup, restore, upgrade and uninstall, end to end | Hosted daemon |
 | `ci` | `sqlite durability` | Durability on a named volume, including the disk-full case, across kills; the store of version 2 on a small disk that is filled; and no data race inside the driver in the tests of both, since the hermetic suite compiles it without the detector | Hosted daemon |
-| `ci` | `hermetic evidence` | Every job above passed, but for `dependency changes`, `static iptables` and the four of the live Docker contracts, and each one of Linux is a case of the qualification evidence | Hosted; uploaded for release qualification |
+| `ci` | `hermetic evidence` | Every job above passed, but for `dependency changes`, `static iptables`, `Docker Engine` and the four of the live Docker contracts, and each one of Linux is a case of the qualification evidence | Hosted; uploaded for release qualification |
 | `ci` | `ci-gate` | Every other job of `ci` passed, as [What a merge waits for](#what-a-merge-waits-for) tells | Hosted |
 | `codeql` | `security analysis` | Static security analysis of the built tree | Hosted |
 | `contracts-github-actions` | `runner scale set API` | The provider adapter against the real scale-set API | Hosted; weekly and non-qualifying runs from `main` use `upstream-observation`, while qualification and branch validation use the reviewed `upstream-contracts` |
@@ -140,8 +141,8 @@ none to the workflows that it calls either.
 A command that only brings something from a service outside has three tries, ten
 seconds apart: a module, an image, the manifest of an index. A push to the
 registry has them too, since it leaves the same whether it is done once or
-twice. `go tool check` does this by itself, and so do `go run ./build iptables`
-and `go run ./build sources`. A step of a workflow does it by
+twice. `go tool check` does this by itself, and so do `go run ./build iptables`,
+`go run ./build sources` and `check/cell/install`. A step of a workflow does it by
 `go tool retry COMMAND`, which ends with the code of the last try. All take the
 rule from `check/again`. `docker login` has one try, since the token that it
 reads is there once, and an action has those that it gives itself.
@@ -153,6 +154,28 @@ builds an image first pulls its base, with three tries, and then builds once.
 read the scripts that a step calls, and those have one try: the drills build the
 controller image with no pull before, and they and the durability suite leave to
 `docker run` the images that they start.
+
+### The engines by their exact version
+
+A machine of GitHub has the engine that GitHub chose for it, and it changes with no
+change here. So each job `Docker Engine` installs its own first, from Docker's
+repository of packages. The name of the job has five words: the version of the
+engine, where it keeps its images, what isolates a container, the Ubuntu and the
+architecture. The program then asks the engine what it is, and fails the job when a
+word of the name is not true. It ends with 1 for that, and with 2 when it could not
+tell.
+
+- **`check/cell` has the names,** and its tests hold that the jobs are the same ones
+  and that the oldest engine is the oldest one that Runpool supports.
+- **To move an engine,** change its version there and in the matrix of `ci.yml`. The
+  version of `containerd.io` is in `check/cell/install`, and it moves with the newest
+  engine. The store of images and the folder of the data are settings that the
+  program writes whole, so nothing which GitHub set has a part in them.
+- **The packages are named by their exact version,** and apt accepts them by the key
+  of Docker, whose checksum is in the program. If Docker changes its key, each of
+  these jobs fails and says which one came.
+- **It runs on a machine that GitHub hosts, and on no other,** since it takes the place
+  of the Docker that is there. On a computer it changes nothing and ends with 2.
 
 ### Runs of `main`
 

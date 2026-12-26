@@ -372,16 +372,16 @@ func TestReleaseToolingStaysOutOfTheProduct(t *testing.T) {
 }
 
 // TestTheToolsLinkTheStandardLibraryAlone: the command that judges this tree
-// also judges its modules, the one that repeats a download fetches them, and the
-// gate of the jobs runs when any of them failed. So each has to start when a
-// module is missing or wrong, and fast, since a call compiles what changed of it.
+// also judges its modules, another fetches them, the gate runs when a job failed,
+// and a job that installs an engine has none. So each has to start when a module
+// is missing or wrong, and fast, since a call compiles what changed of it.
 func TestTheToolsLinkTheStandardLibraryAlone(t *testing.T) {
-	out, err := exec.Command("go", "list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", "tool", module+"/internal/ci/gate").Output()
+	out, err := exec.Command("go", "list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", "tool", module+"/internal/ci/gate", module+"/check/cell/install").Output()
 	if err != nil {
 		t.Fatalf("go list -deps tool: %v", err)
 	}
-	want := []string{module + "/check", module + "/check/again", module + "/check/faults", module + "/internal/ci/gate", module + "/internal/ci/retry"}
-	if got := strings.Fields(string(out)); !slices.Equal(slices.Sorted(slices.Values(got)), want) {
+	want := "check check/again check/cell check/cell/install check/faults internal/atomicfile internal/ci/gate internal/ci/retry"
+	if got := strings.Join(slices.Sorted(strings.FieldsSeq(strings.ReplaceAll(string(out), module+"/", ""))), " "); got != want {
 		t.Errorf("the tools are made of %v; want %v and the standard library", got, want)
 	}
 }
