@@ -26,6 +26,7 @@ import (
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 
+	"github.com/rhobuild/runpool/v2/internal/state/internal/seam"
 	"github.com/rhobuild/runpool/v2/internal/version1"
 )
 
@@ -61,8 +62,9 @@ type Store struct {
 
 // door is what a way in may do, before it gives the store and after.
 type door struct {
-	mode  string // reads, writes or makes
-	locks bool   // it keeps every other controller out
+	mode    string // reads, writes or makes
+	locks   bool   // it keeps every other controller out
+	between seam.Between
 }
 
 // Open is of the controller: it keeps every other one out of the folder, makes
@@ -88,6 +90,13 @@ func OpenReadOnly(ctx context.Context, dir string) (*Store, error) {
 	return open(ctx, dir, door{mode: reads}, forms())
 }
 
+// OpenThrough is Open for the package statetest, which stands between the store
+// and SQLite. To any other package it is Open, since what it takes is made in
+// this folder alone.
+func OpenThrough(ctx context.Context, dir string, between seam.Between) (*Store, error) {
+	return open(ctx, dir, door{mode: makes, locks: true, between: between}, forms())
+}
+
 func open(ctx context.Context, dir string, by door, forms []string) (*Store, error) {
 	if err := version1.Volume(dir); err != nil {
 		return nil, err
@@ -107,7 +116,7 @@ func open(ctx context.Context, dir string, by door, forms []string) (*Store, err
 		}
 		s.lock = lock
 	}
-	if err := s.enter(ctx, by.mode, forms); err != nil {
+	if err := s.enter(ctx, by.mode, by.between, forms); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, errors.Join(because(path, err), s.Close()))
 	}
 	return s, nil
@@ -115,7 +124,7 @@ func open(ctx context.Context, dir string, by door, forms []string) (*Store, err
 
 // enter judges the file by a connection that cannot write, and only then takes
 // the one that may: to connect for writing changes a file already.
-func (s *Store) enter(ctx context.Context, mode string, forms []string) error {
+func (s *Store) enter(ctx context.Context, mode string, between seam.Between, forms []string) error {
 	form, err := look(ctx, s.path, len(forms))
 	former := 0 < form && form < len(forms)
 	switch {
@@ -136,7 +145,7 @@ func (s *Store) enter(ctx context.Context, mode string, forms []string) error {
 			return fmt.Errorf("move it from form %d to form %d: %w", form, len(forms), err)
 		}
 	}
-	if s.db, err = connectTelling(s.path, mode, func() { s.undone.Store(true) }); err != nil {
+	if s.db, err = connectTelling(s.path, mode, func() { s.undone.Store(true) }, between); err != nil {
 		return err
 	}
 	if form == 0 {
@@ -251,11 +260,11 @@ func (s *Store) end() error {
 // connect gives the one connection of a store. The pool makes it at the first
 // question, and makes it again the same way when it is lost.
 func connect(path, mode string) (*sql.DB, error) {
-	return connectTelling(path, mode, func() {})
+	return connectTelling(path, mode, func() {}, seam.Between{})
 }
 
 // connectTelling is connect for who has to hear when SQLite undoes a transaction.
-func connectTelling(path, mode string, undone func()) (*sql.DB, error) {
+func connectTelling(path, mode string, undone func(), between seam.Between) (*sql.DB, error) {
 	at, err := address(path, mode)
 	if err != nil {
 		return nil, err
@@ -264,7 +273,7 @@ func connectTelling(path, mode string, undone func()) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	db := sql.OpenDB(telling{connector, undone})
+	db := sql.OpenDB(between.Connector(telling{connector, undone}))
 	db.SetMaxOpenConns(1)
 	return db, nil
 }
