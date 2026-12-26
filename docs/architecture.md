@@ -37,8 +37,8 @@ internal/engine/docker           the Moby adapter
 runs inside the gateway container, and `internal/app` does not import it. The
 controller's part is computing the policy and handing it over.
 
-The tree above is what hangs off the two binaries, and six things under
-`internal/` hang off neither. Four run through `go run`:
+The tree above is what hangs off the two binaries. Five things under
+`internal/` hang off neither, and are not meant to. Four run through `go run`:
 `internal/command/gen` and `internal/store/schema/gen`, which write generated
 files, `internal/qualification`, which assembles and checks the record a
 release is authorized against, and `internal/ci`, which a workflow runs and
@@ -46,8 +46,12 @@ which shares nothing with the product. Of the last, `internal/ci/retry` is a
 tool of `go.mod` instead, so that its code and the signals that it gets are
 kept. The first three live beside the packages whose types they drive. The
 fifth is `internal/githubactions/simulator`, which answers over HTTP as GitHub
-does and which tests alone import. The sixth is `internal/version1`, which tells
-what 1.x left and gives the steps to version 2, and which nothing calls yet.
+does and which tests alone import.
+
+What version 2 is made of also stands under `internal/` before a program calls
+it. The comment of each package says what it is for, and its place in the tree
+comes with the change that connects it.
+
 Architecture tests keep `internal/qualification` and the simulator out of the
 product: a gate that links into what it gates is a gate measuring itself, and
 a server that accepts a known token has no place in a release.
