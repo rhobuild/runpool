@@ -17,12 +17,19 @@ const realJobs = "test/e2e/jobs"
 // jobsLimit is for the whole call, and over the time of the suite.
 const jobsLimit = 50 * time.Minute
 
-// withGitHub is what the suite runs with: the image, and the App that the environment of the
-// call has. A tree keeps every name of Runpool's from what it starts, so this suite alone is
-// given them back.
-func withGitHub() where {
-	w := where{environment: slices.Clone(atWork.environment), whole: 45 * time.Minute}
-	for _, name := range []string{"RUNPOOL_CONTRACT_APP_CLIENT_ID", "RUNPOOL_CONTRACT_APP_PRIVATE_KEY"} {
+// answers is the suite that asks the real GitHub each question, and answersLimit is over the
+// time of all its rounds.
+const (
+	answers      = "test/contract/githubactions/answers"
+	answersLimit = 100 * time.Minute
+)
+
+// withGitHub is what a suite runs with that asks the real GitHub: an environment, and what
+// the one of the call says of GitHub. A tree keeps every name of Runpool's from what it
+// starts, so these suites alone are given them back.
+func withGitHub(environment []string, whole time.Duration) where {
+	w := where{environment: slices.Clone(environment), whole: whole}
+	for _, name := range []string{"RUNPOOL_CONTRACT_APP_CLIENT_ID", "RUNPOOL_CONTRACT_APP_PRIVATE_KEY", "RUNPOOL_CONTRACT_WHOLE"} {
 		w.environment = append(w.environment, name+"="+os.Getenv(name))
 	}
 	return w
@@ -43,5 +50,10 @@ func judgeJobs(ctx context.Context, t *tree, _ asked) verdict {
 	if v.err = t.load(ctx, image, architecture, tagOf("image")); v.err != nil {
 		return v
 	}
-	return t.tested(ctx, asked{packages: []string{t.path(realJobs)}}, withGitHub())
+	return t.tested(ctx, asked{packages: []string{t.path(realJobs)}}, withGitHub(atWork.environment, 45*time.Minute))
+}
+
+// judgeAnswers asks the real GitHub. It starts no container, so any machine serves.
+func judgeAnswers(ctx context.Context, t *tree, _ asked) verdict {
+	return t.tested(ctx, asked{packages: []string{t.path(answers)}}, withGitHub([]string{"CGO_ENABLED=0"}, 90*time.Minute))
 }

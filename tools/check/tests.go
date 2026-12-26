@@ -50,6 +50,7 @@ var waiting = map[string]string{
 	"internal/legacy/test/e2e/controller":   "GitHub and a Docker host",
 	"test/contract/engine":                  aDocker,
 	capsules:                                "the image of version 2 and a Docker host",
+	answers:                                 "GitHub",
 	realJobs:                                "GitHub, the image of version 2 and a Docker host",
 }
 

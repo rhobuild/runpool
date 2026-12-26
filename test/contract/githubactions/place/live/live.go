@@ -17,6 +17,7 @@ import (
 	"maps"
 	"net/http"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -48,7 +49,7 @@ type Place struct {
 
 	mu   sync.Mutex
 	owed [kinds][]func(context.Context) error
-	left map[int64]int          // the jobs of each run, until all were seen to end
+	left map[int64]int          // the jobs of each run, until it was cancelled or all were seen to end
 	read map[place.Address]bool // where a runner was read, so the App may do it
 }
 
@@ -118,9 +119,15 @@ func (p *Place) Target(at place.Address) (url string, installation int64) {
 	return "https://github.com/" + p.names[at], p.installation
 }
 
+// query is what follows the path of an address. The client of the scale sets leaves
+// it out of its errors, and a connection that fails tells it all the same.
+var query = regexp.MustCompile(`(https?://[^\s"?]*)\?[^\s"]*`)
+
 // Public takes the names of the organization and of its repositories out of a
-// text, and leaves in their place what each one is.
+// text, and leaves in their place what each one is. Of an address it leaves no
+// query, which is GitHub's and may hold anything.
 func (p *Place) Public(text string) string {
+	text = query.ReplaceAllString(text, "$1")
 	// The name of a repository begins with that of the organization, and may come
 	// without it.
 	for _, at := range []place.Address{place.RepositoryA, place.RepositoryB, place.RepositoryC, place.Organization} {

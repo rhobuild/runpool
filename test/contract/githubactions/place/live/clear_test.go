@@ -82,6 +82,23 @@ func TestNothingIsLeft(t *testing.T) {
 	})
 }
 
+// A question cancels its own runs, and there may be more of them than the turns that
+// Clear has.
+func TestACancelledRunIsNotCancelledAgain(t *testing.T) {
+	bubble(t, func(g *github) {
+		p, batch := g.fill()
+		if err := p.Cancel(g.Context(), batch); err != nil {
+			g.Fatal(err)
+		}
+		if err := g.clear(p); err != nil {
+			g.Fatal(err)
+		}
+		if got := g.removed(); !slices.Equal(got, removals) {
+			g.Errorf("it asked %q; want %q", got, removals)
+		}
+	})
+}
+
 // GitHub refuses for a while to remove what has just been used.
 func TestWhatIsRefusedIsAskedAgain(t *testing.T) {
 	for name, test := range map[string]struct {

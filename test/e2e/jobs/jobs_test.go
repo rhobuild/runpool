@@ -8,9 +8,7 @@ package jobs_test
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -21,6 +19,7 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/githubactions"
 	"github.com/rhobuild/runpool/v2/internal/secret"
 	"github.com/rhobuild/runpool/v2/test/contract/githubactions/place"
+	"github.com/rhobuild/runpool/v2/test/summary"
 )
 
 const (
@@ -125,7 +124,7 @@ func TestTheJobsOfGitHubEndWell(t *testing.T) {
 		if r.late < -soon || r.late > soon {
 			t.Errorf("the word of %s came %s after the line of its runner; want %s at the most", r.runner, r.late, soon)
 		}
-		tell(t, "%s: the word came %s after the line of the runner", r.runner, r.late.Round(time.Millisecond))
+		summary.Tell(t, "%s: the word came %s after the line of the runner", r.runner, r.late.Round(time.Millisecond))
 		runners[r.runner] = true
 	}
 	if len(runners) != many { // and GitHub would keep the others waiting
@@ -188,28 +187,7 @@ func (g *gitHub) ended(ctx context.Context, t *testing.T, batch place.Batch, job
 			t.Errorf("%s ended as %q, at the attempt %d, on a runner of its own: %t", r.Name, r.Result, r.Attempt, runners[r.Runner])
 		}
 		delete(runners, r.Runner)
-		tell(t, "%s, on %s: it waited %s and took %s", r.Name, r.Runner, r.Started.Sub(r.Queued), r.Ended.Sub(r.Started))
-	}
-}
-
-// tell writes a figure in the log of its test and, on GitHub, in the page of its run. A
-// test that passes shows no log.
-func tell(t *testing.T, said string, of ...any) {
-	t.Helper()
-	said = fmt.Sprintf(said, of...)
-	t.Log(said)
-	page := os.Getenv("GITHUB_STEP_SUMMARY")
-	if page == "" {
-		return
-	}
-	to, err := os.OpenFile(page, os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0o600)
-	if err != nil {
-		t.Error(err)
-		return
-	}
-	_, err = fmt.Fprintf(to, "- %s\n", said)
-	if err := errors.Join(err, to.Close()); err != nil {
-		t.Error(err)
+		summary.Tell(t, "%s, on %s: it waited %s and took %s", r.Name, r.Runner, r.Started.Sub(r.Queued), r.Ended.Sub(r.Started))
 	}
 }
 

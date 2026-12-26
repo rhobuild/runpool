@@ -31,7 +31,7 @@ var revealed = map[string]string{
 	"internal/githubactions/client.go NewClient app.PrivateKey":                                 "the client of GitHub, which signs with it",
 	"internal/githubactions/client.go NewClient cfg.Credential.Token":                           "the client of GitHub, which sends it",
 	"test/contract/githubactions/rest/client.go Client.call token":                              "a request to GitHub",
-	"test/e2e/jobs/github_test.go signs key":                                                    "the signer of the App that queues the jobs",
+	"test/contract/githubactions/place/live/app.go signs key":                                   "the signer of the App that queues the jobs",
 	"internal/legacy/test/e2e/controller/docker_test.go dockerHarness.prepare d.settings.token": "the volume that the controller reads it from",
 	"internal/legacy/test/e2e/controller/e2e_test.go settings.showsToken s.token":               "a search of the log for it",
 	"internal/legacy/test/e2e/controller/github_test.go githubClient.request g.token":           "a request to GitHub",

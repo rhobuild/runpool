@@ -46,3 +46,37 @@ func TestTheJobsRunWithTheImageAndTheApp(t *testing.T) {
 		})
 	}
 }
+
+// The answers of GitHub ask nothing of the machine, and without the App nobody answers.
+func TestTheAnswersAreAskedWithTheApp(t *testing.T) {
+	const suite = answers + "/a_test.go"
+	command, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(realGo, command)
+	for name, test := range map[string]struct {
+		app  string
+		want []string
+		code code
+	}{
+		"with it":    {app: "an app", code: holds},
+		"without it": {want: []string{suite + ":8: TestAnswers was skipped: true"}, code: partial},
+	} {
+		t.Run(name, func(t *testing.T) {
+			planted := engined(t, map[string]string{
+				"go.mod": "module example.test/a\n\ngo 1.25\n",
+				suite: aSuite + "func TestAnswers(t *testing.T) {\n\tif os.Getenv(\"RUNPOOL_CONTRACT_APP_CLIENT_ID\") != \"an app\" || os.Getenv(\"RUNPOOL_CONTRACT_APP_PRIVATE_KEY\") != \"an app\" {\n" +
+					"\t\tt.Skip(os.Getenv(\"RUNPOOL_CONTRACT_WHOLE\"))\n\t}\n}\n",
+			})
+			t.Setenv("RUNPOOL_CONTRACT_APP_CLIENT_ID", test.app)
+			t.Setenv("RUNPOOL_CONTRACT_APP_PRIVATE_KEY", test.app)
+			t.Setenv("RUNPOOL_CONTRACT_WHOLE", "true")
+			v := judgeAnswers(t.Context(), planted, asked{})
+			same(t, slices.Concat(shown(v.problems), v.left), test.want...)
+			if v.code() != test.code || v.err != nil {
+				t.Errorf("it ended with %d, %v; want %d", v.code(), v.err, test.code)
+			}
+		})
+	}
+}
