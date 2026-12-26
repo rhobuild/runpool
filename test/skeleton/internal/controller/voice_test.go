@@ -126,7 +126,7 @@ func TestWhatAJobWritesHasLimits(t *testing.T) {
 		d.input = func(name, _ string) {
 			for _, later := range []time.Duration{10*time.Minute - 1, 10 * time.Minute} {
 				if name == capsuleName {
-					time.AfterFunc(later, func() { d.boxes[capsuleName].said <- whole(4096) })
+					time.AfterFunc(later, func() { d.say(capsuleName, whole(4096)) })
 				}
 			}
 		}
