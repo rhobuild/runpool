@@ -1,0 +1,234 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Rhobuild
+
+package rest_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/rhobuild/runpool/v2/internal/secret"
+	"github.com/rhobuild/runpool/v2/test/contract/githubactions/rest"
+)
+
+const repository = rest.Repository("acme/app")
+
+const (
+	workflow = "probe.yml"
+	run      = 42
+)
+
+// github is a client of a GitHub that answers as the test says, with no
+// network.
+func github(t *testing.T, token rest.TokenSource, answer http.HandlerFunc) *rest.Client {
+	t.Helper()
+	return rest.New(token, httptest.NewTestServer(t, answer).Client())
+}
+
+// answering is a client whose every call gets one status and one body.
+func answering(t *testing.T, status int, body string) *rest.Client {
+	t.Helper()
+	return github(t, rest.Fixed("a-token"), func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(status)
+		fmt.Fprint(w, body)
+	})
+}
+
+// calls are all that a client can ask, each with what it gives as text.
+var calls = []struct {
+	name, method, address, sent string // of the request
+	route                       string // as an error names it
+	answer, gives               string
+	call                        func(context.Context, *rest.Client) (string, error)
+}{
+	{
+		name: "start a workflow", method: http.MethodPost, address: "/repos/acme/app/actions/workflows/probe.yml/dispatches",
+		sent:   `{"inputs":{"runner_label":"small"},"ref":"main","return_run_details":true}`,
+		route:  "/repos/{repository}/actions/workflows/{file}/dispatches",
+		answer: `{"workflow_run_id":42,"run_url":"https://api.github.com/repos/acme/app/actions/runs/42"}`, gives: "42",
+		call: func(ctx context.Context, c *rest.Client) (string, error) {
+			started, err := c.Dispatch(ctx, repository, workflow, map[string]string{"runner_label": "small"})
+			return fmt.Sprint(started), err
+		},
+	},
+	{
+		name: "read a run", method: http.MethodGet, address: "/repos/acme/app/actions/runs/42",
+		route:  "/repos/{repository}/actions/runs/{run}",
+		answer: `{"id":42,"status":"completed","conclusion":"success"}`, gives: "completed success",
+		call: func(ctx context.Context, c *rest.Client) (string, error) {
+			now, err := c.Run(ctx, repository, run)
+			return now.Status + " " + now.Conclusion, err
+		},
+	},
+	{
+		name: "cancel a run", method: http.MethodPost, address: "/repos/acme/app/actions/runs/42/cancel",
+		route:  "/repos/{repository}/actions/runs/{run}/cancel",
+		answer: `{}`,
+		call: func(ctx context.Context, c *rest.Client) (string, error) {
+			return "", c.Cancel(ctx, repository, run)
+		},
+	},
+	{
+		// The content is that of a file with the word "probe", in lines as
+		// GitHub cuts it.
+		name: "read a file", method: http.MethodGet, address: "/repos/acme/app/contents/.github/workflows/probe.yml",
+		route:  "/repos/{repository}/contents/{path}",
+		answer: `{"encoding":"base64","content":"cHJv\nYmU=\n"}`,
+		gives:  "ba9c736f19e7f60b7f6764adb0b7908c0a2b394e09b6c09863528c7f2bc86095",
+		call: func(ctx context.Context, c *rest.Client) (string, error) {
+			return c.Digest(ctx, repository, ".github/workflows/"+workflow)
+		},
+	},
+}
+
+func TestEachCallAsksForOneThing(t *testing.T) {
+	for _, one := range calls {
+		t.Run(one.name, func(t *testing.T) {
+			var asked []string
+			c := github(t, rest.Fixed("a-token"), func(w http.ResponseWriter, r *http.Request) {
+				sent, err := io.ReadAll(r.Body)
+				if err != nil {
+					t.Error(err)
+				}
+				asked = append(asked, r.Method+" https://"+r.Host+r.URL.Path+" "+string(sent))
+				if token, version := r.Header.Get("Authorization"), r.Header.Get("X-GitHub-Api-Version"); token != "Bearer a-token" || version != "2022-11-28" {
+					t.Errorf("it came with %q, for the version %q", token, version)
+				}
+				fmt.Fprint(w, one.answer)
+			})
+			got, err := one.call(t.Context(), c)
+			if err != nil || got != one.gives {
+				t.Errorf("it gave %q, %v; want %q", got, err, one.gives)
+			}
+			if want := one.method + " https://api.github.com" + one.address + " " + one.sent; len(asked) != 1 || asked[0] != want {
+				t.Errorf("it asked %q; want %q", asked, want)
+			}
+		})
+	}
+}
+
+// A refusal is known by its status. Its text says which call it was, and
+// nothing of whose repository it is or of what GitHub wrote.
+func TestARefusalHasItsStatus(t *testing.T) {
+	for _, one := range calls {
+		t.Run(one.name, func(t *testing.T) {
+			_, err := one.call(t.Context(), answering(t, http.StatusForbidden, `{"message":"acme/app is not yours"}`))
+			refusal, ok := errors.AsType[*rest.StatusError](err)
+			if !ok || *refusal != (rest.StatusError{Method: one.method, Route: one.route, Status: http.StatusForbidden}) {
+				t.Fatalf("a 403 came as %#v", err)
+			}
+			if want := one.method + " " + one.route + ": GitHub answered 403 Forbidden"; err.Error() != want {
+				t.Errorf("it says %q; want %q", err, want)
+			}
+		})
+	}
+}
+
+// network is what a client sends its requests through.
+type network func(*http.Request) (*http.Response, error)
+
+func (n network) RoundTrip(r *http.Request) (*http.Response, error) { return n(r) }
+
+func through(n network) *rest.Client {
+	return rest.New(rest.Fixed("a-token"), &http.Client{Transport: n})
+}
+
+// A call that got no answer has no status, and its text has no name either.
+func TestALostCallNamesNoRepository(t *testing.T) {
+	lost := errors.New("the network is down")
+	for _, one := range calls {
+		t.Run(one.name, func(t *testing.T) {
+			_, err := one.call(t.Context(), through(func(*http.Request) (*http.Response, error) { return nil, lost }))
+			if !errors.Is(err, lost) {
+				t.Fatalf("the error is %v; want the one of the network", err)
+			}
+			if want := one.method + " " + one.route + ": the network is down"; err.Error() != want {
+				t.Errorf("it says %q; want %q", err, want)
+			}
+		})
+	}
+}
+
+func TestAnAnswerThatCannotBeReadIsAnError(t *testing.T) {
+	for name, body := range map[string]string{
+		"a page":   "<title>Unicorn!</title>",
+		"cut half": `{"status":"comp`,
+		"nothing":  "",
+		"too long": `{"status":"completed","padding":"` + strings.Repeat("x", 1<<20) + `"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if now, err := answering(t, http.StatusOK, body).Run(t.Context(), repository, run); err == nil {
+				t.Errorf("it was read as %+v", now)
+			}
+		})
+	}
+}
+
+// body is that of an answer, read by a function.
+type body func([]byte) (int, error)
+
+func (b body) Read(p []byte) (int, error) { return b(p) }
+
+// A call that GitHub never answers, or whose answer never ends, takes thirty
+// seconds, whatever time its caller has. The end of the time may reach whoever
+// reads as a connection that broke, and it is told as what it is.
+func TestASilentGitHubIsGivenUp(t *testing.T) {
+	for name, silent := range map[string]network{
+		"no answer": func(r *http.Request) (*http.Response, error) {
+			<-r.Context().Done()
+			return nil, r.Context().Err()
+		},
+		"an answer that does not end": func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(body(func([]byte) (int, error) {
+				<-r.Context().Done()
+				return 0, io.ErrUnexpectedEOF
+			}))}, nil
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, stop := context.WithTimeout(t.Context(), time.Hour)
+				defer stop()
+				start := time.Now()
+				_, err := through(silent).Run(ctx, repository, run)
+				if took := time.Since(start); took != 30*time.Second || !errors.Is(err, context.DeadlineExceeded) {
+					t.Errorf("after %s it gave %v; want the end of its time after 30s", took, err)
+				}
+			})
+		})
+	}
+}
+
+// A token ends, so each call asks for one. With none, nothing is sent.
+func TestEachCallAsksForItsToken(t *testing.T) {
+	var came []string
+	given, none := 0, errors.New("the key is not one")
+	c := github(t, func(context.Context) (secret.Text, error) {
+		if given++; given == 3 {
+			return secret.Text{}, none
+		}
+		return secret.Hide(fmt.Sprintf("token-%d", given)), nil
+	}, func(w http.ResponseWriter, r *http.Request) {
+		came = append(came, r.Header.Get("Authorization"))
+		fmt.Fprint(w, `{}`)
+	})
+	for range 2 {
+		if _, err := c.Run(t.Context(), repository, run); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := c.Run(t.Context(), repository, run); !errors.Is(err, none) {
+		t.Errorf("with no token the error is %v", err)
+	}
+	if got := strings.Join(came, ", "); got != "Bearer token-1, Bearer token-2" {
+		t.Errorf("GitHub got %s", got)
+	}
+}

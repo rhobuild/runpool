@@ -30,7 +30,7 @@ var revealed = map[string]string{
 	"internal/engine/docker/images.go loginFor login.User":                                      "Docker, for the registry that it is of",
 	"internal/githubactions/client.go NewClient app.PrivateKey":                                 "the client of GitHub, which signs with it",
 	"internal/githubactions/client.go NewClient cfg.Credential.Token":                           "the client of GitHub, which sends it",
-	"test/contract/githubactions/rest_test.go restClient.do c.token":                            "a request to GitHub",
+	"test/contract/githubactions/rest/client.go Client.call token":                              "a request to GitHub",
 	"internal/legacy/test/e2e/controller/docker_test.go dockerHarness.prepare d.settings.token": "the volume that the controller reads it from",
 	"internal/legacy/test/e2e/controller/e2e_test.go settings.showsToken s.token":               "a search of the log for it",
 	"internal/legacy/test/e2e/controller/github_test.go githubClient.request g.token":           "a request to GitHub",

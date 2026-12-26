@@ -50,11 +50,11 @@ func queueAtZeroCapacity(t *testing.T, owner string) *capacityProbe {
 	t.Helper()
 	url, token := target(t, envRepoURL, envRepoToken)
 	repo := repoSlug(t, url)
-	rest := newRESTClient(token)
+	api := newAPI(token)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	t.Cleanup(cancel)
-	verifyOrganizationProbeFixtures(t, ctx, rest, repo)
+	verifyOrganizationProbeFixtures(t, ctx, api, repo)
 
 	set := ensureSet(t, newWrapper(t, url, token), uniqueName(t))
 	p := &capacityProbe{
@@ -65,8 +65,8 @@ func queueAtZeroCapacity(t *testing.T, owner string) *capacityProbe {
 		t.Fatalf("the new scale set was given runs %v before one was dispatched", runs)
 	}
 
-	p.run = dispatchOrganizationProbe(t, ctx, rest, repo, set.Name).ID
-	t.Cleanup(func() { cancelProbeRun(t, rest, repo, p.run) })
+	p.run = dispatchOrganizationProbe(t, ctx, api, repo, set.Name)
+	t.Cleanup(func() { cancelProbeRun(t, api, repo, p.run) })
 	return p
 }
 

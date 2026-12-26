@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/rhobuild/runpool/v2/test/contract/githubactions/rest"
 )
 
 type installedFixture struct {
@@ -42,7 +44,7 @@ var installedFixtures = map[string]installedFixture{
 // check.
 func TestEveryContractFixtureIsInstalled(t *testing.T) {
 	_, token := target(t, envOrgURL, envOrgToken)
-	rest := newRESTClient(token)
+	api := newAPI(token)
 	ctx := testCtx(t)
 
 	// Resolved before the loop, and that is not tidiness: t.Skip runs
@@ -92,7 +94,7 @@ func TestEveryContractFixtureIsInstalled(t *testing.T) {
 		for _, which := range fixture.repositories {
 			repo := repos[which]
 			checked++
-			got, err := rest.installedFixtureDigest(ctx, repo, ".github/workflows/"+name)
+			got, err := api.Digest(ctx, rest.Repository(repo), ".github/workflows/"+name)
 			if err != nil {
 				t.Errorf("%s is not installed on %s: %v\n    install testdata/%s there, "+
 					"byte for byte", name, repo, err, name)

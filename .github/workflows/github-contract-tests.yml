@@ -138,6 +138,8 @@ jobs:
         # t.Cleanup, including on failure, so a run leaves the fixture
         # as it found it. Release-qualification mode turns every skip into a
         # failure: a contract that did not run cannot qualify a release.
+        # The tests of the packages below this one ask GitHub nothing: `CI`
+        # runs them on each change, and none of them is evidence of GitHub.
         env:
           RUNPOOL_CONTRACT_REPO_URL: ${{ vars.RUNPOOL_CONTRACT_REPO_URL }}
           RUNPOOL_CONTRACT_REPO_TOKEN: ${{ steps.repo-token.outputs.token }}
@@ -158,7 +160,7 @@ jobs:
         run: |
           mkdir -p upstream-evidence
           started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-          go test -count=1 -v -timeout 40m ./test/contract/githubactions/... 2>&1 | tee upstream-evidence/contract.log
+          go test -count=1 -v -timeout 40m ./test/contract/githubactions/ 2>&1 | tee upstream-evidence/contract.log
           if [ -n "$QUALIFYING" ]; then
             completed=$(date -u +%Y-%m-%dT%H:%M:%SZ)
             go run ./internal/legacy/qualification/cmd/suite-evidence \
@@ -179,7 +181,7 @@ jobs:
           RUNPOOL_CONTRACT_REPO_A: ${{ vars.RUNPOOL_CONTRACT_REPO_A }}
         run: |
           go test -tags=github_observation -count=1 -v -timeout 20m \
-            -run '^TestObservation' ./test/contract/githubactions/... 2>&1 | tee upstream-evidence/observation.log
+            -run '^TestObservation' ./test/contract/githubactions/ 2>&1 | tee upstream-evidence/observation.log
 
       - name: Refuse credential-bearing evidence
         id: evidence-check
