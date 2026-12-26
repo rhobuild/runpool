@@ -79,7 +79,7 @@ jobs:
           go-version-file: go.mod
 
       - name: Fetch modules
-        run: scripts/ci/retry.sh go mod download
+        run: go tool retry go mod download
       - name: Report the host contract
         # The suite asserts against this host, so what it was is part of
         # the record: engine, cgroup driver and security options.
@@ -113,11 +113,12 @@ jobs:
           go-version-file: go.mod
 
       - name: Fetch modules
-        run: scripts/ci/retry.sh go mod download
+        run: go tool retry go mod download
       - name: Build the capsule image from the pinned inputs
         run: |
           go run ./build
-          scripts/ci/retry.sh docker build -f build/capsule/Dockerfile -t runpool-capsule:dev .
+          go tool retry docker pull "$(sed -n 's/^FROM //p' build/capsule/Dockerfile)"
+          docker build -f build/capsule/Dockerfile -t runpool-capsule:dev .
       - name: Run the capsule, egress and budget contracts
         run: |
           dir=$(mktemp -d)
@@ -153,7 +154,7 @@ jobs:
           go-version-file: go.mod
 
       - name: Fetch modules
-        run: scripts/ci/retry.sh go mod download
+        run: go tool retry go mod download
       - name: Run the lifecycle drills
         # The runbook's procedures, executed rather than described:
         # every step asserts its outcome against the real image and a
@@ -178,7 +179,7 @@ jobs:
           go-version-file: go.mod
 
       - name: Fetch modules
-        run: scripts/ci/retry.sh go mod download
+        run: go tool retry go mod download
       - name: Test the store with the race detector in the driver
         # The hermetic suite compiles the driver without it. A race shows
         # only between two goroutines, and the driver starts one for each

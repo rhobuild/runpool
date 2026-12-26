@@ -291,47 +291,21 @@ func TestPlacesAreThoseOfTheTree(t *testing.T) {
 	}
 }
 
-func TestADownloadIsTriedThreeTimes(t *testing.T) {
-	lost := errors.New("the network is down")
-	for _, test := range []struct {
-		name  string
-		fails int
-		want  string
-	}{{"the second try passes", 1, ""}, {"no try passes", 5, "after 3 tries: the network is down"}} {
-		t.Run(test.name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				tried := 0
-				err := again(t.Context(), func(context.Context) error {
-					if tried++; tried <= test.fails {
-						return lost
-					}
-					return nil
-				})
-				got := ""
-				if err != nil {
-					got = err.Error()
-				}
-				if got != test.want || tried != min(test.fails+1, tries) {
-					t.Errorf("%d tries gave %q", tried, got)
-				}
-			})
-		})
-	}
-	t.Run("a try that hangs ends", func(t *testing.T) {
-		synctest.Test(t, func(t *testing.T) {
-			err := again(t.Context(), func(ctx context.Context) error {
-				<-ctx.Done()
-				return context.Cause(ctx)
-			})
-			if err == nil || !strings.Contains(err.Error(), "the limit of 1m30s ended") {
-				t.Errorf("got %v", err)
+// How many times and when is tested beside the package again.
+func TestADownloadThatHangsIsTriedAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start, tried := time.Now(), 0
+		err := repeated(t.Context(), func(ctx context.Context) error {
+			if tried++; tried > 1 {
+				return nil
 			}
+			<-ctx.Done()
+			if err, took := context.Cause(ctx), time.Since(start); err.Error() != "the limit of 1m30s ended" || took != 90*time.Second {
+				t.Errorf("the first try ended after %s with %v", took, err)
+			}
+			return ctx.Err()
 		})
-	})
-	t.Run("the call ends and nothing is tried again", func(t *testing.T) {
-		ctx, cancel := context.WithCancel(t.Context())
-		tried := 0
-		if err := again(ctx, func(context.Context) error { tried++; cancel(); return lost }); err == nil || tried != 1 {
+		if err != nil || tried != 2 {
 			t.Errorf("%d tries gave %v", tried, err)
 		}
 	})

@@ -186,13 +186,14 @@ jobs:
             RUNPOOL_CREDENTIALS_PATH=/tmp/runpool-ci-credentials \
             docker compose -f deploy/compose/compose.yaml config --quiet
       - name: Fetch modules
-        run: scripts/ci/retry.sh go mod download
+        run: go tool retry go mod download
       - name: Build the controller image
         # Built but not pushed: publishing is a release decision, and a
         # pull request must never be able to publish.
         run: |
           go run ./build
-          scripts/ci/retry.sh docker build -f build/controller/Dockerfile -t runpool:ci .
+          go tool retry docker pull "$(sed -n 's/^FROM //p' build/controller/Dockerfile)"
+          docker build -f build/controller/Dockerfile -t runpool:ci .
       - name: Verify the runtime layer carries no shell
         run: |
           if docker run --rm --entrypoint sh runpool:ci -c true 2>/dev/null; then

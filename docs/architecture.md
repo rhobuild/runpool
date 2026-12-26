@@ -42,8 +42,10 @@ The tree above is what hangs off the two binaries, and four things under
 `internal/store/schema/gen`, which write generated files,
 `internal/qualification`, which assembles and checks the record a release is
 authorized against, and `internal/ci`, which a workflow runs and which shares
-nothing with the product. They run through `go run`, and the first three live
-beside the packages whose types they drive. An architecture test keeps
+nothing with the product. They run through `go run`, but for
+`internal/ci/retry`, which is a tool of `go.mod` so that its code and the
+signals that it gets are kept, and the first three live beside the packages
+whose types they drive. An architecture test keeps
 `internal/qualification` out of the product: a gate that links into what it
 gates is a gate measuring itself.
 

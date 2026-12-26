@@ -13,35 +13,21 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/rhobuild/runpool/v2/check/again"
 )
 
-// A download is the one thing that is tried again, because the network fails
-// and says nothing about the tree. Each try has a limit of its own.
-const (
-	tries    = 3
-	tryLimit = 90 * time.Second
-	pause    = 3 * time.Second
-)
+// tryLimit ends a download that hangs, so that the next try comes.
+const tryLimit = 90 * time.Second
 
-// again calls what needs the network until it answers.
-func again(ctx context.Context, one func(context.Context) error) error {
-	var err error
-	for try := range tries {
-		if try > 0 {
-			select {
-			case <-ctx.Done():
-				return context.Cause(ctx)
-			case <-time.After(pause * time.Duration(try)):
-			}
-		}
+// repeated calls what needs the network until it answers, by the rule of the
+// package again. A verdict tells the last failure alone.
+func repeated(ctx context.Context, one func(context.Context) error) error {
+	return again.Do(ctx, func(string) {}, func(ctx context.Context) error {
 		limited, cancel := context.WithTimeoutCause(ctx, tryLimit, fmt.Errorf("the limit of %s ended", tryLimit))
-		err = one(limited)
-		cancel()
-		if err == nil || ctx.Err() != nil {
-			return err
-		}
-	}
-	return fmt.Errorf("after %d tries: %w", tries, err)
+		defer cancel()
+		return one(limited)
+	})
 }
 
 // download brings the modules before any check begins, so that no check waits
@@ -62,7 +48,7 @@ func (t *tree) download(ctx context.Context, modules []string) verdict {
 		defer remove()
 		var o output
 		var wrong []problem
-		err = again(ctx, func(ctx context.Context) error {
+		err = repeated(ctx, func(ctx context.Context) error {
 			var err error
 			o, err = t.start(ctx, t.path(module), []string{"GOWORK=off", "GOFLAGS=-mod=readonly"}, "go", "mod", "download",
 				"-modfile="+filepath.Join(copied, module, "go.mod"))
@@ -106,7 +92,7 @@ func judgeModules(ctx context.Context, t *tree, ask asked) verdict {
 		var o output
 		// It asks for the modules of the tests of each dependency too, which
 		// `go mod download` leaves out.
-		err := again(ctx, func(ctx context.Context) error {
+		err := repeated(ctx, func(ctx context.Context) error {
 			var err error
 			o, err = t.start(ctx, t.path(module), []string{"GOWORK=off", "GOFLAGS=-mod=readonly"}, "go", "mod", "tidy", "-diff")
 			if err == nil && o.code != 0 && !header.MatchString(o.stdout) {

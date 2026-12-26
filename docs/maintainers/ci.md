@@ -66,7 +66,23 @@ for the same tree, and the second was slower from its first step. So on macOS, a
 on Linux, each of the two has a machine. A limit is not raised for a call that has
 too much in it.
 
-The command tries a download three times, and tries nothing else again.
+### What is tried again
+
+A command that only brings something from a service outside has three tries, ten
+seconds apart: a module, an image, the manifest of an index. A push to the
+registry has them too, since it leaves the same whether it is done once or
+twice. `go tool check` does this by itself, and a step of a workflow by
+`go tool retry COMMAND`, which ends with the code of the last try. Both take the
+rule from `check/again`. `docker login` has one try, since the token that it
+reads is there once, and an action has those that it gives itself.
+
+Nothing else is tried again. A build, a test or a comparison can fail for a
+fault of the tree, and a second try that passes would hide it. So a step that
+builds an image first pulls its base, with three tries, and then builds once.
+`test/consistency` holds this of the commands that a step writes. It does not
+read the scripts that a step calls, and those have one try: the drills build the
+controller image with no pull before, and they and the durability suite leave to
+`docker run` the images that they start.
 
 ### Scheduled runs
 
@@ -166,7 +182,7 @@ step that does two things gets two names, which is why closing the registry
 session is its own step rather than a clause inside a cleanup check.
 
 **A script is named for its subject, under a directory named for its verb or
-its domain**: `scripts/ci/retry.sh`, `scripts/contracts/docker.sh`. Two
+its domain**: `scripts/drills/lifecycle.sh`, `scripts/contracts/docker.sh`. Two
 levels, always. `test/consistency` reads each script that git knows, wherever it
 is. An imperative name is reserved for a script another program invokes as a
 command, which is why `scripts/qualification/start-jit-runner.sh` keeps its verb.
