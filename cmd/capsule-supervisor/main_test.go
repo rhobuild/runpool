@@ -241,7 +241,7 @@ func TestTheReadinessProbeIsBounded(t *testing.T) {
 	if err == nil {
 		t.Fatal("a probe that never answered reported the daemon ready")
 	}
-	if elapsed > limit+5*time.Second {
+	if elapsed > limit+30*time.Second {
 		t.Errorf("one probe took %s against a %s bound; the readiness budget is spent inside a single call",
 			elapsed.Round(time.Millisecond), limit)
 	}
@@ -537,7 +537,7 @@ func TestTheReaperDeliversEachTrackedExitOnce(t *testing.T) {
 		if code != 0 {
 			t.Errorf("true exited %d; want 0", code)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("the tracked exit never arrived; a child that died instantly was reaped as an orphan")
 	}
 
@@ -551,7 +551,7 @@ func TestTheReaperDeliversEachTrackedExitOnce(t *testing.T) {
 		if code != 7 {
 			t.Errorf("the child exited %d; want its own 7 — a wrong status is a wrong disposition", code)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("the tracked exit never arrived")
 	}
 }

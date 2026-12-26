@@ -20,7 +20,9 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/atomicfile"
@@ -310,12 +312,16 @@ func TestTunnelCarriesTheBytesTheServerAlreadyRead(t *testing.T) {
 			t.Errorf("upstream received %q;\nwant the pipelined payload first, then the rest: %q",
 				stream, want)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(patience):
 		t.Fatal("upstream never received the full stream; the pipelined bytes were dropped")
 	}
 	clientSide.Close()
 	<-done
 }
+
+// patience is when a test gives up on a real connection. Only one that fails
+// waits for it, so it is far more than a slow machine needs.
+const patience = time.Minute
 
 // alwaysAllowed is the destination check for tunnels whose policy is not
 // what the test is about.
@@ -345,7 +351,7 @@ func tcpPair(t *testing.T) (client, server net.Conn) {
 	}
 	select {
 	case server = <-accepted:
-	case <-time.After(5 * time.Second):
+	case <-time.After(patience):
 		t.Fatal("the listener never accepted")
 	}
 	t.Cleanup(func() { client.Close(); server.Close() })
@@ -365,7 +371,7 @@ func TestAHalfClosingClientStillReceivesItsWholeResponse(t *testing.T) {
 	clientEnd, clientSide := tcpPair(t)
 	upstreamSide, upstreamEnd := tcpPair(t)
 
-	go tunnelWith(clientSide, upstreamSide, 5*time.Second, 500*time.Millisecond, alwaysAllowed)
+	go tunnelWith(clientSide, upstreamSide, TunnelIdleTimeout, tunnelPollInterval, alwaysAllowed)
 
 	// The request goes out, then the client is done sending.
 	if _, err := clientEnd.Write([]byte("request")); err != nil {
@@ -388,7 +394,7 @@ func TestAHalfClosingClientStillReceivesItsWholeResponse(t *testing.T) {
 		_ = upstreamEnd.(*net.TCPConn).CloseWrite()
 	}()
 
-	if err := clientEnd.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+	if err := clientEnd.SetReadDeadline(time.Now().Add(patience)); err != nil {
 		t.Fatal(err)
 	}
 	got, err := io.ReadAll(clientEnd)
@@ -418,7 +424,7 @@ func TestALimitedConnectionForwardsAHalfClose(t *testing.T) {
 	}
 
 	// The peer sees EOF on its read side...
-	if err := peer.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+	if err := peer.SetReadDeadline(time.Now().Add(patience)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := io.ReadAll(peer); err != nil {
@@ -428,7 +434,7 @@ func TestALimitedConnectionForwardsAHalfClose(t *testing.T) {
 	if _, err := peer.Write([]byte("reply")); err != nil {
 		t.Fatal(err)
 	}
-	if err := limited.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+	if err := limited.SetReadDeadline(time.Now().Add(patience)); err != nil {
 		t.Fatal(err)
 	}
 	buf := make([]byte, 5)
@@ -445,40 +451,38 @@ func TestALimitedConnectionForwardsAHalfClose(t *testing.T) {
 // that were actively streaming. The bound belongs to the tunnel, and
 // the tunnel is idle only when neither direction has moved.
 func TestAOneWayTransferOutlivesTheIdleBound(t *testing.T) {
-	const (
-		idle  = 200 * time.Millisecond
-		poll  = 20 * time.Millisecond
-		beats = 40
-	)
-	clientEnd, clientSide := tcpPair(t)
-	upstreamSide, upstreamEnd := tcpPair(t)
+	synctest.Test(t, func(t *testing.T) {
+		const beats = 40
+		// Time stops with a test, so whoever sleeps has to end before it.
+		var stream sync.WaitGroup
+		t.Cleanup(stream.Wait)
+		clientEnd, clientSide := pipe(t)
+		upstreamSide, upstreamEnd := pipe(t)
 
-	go tunnelWith(clientSide, upstreamSide, idle, poll, alwaysAllowed)
+		go tunnelWith(clientSide, upstreamSide, TunnelIdleTimeout, tunnelPollInterval, alwaysAllowed)
 
-	// One direction streams steadily for well past the idle bound; the
-	// other says nothing at all.
-	go func() {
-		for range beats {
-			if _, err := upstreamEnd.Write([]byte("x")); err != nil {
-				return
+		// One direction streams steadily for well past the idle bound; the
+		// other says nothing at all.
+		stream.Go(func() {
+			for range beats {
+				if _, err := upstreamEnd.Write([]byte("x")); err != nil {
+					return
+				}
+				time.Sleep(TunnelIdleTimeout - time.Second)
 			}
-			time.Sleep(30 * time.Millisecond)
-		}
-		_ = upstreamEnd.(*net.TCPConn).CloseWrite()
-	}()
+			_ = upstreamEnd.Close()
+		})
 
-	if err := clientEnd.SetReadDeadline(time.Now().Add(20 * time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	got, err := io.ReadAll(clientEnd)
-	if err != nil {
-		t.Fatalf("reading the stream: %v (got %d of %d bytes)", err, len(got), beats)
-	}
-	if len(got) != beats {
-		t.Errorf("the client received %d of %d bytes over %s with a %s idle bound; "+
-			"the quiet direction expired while the other was streaming",
-			len(got), beats, time.Duration(beats)*30*time.Millisecond, idle)
-	}
+		got, err := io.ReadAll(clientEnd)
+		if err != nil {
+			t.Fatalf("reading the stream: %v (got %d of %d bytes)", err, len(got), beats)
+		}
+		if len(got) != beats {
+			t.Errorf("the client received %d of %d bytes with a %s idle bound; "+
+				"the quiet direction expired while the other was streaming",
+				len(got), beats, TunnelIdleTimeout)
+		}
+	})
 }
 
 // TestADeadTunnelReleasesItsSlotAtOnce: a tunnel that has ended gives up
@@ -490,35 +494,29 @@ func TestAOneWayTransferOutlivesTheIdleBound(t *testing.T) {
 // idle bound — ten minutes during which the relay's connection quota is
 // one smaller for a tunnel with nothing on either end.
 func TestADeadTunnelReleasesItsSlotAtOnce(t *testing.T) {
-	const (
-		idle = 3 * time.Second
-		poll = 100 * time.Millisecond
-	)
-	clientEnd, clientSide := tcpPair(t)
-	upstreamSide, upstreamEnd := tcpPair(t)
-	_ = clientEnd
+	synctest.Test(t, func(t *testing.T) {
+		_, client := pipe(t)
+		upstream, _ := pipe(t)
 
-	done := make(chan struct{})
-	go func() {
-		tunnelWith(clientSide, upstreamSide, idle, poll, alwaysAllowed)
-		close(done)
-	}()
-
-	// A reset, not a clean shutdown: the upstream is gone and says so
-	// with an error, which is the abnormal end this is about.
-	if err := upstreamEnd.(*net.TCPConn).SetLinger(0); err != nil {
-		t.Fatal(err)
-	}
-	if err := upstreamEnd.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	select {
-	case <-done:
-	case <-time.After(idle - time.Second):
-		t.Fatalf("the tunnel outlived its upstream by more than %v; it is waiting out the idle bound", idle-time.Second)
-	}
+		start := time.Now()
+		tunnelWith(halves{client}, gone{upstream}, TunnelIdleTimeout, tunnelPollInterval, alwaysAllowed)
+		if took := time.Since(start); took != 0 {
+			t.Errorf("the tunnel outlived its upstream by %v", took)
+		}
+	})
 }
+
+// gone is a connection whose peer was reset: it ends with an error, and not
+// with the clean end of one that has said everything.
+type gone struct{ net.Conn }
+
+func (gone) Read([]byte) (int, error) { return 0, syscall.ECONNRESET }
+
+// halves is a connection that can end one of its two ways, as every real one
+// can and a pipe cannot. A tunnel that takes a reset for a clean end uses it.
+type halves struct{ net.Conn }
+
+func (halves) CloseWrite() error { return nil }
 
 // TestARevokedDestinationEndsALiveTunnel: a destination the policy stops
 // allowing stops flowing, within one poll interval, while it is still
@@ -534,75 +532,66 @@ func TestADeadTunnelReleasesItsSlotAtOnce(t *testing.T) {
 // carrying bytes returns from every read before its deadline fires, so a
 // check hung off that deadline would never run here.
 func TestARevokedDestinationEndsALiveTunnel(t *testing.T) {
-	const (
-		idle = 30 * time.Second
-		poll = 50 * time.Millisecond
-	)
-	clientEnd, clientSide := tcpPair(t)
-	upstreamSide, upstreamEnd := tcpPair(t)
+	synctest.Test(t, func(t *testing.T) {
+		// Time stops with a test, so whoever sleeps has to end before it.
+		var ends sync.WaitGroup
+		t.Cleanup(ends.Wait)
+		clientEnd, clientSide := pipe(t)
+		upstreamSide, upstreamEnd := pipe(t)
 
-	var allowed atomic.Bool
-	allowed.Store(true)
+		var allowed atomic.Bool
+		allowed.Store(true)
 
-	done := make(chan struct{})
-	go func() {
-		tunnelWith(clientSide, upstreamSide, idle, poll, allowed.Load)
-		close(done)
-	}()
+		done := make(chan struct{})
+		go func() {
+			tunnelWith(clientSide, upstreamSide, TunnelIdleTimeout, tunnelPollInterval, allowed.Load)
+			close(done)
+		}()
 
-	// Both ends write, and both ends are drained. One-way traffic would
-	// not do: the silent direction's read deadline fires every poll, so a
-	// check hung off that deadline runs there and the test would pass
-	// against exactly the shape it exists to rule out.
-	stop := make(chan struct{})
-	t.Cleanup(func() { close(stop) })
-	stream := func(w net.Conn) {
-		for {
-			select {
-			case <-stop:
-				return
-			default:
+		// Both ends write, and both ends are drained. One-way traffic would
+		// not do: the silent direction's read deadline fires every poll, so a
+		// check hung off that deadline runs there and the test would pass
+		// against exactly the shape it exists to rule out.
+		var carried [2]atomic.Int64
+		for i, end := range []net.Conn{clientEnd, upstreamEnd} {
+			ends.Go(func() {
+				for {
+					if _, err := end.Write([]byte("x")); err != nil {
+						return
+					}
+					time.Sleep(time.Second)
+				}
+			})
+			ends.Go(func() {
+				buf := make([]byte, 1)
+				for {
+					if _, err := end.Read(buf); err != nil {
+						return
+					}
+					carried[i].Add(1)
+				}
+			})
+		}
+
+		// Do not revoke anything until both directions are demonstrably
+		// carrying traffic, or the test could pass against a tunnel that
+		// never ran, or one running one-way.
+		time.Sleep(2*tunnelPollInterval + time.Second)
+		for i := range carried {
+			if got := carried[i].Load(); got < 60 {
+				t.Fatalf("the tunnel carried %d bytes in a minute towards one of its ends", got)
 			}
-			if _, err := w.Write([]byte("x")); err != nil {
-				return
-			}
-			time.Sleep(2 * time.Millisecond)
 		}
-	}
-	drain := func(rd net.Conn) {
-		buf := make([]byte, 4096)
-		for {
-			if _, err := rd.Read(buf); err != nil {
-				return
-			}
-		}
-	}
-	go stream(upstreamEnd)
-	go stream(clientEnd)
 
-	// Do not revoke anything until both directions are demonstrably
-	// carrying traffic, or the test could pass against a tunnel that
-	// never ran, or one running one-way.
-	for _, end := range []net.Conn{clientEnd, upstreamEnd} {
-		if err := end.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
-			t.Fatal(err)
+		allowed.Store(false)
+		time.Sleep(tunnelPollInterval)
+		synctest.Wait()
+		select {
+		case <-done:
+		default:
+			t.Fatal("the tunnel kept flowing to a destination the policy no longer allows")
 		}
-		if _, err := io.ReadFull(end, make([]byte, 8)); err != nil {
-			t.Fatalf("the tunnel never carried anything towards %s: %v", end.LocalAddr(), err)
-		}
-		if err := end.SetReadDeadline(time.Time{}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	go drain(clientEnd)
-	go drain(upstreamEnd)
-
-	allowed.Store(false)
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the tunnel kept flowing to a destination the policy no longer allows")
-	}
+	})
 }
 
 // TestTheTunnelClockIsMonotonic: the clock two directions share measures
@@ -622,12 +611,15 @@ func TestTheTunnelClockIsMonotonic(t *testing.T) {
 		t.Fatal("the tunnel clock's origin carries no monotonic reading; every bound derived from it moves with the wall clock")
 	}
 
-	time.Sleep(20 * time.Millisecond)
-	before := c.idleFor()
-	c.mark()
-	if after := c.idleFor(); after >= before {
-		t.Errorf("idleFor = %v after marking traffic and %v before; a mark must reset it", after, before)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		c := newTunnelClock()
+		time.Sleep(time.Minute)
+		before := c.idleFor()
+		c.mark()
+		if after := c.idleFor(); before != time.Minute || after != 0 {
+			t.Errorf("idleFor = %v after marking traffic and %v before; a mark must reset it", after, before)
+		}
+	})
 }
 
 // dialedTo stands in for the connection an http.Transport reports
@@ -676,50 +668,51 @@ func policyFile(t *testing.T, deny string) (*PolicyStore, func(string)) {
 // capsule never sees a moment in which a newly denied destination is
 // reachable — going unkept on the one path that carries bulk traffic.
 func TestARevokedDestinationEndsALiveTransfer(t *testing.T) {
-	store, install := policyFile(t, "10.0.0.0/8")
-	r := &Relay{Policy: store, Log: discardLogger(), pollInterval: 20 * time.Millisecond}
+	synctest.Test(t, func(t *testing.T) {
+		store, install := policyFile(t, "10.0.0.0/8")
+		r := &Relay{Policy: store, Log: discardLogger()}
 
-	outbound, stop := r.tracedRequest(httptest.NewRequest(http.MethodGet, "http://example.com/big", nil))
-	defer stop()
+		outbound, stop := r.tracedRequest(httptest.NewRequest(http.MethodGet, "http://example.com/big", nil))
+		defer stop()
 
-	// Report the connection the way http.Transport does once it has
-	// dialled. Until this lands there is no address to re-check.
-	httptrace.ContextClientTrace(outbound.Context()).GotConn(httptrace.GotConnInfo{
-		Conn: dialedTo{remote: &net.TCPAddr{IP: net.IPv4(203, 0, 113, 7), Port: 80}},
+		// Report the connection the way http.Transport does once it has
+		// dialled. Until this lands there is no address to re-check.
+		httptrace.ContextClientTrace(outbound.Context()).GotConn(httptrace.GotConnInfo{
+			Conn: dialedTo{remote: &net.TCPAddr{IP: net.IPv4(203, 0, 113, 7), Port: 80}},
+		})
+
+		// While the destination is allowed the transfer is left alone.
+		time.Sleep(time.Hour)
+		if outbound.Context().Err() != nil {
+			t.Fatal("an allowed transfer was cancelled; every plain HTTP download would be cut at the poll interval")
+		}
+
+		install("203.0.113.0/24")
+		time.Sleep(tunnelPollInterval)
+		synctest.Wait()
+		if outbound.Context().Err() == nil {
+			t.Fatal("the transfer outlived the revocation of its destination; " +
+				"the body keeps streaming from an address the policy now denies")
+		}
 	})
-
-	// While the destination is allowed the transfer is left alone.
-	select {
-	case <-outbound.Context().Done():
-		t.Fatal("an allowed transfer was cancelled; every plain HTTP download would be cut at the poll interval")
-	case <-time.After(200 * time.Millisecond):
-	}
-
-	install("203.0.113.0/24")
-
-	select {
-	case <-outbound.Context().Done():
-	case <-time.After(10 * time.Second):
-		t.Fatal("the transfer outlived the revocation of its destination; " +
-			"the body keeps streaming from an address the policy now denies")
-	}
 }
 
 // TestATransferWithoutAConnectionIsNotCancelled: the re-check has
 // nothing to decide about until the transport reports a dial, and a
 // denial in that gap would refuse requests the policy allows.
 func TestATransferWithoutAConnectionIsNotCancelled(t *testing.T) {
-	store, _ := policyFile(t, "10.0.0.0/8")
-	r := &Relay{Policy: store, Log: discardLogger(), pollInterval: 10 * time.Millisecond}
+	synctest.Test(t, func(t *testing.T) {
+		store, _ := policyFile(t, "10.0.0.0/8")
+		r := &Relay{Policy: store, Log: discardLogger()}
 
-	outbound, stop := r.tracedRequest(httptest.NewRequest(http.MethodGet, "http://example.com/", nil))
-	defer stop()
+		outbound, stop := r.tracedRequest(httptest.NewRequest(http.MethodGet, "http://example.com/", nil))
+		defer stop()
 
-	select {
-	case <-outbound.Context().Done():
-		t.Fatal("a request was cancelled before it had a connection; a slow dial would never complete")
-	case <-time.After(100 * time.Millisecond):
-	}
+		time.Sleep(time.Hour)
+		if outbound.Context().Err() != nil {
+			t.Fatal("a request was cancelled before it had a connection; a slow dial would never complete")
+		}
+	})
 }
 
 // TestConcurrentReadersNeverSplitThePoolFromItsGeneration: the pool and
@@ -839,34 +832,35 @@ func TestConcurrentReadersNeverSplitThePoolFromItsGeneration(t *testing.T) {
 //
 // The relay's own dialer refuses loopback outright — the decider does so
 // before it consults any allow list — so the upstream is reached through
-// a plain transport installed at the generation in force. That leaves the
-// re-check exactly as production runs it, and it denies loopback on the
-// first tick, which is the revocation this test needs.
+// a plain transport installed at the generation in force, whose connection
+// says that it leads to an address outside. The policy allows that address
+// until the job has the first part of the body, so the cut always comes in
+// the middle, however slow the machine is.
 func TestARevokedTransferDoesNotReachTheCapsuleLookingWhole(t *testing.T) {
-	const (
-		chunk  = 32 << 10
-		chunks = 200
-	)
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/octet-stream")
-		w.WriteHeader(http.StatusOK)
-		body := bytes.Repeat([]byte("x"), chunk)
-		for range chunks {
-			if _, err := w.Write(body); err != nil {
-				return
-			}
-			w.(http.Flusher).Flush()
-			time.Sleep(5 * time.Millisecond)
+	// Far more than the relay gathers before it sends.
+	const part = 256 << 10
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		_, _ = w.Write(make([]byte, part))
+		w.(http.Flusher).Flush()
+		// More would come, for as long as the relay asks for it.
+		select {
+		case <-req.Context().Done():
+		case <-time.After(patience):
 		}
 	}))
 	defer upstream.Close()
 
-	store, _ := policyFile(t, "10.0.0.0/8")
+	store, install := policyFile(t, "10.0.0.0/8")
 	if _, err := store.Current(); err != nil {
 		t.Fatal(err)
 	}
 	r := &Relay{Policy: store, Log: discardLogger(), pollInterval: 20 * time.Millisecond}
-	r.pool.Store(&pool{gen: store.Generation(), transport: &http.Transport{}})
+	r.pool.Store(&pool{gen: store.Generation(), transport: &http.Transport{
+		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			conn, err := new(net.Dialer).DialContext(ctx, network, upstream.Listener.Addr().String())
+			return dialedTo{Conn: conn, remote: &net.TCPAddr{IP: net.IPv4(203, 0, 113, 7), Port: 80}}, err
+		},
+	}})
 
 	relay := httptest.NewServer(r)
 	defer relay.Close()
@@ -876,26 +870,23 @@ func TestARevokedTransferDoesNotReachTheCapsuleLookingWhole(t *testing.T) {
 	}
 
 	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(via)}}
-	resp, err := client.Get(upstream.URL + "/big")
+	resp, err := client.Get("http://example.com/big")
 	if err != nil {
 		t.Fatalf("the request never reached the upstream: %v", err)
 	}
 	defer resp.Body.Close()
-	n, readErr := io.Copy(io.Discard, resp.Body)
 
 	// Prove the transfer happened before judging how it ended. A relay
-	// that refused the request outright also reports a short body that
-	// stopped, and blaming that on the ending would hide the refusal.
-	if resp.StatusCode != http.StatusOK || n == 0 {
-		t.Fatalf("the request never streamed: status %d, %d bytes; the upstream was not reached, "+
-			"so nothing here says anything about how a cut transfer ends", resp.StatusCode, n)
+	// that refused the request outright also reports a body that stopped,
+	// and blaming that on the ending would hide the refusal.
+	if _, err := io.ReadFull(resp.Body, make([]byte, part/2)); err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("the request never streamed: status %d, %v", resp.StatusCode, err)
 	}
-	if n >= int64(chunk)*chunks {
-		t.Fatalf("the transfer delivered its whole body (%d bytes); the revocation never reached it", n)
-	}
-	if readErr == nil {
-		t.Errorf("the revoked transfer ended cleanly after %d of %d bytes; the capsule cannot "+
-			"tell a cut artifact from a whole one", n, chunk*chunks)
+
+	install("203.0.113.0/24")
+	if rest, err := io.Copy(io.Discard, resp.Body); err == nil {
+		t.Errorf("the revoked transfer ended cleanly after %d bytes more; the capsule cannot "+
+			"tell a cut artifact from a whole one", rest)
 	}
 }
 

@@ -28,7 +28,7 @@ func TestLeaseOwnershipCoordinatesClaimsDrainAndAbandonment(t *testing.T) {
 	ownership.activeDone()
 	select {
 	case <-drained:
-	case <-time.After(time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("drain did not complete after the final lease goroutine finished")
 	}
 

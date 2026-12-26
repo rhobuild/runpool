@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/assignment"
@@ -250,17 +251,19 @@ func TestAwaitStateStopsWhenTheContainerHasExited(t *testing.T) {
 			return engine.ContainerState{Status: engine.StatusExited, ExitCode: SupervisorAbortedExitCode}, nil
 		},
 	}
-	start := time.Now()
-	err := (&Launcher{dock: d}).awaitState(t.Context(), "capsule-1", protocol.StateWaiting)
-	if err == nil {
-		t.Fatal("a container that had already exited was reported as still becoming ready")
-	}
-	if !strings.Contains(err.Error(), strconv.Itoa(SupervisorAbortedExitCode)) {
-		t.Errorf("error = %q; it has to name the exit code, which is the whole of what the container left behind", err)
-	}
-	if elapsed := time.Since(start); elapsed > time.Second {
-		t.Errorf("the wait took %s; a container the daemon says is gone is not polled to the deadline", elapsed)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		err := (&Launcher{dock: d}).awaitState(t.Context(), "capsule-1", protocol.StateWaiting)
+		if err == nil {
+			t.Fatal("a container that had already exited was reported as still becoming ready")
+		}
+		if !strings.Contains(err.Error(), strconv.Itoa(SupervisorAbortedExitCode)) {
+			t.Errorf("error = %q; it has to name the exit code, which is the whole of what the container left behind", err)
+		}
+		if elapsed := time.Since(start); elapsed != 0 {
+			t.Errorf("the wait took %s; a container the daemon says is gone is not polled to the deadline", elapsed)
+		}
+	})
 }
 
 // TestAReadinessWaitOnADeadContainerSaysWhy is the sibling of

@@ -532,19 +532,17 @@ func TestAnUnrelatedOutageDoesNotAgeTheConflict(t *testing.T) {
 
 	// One conflict starts the run; an unrelated failure has to end it.
 	h.bind.conflictSince = time.Now().Add(-2 * time.Hour)
+	// The loop has dealt with one failure by the time it asks again.
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	asked := 0
 	h.bind.newSession = func(context.Context) (providerSession, error) {
+		if asked++; asked == 2 {
+			cancel()
+		}
 		return nil, errors.New("the broker is unreachable")
 	}
-
-	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		h.srv.supervisor.loop(ctx, h.bind)
-	}()
-	time.Sleep(50 * time.Millisecond)
-	cancel()
-	<-done
+	h.srv.supervisor.loop(ctx, h.bind)
 
 	if !h.bind.conflictSince.IsZero() {
 		t.Error("a failure that was not a conflict left the run of conflicts standing, so the " +
