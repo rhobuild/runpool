@@ -51,9 +51,15 @@ func lookUp(name string) (identity, error) {
 	return id, nil
 }
 
+// number reads who a user or a group is. It takes no more than 31 bits, so that
+// it is the same number wherever the system wants an int. systemd advises against
+// the ones above, and the last of them tells chown to change nothing.
 func number(text string) (uint32, error) {
-	value, err := strconv.ParseUint(text, 10, 32)
-	return uint32(value), err
+	value, err := strconv.ParseUint(text, 10, 31)
+	if err != nil {
+		return 0, err
+	}
+	return uint32(value), nil
 }
 
 // variable gives the last value of a name in a list of variables, which is

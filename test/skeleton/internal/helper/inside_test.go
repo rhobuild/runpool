@@ -87,6 +87,18 @@ func TestTheGatewayIsTheOnlyServerOfNames(t *testing.T) {
 	}
 }
 
+func TestAUserIsANumberThatAnIntHolds(t *testing.T) {
+	for text, want := range map[string]uint32{
+		"0": 0, "1001": 1001, "2147483647": 1<<31 - 1,
+		"2147483648": 0, "4294967295": 0, "-1": 0, "runner": 0, "": 0,
+	} {
+		got, err := number(text)
+		if refused := want == 0 && text != "0"; got != want || (err != nil) != refused {
+			t.Errorf("%q gives %d, %v", text, got, err)
+		}
+	}
+}
+
 func TestTheLastValueOfAVariableCounts(t *testing.T) {
 	list := []string{"PATH=/first", "PATHS=/other", "PATH=/last=1"}
 	if got := variable(list, "PATH"); got != "/last=1" {
