@@ -34,4 +34,4 @@ if docker image inspect "$fixture" >/dev/null 2>&1; then
   exit 1
 fi
 
-RUNPOOL_DOCKER_CONTRACT=1 "$dir/docker-contract.test" -test.v -test.count=1
+RUNPOOL_DOCKER_CONTRACT=1 "$dir/docker-contract.test" -test.v -test.count=1 -test.timeout=10m

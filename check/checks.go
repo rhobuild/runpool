@@ -35,6 +35,7 @@ var checks = []check{
 	{"code", lint, "golangci-lint, with the rules of .golangci.yml, over each Go file", []string{"tools/golangci"}, judgeCode},
 	{"workflows", lint, "actionlint, with shellcheck in the commands", []string{"tools"}, judgeWorkflows},
 	{"scripts", lint, "shellcheck on each script", nil, judgeScripts},
+	{"message", lint, "the text of the commit that a change lands as keeps its signature", nil, judgeMessage},
 	{"programs", made, "the programs compile for each platform, and read the examples", nil, judgePrograms},
 	{"modules", made, "go.mod and go.sum hold what the code needs and no more", []string{"tools", "tools/golangci"}, judgeModules},
 	{"sql", made, "the Go code of the store is the one of its queries", []string{"tools"}, judgeSQL},

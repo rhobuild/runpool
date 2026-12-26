@@ -83,8 +83,10 @@ jobs:
             exit 1
           fi
 
-  hermetic:
-    name: hermetic gate
+  # Its Docker suites run on GitHub's machines, as for every change, and give no
+  # evidence. The ones that qualify a release are those of the job `live`.
+  gate:
+    name: gate of every change
     needs: validate-ref
     uses: ./.github/workflows/ci.yml
 
@@ -263,7 +265,7 @@ jobs:
 
   record:
     name: release-qualification record
-    needs: [hermetic, live, upstream, controller-e2e]
+    needs: [gate, live, upstream, controller-e2e]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:

@@ -2,91 +2,65 @@ package consistency
 
 import (
 	"maps"
-	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 
-	"gopkg.in/yaml.v3"
+	"github.com/rhobuild/runpool/v2/test/workflow"
 )
 
-// reporter is the workflow that says in an issue that a schedule failed.
-const reporter = "scheduled-runs.yml"
+// reporter is the workflow that says in an issue that a run of main failed.
+const reporter = "report-failures.yml"
 
-type workflow struct {
-	Name string
-	On   struct {
-		Schedule    []struct{ Cron string }
-		WorkflowRun struct {
-			Workflows []string
-		} `yaml:"workflow_run"`
-	}
-	Concurrency struct{ Group, Queue string }
-	Permissions permissions
-	Jobs        map[string]struct {
-		Permissions permissions
-		Steps       []struct {
-			Uses, Run string
-			With      map[string]string
-		}
-	}
-}
-
-// permissions is a mapping, or one word for all of them.
-type permissions struct {
-	all string
-	of  map[string]string
-}
-
-func (p *permissions) UnmarshalYAML(node *yaml.Node) error {
-	if node.Kind == yaml.ScalarNode {
-		return node.Decode(&p.all)
-	}
-	return node.Decode(&p.of)
-}
-
-func (p permissions) writeIssues() bool {
-	return p.all == "write-all" || p.of["issues"] == "write"
-}
-
-func workflows(t *testing.T) map[string]workflow {
+func workflows(t *testing.T) map[string]workflow.Workflow {
 	t.Helper()
-	files, err := filepath.Glob(repoPath(".github", "workflows", "*.y*ml"))
+	read, err := workflow.Read(repoPath())
 	if err != nil {
 		t.Fatal(err)
-	}
-	read := map[string]workflow{}
-	for _, file := range files {
-		body, err := os.ReadFile(file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var one workflow
-		if err := yaml.Unmarshal(body, &one); err != nil {
-			t.Fatalf("parse %s: %v", rel(file), err)
-		}
-		read[filepath.Base(file)] = one
 	}
 	return read
 }
 
-// TestAFailingScheduleIsReported: GitHub names the workflows to follow one
-// by one, so a new schedule that is not named fails with nobody told.
-func TestAFailingScheduleIsReported(t *testing.T) {
+// onMain says whether main starts a workflow by itself: on a schedule, or when
+// a change lands. A push that names tags and no branch is a release.
+func onMain(one workflow.Workflow) bool {
+	push, pushed := one.On["push"]
+	_, scheduled := one.On["schedule"]
+	return scheduled || pushed && (len(push.Tags) == 0 || len(push.Branches) > 0)
+}
+
+// TestAFailingRunOfMainIsReported: GitHub names the workflows to follow one by
+// one, so a new one that is not named fails on main with nobody told.
+func TestAFailingRunOfMainIsReported(t *testing.T) {
 	read := workflows(t)
-	var scheduled []string
+	var alone []string
 	for _, one := range read {
-		if len(one.On.Schedule) > 0 {
-			scheduled = append(scheduled, one.Name)
+		if onMain(one) {
+			alone = append(alone, one.Name)
 		}
 	}
-	if len(scheduled) == 0 {
-		t.Fatal("no workflow has a schedule, so this proves nothing")
+	if len(alone) == 0 {
+		t.Fatal("main starts no workflow, so this proves nothing")
 	}
-	slices.Sort(scheduled)
-	followed := slices.Sorted(slices.Values(read[reporter].On.WorkflowRun.Workflows))
-	if !slices.Equal(scheduled, followed) {
-		t.Errorf("%s follows %v; the workflows with a schedule are %v", reporter, followed, scheduled)
+	slices.Sort(alone)
+	followed := slices.Sorted(slices.Values(read[reporter].On["workflow_run"].Workflows))
+	if !slices.Equal(alone, followed) {
+		t.Errorf("%s follows %v; main starts %v by itself", reporter, followed, alone)
+	}
+}
+
+func TestWhatMainStartsByItself(t *testing.T) {
+	for on, want := range map[string]bool{
+		"{push: {branches: [main]}}":                           true,
+		"{schedule: [{cron: 1 1 * * 1}], workflow_dispatch: }": true,
+		"push":                                   true,
+		"{push: {branches: [main], tags: [v1]}}": true,
+		"{push: {tags: [v1]}, workflow_dispatch: }":                     false,
+		"[pull_request, merge_group, workflow_call, workflow_dispatch]": false,
+	} {
+		one, err := workflow.Parse([]byte("on: " + on))
+		if err != nil || onMain(one) != want {
+			t.Errorf("main starts one that has %s: %v, %v; want %v", on, onMain(one), err, want)
+		}
 	}
 }
 
@@ -94,7 +68,7 @@ func TestAFailingScheduleIsReported(t *testing.T) {
 // cancels the one that waits when another arrives, unless the queue keeps all.
 func TestNoReportIsDropped(t *testing.T) {
 	got := workflows(t)[reporter].Concurrency
-	if want := "scheduled-runs-${{ github.event.workflow_run.name }}"; got.Group != want || got.Queue != "max" {
+	if want := "report-failures-${{ github.event.workflow_run.name }}"; got.Group != want || got.Queue != "max" {
 		t.Errorf("%s waits in the group %q with the queue %q, want %q and max", reporter, got.Group, got.Queue, want)
 	}
 }
@@ -107,16 +81,16 @@ func TestOnlyTheReportWritesIssues(t *testing.T) {
 		one := read[file]
 		// With none declared, the setting of the repository decides, which
 		// no file here holds.
-		if one.Permissions.all == "" && one.Permissions.of == nil {
+		if !one.Permissions.Declared() {
 			t.Errorf("%s declares no permissions", file)
 		}
-		if one.Permissions.writeIssues() {
+		if one.Permissions.Writes("issues") {
 			t.Errorf("%s gives each of its jobs the permission to write issues", file)
 		}
 		for id, job := range one.Jobs {
-			if job.Permissions.writeIssues() != (file == reporter) {
+			if writes := job.Permissions.Writes("issues"); writes != (file == reporter) {
 				t.Errorf("%s, job %s: writes issues = %v, and only that of %s does",
-					file, id, job.Permissions.writeIssues(), reporter)
+					file, id, writes, reporter)
 			}
 		}
 	}

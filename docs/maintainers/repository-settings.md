@@ -6,18 +6,28 @@ review this baseline before making the repository public.
 
 ## Rulesets
 
-Protect `main` with a repository ruleset that:
+Protect `main` with rulesets that:
 
-- requires pull requests, resolved conversations, and dismissal of stale
+- require pull requests, resolved conversations, and dismissal of stale
   approvals;
-- requires the `ci` and `codeql` workflow checks;
-- requires signed commits, and blocks force pushes and branch deletion;
-- allows the merge commit as the only merge method; and
-- restricts bypass to the Rhobuild maintainer team.
+- require the checks `ci-gate` and `security analysis`, as
+  [What a merge waits for](ci.md#what-a-merge-waits-for) tells;
+- land each change through the merge queue;
+- require linear history, and block force pushes and branch deletion;
+- allow the squash as the only merge method; and
+- let nobody bypass them.
 
-Rebase merging replays commits without signing them, and squashing discards the
-branch's own messages. Only the merge commit keeps both, so linear history is
-not required: it forbids the one method that works.
+A squash makes one commit of a pull request, which GitHub signs. In the settings of
+the repository its title and its text are those of the pull request, so what was
+reviewed is what `main` keeps. Rebase merging replays commits without signing them.
+
+The two checks and the queue are the last to be put in force, and until then
+[a branch protection](ci.md#while-the-branch-protection-stands) asks for the jobs by
+name. The order is the checks first, the queue after them, and then that protection
+is removed. A queue that waits for a check that nobody reports lands nothing.
+
+The commits of a contributor's branch need no signature, since none of them reaches
+`main`.
 
 Whether that ruleset also requires an approving review depends on how many
 maintainers there are, and the two settings are stated here so neither reads as
@@ -34,8 +44,8 @@ can merge only by bypassing the rule. A bypass taken on every merge stops
 distinguishing the routine one from the one that should have given somebody
 pause, which leaves the branch less protected than an honest setting would.
 
-What holds `main` in that case is everything else: the required checks, signed
-commits, and conversations that must be resolved. CODEOWNERS
+What holds `main` in that case is everything else: the required checks, and
+conversations that must be resolved. CODEOWNERS
 still requests review on every pull request and still records who answers for
 each path; it simply stops being a lock only one person can close and only that
 same person can force. The approval that does exist is the `release`
@@ -43,10 +53,6 @@ environment's, which permits self-review and gates the only irreversible act —
 publishing a release.
 
 Raise the setting as soon as the maintainer team gains a second member.
-
-Do not require the path-filtered Docker integration workflow for every pull
-request; documentation-only changes do not create that check. Require its
-successful result through review policy whenever a changed path triggers it.
 
 Protect `v*` tags from update and deletion and restrict tag creation to release
 maintainers. A release workflow is only as trustworthy as the tag that starts
@@ -57,12 +63,19 @@ it.
 - Set the default workflow token to read-only and disable workflows creating
   or approving pull requests.
 - Have at least one maintainer watch this repository, its issues included. The
-  issue of a [failing schedule](ci.md#scheduled-runs) is assigned to nobody, so
+  issue of a [failing run of `main`](ci.md#runs-of-main) is assigned to nobody, so
   it reaches only those who watch.
+- When the repository has had no activity for 60 days, GitHub turns off each
+  workflow that has a schedule. `ci` and `codeql` have one, so then no pull request
+  gets the checks that a merge waits for. Turn them on again with
+  `gh workflow enable ci.yml` and `gh workflow enable codeql.yml`.
 - Allow only GitHub-authored actions and the explicitly reviewed third-party
   actions pinned by full commit SHA in this repository.
-- Keep Dependabot enabled so pinned actions and modules receive reviewed
-  update pull requests.
+- Keep Dependabot enabled, so that a new version of a pinned action or module
+  opens a pull request. Do not merge that one: the commit would name the bot as its
+  author. Once a week, for each group, a maintainer brings the same update in a
+  branch and a pull request of his own, and Dependabot closes its one when the
+  versions are on `main`.
 - Put the release-qualification runner in a dedicated runner group restricted
   to this repository. Use labels `self-hosted`, `linux`, `x64`, and
   `runpool-release-qualification`, with Actions Runner 2.327.1 or newer. It must not host
@@ -122,17 +135,16 @@ it.
   Give each environment a distinct private key for the same fixture App under
   the `RUNPOOL_CONTRACT_APP_PRIVATE_KEY` secret name. The keys grant the same
   installation scope but rotate and revoke independently; replacing one does
-  not interrupt the other. Only the credential owner generates or stores
-  their values. The observation key is reachable only from `main`, after the
-  branch's required checks, signature and conversation-resolution controls
-  have passed. It is not accurate to call that a required human review while
-  the repository intentionally requires zero approving reviews from its sole
-  maintainer.
+  not interrupt the other. Only the credential owner generates or stores their
+  values. The observation key is reachable only from `main`, after the
+  branch's required checks and conversation-resolution controls have passed.
+  It is not accurate to call that a required human review while the repository
+  intentionally requires zero approving reviews from its sole maintainer.
 
   These contracts never run on a pull request, because they reach protected
-  fixtures. So a change to `github.com/actions/scaleset` merges on hermetic
-  tests alone unless somebody dispatches them: Dependabot keeps that update out
-  of the grouped batch, CODEOWNERS holds `go.mod`, and the reviewer runs
+  fixtures. So a change to `github.com/actions/scaleset` merges with no test
+  against GitHub unless somebody dispatches them: Dependabot keeps that update
+  out of the grouped batch, CODEOWNERS holds `go.mod`, and the reviewer runs
   `contracts-github-actions` by hand and links the run before merging.
 - Link the `runpool` and `runpool/capsule` container packages to this
   repository with the Write role, from each package's own Actions access

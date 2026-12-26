@@ -52,6 +52,10 @@ func (r *repository) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 			return
 		}
 	}
+	if workflow, ok := strings.CutPrefix(path, "/actions/workflows/"); ok && q.Method == http.MethodGet {
+		fmt.Fprint(w, r.runsOf(strings.TrimSuffix(workflow, "/runs"), q.URL.Query()))
+		return
+	}
 	run, isJobs := strings.CutSuffix(strings.TrimPrefix(path, "/actions/runs/"), "/jobs")
 	switch {
 	case q.Method == http.MethodGet && isJobs:
@@ -122,9 +126,9 @@ func (r *repository) finished(id, workflow, event, branch, conclusion string) {
 	if r.runs == nil {
 		r.runs, r.jobs = map[string]string{}, map[string]string{}
 	}
-	r.runs[id] = fmt.Sprintf(`{"id":%s,"name":%q,"event":%q,"head_branch":%q,"conclusion":%q,"status":"completed",
+	r.runs[id] = fmt.Sprintf(`{"id":%s,"run_number":%[1]s,"workflow_id":%d,"name":%q,"event":%q,"head_branch":%q,"conclusion":%q,"status":"completed",
 		"head_sha":"f1a2ab328374b76d348cf4e7a010c1988e6cb290","created_at":"2026-12-21T15:47:05Z",
-		"html_url":"https://github.com/rhobuild/runpool/actions/runs/%s"}`, id, workflow, event, branch, conclusion, id)
+		"html_url":"https://github.com/rhobuild/runpool/actions/runs/%[1]s"}`, id, len(workflow), workflow, event, branch, conclusion)
 	r.jobs[id] = fmt.Sprintf(`{"jobs":[{"name":"runner scale set API","conclusion":%q},
 		{"name":"a job that passed","conclusion":"success"},{"name":"a job not asked for","conclusion":"skipped"}]}`, conclusion)
 }
@@ -155,19 +159,15 @@ func mustReport(t *testing.T, gh github, id int64) string {
 // passes and fails again, beside another one that fails too.
 func TestAWorkflowHasOneIssueWhileItFails(t *testing.T) {
 	r := &repository{}
-	r.finished("1", "contracts", "schedule", "main", "failure")
-	r.finished("2", "contracts", "schedule", "main", "timed_out")
-	r.finished("3", "integration", "schedule", "main", "failure")
-	r.finished("4", "contracts", "schedule", "main", "success")
-	r.finished("5", "contracts", "schedule", "main", "failure")
 	gh := at(r)
 
+	r.finished("1", "contracts", "schedule", "main", "failure")
 	mustReport(t, gh, 1)
 	if got := r.opened(); !slices.Equal(got, []int{1}) {
 		t.Fatalf("after one failure the open issues are %v, want the first alone", got)
 	}
 	first := r.issues[0]
-	if first.title != "contracts fails on its schedule" {
+	if first.title != "contracts fails on main" {
 		t.Errorf("title = %q", first.title)
 	}
 	for _, want := range []string{"/actions/runs/1", "2026-12-21", "`runner scale set API`: `failure`"} {
@@ -181,6 +181,7 @@ func TestAWorkflowHasOneIssueWhileItFails(t *testing.T) {
 		}
 	}
 
+	r.finished("2", "contracts", "schedule", "main", "timed_out")
 	mustReport(t, gh, 2)
 	if got := r.opened(); !slices.Equal(got, []int{1}) {
 		t.Fatalf("after a second failure the open issues are %v, want the first alone", got)
@@ -189,7 +190,9 @@ func TestAWorkflowHasOneIssueWhileItFails(t *testing.T) {
 		t.Fatalf("the second failure is not on the issue: %q", first.texts)
 	}
 
+	r.finished("3", "integration", "schedule", "main", "failure")
 	mustReport(t, gh, 3)
+	r.finished("4", "contracts", "schedule", "main", "success")
 	mustReport(t, gh, 4)
 	if got := r.opened(); !slices.Equal(got, []int{2}) {
 		t.Fatalf("once contracts passes the open issues are %v, want that of integration alone", got)
@@ -198,6 +201,7 @@ func TestAWorkflowHasOneIssueWhileItFails(t *testing.T) {
 		t.Errorf("nothing on the issue says what closed it: %q", first.texts)
 	}
 
+	r.finished("5", "contracts", "push", "main", "failure")
 	mustReport(t, gh, 5)
 	if got := r.opened(); !slices.Equal(got, []int{2, 3}) {
 		t.Errorf("a failure after a success left open %v, want an issue of its own", got)
@@ -217,8 +221,9 @@ func TestWhichRunsCount(t *testing.T) {
 		"a scheduled success closes":                {"schedule", "main", "success", false, true},
 		"the push that repairs it closes":           {"push", "main", "success", false, true},
 		"a run by hand that passes closes":          {"workflow_dispatch", "main", "success", false, true},
-		"a push that fails is read by its author":   {"push", "main", "failure", false, false},
-		"a run by hand that fails is read too":      {"workflow_dispatch", "main", "failure", false, false},
+		"a change that breaks main opens":           {"push", "main", "failure", true, false},
+		"a run of a change that was cancelled":      {"push", "main", "cancelled", true, false},
+		"a run by hand that fails is read":          {"workflow_dispatch", "main", "failure", false, false},
 		"a pull request from a fork's main":         {"pull_request", "main", "success", false, false},
 		"a run by hand of another branch":           {"workflow_dispatch", "fix/it", "success", false, false},
 	} {
@@ -226,7 +231,7 @@ func TestWhichRunsCount(t *testing.T) {
 			for _, before := range []bool{false, true} {
 				r := &repository{}
 				if before {
-					r.issues = []*stored{{title: "w fails on its schedule", author: author, open: true, texts: []string{"it failed"}}}
+					r.issues = []*stored{{title: "w fails on main", author: author, open: true, texts: []string{"it failed"}}}
 				}
 				r.finished("7", "w", tc.event, tc.branch, tc.conclusion)
 				mustReport(t, at(r), 7)
@@ -246,15 +251,15 @@ func TestWhichRunsCount(t *testing.T) {
 // TestSomebodyElsesIssueIsLeftAlone: the repository is public, and a title
 // is easy to copy.
 func TestSomebodyElsesIssueIsLeftAlone(t *testing.T) {
-	const title = "w fails on its schedule"
+	const title = "w fails on main"
 	r := &repository{issues: []*stored{
 		{title: title, author: "a-visitor", open: true, texts: []string{"mine"}},
 		{title: title, author: author, open: true, pull: true, texts: []string{"a pull request"}},
 	}}
-	r.finished("8", "w", "schedule", "main", "failure")
-	r.finished("9", "w", "schedule", "main", "success")
 	gh := at(r)
+	r.finished("8", "w", "schedule", "main", "failure")
 	mustReport(t, gh, 8)
+	r.finished("9", "w", "schedule", "main", "success")
 	mustReport(t, gh, 9)
 	if got := r.opened(); !slices.Equal(got, []int{1, 2}) {
 		t.Errorf("open after a failure and a success: %v, want the two that are not ours", got)
@@ -269,7 +274,7 @@ func TestSomebodyElsesIssueIsLeftAlone(t *testing.T) {
 // TestTheIssueIsFoundBeyondTheFirstPage: a second issue is what a search
 // that stops early makes.
 func TestTheIssueIsFoundBeyondTheFirstPage(t *testing.T) {
-	r := &repository{issues: []*stored{{title: "w fails on its schedule", author: author, open: true, texts: []string{"it failed"}}}}
+	r := &repository{issues: []*stored{{title: "w fails on main", author: author, open: true, texts: []string{"it failed"}}}}
 	for i := range 2 * pageSize {
 		r.issues = append(r.issues, &stored{title: fmt.Sprint("another ", i), author: author, open: true})
 	}
@@ -301,6 +306,8 @@ func TestARefusalIsAFailure(t *testing.T) {
 		before             bool // an issue is open already
 	}{
 		{"GET /actions/runs/11", failure, false},
+		{"GET /actions/workflows/1/runs", failure, false},
+		{"GET /actions/workflows/1/runs", success, true},
 		{"GET /issues", failure, true},
 		{"GET /actions/runs/11/jobs", failure, false},
 		{"POST /issues", failure, false},
@@ -311,7 +318,7 @@ func TestARefusalIsAFailure(t *testing.T) {
 		t.Run(tc.refuse+" after a "+tc.conclusion, func(t *testing.T) {
 			r := &repository{refuse: tc.refuse}
 			if tc.before {
-				r.issues = []*stored{{title: "w fails on its schedule", author: author, open: true, texts: []string{"it failed"}}}
+				r.issues = []*stored{{title: "w fails on main", author: author, open: true, texts: []string{"it failed"}}}
 			}
 			r.finished("11", "w", "schedule", "main", tc.conclusion)
 			_, err := report(context.Background(), at(r), 11)

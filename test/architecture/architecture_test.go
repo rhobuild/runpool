@@ -359,17 +359,17 @@ func TestReleaseToolingStaysOutOfTheProduct(t *testing.T) {
 }
 
 // TestTheToolsLinkTheStandardLibraryAlone: the command that judges this tree
-// also judges its modules, and the one that repeats a download fetches them. So
-// both have to start when a module is missing or wrong. They have to start fast
-// too, since each call compiles what changed of them.
+// also judges its modules, the one that repeats a download fetches them, and the
+// gate of the jobs runs when any of them failed. So each has to start when a
+// module is missing or wrong, and fast, since a call compiles what changed of it.
 func TestTheToolsLinkTheStandardLibraryAlone(t *testing.T) {
-	out, err := exec.Command("go", "list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", "tool").Output()
+	out, err := exec.Command("go", "list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", "tool", module+"/internal/ci/gate").Output()
 	if err != nil {
 		t.Fatalf("go list -deps tool: %v", err)
 	}
-	want := []string{module + "/check", module + "/check/again", module + "/internal/ci/retry"}
+	want := []string{module + "/check", module + "/check/again", module + "/internal/ci/gate", module + "/internal/ci/retry"}
 	if got := strings.Fields(string(out)); !slices.Equal(slices.Sorted(slices.Values(got)), want) {
-		t.Errorf("the tools of go.mod are made of %v; want %v and the standard library", got, want)
+		t.Errorf("the tools are made of %v; want %v and the standard library", got, want)
 	}
 }
 

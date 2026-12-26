@@ -26,7 +26,16 @@ func report(ctx context.Context, gh github, id int64) (string, error) {
 			got.Workflow, got.Event, got.Branch, got.Conclusion), nil
 	}
 
-	title := got.Workflow + " fails on its schedule"
+	newer, err := overtaken(ctx, gh, got)
+	if err != nil {
+		return "", err
+	}
+	if newer != 0 {
+		return fmt.Sprintf("%s: run %d ended after a newer one, %d, which says how %s stands",
+			got.Workflow, id, newer, branch), nil
+	}
+
+	title := got.Workflow + " fails on " + branch
 	number, err := gh.openIssue(ctx, title)
 	if err != nil {
 		return "", err
@@ -52,23 +61,38 @@ func report(ctx context.Context, gh github, id int64) (string, error) {
 			gh.comment(ctx, number, "It failed again. "+describe(got, jobs))
 	}
 	number, err = gh.open(ctx, title, describe(got, jobs)+fmt.Sprintf(
-		"\nEach scheduled run of `%s` that fails adds a comment here, and a run that passes on `%s` closes this issue.\n",
+		"\nEach later failure of `%s` on `%s`, on its schedule or after a change, adds a comment here, and a run that passes there closes this issue.\n",
 		got.Workflow, branch))
 	return fmt.Sprintf("%s: opened #%d", got.Workflow, number), err
 }
 
-// verdict says what a finished run tells about its workflow. Only a
-// scheduled run can fail here, because whoever started any other one reads
-// its result; one that was cancelled or skipped judged nothing, which is a
-// failure too. Any run of the branch can pass, because the push that
-// repairs a workflow shows it days before the schedule does. A pull request
-// never does: its branch may have the same name in a fork.
+// verdict says what a finished run tells about its workflow. A run by hand
+// cannot fail here, because whoever started it reads its result; one that was
+// cancelled or skipped judged nothing, which is a failure too. Any run of the
+// branch can pass. A pull request says nothing: its branch may have the same
+// name in a fork.
 func verdict(r run) (failed, passed bool) {
 	if r.Branch != branch || !slices.Contains([]string{"schedule", "push", "workflow_dispatch"}, r.Event) {
 		return false, false
 	}
 	passed = r.Conclusion == "success"
-	return !passed && r.Event == "schedule", passed
+	return !passed && r.Event != "workflow_dispatch", passed
+}
+
+// overtaken is a newer run that ended before this one and says how the branch
+// stands, or 0. The runs of a branch do not wait for each other, so an older
+// one may end last, and what it says is then no longer true.
+func overtaken(ctx context.Context, gh github, r run) (int64, error) {
+	runs, err := gh.finishedSince(ctx, r)
+	if err != nil {
+		return 0, err
+	}
+	for _, one := range runs {
+		if failed, passed := verdict(one); one.Number > r.Number && (failed || passed) {
+			return one.ID, nil
+		}
+	}
+	return 0, nil
 }
 
 // describe names the run and each of its jobs that did not pass.

@@ -21,4 +21,4 @@ if [ "$#" -ne 1 ]; then
 fi
 dir=${1:?usage: remote-harness.sh <dir with capsule-contract.test>}
 
-RUNPOOL_CAPSULE_CONTRACT=1 "$dir/capsule-contract.test" -test.v -test.count=1 -test.timeout=30m
+RUNPOOL_CAPSULE_CONTRACT=1 "$dir/capsule-contract.test" -test.v -test.count=1 -test.timeout=10m
