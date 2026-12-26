@@ -56,11 +56,6 @@ type lacking string
 
 func (l lacking) Error() string { return "it has no " + string(l) }
 
-// lost is what a session has no more since it was renewed, told in the same way.
-type lost string
-
-func (l lost) Error() string { return "its renewal gave no " + string(l) }
-
 // ask uses the client once, for a limited time, and makes of its error one of ours.
 // That error is made from what the transport saw. What the client says of it is read
 // for one thing, whether it is a limit of GitHub, since the client knows each form of
@@ -134,9 +129,6 @@ func (c *call) broke(op string, fault any) *Error {
 }
 
 func (c *call) failed(op string, err error) *Error {
-	if gone, ours := errors.AsType[lost](err); ours {
-		return &Error{Op: op, Words: gone.Error(), kind: ErrSessionLost}
-	}
 	last := c.last
 	if last == nil {
 		// Nothing was asked: an address that GitHub gave before is none.

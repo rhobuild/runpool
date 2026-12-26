@@ -43,6 +43,9 @@ func (c *Client) OpenSession(ctx context.Context, scaleSetID int, owner string) 
 	if e, ours := errors.AsType[*Error](err); ours && mc != nil && mc.Session().SessionID != noID {
 		if left := tell(ctx, "close it", mc.Close); left != nil {
 			e.Words = words(e.Words+"; "+left.Error(), "")
+			if limit, ours := errors.AsType[*Error](left); ours {
+				e.RetryAfter = limit.RetryAfter
+			}
 		}
 	}
 	return opened, err
@@ -119,34 +122,34 @@ func (s *Session) Receive(ctx context.Context) (*Message, error) {
 
 // next waits for one message, or for none.
 func (s *Session) next(ctx context.Context, how way, room int) (*scaleset.RunnerScaleSetMessage, error) {
-	return ask(ctx, "wait for a message", how, func(ctx context.Context) (*scaleset.RunnerScaleSetMessage, error) {
-		msg, err := s.mc.GetMessage(ctx, int(s.lastID), room)
-		return msg, s.failed(err)
+	msg, err := ask(ctx, "wait for a message", how, func(ctx context.Context) (*scaleset.RunnerScaleSetMessage, error) {
+		return s.mc.GetMessage(ctx, int(s.lastID), room)
 	})
+	return msg, s.failed(err)
 }
 
 // failed gives the error of a call of the session. The client puts what a renewal
 // brought in the place of the session, whatever it lacks, and with no address or no
-// token nothing more is heard.
+// token nothing more is heard. The error keeps what GitHub answered to the call.
 func (s *Session) failed(err error) error {
+	e, ours := errors.AsType[*Error](err)
 	switch now := s.mc.Session(); {
-	case err == nil:
-		return nil
-	case now.MessageQueueURL == "":
-		return lost("address")
-	case now.MessageQueueAccessToken == "":
-		return lost("token")
-	default:
+	case !ours:
 		return err
+	case now.MessageQueueURL == "":
+		e.kind, e.Words = ErrSessionLost, "its renewal gave no address"
+	case now.MessageQueueAccessToken == "":
+		e.kind, e.Words = ErrSessionLost, "its renewal gave no token"
 	}
+	return e
 }
 
 // acquire takes jobs that a message offered, and gives those that GitHub granted.
 func (s *Session) acquire(ctx context.Context, how way, ids []int64) ([]int64, error) {
-	return ask(ctx, fmt.Sprintf("acquire %d offered jobs", len(ids)), how, func(ctx context.Context) ([]int64, error) {
-		granted, err := s.mc.AcquireJobs(ctx, ids)
-		return granted, s.failed(err)
+	granted, err := ask(ctx, fmt.Sprintf("acquire %d offered jobs", len(ids)), how, func(ctx context.Context) ([]int64, error) {
+		return s.mc.AcquireJobs(ctx, ids)
 	})
+	return granted, s.failed(err)
 }
 
 // offerable decides which availables may be offered for acquisition, and
@@ -183,9 +186,9 @@ func offerable(available []assignment.WorkloadAssignment) ([]int64, map[int64]as
 // the cursor. Until it is called the same message is redelivered, which
 // is what makes the persist-then-acknowledge order crash-safe.
 func (s *Session) Acknowledge(ctx context.Context, messageID assignment.SourceDeliveryID) error {
-	err := tell(ctx, fmt.Sprintf("acknowledge message %d", messageID), func(ctx context.Context) error {
-		return s.failed(s.mc.DeleteMessage(ctx, int(messageID)))
-	})
+	err := s.failed(tell(ctx, fmt.Sprintf("acknowledge message %d", messageID), func(ctx context.Context) error {
+		return s.mc.DeleteMessage(ctx, int(messageID))
+	}))
 	if err != nil {
 		return err
 	}

@@ -75,6 +75,8 @@ func TestEachRefusalIsOneOfOurs(t *testing.T) {
 		"a renewal that is refused":        {"Receive", answers{poll: refused, renew: refused}, ErrRefused, http.StatusUnauthorized, 0},
 		"a renewal that comes too late":    {"Receive", answers{poll: refused, renew: says(http.StatusNotFound, "")}, ErrSessionLost, http.StatusNotFound, 0},
 		"a session for a set that is gone": {"OpenSession", answers{open: says(http.StatusNotFound, "")}, ErrNotFound, http.StatusNotFound, 0},
+		"a limit once the token is lost":   {"next", answers{poll: inTurn(refused, says(http.StatusTooManyRequests, "", "Retry-After", "30")), renew: sessionWith(t, "messageQueueAccessToken", nil)}, ErrSessionLost, http.StatusTooManyRequests, 30 * time.Second},
+		"a limit on closing what is bad":   {"OpenSession", answers{open: sessionWith(t, "statistics", nil), closeIt: says(http.StatusTooManyRequests, "", "Retry-After", "60")}, ErrMalformed, http.StatusOK, time.Minute},
 		"no such group":                    {"RunnerGroupID", answers{findGroup: says(http.StatusOK, `{"count":0,"value":[]}`)}, ErrNoGroup, http.StatusOK, 0},
 		"no such group, after a mark":      {"RunnerGroupID", answers{findGroup: says(http.StatusOK, "\xef\xbb\xbf"+`{"count":0,"value":[]}`)}, ErrNoGroup, http.StatusOK, 0},
 		"two groups of a name":             {"RunnerGroupID", answers{findGroup: says(http.StatusOK, `{"count":2,"value":[{},{}]}`)}, ErrMalformed, http.StatusOK, 0},
@@ -245,6 +247,10 @@ func TestAnOutageIsReportedInALine(t *testing.T) {
 		if e := asOurs(t, err); len(e.Words) > wordsLimit || len(e.Error()) > wordsLimit+150 {
 			t.Errorf("%s: the error has %d bytes: it carries the page", u.name, len(e.Error()))
 		}
+	}
+	both := asOurs(t, failure(t, "OpenSession", answers{open: sessionWith(t, "messageQueueUrl", nil), closeIt: says(http.StatusBadRequest, page)}))
+	if len(both.Words) > wordsLimit {
+		t.Errorf("a refused session and its close: the words have %d bytes: they carry the page", len(both.Words))
 	}
 }
 

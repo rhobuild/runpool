@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -169,6 +170,28 @@ func TestAnAnswerMayLackAField(t *testing.T) {
 		status, renewed := s.ask(http.MethodPatch, sets+"/1/sessions/"+text(opened["sessionId"]), nil)
 		if status != http.StatusOK || text(renewed["messageQueueUrl"]) == "" || renewed["statistics"] == nil {
 			t.Errorf("%d, %v; want the same session whole", status, renewed)
+		}
+	})
+}
+
+// What an answer has not cannot be taken out of it. That is a mistake of the test, which
+// ends there and does not go on as if GitHub had answered well.
+func TestAFieldThatIsNotThereIsAMistake(t *testing.T) {
+	bubble(t, nil, func(t *testing.T, w *world) {
+		s := w.service(repository)
+		s.make(1, "linux")
+		for method, route := range map[string]simulator.Route{http.MethodGet: simulator.Find, http.MethodDelete: simulator.Delete} {
+			w.Break(route, simulator.Without(1, "another"))
+			r := httptest.NewRequestWithContext(w.Context(), method, sets+"/1", nil)
+			r.Header.Set("Authorization", "Bearer "+s.token)
+			func() {
+				defer func() {
+					if recover() == nil {
+						t.Errorf("%s: the answer went as if it had the field", route)
+					}
+				}()
+				w.ServeHTTP(httptest.NewRecorder(), r)
+			}()
 		}
 	})
 }
