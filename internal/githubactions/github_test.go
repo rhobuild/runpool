@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/credential"
 	"github.com/rhobuild/runpool/v2/internal/secret"
@@ -23,6 +24,7 @@ const (
 	service     = "/tenant/_apis/runtime/"
 	theSet      = service + "runnerscalesets/7"
 	registering = "POST /api/v3/repos/acme/app/actions/runners/registration-token"
+	connecting  = "POST /api/v3/actions/runner-registration"
 	findGroup   = "GET " + service + "runnergroups/"
 	findSet     = "GET " + service + "runnerscalesets"
 	createSet   = "POST " + service + "runnerscalesets"
@@ -109,6 +111,10 @@ var uses = []usage{
 		_, err := c.GenerateJITConfig(ctx, 7, "runner", "_work")
 		return err
 	}},
+	{"NewRunner", makeRunner, func(ctx context.Context, c *Client) error {
+		_, err := c.NewRunner(ctx, 7, "runner", "_work")
+		return err
+	}},
 	{"RemoveRunner", dropRunner, func(ctx context.Context, c *Client) error { return c.RemoveRunner(ctx, 5) }},
 	{"OpenSession", open, func(ctx context.Context, c *Client) error { _, err := c.OpenSession(ctx, 7, "owner"); return err }},
 	{"Receive", poll, during(func(ctx context.Context, s *Session) error { _, err := s.Receive(ctx); return err })},
@@ -118,6 +124,11 @@ var uses = []usage{
 			return err
 		}
 		return m.AcquireError
+	})},
+	{"next", poll, during(func(ctx context.Context, s *Session) error { _, err := s.next(ctx, polling, 1); return err })},
+	{"acquire", takeJobs, during(func(ctx context.Context, s *Session) error {
+		_, err := s.acquire(ctx, creating, []int64{11})
+		return err
 	})},
 	{"Acknowledge", acknowledge, during(func(ctx context.Context, s *Session) error { return s.Acknowledge(ctx, 3) })},
 	{"Close", closeIt, during(func(ctx context.Context, s *Session) error { return s.Close(ctx) })},
@@ -159,8 +170,12 @@ func clientOf(t *testing.T, changed map[string]http.HandlerFunc) *Client {
 		}
 		well.ServeHTTP(w, r)
 	}))
+	// Each request has a connection of its own. When one that was kept turns out to be
+	// closed, net/http asks again by itself for what only reads.
+	transport := server.Client().Transport.(*http.Transport)
+	transport.DisableKeepAlives = true
 	client, err := NewClient(ClientConfig{ConfigURL: "http://example.com/acme/app",
-		Credential: credential.Secret{Token: secret.Hide(marked + "-credential")}, Transport: server.Client().Transport})
+		Credential: credential.Secret{Token: secret.Hide(marked + "-credential")}, Transport: transport})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,14 +183,25 @@ func clientOf(t *testing.T, changed map[string]http.HandlerFunc) *Client {
 }
 
 // failure gives the error of one of the uses, with a client of its own.
-func failure(t *testing.T, use string, changed map[string]http.HandlerFunc) (got error) {
+func failure(t *testing.T, use string, changed map[string]http.HandlerFunc) error {
+	t.Helper()
+	_, err := lasting(t, use, changed)
+	return err
+}
+
+// lasting is failure with the time that the use took, on the clock of the bubble.
+func lasting(t *testing.T, use string, changed map[string]http.HandlerFunc) (took time.Duration, got error) {
 	t.Helper()
 	at := slices.IndexFunc(uses, func(u usage) bool { return u.name == use })
 	if at < 0 {
 		t.Fatalf("no use has the name %q", use)
 	}
-	synctest.Test(t, func(t *testing.T) { got = uses[at].ask(t.Context(), clientOf(t, changed)) })
-	return got
+	synctest.Test(t, func(t *testing.T) {
+		client, begun := clientOf(t, changed), time.Now()
+		got = uses[at].ask(t.Context(), client)
+		took = time.Since(begun)
+	})
+	return took, got
 }
 
 // TestEachUseGoesWell, so that what the other tests change is what fails, and

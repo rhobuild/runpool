@@ -11,7 +11,8 @@ import (
 )
 
 // Fault is how a call goes wrong. The client repeats by itself a call that was
-// cut or got a 5xx, so one failure that the product has to see is a 501.
+// cut or got a 5xx, unless it creates something, so one failure that the product
+// has to see of any call is a 501.
 type Fault struct {
 	// times is how many calls it reaches, or zero for all until it is
 	// mended.

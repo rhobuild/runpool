@@ -117,10 +117,10 @@ func TestACallThatDoesNotEnd(t *testing.T) {
 			bubble(t, nil, func(t *testing.T, w *world) {
 				l := w.listen(repository, "linux")
 				w.Break(route, fault)
-				ctx, cancel := context.WithTimeout(w.Context(), 90*time.Second)
+				ctx, cancel := context.WithTimeout(w.Context(), 10*time.Second)
 				defer cancel()
 				var err error
-				if took := since(func() { err = ask(ctx, l) }); took != 90*time.Second || !errors.Is(err, context.DeadlineExceeded) {
+				if took := since(func() { err = ask(ctx, l) }); took != 10*time.Second || !errors.Is(err, context.DeadlineExceeded) {
 					t.Errorf("%s, %s: ended after %s with %v; want the limit of the caller", name, route, took, err)
 				}
 			})

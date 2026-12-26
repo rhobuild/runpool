@@ -48,7 +48,7 @@ func TestACredentialThatEndsDuringARenewalIsRefused(t *testing.T) {
 		client := clientOf(t, map[string]http.HandlerFunc{
 			takeJobs: says(http.StatusUnauthorized, ""),
 			renew: func(w http.ResponseWriter, r *http.Request) {
-				<-time.After(3 * time.Minute)
+				<-time.After(20 * time.Second)
 				says(http.StatusOK, openSession)(w, r)
 			},
 			registering: inTurn(says(http.StatusCreated, `{"token":"registration"}`), says(http.StatusUnauthorized, "")),
@@ -57,7 +57,7 @@ func TestACredentialThatEndsDuringARenewalIsRefused(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		<-time.After(57 * time.Minute)
+		<-time.After(58*time.Minute + 50*time.Second)
 		if m, err := session.Receive(t.Context()); err != nil || !errors.Is(m.AcquireError, ErrRefused) {
 			t.Errorf("the message is %+v: %v; want its offers refused for the credential", m, err)
 		}

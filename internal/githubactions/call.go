@@ -9,14 +9,42 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/actions/scaleset"
+)
+
+// The limits of a call. GitHub holds a poll that has nothing to tell for 50 seconds.
+const (
+	callLimit = 30 * time.Second // what fails at once is asked again for 23 at most
+	pollLimit = 90 * time.Second
+	// twoPollsLimit is for a poll that is asked again, which may be cut at the end
+	// of its 50 seconds and then be held for as long.
+	twoPollsLimit = 110 * time.Second
+)
+
+// way is how a call is made.
+type way struct {
+	// limit is for the whole call, with all that it asks again.
+	limit time.Duration
+	// once is the method of the requests that are sent once, or empty. One that
+	// failed may have been done, and what creates would then create twice.
+	once string
+}
+
+var (
+	repeating = way{limit: callLimit}
+	creating  = way{limit: callLimit, once: http.MethodPost}
+	// polling asks once, since who polls asks again by himself.
+	polling = way{limit: pollLimit, once: http.MethodGet}
 )
 
 // call is one use of the client, which may send several requests. The transport
 // finds it in the context and writes what came of each.
 type call struct {
+	how     way
 	last    *answer // nil before the first request
+	spent   bool    // the last request is one that is sent once
 	renewed bool    // its session got a new token
 }
 
@@ -28,26 +56,76 @@ type lacking string
 
 func (l lacking) Error() string { return "it has no " + string(l) }
 
-// ask uses the client once, and makes of its error one of ours. That error is
-// made from what the transport saw. What the client says of it is read for one
-// thing, whether it is a limit of GitHub, since the client knows each form of one.
-func ask[T any](ctx context.Context, op string, do func(context.Context) (T, error)) (T, error) {
-	c := &call{}
-	got, err := do(context.WithValue(ctx, callKey{}, c))
+// ask uses the client once, for a limited time, and makes of its error one of ours.
+// That error is made from what the transport saw. What the client says of it is read
+// for one thing, whether it is a limit of GitHub, since the client knows each form of
+// one.
+func ask[T any](ctx context.Context, op string, how way, do func(context.Context) (T, error)) (got T, err error) {
+	var none T
+	c := &call{how: how}
+	within, end := context.WithTimeout(ctx, how.limit)
+	defer end()
+	defer func() {
+		// The client reads some answers with no look at what they lack.
+		if fault := recover(); fault != nil {
+			got, err = none, c.broke(op, fault)
+		}
+	}()
+	got, err = do(scaleset.WithRequestRetry(context.WithValue(within, callKey{}, c), c.repetition))
 	if err == nil {
 		return got, nil
 	}
-	var none T
 	if ended := ctx.Err(); ended != nil {
 		return none, fmt.Errorf("%s: %w", op, ended)
+	}
+	if within.Err() != nil {
+		c.late()
 	}
 	return none, c.failed(op, err)
 }
 
 // tell is ask for what gives nothing back.
 func tell(ctx context.Context, op string, do func(context.Context) error) error {
-	_, err := ask(ctx, op, func(ctx context.Context) (struct{}, error) { return struct{}{}, do(ctx) })
+	_, err := ask(ctx, op, repeating, func(ctx context.Context) (struct{}, error) { return struct{}{}, do(ctx) })
 	return err
+}
+
+// repetition has the client ask again as it does by itself, but for what is sent
+// once. Its own rule for a limit is named here, since with none it asks again for the
+// token of the service before the time that GitHub gave.
+func (c *call) repetition(r *scaleset.RetryConfig) {
+	r.ShouldRetry = func(ctx context.Context, resp *http.Response, err error) (bool, error) {
+		if c.spent {
+			return false, nil
+		}
+		return scaleset.DefaultShouldRetry(ctx, resp, err)
+	}
+	r.OnRateLimit = func(ctx context.Context, limit *scaleset.RateLimitError) (time.Duration, bool) {
+		if c.spent {
+			return 0, false
+		}
+		return scaleset.DefaultOnRateLimit(ctx, limit)
+	}
+}
+
+// late writes that the limit ended the call. What it waited for may have been no
+// request of its own but the token that another call was asking for, and then what
+// GitHub said last is not why it failed.
+func (c *call) late() {
+	if c.last == nil || c.last.broken == nil {
+		c.last = &answer{}
+	}
+	if !c.last.came() {
+		c.last.broken = fmt.Errorf("it took more than %s", c.how.limit)
+	}
+}
+
+func (c *call) broke(op string, fault any) *Error {
+	e := &Error{Op: op, Words: words(fmt.Sprint(fault), ""), kind: ErrBroken}
+	if c.last != nil {
+		e.Status, e.Request = c.last.status, c.last.request
+	}
+	return e
 }
 
 func (c *call) failed(op string, err error) *Error {
