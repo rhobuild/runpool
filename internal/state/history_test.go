@@ -11,7 +11,8 @@ import (
 
 const aMonth = 30 * 24 * time.Hour
 
-// goesBy ends the history by its age, whole.
+// goesBy ends the history by its age, whole and in one change, since it is short
+// here.
 func goesBy(age time.Duration) func(*Tx) error {
 	return func(tx *Tx) error {
 		for {

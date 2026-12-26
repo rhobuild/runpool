@@ -14,28 +14,30 @@ const (
 	aDay    = 24 * time.Hour
 	kept    = 90 * aDay // the age at which the history ends here
 	nowhere = 15 * aDay // after which GitHub has no runner of a place that is gone
-	weeks   = 35
-	late    = 365
-	early   = late - 7*weeks // past the age, so the history ends as fast as it grows
+	apart   = 4 * aDay  // from one day of work to the next, so a year has 93 of them
+	late    = 92
+	early   = late - 8*7 // past the age, so the history ends as fast as it grows
 )
 
-// year is a store and what a controller knows of it. It has the same week again
-// and again: all that is made in it is new, and as much as in the one before.
+// year is a store and what a controller knows of it. It has the same week of work
+// again and again: all that is made in it is new, and as much as in the one before.
 type year struct {
 	s      *Store
-	day    int
+	day    int // of work
 	serves Set // since the last Monday, by the label of that week
 	made   uint32
 }
 
-// TestAYearKeepsItsSize compares two days with 35 weeks between them. What grows
-// by a row or a byte in a week has grown by 35. Each table and each text has to be
-// of use in the year, so a new one that it does not know is refused.
+// TestAYearKeepsItsSize compares two days with eight weeks of work between them.
+// No number in a text has a digit more in the second one, so whatever grows by a
+// row or a byte is seen. Each table and each text has to be of use in the year, so
+// a new one that it does not know is refused.
 func TestAYearKeepsItsSize(t *testing.T) {
 	inBubble(t, func(t bubble) {
 		y := &year{s: enter(t.T, Open, t.TempDir())}
-		// The size is judged, and not what a power cut leaves.
-		if _, err := y.s.db.Exec("PRAGMA synchronous = OFF"); err != nil {
+		// The size is judged, and not what a power cut leaves. The names of the scale
+		// sets have their number, which begins here with all its digits.
+		if _, err := y.s.db.Exec("PRAGMA synchronous = OFF; UPDATE host SET sets_made = 100"); err != nil {
 			t.Fatal(err)
 		}
 		var before map[string]int
@@ -44,16 +46,16 @@ func TestAYearKeepsItsSize(t *testing.T) {
 			if y.day == early {
 				before = weighs(t.T, y.s)
 			}
-			t.pass(aDay)
+			t.pass(apart)
 		}
 		after := weighs(t.T, y.s)
 		for what, now := range after {
-			if now-before[what] >= weeks {
+			if what != pages && now > before[what] {
 				t.Errorf("%s: %d on day %d, and %d on day %d", what, before[what], early, now, late)
 			}
 		}
 		// As many rows may take a page or two more, by where their names fall.
-		if after[pages] > before[pages]+before[pages]/10 {
+		if after[pages] > before[pages]+2 {
 			t.Errorf("the file has %d pages on day %d, and %d on day %d", before[pages], early, after[pages], late)
 		}
 	})
@@ -170,10 +172,10 @@ func (y *year) runners(tx *Tx) error {
 		endsBy(End{Exit: &code, Outcome: "job_timeout"}), goes, leaves)
 }
 
-// place serves a repository each Thursday, which is deleted at GitHub before its
+// place serves a repository each Monday, which is deleted at GitHub before its
 // runner has left.
 func (y *year) place(tx *Tx) error {
-	if y.day%7 != 3 {
+	if y.day%7 != 0 {
 		return nil
 	}
 	set, err := tx.AddSet(but(func(n *NewSet) { n.Place.Number = fmt.Sprintf("9%03d", y.day) }))
