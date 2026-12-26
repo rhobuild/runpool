@@ -13,11 +13,12 @@ that is what decides whether it can run on a pull request at all.
 | --- | --- | --- | --- |
 | `ci` | `dependency changes` | No dependency change brings a known-vulnerable or unreviewed module | Hosted, pull requests only |
 | `ci` | `the Go tree, its tests and its generated files` | `go tool check test`: the shuffled suite with the race detector and its coverage floor | Hosted |
-| `ci` | `workflows, scripts and containers` | `go tool check lint`: the rules of the Go code and its form, tidy modules, the generated persistence layer and CLI reference, the programs built for each platform, the configuration examples, the workflows and the shell scripts | Hosted |
-| `ci` | `the Go tree on macOS (test)`, `the Go tree on macOS (lint)` | `go tool check`, as a contributor runs it there, one part on each machine | Hosted, macOS |
+| `ci` | `workflows, scripts and containers` | `go tool check lint`: the rules of the Go code and its form, the workflows and the shell scripts | Hosted |
+| `ci` | `the programs and the generated files` | `go tool check build`: the programs built for each platform, the configuration examples, tidy modules, and the generated persistence layer and CLI reference | Hosted |
+| `ci` | `the Go tree on macOS (test)`, `the Go tree on macOS (lint)`, `the Go tree on macOS (build)` | `go tool check`, as a contributor runs it there, one part on each machine | Hosted, macOS |
 | `ci` | `known vulnerabilities` | `go tool check vulnerabilities`: no package in the build has a known vulnerability | Hosted |
 | `ci` | `controller image` | The Dockerfiles lint, the reference deployment resolves, and the controller image builds, carries no shell, and runs the program that was built before it | Hosted; needs a daemon |
-| `ci` | `hermetic evidence` | Every hermetic boundary passed and is represented in the qualification evidence schema | Hosted; uploaded for release qualification |
+| `ci` | `hermetic evidence` | Every other job of `ci` passed, but for `dependency changes`, and each one of Linux is a case of the qualification evidence | Hosted; uploaded for release qualification |
 | `codeql` | `security analysis` | Static security analysis of the built tree | Hosted |
 | `integration-docker` | `moby adapter, cache lanes and disk` | The Docker adapter, cache lanes and disk pressure against a real daemon | Hosted daemon; path-filtered on pull requests, on every push to `main`, and weekly |
 | `integration-docker` | `outer capsule, JIT and the egress sandbox` | A real capsule, its credential channel and the egress sandbox, leaving no managed object behind | Hosted daemon |
@@ -63,8 +64,9 @@ seven for the call and ten for the job.
 The seven minutes have to hold with no cache and on a slow machine. With `lint`
 and `test` in one call, two machines of macOS took 223 seconds and more than 420
 for the same tree, and the second was slower from its first step. So on macOS, as
-on Linux, each of the two has a machine. A limit is not raised for a call that has
-too much in it.
+on Linux, each group of `go tool check` has a machine: `lint` and `build` share next
+to no work, and together they took 337 seconds on a machine that was not a slow
+one. A limit is not raised for a call that has too much in it.
 
 ### What is tried again
 
@@ -138,8 +140,9 @@ test is skipped, and `go tool check` then ends with 3 and not with 0.
 
 ## Required checks
 
-Seven job names are required status checks on `main`. The two on macOS are not
-among them, and `hermetic evidence` asks for both:
+Seven job names are required status checks on `main`. `the programs and the generated
+files` and the three on macOS are not among them, and `hermetic evidence` asks for
+all four:
 
 ```text
 the Go tree, its tests and its generated files

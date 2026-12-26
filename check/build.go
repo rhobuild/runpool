@@ -15,10 +15,10 @@ import (
 // examples are the configurations that a reader copies.
 var examples = []string{"internal/config/testdata/example.yaml", "deploy/compose/config.example.yaml"}
 
-// judgeBuild builds the programs as a release does, for each platform that it
+// judgePrograms builds the programs as a release does, for each platform that it
 // ships and for the ones that a contributor writes on: a build tag that breaks
 // one of them breaks here. Then the program of this computer reads the examples.
-func judgeBuild(ctx context.Context, t *tree, _ asked) verdict {
+func judgePrograms(ctx context.Context, t *tree, _ asked) verdict {
 	platforms := []string{"linux/amd64", "linux/arm64", "darwin/arm64"}
 	here := runtime.GOOS + "/" + runtime.GOARCH
 	if !slices.Contains(platforms, here) {

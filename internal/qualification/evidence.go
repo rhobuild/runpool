@@ -106,7 +106,7 @@ var suiteDefinitions = []suiteDefinition{
 	{
 		id: SuiteHermetic, evidencePath: "hermetic/suite.json",
 		environment:   ExecutionEnvironment{Kind: EnvironmentHosted, Runner: "ubuntu-24.04"},
-		expectedCases: []string{"build", "lint", "vulnerabilities", "image"},
+		expectedCases: []string{"test", "lint", "build", "vulnerabilities", "image"},
 	},
 	{
 		id: SuiteDockerContract, evidencePath: "live/docker-contract.json",

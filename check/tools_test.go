@@ -68,8 +68,8 @@ func TestEachCheckHearsItsProgram(t *testing.T) {
 			[]string{"go.mod: GO-1: m v1 has a known fault that this tree reaches, and no version corrects it yet"}},
 		{"the generator of the reference", judgeReference, "", "", []string{
 			"docs/reference/cli/a.md:1: it is not what its generator writes: run go generate ./internal/command/..."}},
-		{"the build", judgeBuild, "a.go:1:1: undefined: x", "1", []string{"a.go:1: undefined: x"}},
-		{"the program that reads the examples", judgeBuild, "", "1", []string{
+		{"the build", judgePrograms, "a.go:1:1: undefined: x", "1", []string{"a.go:1: undefined: x"}},
+		{"the program that reads the examples", judgePrograms, "", "1", []string{
 			examples[0] + ": the program refuses this example", examples[1] + ": the program refuses this example"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {

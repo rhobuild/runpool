@@ -62,8 +62,10 @@ jobs:
           # one that is there. So the key of each job has a file of its own,
           # the one with the flags that its objects are built with: with one
           # key for two, the job that ends first leaves the other without.
-          # The action puts the system in the key too, so the jobs of macOS
-          # name the same files as those of Linux.
+          # The sums of what the job brings are there too, or a new version of
+          # one is brought in every run and never kept. The action puts the
+          # system in the key, so the jobs of macOS name the same files as
+          # those of Linux.
           cache-dependency-path: |
             go.sum
             check/tests.go
@@ -96,20 +98,42 @@ jobs:
             tools/go.sum
             tools/golangci/go.sum
             check/lint.go
-            check/build.go
 
       - name: Lint the tree
         run: go tool check lint
 
-  # What a contributor runs on a Mac, whole, in two parts. A machine of macOS has
-  # three processors, and one may be half as fast as the next, so the whole call
-  # with no cache does not fit its limit on every one of them.
+  build:
+    name: the programs and the generated files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the tree
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            tools/go.sum
+            tools/golangci/go.sum
+            build/main.go
+            check/build.go
+
+      - name: Build what the tree makes
+        run: go tool check build
+
+  # What a contributor runs on a Mac, whole, in three parts. A machine of macOS
+  # has three processors, and one may be half as fast as the next, so the whole
+  # call with no cache does not fit its limit on every one of them.
   macos:
     name: the Go tree on macOS (${{ matrix.judge }})
     runs-on: macos-26
     timeout-minutes: 10
     strategy:
-      # Each part says what it found, whatever the other one did.
+      # Each part says what it found, whatever the others did.
       fail-fast: false
       matrix:
         include:
@@ -123,6 +147,12 @@ jobs:
               tools/go.sum
               tools/golangci/go.sum
               check/lint.go
+          - judge: build
+            key: |
+              go.sum
+              tools/go.sum
+              tools/golangci/go.sum
+              build/main.go
               check/build.go
     steps:
       - name: Check out the tree
@@ -215,19 +245,20 @@ jobs:
   qualification-evidence:
     name: hermetic evidence
     if: always()
-    needs: [test, lint, macos, vulnerabilities, image]
+    needs: [test, lint, build, macos, vulnerabilities, image]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Require every hermetic boundary
         env:
+          BUILD_RESULT: ${{ needs.build.result }}
           IMAGE_RESULT: ${{ needs.image.result }}
           LINT_RESULT: ${{ needs.lint.result }}
           MACOS_RESULT: ${{ needs.macos.result }}
           TEST_RESULT: ${{ needs.test.result }}
           VULNERABILITIES_RESULT: ${{ needs.vulnerabilities.result }}
         run: |
-          for result in "$TEST_RESULT" "$LINT_RESULT" "$MACOS_RESULT" "$VULNERABILITIES_RESULT" "$IMAGE_RESULT"; do
+          for result in "$TEST_RESULT" "$LINT_RESULT" "$BUILD_RESULT" "$MACOS_RESULT" "$VULNERABILITIES_RESULT" "$IMAGE_RESULT"; do
             [ "$result" = success ] || { echo "a hermetic boundary ended as $result"; exit 1; }
           done
 
@@ -250,7 +281,8 @@ jobs:
             -suite hermetic -commit "$GITHUB_SHA" -run "$RUN_URL" \
             -started-at "$observed" -completed-at "$observed" \
             -environment github-hosted -runner ubuntu-24.04 -log-format cases \
-            -case build=passed -case lint=passed -case vulnerabilities=passed -case image=passed \
+            -case test=passed -case lint=passed -case build=passed \
+            -case vulnerabilities=passed -case image=passed \
             > suite.json
 
       - name: Keep the hermetic evidence

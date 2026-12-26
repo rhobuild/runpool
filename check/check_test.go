@@ -93,7 +93,7 @@ func TestACallNamesItsChecks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := names(all); !slices.Contains(got, "code") || !slices.Contains(got, "test") || slices.Contains(got, "vulnerabilities") {
+	if got := names(all); !slices.Contains(got, "code") || !slices.Contains(got, "sql") || !slices.Contains(got, "test") || slices.Contains(got, "vulnerabilities") {
 		t.Errorf("with no name it runs %v", got)
 	}
 	for _, test := range []struct {
@@ -103,6 +103,7 @@ func TestACallNamesItsChecks(t *testing.T) {
 	}{
 		{args: "code", want: "code"},
 		{args: "sql code code", want: "code sql"},
+		{args: "build", want: "programs modules sql reference"},
 		{args: "test code", want: "code test"},
 		{args: "vulnerabilities", want: "vulnerabilities"},
 		{args: "test", want: "test"},
@@ -134,7 +135,7 @@ func TestACallNamesItsChecks(t *testing.T) {
 
 // A module that is not brought before the checks begin is not there for them.
 func TestACallBringsTheModulesOfItsTools(t *testing.T) {
-	for args, want := range map[string]string{"build": ".", "sql": ". tools", "code": ". tools/golangci", "lint": ". tools tools/golangci"} {
+	for args, want := range map[string]string{"programs": ".", "sql": ". tools", "code": ". tools/golangci", "lint": ". tools tools/golangci"} {
 		a, err := read([]string{args})
 		if got := strings.Join(a.modules(), " "); err != nil || got != want {
 			t.Errorf("%s brings %q, %v; want %q", args, got, err, want)
@@ -177,6 +178,41 @@ func TestEachLimitIsUnderTheNext(t *testing.T) {
 	}
 }
 
+// A group has a machine of its own, so a new one is judged nowhere until a job
+// names it. The checks of macOS are what a contributor runs there.
+func TestEachGroupHasAJob(t *testing.T) {
+	ci, err := os.ReadFile("../.github/workflows/ci.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	named := func(before string) (names []string) {
+		for line := range strings.Lines(string(ci)) {
+			if name, ok := strings.CutPrefix(strings.TrimSpace(line), before); ok && !strings.HasPrefix(name, "${{") {
+				names = append(names, name)
+			}
+		}
+		slices.Sort(names)
+		return names
+	}
+	var groups, alone []string
+	for _, c := range checks {
+		if c.group == "" {
+			alone = append(alone, c.name)
+		} else if !slices.Contains(groups, c.group) {
+			groups = append(groups, c.group)
+		}
+	}
+	slices.Sort(groups)
+	if got := named("- judge: "); !slices.Equal(got, groups) {
+		t.Errorf("macOS judges %v, and the groups are %v", got, groups)
+	}
+	every := append(alone, groups...)
+	slices.Sort(every)
+	if got := named("run: go tool check "); !slices.Equal(got, every) {
+		t.Errorf("Linux judges %v, and there are %v", got, every)
+	}
+}
+
 // A module that is wrong is told before any check begins, and by its own name.
 func TestAWrongModuleEndsTheCall(t *testing.T) {
 	planted := plant(t, map[string]string{"go.mod": "module example.test/a\n\ngo 1.25\n", "tools/go.mod": "nonsense\n",
@@ -199,7 +235,7 @@ func TestAReportTellsEachProblemOnce(t *testing.T) {
 	r.add("modules", verdict{read: 1, unit: "modules", problems: []problem{{path: "a.go", line: 3, what: "not of a compiler"}}}, 0)
 	r.add("code", verdict{read: 2, unit: "files", problems: []problem{
 		{path: "a.go", line: 3, what: "wrong", compile: true}, {path: "b.go", what: "dead", detail: []string{"::error::no order"}}}}, 0)
-	r.add("build", verdict{read: 1, unit: "platforms", problems: []problem{{path: "a.go", line: 3, what: "wrong too", compile: true}}}, 0)
+	r.add("programs", verdict{read: 1, unit: "platforms", problems: []problem{{path: "a.go", line: 3, what: "wrong too", compile: true}}}, 0)
 	r.add("reference", verdict{read: 2, unit: "files", problems: []problem{{path: "a.go", line: 3, what: "no compiler told it"}}}, 0)
 	r.add("sql", verdict{read: 0, unit: "files"}, 0)
 	r.add("test", verdict{read: 5, unit: "tests", waits: []string{"2 tests"}, err: errors.New("no\nanswer")}, 0)
@@ -212,7 +248,7 @@ FAIL  code            2 files, 0.0 s
       a.go:3: wrong
       b.go: dead
       | ::error::no order
-FAIL  build           1 platforms, 0.0 s
+FAIL  programs        1 platforms, 0.0 s
       a.go:3: what code told
 FAIL  reference       2 files, 0.0 s
       a.go:3: no compiler told it
@@ -222,7 +258,7 @@ STOP  test            5 tests, 0.0 s
       it could not judge: no
       | answer
       left to another call: 2 tests
-check: 1, it does not hold: build, code, modules, reference; it could not judge: test; it judged nothing or a part: sql
+check: 1, it does not hold: code, modules, programs, reference; it could not judge: test; it judged nothing or a part: sql
 `
 	if out.String() != want {
 		t.Errorf("got\n%s", out.String())

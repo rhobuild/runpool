@@ -74,19 +74,25 @@
         "runner": "ubuntu-24.04"
       },
       "expected_cases": [
-        "build",
+        "test",
         "lint",
+        "build",
         "vulnerabilities",
         "image"
       ],
       "cases": [
         {
-          "id": "build",
+          "id": "test",
           "outcome": "passed",
           "duration_ms": 10
         },
         {
           "id": "lint",
+          "outcome": "passed",
+          "duration_ms": 10
+        },
+        {
+          "id": "build",
           "outcome": "passed",
           "duration_ms": 10
         },
@@ -102,9 +108,9 @@
         }
       ],
       "summary": {
-        "expected": 4,
-        "executed": 4,
-        "passed": 4,
+        "expected": 5,
+        "executed": 5,
+        "passed": 5,
         "failed": 0,
         "skipped": 0
       },
