@@ -141,7 +141,7 @@ func TestTheWorkflowsHaveTwoSuffixes(t *testing.T) {
 		".github/workflows/a.yml": "", ".github/workflows/b.yaml": "", ".github/actionlint.yaml": "",
 		"deploy/workflows/c.yml": "", "deploy/compose/compose.yaml": "",
 	})
-	same(t, planted.workflows(), "internal/legacy/test/e2e/controller/testdata/workload.yml",
+	same(t, planted.workflows(), "internal/legacy/test/e2e/controller/testdata/workload.yml", "test/contract/githubactions/place/live/jobs.yml",
 		".github/workflows/a.yml", ".github/workflows/b.yaml", "deploy/workflows/c.yml")
 }
 

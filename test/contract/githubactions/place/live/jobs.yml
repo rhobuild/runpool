@@ -1,0 +1,139 @@
+# Jobs that a program of rhobuild/runpool sends to runners of its own, to ask
+# the real GitHub how it behaves. The program holds a copy of this file and
+# starts nothing when the installed one differs, so change it there first.
+name: jobs
+
+# A dispatch gives no number of its run, so its title is how the program knows it.
+run-name: "jobs ${{ inputs.correlation_id }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      correlation_id:
+        description: The name that the program knows this run by
+        required: true
+        type: string
+      jobs:
+        description: 'Jobs that only wait: [{"name", "labels": [...], "lasts": seconds}]'
+        default: "[]"
+        type: string
+      grouped:
+        description: 'The same for a group of runners: [{"name", "group", "labels": [...], "lasts"}]'
+        default: "[]"
+        type: string
+      whole:
+        description: 'Jobs that work: [{"name", "labels": [...], "container": null or {"image", "env", "volumes"}, "lasts"}]'
+        default: "[]"
+        type: string
+
+permissions: {}
+
+# The names and the seconds reach each script by its environment, never by its text.
+jobs:
+  any:
+    if: ${{ inputs.jobs != '[]' }}
+    name: ${{ matrix.job.name }}
+    runs-on: ${{ matrix.job.labels }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(inputs.jobs) }}
+    steps:
+      - name: Wait
+        env:
+          LASTS: ${{ matrix.job.lasts }}
+        run: sleep "$LASTS"
+
+  grouped:
+    if: ${{ inputs.grouped != '[]' }}
+    name: ${{ matrix.job.name }}
+    runs-on:
+      group: ${{ matrix.job.group }}
+      labels: ${{ matrix.job.labels }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(inputs.grouped) }}
+    steps:
+      - name: Wait
+        env:
+          LASTS: ${{ matrix.job.lasts }}
+        run: sleep "$LASTS"
+
+  # What a workflow asks of a runner: a job container, a service, an action in
+  # Docker, one that brings a tool, the cache, a file that is kept, and a build.
+  whole:
+    if: ${{ inputs.whole != '[]' }}
+    name: ${{ matrix.job.name }}
+    runs-on: ${{ matrix.job.labels }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(inputs.whole) }}
+    container: ${{ matrix.job.container }}
+    services:
+      web:
+        image: docker.io/library/nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
+        ports:
+          - 80
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Begin
+        run: |
+          date -u +%Y-%m-%dT%H:%M:%S.%NZ
+          echo "FROM_AN_EARLIER_STEP=kept" >> "$GITHUB_ENV"
+      - name: Keep the environment from one step to the next
+        run: test "$FROM_AN_EARLIER_STEP" = kept
+      - name: Reach the service by its port
+        if: ${{ !matrix.job.container }}
+        env:
+          PORT: ${{ job.services.web.ports['80'] }}
+        run: curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 1 --output page "http://127.0.0.1:$PORT/"
+      - name: Reach the service by its name
+        if: ${{ matrix.job.container }}
+        run: curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 1 --output page http://web/
+      - name: Run an action in Docker
+        uses: docker://docker.io/library/busybox:1.37.0@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+        with:
+          entrypoint: /bin/sh
+          args: -c "test -s page"
+      - name: Build an image and run it with a limit
+        if: ${{ !matrix.job.container }}
+        run: |
+          mkdir built
+          cat > built/Dockerfile <<'DOCKERFILE'
+          FROM docker.io/library/busybox:1.37.0@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+          RUN wget -q -O /page http://example.com/ && test -s /page
+          DOCKERFILE
+          docker build --tag built built
+          test "$(docker run --rm --memory 64m built cat /sys/fs/cgroup/memory.max)" = 67108864
+      - name: Bring a tool
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: 1.27.5
+          cache: false
+      - name: Use the tool
+        run: go version
+      - name: Use the cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: page
+          key: page-${{ github.run_id }}-${{ strategy.job-index }}
+      - name: Keep a file
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: page-${{ strategy.job-index }}
+          path: page
+          retention-days: 1
+      - name: Wait
+        env:
+          LASTS: ${{ matrix.job.lasts }}
+        run: sleep "${LASTS:-0}"
+      - name: End
+        if: always()
+        run: date -u +%Y-%m-%dT%H:%M:%S.%NZ
