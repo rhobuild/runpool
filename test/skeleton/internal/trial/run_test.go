@@ -226,6 +226,21 @@ func TestTheFirstReadingComesAfterANetworkOfTheSameKind(t *testing.T) {
 	}
 }
 
+func TestTheJobsAreAskedOnAMachineThatWasNotRead(t *testing.T) {
+	one, asked := stage(t, map[string]string{"run": refused}) // It has no `ip`, which reads the machine.
+	if err := one.jobs(t.Context()); err == nil {
+		t.Error("no controller started, and nobody says so")
+	}
+	if !slices.ContainsFunc(asked(), func(command string) bool { return strings.HasPrefix(command, "run ") }) {
+		t.Errorf("no job was started: %q", asked())
+	}
+	lines, err := result.Read[result.Line](filepath.Join(one.Output, ResultFile))
+	at := slices.IndexFunc(lines, func(line result.Line) bool { return line.Name == result.HostState })
+	if err != nil || at < 0 || lines[at].Answer != result.Unjudged || !strings.Contains(lines[at].Detail, `"ip"`) {
+		t.Errorf("%+v, %v", lines, err)
+	}
+}
+
 func TestABuildFindsWhatItBeginsFromOnTheMachine(t *testing.T) {
 	one, asked := stage(t, nil)
 	one.Image = t.TempDir()

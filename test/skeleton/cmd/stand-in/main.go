@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/job"
@@ -33,7 +34,7 @@ func run(ctx context.Context, arguments []string, in io.Reader, out, log io.Writ
 	case verb == "work" && len(arguments) == 1:
 		code, err = job.Work(ctx, in, log)
 	case verb == "fetch" && len(arguments) == 3:
-		_, err = job.Fetch(ctx, arguments[1], arguments[2])
+		_, err = job.Fetch(ctx, http.DefaultClient, log, arguments[1], arguments[2])
 	case verb == "gateway-rules" && len(arguments) == 2:
 		err = job.GatewayRules(ctx, arguments[1], out)
 	default:

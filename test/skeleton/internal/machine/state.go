@@ -150,6 +150,34 @@ func (m Machine) Settled(ctx context.Context, before State) ([]string, error) {
 	}
 }
 
+// AtRest reads the state until two readings, one after the other, are the same. The
+// kernel tells up to a second later that the last container of a bridge has gone, so a
+// first reading that comes too soon has what no later one has.
+func (m Machine) AtRest(ctx context.Context) (State, error) { return atRest(ctx, m.ReadState) }
+
+func atRest(ctx context.Context, read func(context.Context) (State, error)) (State, error) {
+	end := time.Now().Add(settleTime)
+	last, err := read(ctx)
+	for err == nil {
+		if err := Pause(ctx, 2*time.Second); err != nil {
+			return nil, err
+		}
+		var next State
+		if next, err = read(ctx); err != nil {
+			break
+		}
+		changes := Changes(last, next)
+		if len(changes) == 0 {
+			return next, nil
+		}
+		if time.Now().After(end) {
+			return nil, fmt.Errorf("the machine is not at rest after %s: %s", settleTime, strings.Join(changes, "; "))
+		}
+		last = next
+	}
+	return nil, err
+}
+
 // Emulators lists what the kernel starts by another program, which is how a
 // machine runs what is made for another architecture.
 func Emulators(root string) ([]string, error) {

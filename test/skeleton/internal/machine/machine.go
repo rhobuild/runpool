@@ -68,12 +68,15 @@ func (m Machine) Docker(ctx context.Context, arguments ...string) (string, error
 	}
 	var err error
 	if arguments[0] == "pull" {
-		err = again.Do(ctx, func(why string) { _, _ = fmt.Fprintln(m.Log, why) }, one) // The log is for people alone.
+		err = again.Do(ctx, m.tell, one)
 	} else {
 		err = one(ctx)
 	}
 	return strings.TrimSpace(out), err
 }
+
+// tell says why something is tried again.
+func (m Machine) tell(why string) { _, _ = fmt.Fprintln(m.Log, why) } // The log is for people alone.
 
 // Pause waits, and ends at once with an error when the trial is stopped.
 func Pause(ctx context.Context, long time.Duration) error {

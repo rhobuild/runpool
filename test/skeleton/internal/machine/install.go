@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/atomicfile"
+	"github.com/rhobuild/runpool/v2/tools/again"
 )
 
 // EngineVersion is the engine that the trial runs on. The machines come with
@@ -77,7 +78,7 @@ func (m Machine) Install(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	key, err := fetchKey(ctx, repository+"/gpg", keySum)
+	key, err := m.fetchKey(ctx, http.DefaultClient, repository+"/gpg", keySum)
 	if err != nil {
 		return err
 	}
@@ -115,14 +116,24 @@ func (m Machine) CheckEngine(ctx context.Context) (string, error) {
 	return said, nil
 }
 
-func fetchKey(ctx context.Context, address, sum string) ([]byte, error) {
+// fetchKey brings the key in three tries at most: it is no job's way out, and a server
+// that is away for a moment says nothing of what the trial asks.
+func (m Machine) fetchKey(ctx context.Context, client *http.Client, address, sum string) (key []byte, err error) {
+	err = again.Do(ctx, m.tell, func(ctx context.Context) error {
+		key, err = download(ctx, client, address, sum)
+		return err
+	})
+	return key, err
+}
+
+func download(ctx context.Context, client *http.Client, address, sum string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return nil, err
 	}
-	answer, err := http.DefaultClient.Do(request)
+	answer, err := client.Do(request)
 	if err != nil {
 		return nil, err
 	}

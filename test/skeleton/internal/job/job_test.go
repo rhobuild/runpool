@@ -20,6 +20,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/result"
@@ -129,6 +130,45 @@ func TestOnlyTheGatewaysAnswerIsARefusal(t *testing.T) {
 	}
 }
 
+// wire answers a request with no network.
+type wire func(*http.Request) (*http.Response, error)
+
+func (w wire) RoundTrip(r *http.Request) (*http.Response, error) { return w(r) }
+
+// TestOnlyAServerThatIsBusyIsAskedAgain: a second try of anything else would hide that
+// the way out of a job fails now and then.
+func TestOnlyAServerThatIsBusyIsAskedAgain(t *testing.T) {
+	sum := sha256.Sum256([]byte("a file"))
+	for name, test := range map[string]struct {
+		codes []int // 0 is a way that breaks
+		tries int
+		taken bool
+	}{
+		"busy twice":     {[]int{500, 429, 200}, 3, true},
+		"busy all along": {[]int{503, 503, 503, 200}, 3, false},
+		"not there":      {[]int{404, 200}, 1, false},
+		"a broken way":   {[]int{0, 200}, 1, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				tries, log := 0, bytes.Buffer{}
+				client := &http.Client{Transport: wire(func(*http.Request) (*http.Response, error) {
+					code := test.codes[tries]
+					tries++
+					if code == 0 {
+						return nil, io.ErrUnexpectedEOF
+					}
+					return &http.Response{StatusCode: code, Status: http.StatusText(code), Body: io.NopCloser(strings.NewReader("a file"))}, nil
+				})}
+				_, err := Fetch(t.Context(), client, &log, "http://example.test/", hex.EncodeToString(sum[:]))
+				if told := strings.Count(log.String(), "\n"); (err == nil) != test.taken || tries != test.tries || told != tries-1 {
+					t.Errorf("%d tries, %d told, %v", tries, told, err)
+				}
+			})
+		})
+	}
+}
+
 func TestAFileIsTakenByItsChecksum(t *testing.T) {
 	sum := sha256.Sum256([]byte("a file"))
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -153,7 +193,7 @@ func TestAFileIsTakenByItsChecksum(t *testing.T) {
 		{"another one", "/file", strings.Repeat("0", 64), false},
 		{"none", "/none", hex.EncodeToString(sum[:]), false},
 	} {
-		if size, err := Fetch(t.Context(), server.URL+test.path, test.sum); (err == nil) != test.taken || test.taken && size != 6 {
+		if size, err := Fetch(t.Context(), http.DefaultClient, io.Discard, server.URL+test.path, test.sum); (err == nil) != test.taken || test.taken && size != 6 {
 			t.Errorf("%s: %d bytes, %v", test.name, size, err)
 		}
 	}
