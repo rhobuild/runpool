@@ -27,7 +27,7 @@ that is what decides which machine can run it.
 | `CI` | `qualification-evidence` | Every job above passed, but for `dependency-review`, those of `Image` and the three of the live Docker contracts, which are `docker`, `lifecycle` and `sqlite`, and each one of Linux is a case of the qualification evidence | Hosted; uploaded for release qualification |
 | `CI` | `ci-gate` | Every other job of `CI` passed, as [What a merge waits for](#what-a-merge-waits-for) tells | Hosted |
 | `CodeQL` | `codeql` | Static security analysis of the built tree | Hosted |
-| `contracts-github-actions` | `runner scale set API` | The provider adapter against the real scale-set API | Hosted; weekly and non-qualifying runs from `main` use `upstream-observation`, while qualification and branch validation use the reviewed `upstream-contracts` |
+| `GitHub contract tests` | `contract-tests` | The provider adapter against the real scale-set API | Hosted; weekly and non-qualifying runs from `main` use the environment `contract-tests`, while qualification and branch validation use `contract-tests-approval`, which waits for a reviewer |
 | `Report failures` | `report` | Nothing about the tree: it says in an issue that a run of `main` failed, as [Runs of `main`](#runs-of-main) tells | Hosted; after each run on `main` of a workflow that it follows |
 | `skeleton` | `the skeleton on` one machine | Nothing about what ships yet: whether the [skeleton of version 2](../../test/skeleton/README.md) holds on that machine, with the helper of version 2 beside each job | Hosted, one leg for each of four machines; a person starts it |
 | `controller-e2e` | `real assignment, SIGKILL, cache and cleanup (portable)` | The exact controller and capsule candidates running real assignments, including crash adoption, on infrastructure that does not depend on the reference host | Hosted, protected `release-qualification` |
@@ -42,15 +42,15 @@ that is what decides which machine can run it.
 | `Release` | `statement of the engines` | Each machine of `tools/cell` judged these two images, and no other; `release.json` names their engines | Hosted |
 | `Release` | `attest and publish qualified artifacts` | The record covers this build, the artifacts match their checksums, and the promoted digests are the qualified ones | Hosted, protected `release` |
 
-The GitHub Actions workflow also runs `github_observation` probes on its
+`GitHub contract tests` also runs `github_observation` probes on its
 weekly executions and on non-qualifying manual executions from `main`. They
 record upstream behavior for capabilities the product does not expose. They
 are deliberately excluded from release qualification; a change in an unused
 provider behavior must prompt investigation without blocking the release
 contract. A branch that needs the live contracts before merge uses
-`qualify=true` and waits for the `upstream-contracts` reviewer; a
-non-qualifying dispatch from any other branch fails closed at the observation
-environment's branch policy.
+`qualify=true` and waits for the reviewer of `contract-tests-approval`; a
+non-qualifying dispatch from any other branch fails closed at the branch policy
+of `contract-tests`.
 
 `CI` and `CodeQL` run on each pull request, on each change in the merge queue,
 on each push to `main`, and weekly on `main`. The weekly run finds what changed
@@ -228,7 +228,7 @@ other images. Whoever reviews a change of `release.yml` looks that nothing is pu
 before that program has ended well.
 
 `release.json` also says with which GitHub the calls of the product were tried. `real`
-is the last run of `contracts-github-actions` on `main` that ended, whatever it found:
+is the last run of `GitHub contract tests` on `main` that ended, whatever it found:
 it is no condition. `simulated` is the folder of the suite that each change runs against
 the simulated GitHub, and it is empty because there is none yet.
 
@@ -257,7 +257,7 @@ It is a workflow of its own because it may write issues, and no job that runs th
 code under test has that permission. It has the list of the workflows that it
 follows, and one more that `main` starts by itself goes there too.
 
-A release calls `CI`, `contracts-github-actions` and `controller-e2e` rather than
+A release calls `CI`, `GitHub contract tests` and `controller-e2e` rather than
 restating them: two definitions of one gate drift, and the one that decides a release
 must be the one every change already passed. `Release` calls the first, once, and
 `qualify-release` the other two. The group of `CI` has the number of its run, so a second
@@ -296,8 +296,7 @@ A merge waits for two checks, which GitHub matches by the name of the job:
   always runs, and fails when one of them failed, was cancelled or was skipped. It
   names each one. Only `dependency-review` may be skipped, and only outside a
   pull request, since it judges what a change adds.
-- **`codeql`,** the job of `CodeQL`, a workflow of its own. Until GitHub asks for that name, it
-  asks for `security analysis`, a job beside it that passes when `codeql` did.
+- **`codeql`,** the job of `CodeQL`, a workflow of its own.
 
 When one of the two loses its name, its check never reports, and nobody can merge, an
 administrator included.
@@ -350,9 +349,8 @@ close the pull request and open it again.
 short and in lowercase, so it has no `name:`. One that runs several times has its values
 after the id, as `docker (NAME)`.
 
-Some do not follow this yet: `contracts-github-actions`, `controller-e2e`, `qualify-release`
-and `skeleton` have the name of their file for a title, and their jobs, as those of
-`release.yml`, have a sentence.
+Some do not follow this yet: `controller-e2e`, `qualify-release` and `skeleton` have the
+name of their file for a title, and their jobs, as those of `release.yml`, have a sentence.
 
 **A step is named as an imperative, in Sentence case, with its article, for the
 one act it performs.** `Verify the module is tidy`, not `Module tidy check`;

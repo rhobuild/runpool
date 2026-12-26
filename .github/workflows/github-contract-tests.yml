@@ -1,6 +1,6 @@
 # Live contracts for the GitHub Actions runner-scale-set API. This workflow
 # never runs on pull requests because it accesses protected fixture resources.
-name: contracts-github-actions
+name: GitHub contract tests
 
 on:
   schedule:
@@ -34,7 +34,7 @@ permissions:
 concurrency:
   # One fixture, one run: these contracts create scale sets and sessions
   # against a real target, and two runs would fight over them.
-  group: contracts-github-actions
+  group: github-contract-tests
   cancel-in-progress: false
 
 env:
@@ -42,15 +42,14 @@ env:
   QUALIFICATION_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
 jobs:
-  contracts:
-    name: runner scale set API
+  contract-tests:
     runs-on: ubuntu-24.04
     # Above the suite's own 40m, plus minting two installation tokens.
     timeout-minutes: 60
-    # Observation runs use an environment restricted to main. Qualification
-    # keeps the reviewed environment, including when dispatched from a branch.
+    # `contract-tests` takes `main` alone, and nobody has to approve it. A run that
+    # qualifies takes the other one, which waits for a reviewer, from any branch.
     environment:
-      name: ${{ inputs.qualify == true && 'upstream-contracts' || 'upstream-observation' }}
+      name: ${{ inputs.qualify == true && 'contract-tests-approval' || 'contract-tests' }}
     steps:
       - name: Check out the tree
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -84,7 +83,7 @@ jobs:
             [ -n "$RUNNER_CMD" ] || missing="$missing RUNPOOL_CONTRACT_RUNNER_CMD"
           fi
           if [ -n "$missing" ]; then
-            echo "the selected upstream environment is missing fixture variables:$missing"; exit 1
+            echo "the selected environment is missing fixture variables:$missing"; exit 1
           fi
 
       - name: Mint the repository installation token

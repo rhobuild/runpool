@@ -129,7 +129,7 @@ func (r *repository) finished(id, workflow, event, branch, conclusion string) {
 	r.runs[id] = fmt.Sprintf(`{"id":%s,"run_number":%[1]s,"workflow_id":%d,"name":%q,"event":%q,"head_branch":%q,"conclusion":%q,"status":"completed",
 		"head_sha":"f1a2ab328374b76d348cf4e7a010c1988e6cb290","created_at":"2026-12-21T15:47:05Z",
 		"html_url":"https://github.com/rhobuild/runpool/actions/runs/%[1]s"}`, id, len(workflow), workflow, event, branch, conclusion)
-	r.jobs[id] = fmt.Sprintf(`{"jobs":[{"name":"runner scale set API","conclusion":%q},
+	r.jobs[id] = fmt.Sprintf(`{"jobs":[{"name":"contract-tests","conclusion":%q},
 		{"name":"a job that passed","conclusion":"success"},{"name":"a job not asked for","conclusion":"skipped"}]}`, conclusion)
 }
 
@@ -170,7 +170,7 @@ func TestAWorkflowHasOneIssueWhileItFails(t *testing.T) {
 	if first.title != "contracts fails on main" {
 		t.Errorf("title = %q", first.title)
 	}
-	for _, want := range []string{"/actions/runs/1", "2026-12-21", "`runner scale set API`: `failure`"} {
+	for _, want := range []string{"/actions/runs/1", "2026-12-21", "`contract-tests`: `failure`"} {
 		if !strings.Contains(first.texts[0], want) {
 			t.Errorf("the issue does not say %q:\n%s", want, first.texts[0])
 		}

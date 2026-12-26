@@ -103,8 +103,8 @@ it.
   that never completes may leave its version behind; the evidence names the
   tag, and the maintainer removes it with a classic personal token holding
   `read:packages` and `delete:packages`.
-- Protect `upstream-contracts` and configure a GitHub App installed on the
-  fixture organization and limited to the fixture repositories. Grant only
+- Protect the environment `contract-tests-approval` and configure a GitHub App
+  installed on the fixture organization and limited to the fixture repositories. Grant only
   repository Actions, Contents and Administration plus organization
   Self-hosted runners permissions required by the contracts.
   Store `RUNPOOL_CONTRACT_APP_CLIENT_ID` and fixture identifiers as Environment
@@ -122,21 +122,20 @@ it.
   The workflow mints separate, short-lived repository and organization tokens;
   do not store a personal access token.
 
-  Create `upstream-observation` for the unattended weekly probe. Copy the
-  seven non-secret variables from `upstream-contracts`, require no reviewer,
+  Create `contract-tests` for the unattended weekly probe. Copy the
+  seven non-secret variables from `contract-tests-approval`, require no reviewer,
   and allow deployments from the `main` branch only. Disable administrative
   bypass on both environments; while the repository has one maintainer, leave
-  self-review enabled on `upstream-contracts` so its approval remains usable.
-  Scheduled runs and non-qualifying manual runs from `main` use the observation
-  environment. A non-qualifying dispatch from another branch is deliberately
-  rejected; pre-merge validation uses `qualify=true` and the reviewed
-  environment instead.
+  self-review enabled on `contract-tests-approval` so its approval remains usable.
+  Scheduled runs and non-qualifying manual runs from `main` use `contract-tests`.
+  A non-qualifying dispatch from another branch is deliberately rejected;
+  pre-merge validation uses `qualify=true` and the reviewed environment instead.
 
   Give each environment a distinct private key for the same fixture App under
   the `RUNPOOL_CONTRACT_APP_PRIVATE_KEY` secret name. The keys grant the same
   installation scope but rotate and revoke independently; replacing one does
   not interrupt the other. Only the credential owner generates or stores their
-  values. The observation key is reachable only from `main`, after the
+  values. The key of `contract-tests` is reachable only from `main`, after the
   branch's required checks and conversation-resolution controls have passed.
   It is not accurate to call that a required human review while the repository
   intentionally requires zero approving reviews from its sole maintainer.
@@ -145,7 +144,7 @@ it.
   fixtures. So a change to `github.com/actions/scaleset` merges with no test
   against GitHub unless somebody dispatches them: Dependabot keeps that update
   out of the grouped batch, CODEOWNERS holds `go.mod`, and the reviewer runs
-  `contracts-github-actions` by hand and links the run before merging.
+  `GitHub contract tests` by hand and links the run before merging.
 - Link the `runpool` and `runpool/capsule` container packages to this
   repository with the Write role, from each package's own Actions access
   settings. A package created outside a workflow — by a person pushing from a

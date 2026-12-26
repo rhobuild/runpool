@@ -250,7 +250,7 @@ jobs:
   upstream:
     name: live upstream contracts
     needs: validate-ref
-    uses: ./.github/workflows/contracts-github-actions.yml
+    uses: ./.github/workflows/github-contract-tests.yml
     with:
       qualify: true
     secrets:
