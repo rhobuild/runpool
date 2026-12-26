@@ -326,7 +326,9 @@ ignores both. The default is the narrowest.
 | `allow-world-read` | group or other write or execute | `0644`, `0604`, `0444` | controller owner when group/other bits are present | warns: the policy permits any local account to read |
 | `ignore-mode-and-owner` | nothing based on POSIX mode or uid | `0664`, `0666`, `0777`, a regular file on a filesystem without POSIX modes | not checked | warns: any account that reaches the file can read or replace it |
 
-`owner-only` is what a hand-provisioned deployment uses: `chmod 600`.
+`owner-only` is what a hand-provisioned deployment uses: `chown root:root` and
+`chmod 600`, since the controller is root with no capability in the reference
+deployment and opens no `0600` file of another user.
 `allow-group-read` is the `root:group 0640` layout of a service secret.
 `allow-world-read` is what a platform produces when it creates a
 read-only mount with its umask and offers no control over the mode:

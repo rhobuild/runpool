@@ -142,10 +142,21 @@ enter the Compose model or the container environment. Start from
 [`deploy/compose/config.example.yaml`](../deploy/compose/config.example.yaml).
 
 Each `credentials[].tokenFile` names a file below the mounted credential
-directory. Create each source file with mode `0600`, give it a distinct name,
-and restrict access to the deployment operator. When a platform creates the
-file wider and offers no control over its mode, `credentials[].filePermissions`
-names the exact width the deployment accepts; the
+directory. Give each source file a distinct name, make root its owner and
+`0600` its mode:
+
+```console
+sudo chown root:root PATH && sudo chmod 600 PATH
+```
+
+The controller runs as root with no capability, so a mode binds it as it binds
+any user, and it opens no `0600` file of another one. `doctor` and the startup
+name a file that it cannot open, with the commands that correct it. They have
+the path inside the container: on the host, put the source of the mount in the
+place of `/run/secrets/runpool`.
+
+When a platform creates the file wider and offers no control over its mode,
+`credentials[].filePermissions` names the exact width the deployment accepts; the
 [configuration reference](reference/configuration.md#credentials) has the
 ladder. Every policy above the default is an explicit local disclosure, warned
 by `doctor` and at startup. Mode policy never waives the requirement that a
@@ -286,8 +297,8 @@ the platform does not break it. Eight things, in order:
 2. The mounted socket passes a complete `runpool doctor`, including the
    internal isolated bridge — a platform managing its own networks is the thing
    most likely to interfere with that one.
-3. Configuration and credentials arrive read-only and at mode `0600`, or a
-   credential the platform creates wider names the narrowest `filePermissions`
+3. Configuration and credentials arrive read-only, of root and at mode `0600`, or
+   a credential the platform creates wider names the narrowest `filePermissions`
    policy that accepts it and produces the expected doctor warning. The
    credential remains a regular file no larger than 1 MiB, and the platform
    copies neither it nor the configuration into a log or environment variable.
@@ -340,8 +351,8 @@ the same seven steps; the words in brackets are Dokploy's names for them.
    example, then replace target names and capacity with reviewed values.
 4. Put exactly one token in each credential file and terminate it with an
    optional newline. Inspect the mounted file's mode and uid: keep the default
-   `filePermissions: owner-only` when it can remain `0600`, or configure the
-   narrowest wider policy that accepts the deployment's durable result. Every
+   `filePermissions: owner-only` when it can remain `0600` and root's, or configure
+   the narrowest wider policy that accepts the deployment's durable result. Every
    wider choice is warned by `doctor`. Never put a token in the configuration,
    the Compose definition, or the platform's environment editor.
 5. Set only `RUNPOOL_IMAGE` in the environment, using the complete released
