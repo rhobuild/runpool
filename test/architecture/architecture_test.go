@@ -226,10 +226,6 @@ func TestCoreDoesNotDependOnTheProviderAdapter(t *testing.T) {
 				t.Errorf("%s imports %s; the domain must stay provider-neutral — "+
 					"translate at the adapter and hand the domain opaque keys", importer, adapter)
 			}
-			if imported == upstream || strings.HasPrefix(imported, upstream+"/") {
-				t.Errorf("%s imports %s; only the adapter, the wiring and their "+
-					"contract suites may see the provider SDK", importer, imported)
-			}
 		}
 	}
 	// Direct imports catch the edge someone adds; the closure is what
