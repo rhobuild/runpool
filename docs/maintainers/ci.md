@@ -12,8 +12,8 @@ that is what decides which machine can run it.
 | Workflow | Job | Proves | Runs on |
 | --- | --- | --- | --- |
 | `ci` | `dependency changes` | No dependency change brings a known-vulnerable or unreviewed module | Hosted, pull requests only |
-| `ci` | `the Go tree, its tests and its generated files` | `go tool check test`: the shuffled suite with the race detector, and a test that refuses each [planted fault](../../CONTRIBUTING.md#planted-faults) | Hosted |
-| `ci` | `workflows, scripts and containers` | `go tool check lint`: the rules of the Go code and its form, the workflows and the shell scripts | Hosted |
+| `ci` | `the tests of the Go tree` | `go tool check test`: the shuffled suite with the race detector, and a test that refuses each [planted fault](../../CONTRIBUTING.md#planted-faults) | Hosted |
+| `ci` | `the Go code, the workflows and the scripts` | `go tool check lint`: the rules of the Go code and its form, the workflows and the shell scripts | Hosted |
 | `ci` | `the programs and the generated files` | `go tool check build`: the programs built for each platform, the configuration examples, tidy modules, and the generated persistence layer and CLI reference | Hosted |
 | `ci` | `the Go tree on macOS (test)`, `the Go tree on macOS (lint)`, `the Go tree on macOS (build)` | `go tool check`, as a contributor runs it there, one part on each machine | Hosted, macOS |
 | `ci` | `known vulnerabilities` | `go tool check vulnerabilities`: no package in the build has a known vulnerability | Hosted |
@@ -238,14 +238,16 @@ then ends with 3 and not with 0.
 
 ## What a merge waits for
 
-Once the rulesets that ask for them are in force, a merge waits for two checks. Until
-then it waits for [seven jobs by name](#while-the-branch-protection-stands).
+A merge waits for two checks, which GitHub matches by the name of the job:
 
 - **`ci-gate`,** the last job of `ci`. It needs every other job of that file,
   always runs, and fails when one of them failed, was cancelled or was skipped. It
   names each one. Only `dependency changes` may be skipped, and only outside a
   pull request, since it judges what a change adds.
 - **`security analysis`,** the one job of `codeql`, a workflow of its own.
+
+When one of the two loses its name, its check never reports, and nobody can merge, an
+administrator included.
 
 GitHub takes a job that was skipped for one that passed, and it skips a job when
 one that it needs fails. So a job that failed, with no gate that reads its
@@ -260,10 +262,10 @@ request.
 
 ### The merge queue
 
-Once the queue is in force, a change lands through it. GitHub joins the change
-with the newest `main` and with the changes that wait ahead of it, starts `ci` and
-`codeql` on the result by the event `merge_group`, and lands what they judged. So
-two changes that pass alone and break each other do not land together.
+A change lands through the queue. GitHub joins the change with the newest `main` and
+with the changes that wait ahead of it, starts `ci` and `codeql` on the result by
+the event `merge_group`, and lands what they judged. So two changes that pass alone
+and break each other do not land together.
 
 - The queue takes a check that gives no answer in 30 minutes for one that failed.
   So no job may take that long with those that it needs, by their own limits, and
@@ -287,27 +289,6 @@ again in the queue, since a description may change after its checks. A computer 
 no such event, so there the check says that it is left to another call. A run that
 is started again reads the text of before: after a correction push a commit, or
 close the pull request and open it again.
-
-### While the branch protection stands
-
-A branch protection of `main` asks for seven jobs by name:
-
-```text
-the Go tree, its tests and its generated files
-workflows, scripts and containers
-known vulnerabilities
-security analysis
-dependency changes
-controller image
-hermetic evidence
-```
-
-GitHub matches a required check by its name. When a job loses the name, the check
-never reports, and nobody can merge, an administrator included. So these names stay
-until that protection is gone, although two of them tell of what their jobs held
-before: the first has the tests alone, and the second has all that
-`go tool check lint` judges and no container. After that, only `ci-gate` and
-`security analysis` are asked for by name.
 
 ## Names
 

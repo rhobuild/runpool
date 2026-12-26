@@ -21,10 +21,10 @@ A squash makes one commit of a pull request, which GitHub signs. In the settings
 the repository its title and its text are those of the pull request, so what was
 reviewed is what `main` keeps. Rebase merging replays commits without signing them.
 
-The two checks and the queue are the last to be put in force, and until then
-[a branch protection](ci.md#while-the-branch-protection-stands) asks for the jobs by
-name. The order is the checks first, the queue after them, and then that protection
-is removed. A queue that waits for a check that nobody reports lands nothing.
+The queue waits for the checks that a ruleset requires, and for no other. So require
+the two checks first, and put the queue in force after them. The workflow of each one
+starts on `merge_group`: without it the check would never report in the queue, and
+nothing would land.
 
 The commits of a contributor's branch need no signature, since none of them reaches
 `main`.
