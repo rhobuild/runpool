@@ -25,6 +25,9 @@ type tree struct {
 	root  string
 	files []string // those of git, added or not, from the root with slashes
 	set   []string // over the environment of the call, for all that it starts
+	// patience is how long a program has to put away what it made, once the call ends.
+	// With none it is killed at once, since most of them make nothing.
+	patience time.Duration
 }
 
 // offline is what each program runs with, over the environment of the call: no
@@ -102,9 +105,10 @@ func (t *tree) start(ctx context.Context, folder string, env []string, name stri
 	}), t.set, env)
 	var stdout, stderr bytes.Buffer
 	command.Stdout, command.Stderr = &stdout, &stderr
-	command.WaitDelay = 5 * time.Second
-	endWhole(command)
+	command.WaitDelay = t.patience + 5*time.Second
+	ended := endWhole(command, t.patience)
 	err := command.Run()
+	ended()
 	o := output{stdout.String(), stderr.String(), command.ProcessState.ExitCode()}
 	if cause := context.Cause(ctx); cause != nil {
 		return o, fmt.Errorf("%w while %s ran", cause, filepath.Base(name))

@@ -32,7 +32,7 @@ status two readers summarise differently.
 | 2026-08-13 | [Egress is a relay, not a route](2026-08-13-egress-relay.md) — what the host's own `--internal` rule forces, and what it gives; 1.x ships it | superseded |
 | 2026-08-13 | [Admission credits](2026-08-13-admission-credits.md) — tier parallelism is shared credit with a rotating discovery credit | implemented |
 | 2026-08-14 | [Scheduling and swap semantics](2026-08-14-scheduling-and-swap.md) — optional global parallelism and provider-neutral resource units | implemented |
-| 2026-08-17 | [Capsule image substitution](2026-08-17-capsule-image-substitution.md) — a tier may name its capsule, and the capsule declares its protocol | implemented |
+| 2026-08-17 | [Capsule image substitution](2026-08-17-capsule-image-substitution.md) — a tier may name its capsule, and the capsule declares its protocol | superseded |
 | 2026-08-17 | [GitHub App credentials](2026-08-17-github-app-credentials.md) — a deployment authenticates as an App, not only as a person | amended |
 | 2026-08-17 | [Job timeout](2026-08-17-job-timeout.md) — the lease ceiling is a backstop above the provider's own maximum | implemented |
 | 2026-08-17 | [Multiplatform locks](2026-08-17-multiplatform-locks.md) — a lock records the platforms qualified, not the only one that works | amended |
@@ -56,3 +56,4 @@ status two readers summarise differently.
 | 2026-12-26 | [The state is one file that grows by forms](2026-12-26-the-state-is-one-file-that-grows-by-forms.md) — SQLite by a driver in Go, one move for all that is new, after a copy, and no move back | accepted |
 | 2026-12-26 | [The GitHub client is pinned to a commit](2026-12-26-the-github-client-is-pinned-to-a-commit.md) — no release closes a connection that died in silence, and the first one that does ends the exception | implemented |
 | 2026-12-26 | [A test is kept for what the program does](2026-12-26-a-test-is-kept-for-what-the-program-does.md) — none judges the repository itself, and whoever reviews a change plants the faults | implemented |
+| 2026-12-26 | [One image, and what a job needs is copied into it](2026-12-26-one-image-and-delivery-by-copy.md) — no image for the job, and an `iptables` that is compiled here | accepted |

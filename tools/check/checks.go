@@ -47,6 +47,7 @@ var checks = []check{
 	{"vulnerabilities", "", "govulncheck: a known fault in what the programs call", []string{"tools/govulncheck"}, callLimit, judgeVulnerabilities},
 	{"workflow-safety", "", "zizmor: what a workflow gives to somebody who should not have it", nil, callLimit, judgeSafety},
 	{"images", "", "the two images hold the programs that were compiled, and the controller no shell; it needs Docker", nil, callLimit, judgeImages},
+	{"image", "", "the image that `go run ./tools/build image` made starts its programs, and a clean checkout gives the same; it needs Docker", nil, imageLimit, judgeImage},
 	{docker, docker, "the suites that need a Docker host, and what they leave there", nil, dockerLimit, judgeDocker},
 }
 

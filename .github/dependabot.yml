@@ -56,6 +56,15 @@ updates:
         patterns: ["*"]
 
   - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      image:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
     directory: /build/controller
     schedule:
       interval: weekly

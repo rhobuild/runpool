@@ -1,6 +1,7 @@
 package main
 
 import (
+	"debug/buildinfo"
 	"encoding/json"
 	"errors"
 	"io"
@@ -92,10 +93,53 @@ func TestAProgramStatesTheTagThatItWasBuiltFrom(t *testing.T) {
 	}
 }
 
+// TestTheSettingsOfAPersonEnterNoProgram: what he compiles is what anybody else does.
+func TestTheSettingsOfAPersonEnterNoProgram(t *testing.T) {
+	if testing.Short() {
+		t.Skip("it compiles the programs")
+	}
+	root, other := cloneAt(t, "v2.0.0-rc.1"), t.TempDir()
+	workspace := filepath.Join(other, "go.work")
+	if err := errors.Join(
+		os.WriteFile(filepath.Join(other, "go.mod"), []byte("module example.test/other\n\ngo 1.25\n"), 0o600),
+		os.WriteFile(workspace, []byte("go "+strings.TrimPrefix(runtime.Version(), "go")+"\n\nuse (\n\t.\n\t"+filepath.ToSlash(root)+"\n)\n"), 0o600),
+	); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOWORK", workspace)
+	t.Setenv("GOAMD64", "v3")
+	t.Setenv("GOFLAGS", "-tags=netgo")
+	t.Setenv("GOFIPS140", "latest")
+	t.Setenv("GOEXPERIMENT", "nojsonv2")
+	if err := build(t.Context(), root, "linux/amd64", ""); err != nil {
+		t.Fatal(err)
+	}
+	info, err := buildinfo.ReadFile(filepath.Join(root, "dist", "linux", "amd64", "runpool-helper"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, setting := range info.Settings {
+		if slices.Contains([]string{"-tags", "GOFIPS140", "GOEXPERIMENT"}, setting.Key) || setting.Key == "GOAMD64" && setting.Value != "v1" {
+			t.Errorf("the program has %s=%s", setting.Key, setting.Value)
+		}
+	}
+}
+
+// TestTheGoOfAProgramIsTheOneOfGoMod: a newer one of this computer compiles other bytes.
+func TestTheGoOfAProgramIsTheOneOfGoMod(t *testing.T) {
+	folder := t.TempDir()
+	if err := os.WriteFile(filepath.Join(folder, "go.mod"), []byte("module example.test/a\n\ngo 1.25.3\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := exact(t.Context(), folder); err != nil || !slices.Contains(got, "GOTOOLCHAIN=go1.25.3") {
+		t.Errorf("it is compiled with %q, %v", got, err)
+	}
+}
+
 // TestAWordThatIsNoFlagIsRefused: a platform with no -platform before it
 // would leave the build to the default one.
 func TestAWordThatIsNoFlagIsRefused(t *testing.T) {
-	for _, words := range [][]string{{"linux/riscv64"}, {"iptables", "arm64"}, {"sources", "here.tar.gz"}} {
+	for _, words := range [][]string{{"linux/riscv64"}, {"iptables", "arm64"}, {"sources", "here.tar.gz"}, {"image", "here.tar"}} {
 		out, err := exec.Command("go", append([]string{"run", "."}, words...)...).CombinedOutput()
 		if err == nil || !strings.Contains(string(out), "unexpected argument") {
 			t.Errorf("go run ./tools/build %s: %v\n%s", strings.Join(words, " "), err, out)

@@ -19,11 +19,12 @@ that is what decides which machine can run it.
 | `CI` | `vulnerabilities` | `go tool check vulnerabilities`: no package in the build has a known vulnerability | Hosted |
 | `CI` | `workflow-safety` | `go tool check workflow-safety`: no workflow gives a permission, a credential or a script to somebody who should not have it, as [The safety of the workflows](#the-safety-of-the-workflows) tells | Hosted |
 | `CI` | `images` | The Dockerfiles lint and the reference deployment resolves. `go tool check images`: the images of the controller and of the capsule build and hold the programs that were compiled before them, and the one of the controller starts and has no other program, so no shell | Hosted; needs a daemon |
-| `CI` | `iptables (amd64)`, `iptables (arm64)` | `go run ./tools/build iptables`: the program that writes firewall rules compiles from its pinned sources, asks for no library and has the bytes that its recipe records | Hosted, a machine of each architecture; needs a daemon |
+| `Image`, which `CI` calls as `image` | `iptables (amd64)`, `iptables (arm64)` | `go run ./tools/build iptables`: the program that writes firewall rules compiles from its pinned sources, asks for no library and has the bytes that its recipe records | Hosted, a machine of each architecture; needs a daemon |
+| `Image` | `build (amd64)`, `build (arm64)` | `go run ./tools/build image`: the one image of version 2, for both architectures, is its base with the programs, the `iptables` of the job above and the licence of each part, and nothing else. `go tool check image`: each of its programs starts on that machine, and a clean checkout of the commit gives the same digest | Hosted, a machine of each architecture; needs a daemon |
 | `CI` | `docker` with the name of one machine | `go tool check docker`: on [the exact engine of that name](#the-engines-by-their-exact-version), the Docker adapter, its cache lanes and disk pressure, a real capsule, its credential channel and the egress sandbox; and that no test leaves a container, a network or a volume | Hosted, one leg for each name of `tools/cell`, on the engine that it installs |
 | `CI` | `lifecycle` | Install, backup, restore, upgrade and uninstall, end to end | Hosted daemon |
 | `CI` | `sqlite` | Durability on a named volume, including the disk-full case, across kills; the store of version 2 on a small disk that is filled; and no data race inside the driver in the tests of both, since the hermetic suite compiles the C of the driver without the detector | Hosted daemon |
-| `CI` | `qualification-evidence` | Every job above passed, but for `dependency-review`, `iptables` and the three of the live Docker contracts, which are `docker`, `lifecycle` and `sqlite`, and each one of Linux is a case of the qualification evidence | Hosted; uploaded for release qualification |
+| `CI` | `qualification-evidence` | Every job above passed, but for `dependency-review`, those of `Image` and the three of the live Docker contracts, which are `docker`, `lifecycle` and `sqlite`, and each one of Linux is a case of the qualification evidence | Hosted; uploaded for release qualification |
 | `CI` | `ci-gate` | Every other job of `CI` passed, as [What a merge waits for](#what-a-merge-waits-for) tells | Hosted |
 | `CodeQL` | `codeql` | Static security analysis of the built tree | Hosted |
 | `contracts-github-actions` | `runner scale set API` | The provider adapter against the real scale-set API | Hosted; weekly and non-qualifying runs from `main` use `upstream-observation`, while qualification and branch validation use the reviewed `upstream-contracts` |
@@ -78,7 +79,8 @@ The time has three limits, each under the next, so that what hung is named
 before the machine is taken away: four minutes for the tests of a package,
 twelve for the call and fifteen for the job. `docker` has eight, fifteen and
 twenty-four, since its suites go one after the other: some measure the whole machine.
-Its job also has the seven minutes that the installation of the engine may take. The
+Its job also has the seven minutes that the installation of the engine may take.
+`image` has eight for the call and twelve for the job, which makes the image before it. The
 drills and the durability suite have two: ten minutes, which their harness gives
 them, and fifteen for the job.
 
@@ -147,7 +149,7 @@ A command that only brings something from a service outside has three tries, ten
 seconds apart: a module, an image, the manifest of an index. A push to the
 registry has them too, since it leaves the same whether it is done once or
 twice. `go tool check` does this by itself, and so do `go run ./tools/build iptables`,
-`go run ./tools/build sources`, `tools/cell/install`, `tools/statement` and the test
+`go run ./tools/build sources`, `go run ./tools/build image`, `tools/cell/install`, `tools/statement` and the test
 that pulls an image inside a capsule. A step of a workflow does it by
 `go tool retry COMMAND`, which ends with the code of the last try. All take the rule
 from `tools/again`. `docker login` has one try, since the token that it reads is there

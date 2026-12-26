@@ -5,6 +5,7 @@ package main
 
 import (
 	"archive/tar"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -12,6 +13,8 @@ import (
 	"io/fs"
 	"net"
 	"os"
+	"os/exec"
+	"os/signal"
 	"path"
 	"path/filepath"
 	"slices"
@@ -47,6 +50,22 @@ func refuse(code int, why ...any) int {
 
 // standForGo compiles the two programs, as `go run ./tools/build` does.
 func standForGo(args []string) int {
+	if strings.Join(args, " ") == "run ./tools/build image" {
+		cache := os.Getenv("GOCACHE")
+		if _, err := os.Stat(cache); cache == "" || !errors.Is(err, fs.ErrNotExist) {
+			return refuse(2, "the build cache is not a new one:", cache)
+		}
+		if mark, waits := here(host + "remade.waits"); waits {
+			return untilAsked(mark)
+		}
+		if why, fails := here(host + "remade.fails"); fails {
+			return refuse(1, why)
+		}
+		if other, ok := here(host + "remade.other"); ok { // the folder of another one
+			return map[bool]int{true: 0, false: 1}[os.RemoveAll(built) == nil && os.Rename(other, built) == nil]
+		}
+		return 0 // the clone has the image of the tree
+	}
 	platform, ok := strings.CutPrefix(strings.Join(args, " "), "run ./tools/build -platform ")
 	if !ok {
 		return refuse(2, "other orders:", args)
@@ -61,8 +80,33 @@ func standForGo(args []string) int {
 	return 0
 }
 
-// standForGit knows the commit of the planted tree, unless it is no checkout.
+// untilAsked makes a builder, which is a file here, and takes it away once it is asked to
+// end, as the making of an image does. It is the child of one that does as go run does,
+// which waits for it and tells it nothing.
+func untilAsked(builder string) int {
+	asked := make(chan os.Signal, 1)
+	signal.Notify(asked, os.Interrupt)
+	if _, child := os.LookupEnv("CHECK_TEST_CHILD"); !child {
+		makes := exec.Command(os.Args[0], os.Args[1:]...)
+		makes.Env = append(os.Environ(), "CHECK_TEST_CHILD=1")
+		return map[bool]int{true: 0, false: 1}[makes.Run() == nil]
+	}
+	if err := os.WriteFile(builder, nil, 0o600); err != nil {
+		return refuse(2, err)
+	}
+	<-asked
+	return map[bool]int{true: 1, false: 2}[os.Remove(builder) == nil]
+}
+
+// standForGit knows the commit of the planted tree, unless it is no checkout. What it
+// clones has what git ignores too.
 func standForGit(args []string) int {
+	if len(args) == 5 && slices.Equal(args[:3], []string{"clone", "--quiet", "--no-local"}) {
+		if err := os.CopyFS(args[4], os.DirFS(args[3])); err != nil {
+			return refuse(128, err)
+		}
+		return map[bool]int{true: 0, false: 1}[os.RemoveAll(filepath.Join(args[4], "dist", "linux")) == nil] // the check brings it
+	}
 	if why, fails := here(host + "git.fails"); fails || strings.Join(args, " ") != "rev-parse HEAD" {
 		return refuse(128, why, args)
 	}
@@ -107,6 +151,8 @@ func standForDocker(args []string) int {
 		return 0
 	case "pull":
 		return standForPull(args[len(args)-1])
+	case "load":
+		return standForLoad(args[1:])
 	case "build":
 		return standForBuild(args[1:])
 	case "run":
@@ -168,6 +214,33 @@ func standForPull(base string) int {
 	}
 	keep(host+"bases/"+base, "")
 	return 0
+}
+
+// standForLoad takes the image of a file, under the name that the file gives it.
+func standForLoad(args []string) int {
+	if len(args) != 3 || !slices.Equal(args[:2], []string{"--quiet", "--input"}) {
+		return refuse(125, "other orders:", args)
+	}
+	archive, err := os.Open(args[2])
+	if err != nil {
+		return refuse(1, err)
+	}
+	defer archive.Close()
+	for files := tar.NewReader(archive); ; {
+		file, err := files.Next()
+		if err != nil {
+			return refuse(1, err)
+		}
+		if file.Name != "manifest.json" {
+			continue
+		}
+		var images []struct{ RepoTags []string }
+		if err := json.NewDecoder(files).Decode(&images); err != nil || len(images) != 1 {
+			return refuse(1, err, images)
+		}
+		keep(host+"bases/"+images[0].RepoTags[0], "")
+		return 0
+	}
 }
 
 // standForBuild takes a base only when it was brought. It gives the image under an
@@ -298,6 +371,15 @@ func standForRun(args []string) int {
 			return refuse(1, "this program is", is)
 		}
 		return 0
+	}
+	if says, ok := here(host + "starts" + *entry); ok { // a code, a space and a text
+		code, text, _ := strings.Cut(says, " ")
+		fmt.Print(text)
+		number, err := strconv.Atoi(code)
+		if err != nil {
+			return refuse(2, err)
+		}
+		return number
 	}
 	return refuse(2, "it knows no", args)
 }

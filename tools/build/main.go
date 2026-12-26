@@ -19,6 +19,13 @@
 //
 //	go run ./tools/build iptables -architecture arm64
 //	go run ./tools/build sources
+//
+// The last one makes the image itself, for every architecture, from its programs,
+// which it compiles, and the iptables of each, which the verb above has to have made.
+// BuildKit runs for it in a container of its own, which has every right on the engine
+// and is removed at the end:
+//
+//	go run ./tools/build image
 package main
 
 import (
@@ -35,7 +42,7 @@ import (
 )
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM) //nolint:forbidigo // the first context of the program
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP) //nolint:forbidigo // the first context of the program
 	defer stop()
 	verb, arguments := programs, os.Args[1:]
 	if len(arguments) > 0 {
@@ -44,6 +51,8 @@ func main() {
 			verb, arguments = tools, arguments[1:]
 		case "sources":
 			verb, arguments = sources, arguments[1:]
+		case "image":
+			verb, arguments = whole, arguments[1:]
 		}
 	}
 	if err := verb(ctx, arguments); err != nil {
@@ -92,17 +101,36 @@ func build(ctx context.Context, root, platform, capsuleImage string) error {
 	if capsuleImage != "" {
 		flags += " -X main.capsuleImage=" + capsuleImage
 	}
+	settings, err := exact(ctx, root)
+	if err != nil {
+		return err
+	}
 	out := filepath.Join("dist", goos, goarch)
 	command := exec.CommandContext(ctx, "go", append([]string{"build", "-trimpath", "-buildvcs=true", "-ldflags", flags,
 		"-o", out + string(filepath.Separator)}, packages(goos)...)...)
 	command.Dir = root
-	command.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS="+goos, "GOARCH="+goarch)
+	command.Env = append(os.Environ(), append(settings, "CGO_ENABLED=0", "GOOS="+goos, "GOARCH="+goarch)...)
 	command.Stdout, command.Stderr = os.Stderr, os.Stderr
 	if err := command.Run(); err != nil {
 		return fmt.Errorf("%s: %w", platform, err)
 	}
 	fmt.Println(filepath.ToSlash(out))
 	return nil
+}
+
+// exact are the settings of Go that enter a program or its licences. A person may have
+// others, in his environment or by `go env -w`, and what ships would have other bytes on
+// his computer. The version of Go is the one of go.mod too, since the go command takes a
+// newer one that the computer has.
+func exact(ctx context.Context, root string) ([]string, error) {
+	settings := []string{"GOFLAGS=-mod=readonly", "GOWORK=off", "GOAMD64=v1", "GOARM64=v8.0", "GOFIPS140=off", "GOEXPERIMENT="}
+	list := exec.CommandContext(ctx, "go", "list", "-m", "-f", "go{{.GoVersion}}")
+	list.Dir, list.Env, list.Stderr = root, append(os.Environ(), settings...), os.Stderr
+	version, err := list.Output()
+	if err != nil {
+		return nil, fmt.Errorf("the version of Go in go.mod: %w", err)
+	}
+	return append(settings, "GOTOOLCHAIN="+strings.TrimSpace(string(version))), nil
 }
 
 // packages are those of the programs that ship for a system. A capsule is a
