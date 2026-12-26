@@ -9,22 +9,36 @@ import (
 	"errors"
 	"io"
 	"net"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 )
 
+// onePort listens for both forms on one port, as a resolver does. Another program
+// may have the port for one form alone, and then the next one is tried.
+func onePort(t *testing.T) (net.PacketConn, net.Listener) {
+	t.Helper()
+	var taken error
+	for range 100 {
+		streams, err := new(net.ListenConfig).Listen(t.Context(), "tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		datagrams, err := new(net.ListenConfig).ListenPacket(t.Context(), "udp4", streams.Addr().String())
+		if err == nil {
+			return datagrams, streams
+		}
+		taken = errors.Join(err, streams.Close())
+	}
+	t.Fatalf("no port is free for both forms: %v", taken)
+	return nil, nil
+}
+
 // echo is a resolver that gives each question back with one byte before it.
 func echo(t *testing.T) string {
 	t.Helper()
-	streams, err := new(net.ListenConfig).Listen(t.Context(), "tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	datagrams, err := new(net.ListenConfig).ListenPacket(t.Context(), "udp4", streams.Addr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
+	datagrams, streams := onePort(t)
 	t.Cleanup(func() { _, _ = streams.Close(), datagrams.Close() }) // They were only a stand.
 	go func() {
 		buffer := make([]byte, maxStream)
@@ -57,22 +71,14 @@ func framed(text []byte) []byte {
 	return append([]byte{byte(len(text) >> 8), byte(len(text))}, text...)
 }
 
-// relay starts one and gives its address and how it ends.
-func relay(t *testing.T, resolver string) (address string, end context.CancelFunc, ended <-chan error) {
+// relay starts one and gives its address.
+func relay(t *testing.T, resolver string) (address string) {
 	t.Helper()
-	streams, err := new(net.ListenConfig).Listen(t.Context(), "tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	datagrams, err := new(net.ListenConfig).ListenPacket(t.Context(), "udp4", streams.Addr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
+	datagrams, streams := onePort(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
-	out := make(chan error, 1)
-	go func() { out <- NewRelay(resolver).Serve(ctx, datagrams, streams) }()
-	return streams.Addr().String(), cancel, out
+	go func() { _ = NewRelay(resolver).Serve(ctx, datagrams, streams) }() //nolint:errcheck // the context ends it
+	return streams.Addr().String()
 }
 
 func dial(t *testing.T, network, address string) net.Conn {
@@ -86,7 +92,7 @@ func dial(t *testing.T, network, address string) net.Conn {
 }
 
 func TestQuestionsAndAnswersPassWhole(t *testing.T) {
-	address, _, _ := relay(t, echo(t))
+	address := relay(t, echo(t))
 	long := bytes.Repeat([]byte("q"), maxDatagram)
 
 	datagram := dial(t, "udp4", address)
@@ -143,16 +149,45 @@ func TestAQuestionThatIsTooLongIsNotCarried(t *testing.T) {
 	}
 }
 
+// closing is a listener that hears nothing. Its end is known at once, and a second
+// later it is closed: one of the system does the same, in less time.
+type closing struct {
+	net.PacketConn
+	told   chan struct{}
+	closed atomic.Bool
+}
+
+func (c *closing) Close() error {
+	close(c.told)
+	<-time.After(time.Second)
+	c.closed.Store(true)
+	return nil
+}
+
+func (c *closing) Accept() (net.Conn, error) {
+	<-c.told
+	return nil, net.ErrClosed
+}
+
+func (c *closing) ReadFrom([]byte) (int, net.Addr, error) {
+	<-c.told
+	return 0, nil, net.ErrClosed
+}
+
+func (c *closing) Addr() net.Addr { return nil }
+
 func TestTheRelayEndsWhole(t *testing.T) {
-	address, end, ended := relay(t, echo(t))
-	end()
-	if err := <-ended; err == nil {
-		t.Error("it ended and says nothing")
-	}
-	if line, err := new(net.Dialer).DialContext(t.Context(), "tcp4", address); err == nil {
-		_ = line.Close() // That it opened is the fault.
-		t.Error("it still listens")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		datagrams, streams := &closing{told: make(chan struct{})}, &closing{told: make(chan struct{})}
+		ctx, end := context.WithTimeout(t.Context(), time.Minute)
+		defer end()
+		if err := NewRelay("").Serve(ctx, datagrams, streams); !errors.Is(err, net.ErrClosed) {
+			t.Errorf("it ended with %v", err)
+		}
+		if !datagrams.closed.Load() || !streams.closed.Load() {
+			t.Error("it ended, and something still listens")
+		}
+	})
 }
 
 func TestQuestionsHaveALimit(t *testing.T) {

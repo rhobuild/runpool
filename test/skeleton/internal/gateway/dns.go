@@ -37,21 +37,24 @@ func NewRelay(resolver string) *Relay {
 }
 
 // Serve answers on both listeners until one of them ends, and then ends the
-// other: a relay that serves half of the questions is not up.
+// other: a relay that serves half of the questions is not up. Both are closed
+// when it gives its answer.
 func (r *Relay) Serve(ctx context.Context, datagrams net.PacketConn, streams net.Listener) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	stop := context.AfterFunc(ctx, func() {
+	closed := make(chan struct{})
+	context.AfterFunc(ctx, func() {
+		defer close(closed)
 		_ = datagrams.Close() // Closing is how a listener is told to end.
 		_ = streams.Close()
 	})
-	defer stop()
 	ended := make(chan error, 2)
 	go func() { ended <- fmt.Errorf("the relay over UDP ended: %w", r.datagrams(ctx, datagrams)) }()
 	go func() { ended <- fmt.Errorf("the relay over TCP ended: %w", r.streams(ctx, streams)) }()
 	first := <-ended
 	cancel()
-	<-ended //nolint:errcheck // it was told to end, and why is in the first one
+	<-ended  //nolint:errcheck // it was told to end, and why is in the first one
+	<-closed // whoever listens hears of the end before the port is free
 	return first
 }
 
