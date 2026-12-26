@@ -1,7 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Rhobuild
 
+# The smallest file. Put in it your own sizes, repository and token.
 apiVersion: runpool.rhobuild.com/v2
+
+# The wall between a job and this machine. `none` is the only value so far, and
+# with it a job is as strong as root here.
 isolation: none
 
 # What jobs leave free for the rest of this machine.
@@ -16,7 +20,7 @@ profiles:
     cpu: 1.5
     memory: 6GiB
 
-# Who may ask, and for which of them.
+# Who may ask, and for which of them. The repository is private.
 targets:
   - urls: [https://github.com/example-person/website]
     credential: github

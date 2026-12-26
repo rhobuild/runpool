@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Rhobuild
 
-# Every field, for an x64 machine of 8 processors and 24 GiB.
+# Every field, for an x64 machine of 8 processors and 24 GiB. The names, the
+# addresses and the image are made up: put your own.
 apiVersion: runpool.rhobuild.com/v2
 
-# The wall between a job and this machine.
+# The wall between a job and this machine. `none` is the only value so far, and
+# with it a job is as strong as root here.
 isolation: none
 
 # What jobs never get.
