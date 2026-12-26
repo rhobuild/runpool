@@ -21,6 +21,9 @@ on:
         description: Digest-qualified capsule candidate embedded in the controller
         required: true
         type: string
+    secrets:
+      RUNPOOL_E2E_APP_PRIVATE_KEY:
+        required: true
 
 defaults:
   run:
@@ -121,7 +124,7 @@ jobs:
           mkdir -p "$docker_config"
           echo "DOCKER_CONFIG=$docker_config" >> "$GITHUB_ENV"
           echo "$GHCR_TOKEN" | docker --config "$docker_config" login ghcr.io \
-            -u "${{ github.actor }}" --password-stdin
+            -u "$GITHUB_ACTOR" --password-stdin
 
       - name: Pull the immutable candidates
         env:
@@ -146,21 +149,25 @@ jobs:
           RUNPOOL_E2E_GIT_REVISION: ${{ vars.RUNPOOL_E2E_GIT_REVISION }}
           RUNPOOL_E2E_TOKEN: ${{ steps.fixture-token.outputs.token }}
           RUNPOOL_E2E_ARTIFACT_DIR: ${{ github.workspace }}/controller-e2e-evidence-${{ matrix.profile }}
+          PROFILE: ${{ matrix.profile }}
+          SUITE: ${{ matrix.suite }}
+          ENVIRONMENT: ${{ matrix.environment }}
+          RUNNER: ${{ matrix.runner }}
         run: |
-          evidence_dir="controller-e2e-evidence-${{ matrix.profile }}"
+          evidence_dir="controller-e2e-evidence-$PROFILE"
           mkdir -p "$evidence_dir"
           started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           go test -count=1 -v -timeout 60m -run '^TestControllerEndToEnd$' \
             ./test/e2e/controller/... 2>&1 | tee "$evidence_dir/controller-e2e.log"
           completed=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           evidence_args=(
-            -suite "${{ matrix.suite }}" -commit "$QUALIFICATION_COMMIT" -run "$QUALIFICATION_RUN_URL"
+            -suite "$SUITE" -commit "$QUALIFICATION_COMMIT" -run "$QUALIFICATION_RUN_URL"
             -started-at "$started" -completed-at "$completed"
-            -environment "${{ matrix.environment }}" -runner "${{ matrix.runner }}"
+            -environment "$ENVIRONMENT" -runner "$RUNNER"
             -controller-image "$RUNPOOL_E2E_CONTROLLER_IMAGE" -capsule-image "$RUNPOOL_E2E_CAPSULE_IMAGE"
             -log "$evidence_dir/controller-e2e.log"
           )
-          if [ "${{ matrix.profile }}" = reference ]; then
+          if [ "$PROFILE" = reference ]; then
             evidence_args+=(-platform-facts platform-facts.json)
           fi
           go run ./internal/qualification/cmd/suite-evidence "${evidence_args[@]}" > "$evidence_dir/suite.json"
@@ -170,8 +177,9 @@ jobs:
         if: always()
         env:
           FIXTURE_TOKEN: ${{ steps.fixture-token.outputs.token }}
+          PROFILE: ${{ matrix.profile }}
         run: |
-          evidence_dir="controller-e2e-evidence-${{ matrix.profile }}"
+          evidence_dir="controller-e2e-evidence-$PROFILE"
           [ -d "$evidence_dir" ] || exit 0
           if [ -n "$FIXTURE_TOKEN" ] && grep -rlF "$FIXTURE_TOKEN" "$evidence_dir" 2>/dev/null; then
             echo "the fixture credential appears in the evidence; refusing to archive it"

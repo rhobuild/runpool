@@ -1,0 +1,39 @@
+# How zizmor judges the workflows: `go tool check workflow-safety` gives it this
+# file. Its other rules hold as it brings them, the ones of its form `pedantic`
+# too. What stands here says why.
+rules:
+  # These three judge a name, a comment and a run that was not needed, and none
+  # of them is something that a stranger could use.
+  anonymous-definition:
+    disable: true
+  undocumented-permissions:
+    disable: true
+  concurrency-limits:
+    disable: true
+
+  # Three days are what Dependabot waits by itself, and by then a bad release has
+  # been withdrawn or told. After seven, a correction would wait for longer too.
+  dependabot-cooldown:
+    config:
+      days: 3
+
+  # It runs what main has, and no step takes more from the event than the number
+  # of the run, which test/consistency holds. It asks GitHub for that run, and one
+  # of a pull request opens no issue.
+  dangerous-triggers:
+    ignore:
+      - report-failures.yml
+
+  # GitHub takes a workflow that is called with ./ from the commit of its caller,
+  # as with $/. With ./ alone actionlint 1.7.12 reads the called file, and compares
+  # what it asks for with what it is given.
+  self-repository:
+    ignore:
+      - qualify-release.yml
+      - release.yml
+
+  # The action fills the draft that an earlier try of the same run left. The
+  # command that would take its place, `gh release create`, makes a second one.
+  superfluous-actions:
+    ignore:
+      - release.yml
