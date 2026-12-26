@@ -39,7 +39,7 @@ func TestEachOtherImporterIsTold(t *testing.T) {
 		"a library of a longer name": {"internal/app", []string{library + "2"}, nil},
 		"a layer that makes the one": {"internal/app", []string{one, library}, []string{"internal/app imports example.test/library"}},
 		"a package of the library":   {"internal/app", []string{library + "/listener"}, []string{"internal/app imports example.test/library/listener"}},
-		"another suite, twice":       {"test/other", []string{library, library}, []string{"test/other imports example.test/library"}},
+		"another suite, twice":       {"test/other", []string{library, library + "/listener", library}, []string{"test/other imports example.test/library", "test/other imports example.test/library/listener"}},
 		"one that may and does not":  {suite, []string{"fmt"}, []string{"test/suite does not import example.test/library"}},
 	} {
 		t.Run(name, func(t *testing.T) {
