@@ -332,8 +332,8 @@ func TestASlowCallSaysSo(t *testing.T) {
 		{"half of it", slow, true, verdict{read: 1}, "check: 0, the tree holds", false},
 		{"more than half of it", slow + time.Second, true, verdict{read: 1}, "check: 0, the tree holds" + late, true},
 		{"on a computer", slow + time.Second, false, verdict{read: 1}, "check: 0, the tree holds" + late, false},
-		{"a tree that does not hold", slow + time.Second, false, verdict{read: 1, problems: []problem{{path: "a.go", what: "wrong"}}},
-			"check: 1, it does not hold: tests" + late, false},
+		{"a tree that does not hold", slow + time.Second, true, verdict{read: 1, problems: []problem{{path: "a.go", what: "wrong"}}},
+			"check: 1, it does not hold: tests" + late, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
