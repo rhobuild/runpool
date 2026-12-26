@@ -16,10 +16,11 @@ import (
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/controller"
 )
 
-// The clock of a bubble begins with the year 2000, and Docker goes away then.
+// The clock of a bubble begins with the year 2000, and Docker goes away then. The
+// number of the first process is over what Linux gives, so nobody has it.
 const (
-	before = " 1999-12-31T23:59:00.5Z 4711"
-	after  = " 2000-01-01T00:00:03.5Z 4712"
+	before = " 1999-12-31T23:59:00.5Z 4194305"
+	after  = " 2000-01-01T00:00:01.5Z 4712"
 )
 
 // shortTime is what a test waits in the place of returnTime. Each second of it
@@ -52,7 +53,7 @@ func TestTheReturnOfTheControllerIsTold(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				r, gone := begun(t, one), time.Now()
 				r.sees = func(pid string) (bool, error) {
-					if pid != "4711" {
+					if pid != "4194305" {
 						t.Errorf("the socket of the process %s was looked at", pid)
 					}
 					return test.same, nil
@@ -88,7 +89,7 @@ func TestAControllerThatCannotBeStartedIsNotWaitedFor(t *testing.T) {
 		one, _ := stage(t, map[string]string{"inspect": test.state, "start": refused, "restart": refused})
 		synctest.Test(t, func(t *testing.T) {
 			r := begun(t, one)
-			r.deadline = time.Now().Add(shortTime + 10*time.Second)
+			r.deadline = time.Now().Add(shortTime + 2*time.Second)
 			r.sees = func(string) (bool, error) { return false, nil }
 			if seen, err := r.again(t.Context(), true, time.Now(), shortTime); err == nil || seen != test.says {
 				t.Errorf("%q, %v", seen, err)

@@ -77,10 +77,10 @@ func TestAWayThatFailedIsNotJudged(t *testing.T) {
 	}
 }
 
-// cut takes Docker away for four seconds in the middle of a job that ends well.
-// What Docker says of each container then changes. It gives what was seen, and
-// what Docker was asked for until it went. One that waits for longer than that
-// takes would ask on, by a process each second, and ends with an error.
+// cut takes Docker away for two seconds in the middle of a job that ends well.
+// What Docker says of each container changes two seconds after it is back, so it
+// has to be waited for. It gives what was seen, and what Docker was asked for
+// until it went. A wait for what never comes fails the test.
 func cut(t *testing.T, one *Trial, asked func() []string, way absence, change map[string]string) (seen string, until []string, err error) {
 	t.Helper()
 	folder, volume := os.Getenv("TRIAL_TEST_DOCKER"), t.TempDir()
@@ -92,6 +92,13 @@ func cut(t *testing.T, one *Trial, asked func() []string, way absence, change ma
 	}
 	answer(t, folder, says)
 	maps.Copy(says, change)
+	// A folder in the place of a log ends the reading of it. The three would start
+	// twelve processes in each second, and a test of its own tries them.
+	for _, part := range []string{"capsule", "gateway", "controller"} {
+		if err := os.MkdirAll(filepath.Join(one.Output, way.line, part+".log"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
 	synctest.Test(t, func(t *testing.T) {
 		journal, _, openErr := controller.OpenJournal(filepath.Join(volume, controller.JournalName), io.Discard)
 		if openErr != nil {
@@ -103,6 +110,7 @@ func cut(t *testing.T, one *Trial, asked func() []string, way absence, change ma
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), shortTime)
 		defer cancel()
+		time.AfterFunc(4*time.Second-time.Millisecond, func() { answer(t, folder, says) })
 		var failures []error
 		for _, event := range []controller.Event{{What: controller.Sent}, ended(jobCode), {What: controller.Removed}, {What: controller.Done}} {
 			failures = append(failures, journal.Write(event))
@@ -115,9 +123,11 @@ func cut(t *testing.T, one *Trial, asked func() []string, way absence, change ma
 		}
 		seen, err = one.through(ctx, way, func(ctx context.Context) error {
 			until = asked()
-			defer answer(t, folder, says)
-			return machine.Pause(ctx, 4*time.Second)
+			return machine.Pause(ctx, 2*time.Second)
 		})
+		if ctx.Err() != nil {
+			t.Errorf("the trial still waits after %s: %v", shortTime, err)
+		}
 	})
 	return seen, until, err
 }
@@ -135,7 +145,7 @@ func TestAnAbsenceIsTriedWhole(t *testing.T) {
 	for _, part := range []string{
 		"Docker started the controller again; ",
 		"of two containers that were stopped by hand, the one with always is running and the one with unless-stopped is exited; ",
-		"the job lived to its end: the engine was away for 4s",
+		"the job lived to its end: the engine was away for 2s",
 	} {
 		if !strings.Contains(seen, part) {
 			t.Errorf("%q does not say %q", seen, part)
@@ -159,13 +169,10 @@ func TestAnAbsenceIsTriedWhole(t *testing.T) {
 	}
 }
 
-// The number of the process is over what Linux gives, so nobody has it.
 func TestTheSocketOfAControllerThatLivedIsLookedFor(t *testing.T) {
 	way := absence{line: "a-way", live: true, policy: always}
 	one, asked := stage(t, nil)
-	seen, _, err := cut(t, one, asked, way, map[string]string{
-		controller.Name(way.line, "controller"): "running 1999-12-31T23:59:00.5Z 4194305",
-	})
+	seen, _, err := cut(t, one, asked, way, nil)
 	if err == nil || !strings.Contains(err.Error(), filepath.Join("/proc", "4194305", "root")) || !strings.HasPrefix(seen, "the controller ran on; of two containers") {
 		t.Errorf("%q, %v", seen, err)
 	}
