@@ -37,7 +37,7 @@ func (t *Trial) steps(ctx context.Context) error {
 		Name: "steps", Image: runnerImage, Lane: lane, Watch: true, Patience: 300, Limit: 45 * 60,
 		// Port 22 is nothing special: every port of the machine is closed.
 		Plan: t.plan(job.Steps, netip.AddrPortFrom(address, 22).String()),
-	})
+	}, unlessStopped)
 	if err != nil {
 		return err
 	}
@@ -56,7 +56,7 @@ func (t *Trial) silent(ctx context.Context) error {
 	r, err := t.start(ctx, controller.Task{
 		Name: "silent", Image: runnerImage, Lane: "runpool-skeleton-silent", Silent: true,
 		Patience: patience, Limit: 5 * 60, Plan: t.plan(job.Steps, ""),
-	})
+	}, unlessStopped)
 	if err != nil {
 		return err
 	}
@@ -76,7 +76,7 @@ func (t *Trial) rules(ctx context.Context) error {
 		r, err := t.start(ctx, controller.Task{
 			Name: one.name, Image: ubuntuImage, Lane: lane, Aside: one.aside,
 			Patience: 300, Limit: 15 * 60, Plan: t.plan(job.Rules, ""),
-		})
+		}, unlessStopped)
 		if err != nil {
 			return errors.Join(append(failures, err)...)
 		}

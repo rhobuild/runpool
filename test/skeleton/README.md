@@ -26,7 +26,7 @@ result of its own, and none has a secret. On each one:
 | `steps` | GitHub's own image, unchanged, does the fixed steps, while the controller says what the network of the machine lets it do |
 | `silent` | A capsule that never gets its credential |
 | `rules-static`, `rules-ubuntu` | The same networks and ports twice: Docker writes their rules once with the static iptables and once with that of Ubuntu |
-| One for each way to lose the engine | Docker is restarted, or killed, five seconds or more after the job began, with `live-restore` off and on |
+| One for each way to lose the engine, six in all | Docker is restarted, or killed, five seconds or more after the job began, with `live-restore` off and on. A kill is tried with a controller of each restart policy, `unless-stopped` and `always` |
 
 `run` and `install` refuse a machine that GitHub does not host.
 
@@ -39,6 +39,19 @@ line that is missing does not pass. Nor does one that is `not judged`: what had
 to work for the answer to mean something did not. `read` ends with 0 when the
 cell passes, 1 when something does not hold, 2 when there is nothing to read and
 3 when a part was not judged.
+
+The six lines whose names hold `live-restore` are `told`, whatever became of the
+controller and of the job, and `not judged` when nobody could say it. Each one
+tells, in this order:
+
+1. How the controller came back. Docker has a minute to start it again. One that
+   stayed down is started by the trial, so that its job has an end to tell. With
+   `live-restore` it runs on, and the line says whether its `docker.sock` is still
+   the file that the machine has. If it is not, the trial starts it again.
+2. How two containers are that were stopped by hand before Docker went away, one
+   with each policy.
+3. Whether the job lived, how long Docker was away, how many seconds after that had
+   a container inside and a way out, what the controller told, and what was left.
 
 The artifact also keeps, for each job, the journal of the controller and the
 logs of its containers, and every text of rules that was compared.
@@ -54,7 +67,10 @@ All four cells pass, and these questions have an answer:
 | Does Docker write the same rules with the static iptables? | The lines that begin with `rules-` | A second image carries the iptables of its distribution |
 | Does the unchanged image of the runner do? | `capsule-ready` | The helper says by name what the image lacks |
 | Does `docker run --memory` work inside a capsule? | `memory-limit` | The helper did not give the controllers of its cgroup on |
-| What does a restart of Docker do to a job? | The four lines that end with `live-restore-off` or `live-restore-on` | No answer is wrong. They decide what an operator is told |
+| What do a restart and a kill of Docker do to a job? | The third part of the six lines whose names hold `live-restore` | No answer is wrong. They decide what an operator is told |
+| Which policy brings the controller back after a kill? | The first part of the four lines that begin with `kill-` | With a policy that does not, an operator starts the controller by hand |
+| Does a container that was stopped by hand stay so? | The second part of the six | With a policy that starts it, a stop by hand lasts until Docker starts again |
+| Does a controller that lived through still reach Docker? | The first part of the three lines that hold `live-restore-on` | It has to be started again to have the new socket |
 
 ## What a failure would mean
 
@@ -77,7 +93,7 @@ All four cells pass, and these questions have an answer:
 | `nothing-left` fails | A network outlived its containers, or a job could not be removed | `journal.jsonl`, event `removed` |
 | `nothing-left` is not judged | A controller fell before it told what was left, or no job came to its end | `controller.log` of the job that the detail names |
 | `host-state` fails | A rule, a link or a setting outlived the jobs. The detail names each line | The detail itself |
-| A line of `live-restore` is not judged | The job was not well before Docker went, or nobody told its end | `journal.jsonl` and `controller.log` of that job |
+| A line that holds `live-restore` is not judged | The job was not well before Docker went, its controller could not be started, or nobody told its end. What was seen before that is told first | `journal.jsonl` and `controller.log` of that job |
 
 `emulators` is told and not judged: a job that is root on the machine, as these
 are, changes the list of the kernel that all share.
@@ -87,10 +103,11 @@ like the one that the gateways leave by is made and removed: a module of the
 kernel that it asks for stays loaded, with settings of its own, and both readings
 have them.
 
-A controller that Docker does not start again is started by the trial, and the
-line of that absence says so. Without `live-restore`, a Docker that was killed
-finds its containers alive and ends them, and one with the policy
-`unless-stopped` then stays as if somebody had stopped it.
+By its sources, a Docker without `live-restore` that was killed finds its
+containers alive when it starts, and ends them as `docker stop` does. So one with
+the policy `unless-stopped` stays down, as if somebody had stopped it, and one with
+`always` is started. The lines that begin with `kill-live-restore-off` show whether
+it is so.
 
 ## The static iptables
 

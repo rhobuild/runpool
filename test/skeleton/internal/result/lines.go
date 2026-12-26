@@ -51,10 +51,15 @@ const (
 	RulesOurs   = "rules-of-the-gateway"
 	RuleAbsent  = "rule-that-is-absent"
 	Ubuntu      = "ubuntu-iptables"
-	RestartOff  = "restart-live-restore-off"
-	KillOff     = "kill-live-restore-off"
-	RestartOn   = "restart-live-restore-on"
-	KillOn      = "kill-live-restore-on"
+
+	// The ways in which Docker goes away during a job. A name says whether
+	// live-restore is on and, after a kill, the restart policy of the controller.
+	RestartOff    = "restart-live-restore-off"
+	RestartOn     = "restart-live-restore-on"
+	KillOffUnless = "kill-live-restore-off-unless-stopped"
+	KillOffAlways = "kill-live-restore-off-always"
+	KillOnUnless  = "kill-live-restore-on-unless-stopped"
+	KillOnAlways  = "kill-live-restore-on-always"
 )
 
 // All is everything that a cell has to answer.
@@ -94,9 +99,11 @@ func All() []Asked {
 		{Name: HostState, What: "the machine's links, routes, rules, settings and Docker are as before the jobs"},
 		{Name: Emulators, Told: true, What: "the machine's list of emulators before and after the jobs"},
 		{Name: Ubuntu, Told: true, What: "the version of Ubuntu's iptables that was compared"},
-		{Name: RestartOff, Told: true, What: "a restart of Docker during a job, without live-restore"},
-		{Name: KillOff, Told: true, What: "a Docker that is killed during a job, without live-restore"},
-		{Name: RestartOn, Told: true, What: "a restart of Docker during a job, with live-restore"},
-		{Name: KillOn, Told: true, What: "a Docker that is killed during a job, with live-restore"},
+		{Name: RestartOff, Told: true, What: "a restart of Docker during a job, without live-restore, and a controller with always"},
+		{Name: RestartOn, Told: true, What: "a restart of Docker during a job, with live-restore, and a controller with always"},
+		{Name: KillOffUnless, Told: true, What: "a Docker that is killed during a job, without live-restore, and a controller with unless-stopped"},
+		{Name: KillOffAlways, Told: true, What: "a Docker that is killed during a job, without live-restore, and a controller with always"},
+		{Name: KillOnUnless, Told: true, What: "a Docker that is killed during a job, with live-restore, and a controller with unless-stopped"},
+		{Name: KillOnAlways, Told: true, What: "a Docker that is killed during a job, with live-restore, and a controller with always"},
 	}
 }
