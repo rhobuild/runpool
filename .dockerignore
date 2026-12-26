@@ -1,4 +1,4 @@
-# The images copy the programs that `go run ./build` compiled, and nothing
+# The images copy the programs that `go run ./tools/build` compiled, and nothing
 # else of this tree.
 *
 !dist/linux/

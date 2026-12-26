@@ -58,20 +58,25 @@ import it. The controller's part is computing the policy and handing it over.
 everything that Runpool may ask of an engine, by its property and never by the
 name of a driver. Nothing asks through it yet.
 
-The tree above is what hangs off the three binaries. Eight things under
-`internal/` hang off none, and are not meant to. Four run through `go run`:
+The tree above is what hangs off the three binaries. Seven things under
+`internal/` hang off none, and are not meant to. Three run through `go run`:
 `internal/legacy/command/gen` and `internal/legacy/store/schema/gen`, which
-write generated files, `internal/legacy/qualification`, which assembles and
-checks the record a release is authorized against, and `internal/ci`, which a
-workflow runs and which shares nothing with the product. Of the last,
-`internal/ci/retry` is a tool of `go.mod` instead, so that its code and the
-signals that it gets are kept. The first three live beside the packages whose
-types they drive. Tests alone import three more:
+write generated files, and `internal/legacy/qualification`, which assembles and
+checks the record a release is authorized against. They live beside the
+packages whose types they drive. Tests alone import three more:
 `internal/githubactions/simulator`, which answers over HTTP as GitHub does,
 `internal/engine/enginetest`, which is an engine in memory, and
 `internal/state/statetest`, whose store is a real one that fails when a test
 asks for it. The last is `internal/legacy/test`, the live suites and the drills
 of version 1, with the program that seeds the state of a drill.
+
+The programs of the repository itself are in `tools/`, each in a folder: those
+that check, build and publish it, and the pins of the programs of other
+authors. Of the product they use `internal/atomicfile` alone, and `build/` has
+the recipes of the images. `tools/check` and `tools/retry` are tools of
+`go.mod`, since `go tool` keeps the code that a program ends with and the
+signals that it gets. `tools/cell/install` is compiled before it runs, as root,
+and the others run through `go run`.
 
 What version 2 is made of also stands under `internal/` before a program calls
 it. The comment of each package says what it is for, and its place in the tree

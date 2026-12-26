@@ -24,7 +24,7 @@ trap 'rm -rf "$out"' EXIT
 
 echo "== cross-compile linux/amd64 (CGO_ENABLED=0) =="
 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go test -c -o "$out/capsule-contract.test" ./internal/legacy/test/contract/capsule
-go run ./build -platform linux/amd64
+go run ./tools/build -platform linux/amd64
 
 echo "== build the capsule image on $host =="
 COPYFILE_DISABLE=1 tar --no-xattrs -czf "$out/src.tgz" .dockerignore build/capsule dist/linux/amd64

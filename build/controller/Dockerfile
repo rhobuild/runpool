@@ -1,4 +1,4 @@
-# The controller image. `go run ./build` compiles the program first, and
+# The controller image. `go run ./tools/build` compiles the program first, and
 # this copies it, so the image holds the file that was compiled and no
 # compiler.
 #

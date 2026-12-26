@@ -14,7 +14,7 @@ dir=$(cd "$1" && pwd)
 cd "$(dirname "$0")/../../../.."
 
 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o "$dir/drill-seed" ./internal/legacy/test/drills/seed
-go run ./build -platform linux/amd64
+go run ./tools/build -platform linux/amd64
 # macOS puts its own files in an archive unless it is told not to.
 COPYFILE_DISABLE=1 tar --no-xattrs -czf "$dir/src.tgz" \
   .dockerignore build/controller dist/linux/amd64 internal/legacy/store/testdata/v1.0.0.db

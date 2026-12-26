@@ -39,7 +39,7 @@ var revealed = map[string]string{
 var apart = map[string]string{
 	"internal/secret/":                  "it is the type itself",
 	"internal/githubactions/simulator/": "what the simulated GitHub gives opens nothing",
-	"internal/ci/":                      "a workflow runs it, and it shares nothing with the product",
+	"tools/report-run/":                 "a workflow runs it, and it shares nothing with the product",
 }
 
 // TestSecretsAreHidden: a secret has the type that hides it from where the

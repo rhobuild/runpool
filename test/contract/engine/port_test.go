@@ -27,10 +27,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rhobuild/runpool/v2/build/oci"
 	"github.com/rhobuild/runpool/v2/internal/engine"
 	"github.com/rhobuild/runpool/v2/internal/engine/docker"
 	"github.com/rhobuild/runpool/v2/internal/engine/enginetest"
+	"github.com/rhobuild/runpool/v2/tools/oci"
 )
 
 func TestDockerKeepsThePort(t *testing.T) {
