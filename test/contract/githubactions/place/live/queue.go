@@ -31,19 +31,36 @@ type job struct {
 	Lasts  float64  `json:"lasts"` // in seconds
 }
 
+// whole is a job that works. The workflow has no group for these.
+type whole struct {
+	job
+	Container *container `json:"container"` // null when the job has none
+}
+
+type container struct {
+	Image string `json:"image"`
+}
+
 // Queue is a place.Place's.
 func (p *Place) Queue(ctx context.Context, in place.Address, jobs ...place.Job) (place.Batch, error) {
-	alone, grouped := []job{}, []job{}
+	alone, grouped, working := []job{}, []job{}, []whole{}
 	for _, one := range jobs {
 		asked := job{Name: one.Name, Group: one.RunsOn.Group, Labels: one.RunsOn.Labels, Lasts: one.Lasts.Seconds()}
-		if asked.Group == "" {
-			alone = append(alone, asked)
-		} else {
+		switch {
+		case one.Works && asked.Group != "", !one.Works && one.Container != "":
+			return place.Batch{}, fmt.Errorf("the workflow has no job such as %s: one that works names no group, and only that one has a container", one.Name)
+		case one.Works && one.Container != "":
+			working = append(working, whole{asked, &container{one.Container}})
+		case one.Works:
+			working = append(working, whole{asked, nil})
+		case asked.Group != "":
 			grouped = append(grouped, asked)
+		default:
+			alone = append(alone, asked)
 		}
 	}
 	inputs := map[string]string{"correlation_id": rand.Text()}
-	for name, list := range map[string][]job{"jobs": alone, "grouped": grouped} {
+	for name, list := range map[string]any{"jobs": alone, "grouped": grouped, "whole": working} {
 		text, err := json.Marshal(list)
 		if err != nil {
 			return place.Batch{}, err

@@ -215,3 +215,22 @@ func TestEachClientIsNew(t *testing.T) {
 		}
 	})
 }
+
+// What is said in a public log may come from GitHub, with an address in it.
+func TestAPublicTextNamesNothing(t *testing.T) {
+	bubble(t, func(g *github) {
+		p := g.place()
+		for said, want := range map[string]string{
+			"POST https://github.com/acme/jobs-b/actions: refused": "POST https://github.com/(repository b)/actions: refused",
+			"the job of jobs-a, at acme":                           "the job of (repository a), at (organization)",
+			"nothing of it":                                        "nothing of it",
+		} {
+			if got := p.Public(said); got != want {
+				g.Errorf("%q became %q; want %q", said, got, want)
+			}
+		}
+		if url, installation := p.Target(place.RepositoryC); url != "https://github.com/acme/jobs-c" || installation != 5 {
+			g.Errorf("it has %s and the installation %d", url, installation)
+		}
+	})
+}
