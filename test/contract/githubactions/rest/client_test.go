@@ -87,6 +87,69 @@ var calls = []struct {
 			return c.Digest(ctx, repository, ".github/workflows/"+workflow)
 		},
 	},
+	{
+		name: "read the jobs of a run", method: http.MethodGet, address: "/repos/acme/app/actions/runs/42/jobs?filter=all&per_page=100&page=1",
+		route: "/repos/{repository}/actions/runs/{run}/jobs?filter=all&per_page=100&page=1",
+		answer: `{"total_count":2,"jobs":[
+			{"name":"first","status":"completed","conclusion":"success","runner_name":"r-1","run_attempt":2,
+			 "created_at":"2026-12-25T10:00:00Z","started_at":"2026-12-25T10:00:07Z","completed_at":"2026-12-25T10:01:00Z"},
+			{"name":"second","status":"queued","conclusion":null,"runner_name":null,"run_attempt":1,
+			 "created_at":"2026-12-25T10:00:00Z","started_at":"2026-12-25T10:00:00Z","completed_at":null}]}`,
+		gives: "[{first completed success r-1 2 10:00:00 10:00:07 10:01:00} {second queued   1 10:00:00 10:00:00 00:00:00}]",
+		call: func(ctx context.Context, c *rest.Client) (string, error) {
+			jobs, err := c.Jobs(ctx, repository, run)
+			var said []string
+			for _, j := range jobs {
+				said = append(said, fmt.Sprintf("{%s %s %s %s %d %s %s %s}", j.Name, j.Status, j.Conclusion, j.Runner, j.Attempt,
+					j.Created.Format(time.TimeOnly), j.Started.Format(time.TimeOnly), j.Completed.Format(time.TimeOnly)))
+			}
+			return fmt.Sprint(said), err
+		},
+	},
+	{
+		name: "read a runner of an organization", method: http.MethodGet, address: "/orgs/acme/actions/runners/9",
+		route:  "/orgs/{organization}/actions/runners/{runner}",
+		answer: `{"id":9,"name":"r-1","status":"online","busy":true}`, gives: "{online true}",
+		call: func(ctx context.Context, c *rest.Client) (string, error) {
+			now, err := c.Runner(ctx, rest.OfOrganization("acme"), 9)
+			return fmt.Sprint(now), err
+		},
+	},
+	{
+		name: "read a runner of a repository", method: http.MethodGet, address: "/repos/acme/app/actions/runners/9",
+		route:  "/repos/{repository}/actions/runners/{runner}",
+		answer: `{"id":9,"name":"r-1","status":"offline","busy":false}`, gives: "{offline false}",
+		call: func(ctx context.Context, c *rest.Client) (string, error) {
+			now, err := c.Runner(ctx, rest.OfRepository(repository), 9)
+			return fmt.Sprint(now), err
+		},
+	},
+	{
+		name: "make a group", method: http.MethodPost, address: "/orgs/acme/actions/runner-groups",
+		sent:   `{"name":"some","selected_repository_ids":[7,8],"visibility":"selected"}`,
+		route:  "/orgs/{organization}/actions/runner-groups",
+		answer: `{"id":3,"name":"some","visibility":"selected"}`, gives: "3",
+		call: func(ctx context.Context, c *rest.Client) (string, error) {
+			group, err := c.NewGroup(ctx, "acme", "some", []int64{7, 8})
+			return fmt.Sprint(group), err
+		},
+	},
+	{
+		name: "read the repositories of a group", method: http.MethodGet, address: "/orgs/acme/actions/runner-groups/3/repositories?per_page=100&page=1",
+		route:  "/orgs/{organization}/actions/runner-groups/{group}/repositories?per_page=100&page=1",
+		answer: `{"total_count":2,"repositories":[{"id":7,"full_name":"acme/app"},{"id":8,"full_name":"acme/site"}]}`, gives: "[7 8]",
+		call: func(ctx context.Context, c *rest.Client) (string, error) {
+			served, err := c.GroupRepositories(ctx, "acme", 3)
+			return fmt.Sprint(served), err
+		},
+	},
+	{
+		name: "delete a group", method: http.MethodDelete, address: "/orgs/acme/actions/runner-groups/3",
+		route: "/orgs/{organization}/actions/runner-groups/{group}",
+		call: func(ctx context.Context, c *rest.Client) (string, error) {
+			return "", c.DeleteGroup(ctx, "acme", 3)
+		},
+	},
 }
 
 func TestEachCallAsksForOneThing(t *testing.T) {
@@ -98,7 +161,7 @@ func TestEachCallAsksForOneThing(t *testing.T) {
 				if err != nil {
 					t.Error(err)
 				}
-				asked = append(asked, r.Method+" https://"+r.Host+r.URL.Path+" "+string(sent))
+				asked = append(asked, r.Method+" https://"+r.Host+r.URL.RequestURI()+" "+string(sent))
 				if token, version := r.Header.Get("Authorization"), r.Header.Get("X-GitHub-Api-Version"); token != "Bearer a-token" || version != "2022-11-28" {
 					t.Errorf("it came with %q, for the version %q", token, version)
 				}

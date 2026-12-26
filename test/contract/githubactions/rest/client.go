@@ -2,9 +2,10 @@
 // SPDX-FileCopyrightText: 2026 Rhobuild
 
 // Package rest asks GitHub's REST API what the contracts need of it: to start
-// a workflow, to follow and to cancel its run, and what file is installed. Its
-// errors tell the call and what came of it, and never the name of a repository
-// or the words of an answer, since they go to public logs.
+// a workflow, to follow and to cancel its run, what file is installed, where an
+// App is, and how runners and their groups stand. Its errors tell the call and
+// what came of it, and never the name of a repository or the words of an answer,
+// since they go to public logs.
 package rest
 
 import (
@@ -54,19 +55,9 @@ func New(tokens TokenSource, h *http.Client) *Client { return &Client{tokens: to
 // Repository is written as owner/name.
 type Repository string
 
-// StatusError is an answer of GitHub that is no success.
-type StatusError struct {
-	Method string
-	Route  string // the pattern of its address, such as /repos/{repository}
-	Status int
-}
-
-func (e *StatusError) Error() string {
-	return fmt.Sprintf("%s %s: GitHub answered %d %s", e.Method, e.Route, e.Status, http.StatusText(e.Status))
-}
-
 // call sends one request to the address that the route is once it has its
-// names, and reads the answer into receive, unless that is nil.
+// names, and reads the answer into receive, unless that is nil. A refusal comes
+// as a StatusError that nothing wraps.
 func (c *Client) call(ctx context.Context, method, route string, names *strings.Replacer, send, receive any) error {
 	ctx, stop := context.WithTimeout(ctx, limit)
 	defer stop()
@@ -105,7 +96,12 @@ func (c *Client) call(ctx context.Context, method, route string, names *strings.
 	}
 	defer answer.Body.Close()
 	if answer.StatusCode < 200 || answer.StatusCode > 299 {
-		return &StatusError{Method: method, Route: route, Status: answer.StatusCode}
+		wait, err := until(answer)
+		if err != nil {
+			return failed(fmt.Errorf("GitHub answered %d, and why cannot be read: %w", answer.StatusCode, err))
+		}
+		return &StatusError{Method: method, Route: route, Status: answer.StatusCode,
+			Until: wait, Needs: answer.Header.Get("X-Accepted-GitHub-Permissions")}
 	}
 	if receive == nil {
 		return nil

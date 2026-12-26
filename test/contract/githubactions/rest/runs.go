@@ -5,12 +5,12 @@ package rest
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const (
@@ -51,10 +51,28 @@ func (c *Client) Run(ctx context.Context, repo Repository, run int64) (Run, erro
 // Cancel ends one run. It is no error that the run had ended by itself.
 func (c *Client) Cancel(ctx context.Context, repo Repository, run int64) error {
 	err := c.call(ctx, http.MethodPost, oneRun+"/cancel", runOf(repo, run), nil, nil)
-	if refusal, ok := errors.AsType[*StatusError](err); ok && refusal.Status == http.StatusConflict {
+	if Answered(err, http.StatusConflict) {
 		return nil
 	}
 	return err
+}
+
+// Job is how one job of a run stands.
+type Job struct {
+	Name       string    `json:"name"`
+	Status     string    `json:"status"`
+	Conclusion string    `json:"conclusion"`   // empty until the job ends
+	Runner     string    `json:"runner_name"`  // empty until one has it
+	Attempt    int       `json:"run_attempt"`  // of the run, from 1
+	Created    time.Time `json:"created_at"`   // in whole seconds, as the next two
+	Started    time.Time `json:"started_at"`   // given also to a job that waits
+	Completed  time.Time `json:"completed_at"` // zero until the job ends
+}
+
+// Jobs reads every job of a run, those of its earlier attempts too.
+func (c *Client) Jobs(ctx context.Context, repo Repository, run int64) ([]Job, error) {
+	all, err := c.list(ctx, oneRun+"/jobs?filter=all&", runOf(repo, run))
+	return all.Jobs, err
 }
 
 func runOf(repo Repository, run int64) *strings.Replacer {

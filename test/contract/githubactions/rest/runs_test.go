@@ -4,11 +4,13 @@
 package rest_test
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/rhobuild/runpool/v2/internal/secret"
 	"github.com/rhobuild/runpool/v2/test/contract/githubactions/rest"
 )
 
@@ -27,6 +29,15 @@ func TestADispatchThatDoesNotNameItsRunFails(t *testing.T) {
 				t.Errorf("it gave the run %d, %v", started, err)
 			}
 		})
+	}
+}
+
+// Who asks for a token may be refused too, and this says nothing of the run.
+func TestARefusedTokenCancelsNoRun(t *testing.T) {
+	refused := &rest.StatusError{Method: http.MethodPost, Route: "/a/token", Status: http.StatusConflict}
+	c := github(t, func(context.Context) (secret.Text, error) { return secret.Text{}, refused }, nil)
+	if err := c.Cancel(t.Context(), repository, run); !errors.Is(err, refused) {
+		t.Errorf("a run that nobody asked to cancel gave %v", err)
 	}
 }
 

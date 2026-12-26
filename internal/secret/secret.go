@@ -10,6 +10,7 @@ package secret
 
 import (
 	"crypto/subtle"
+	"errors"
 	"fmt"
 	"log/slog"
 )
@@ -58,3 +59,13 @@ func (t Text) LogValue() slog.Value { return slog.StringValue(hidden) }
 
 // MarshalText is what goes to a document, in JSON or in YAML.
 func (t Text) MarshalText() ([]byte, error) { return []byte(hidden), nil }
+
+// UnmarshalText hides a secret as it comes in an answer. It refuses what
+// MarshalText wrote, since the secret is not there.
+func (t *Text) UnmarshalText(text []byte) error {
+	if string(text) == hidden {
+		return errors.New("the document has the secret hidden")
+	}
+	*t = Hide(string(text))
+	return nil
+}
