@@ -11,9 +11,6 @@ SELECT * FROM cache_volumes WHERE name = @name;
 SELECT name FROM cache_volumes WHERE server = @server AND address = @address AND runner = 0 AND leaving = 0
 ORDER BY used_at DESC, name LIMIT 1;
 
--- name: NextVolume :one
-UPDATE host SET volumes_made = volumes_made + 1 WHERE id = 1 RETURNING volumes_made, instance;
-
 -- name: TakeVolume :exec
 INSERT INTO cache_volumes (name, server, address, url, runner, used_at)
 VALUES (@name, @server, @address, @url, @runner, @used_at)

@@ -36,9 +36,8 @@ func TestAYearKeepsItsSize(t *testing.T) {
 	inBubble(t, func(t bubble) {
 		y := &year{s: enter(t.T, Open, t.TempDir())}
 		// The size is judged, and not what a power cut leaves. The names of the scale
-		// sets and of the cache volumes have their number, which begins here with all
-		// its digits.
-		if _, err := y.s.db.Exec("PRAGMA synchronous = OFF; UPDATE host SET sets_made = 100, volumes_made = 100"); err != nil {
+		// sets have their number, which begins here with all its digits.
+		if _, err := y.s.db.Exec("PRAGMA synchronous = OFF; UPDATE host SET sets_made = 100"); err != nil {
 			t.Fatal(err)
 		}
 		var before map[string]int

@@ -4,9 +4,11 @@
 package state
 
 import (
+	"crypto/rand"
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/address"
@@ -61,7 +63,7 @@ func (tx *Tx) TakeVolume(runner int64) (name string, err error) {
 	}
 	name, err = tx.q.FreeVolume(tx.ctx, sqlitedb.FreeVolumeParams{Server: set.Server, Address: set.Address})
 	if errors.Is(err, sql.ErrNoRows) {
-		name, err = tx.nextVolume()
+		name, err = tx.newVolume()
 	}
 	if err != nil {
 		return "", err
@@ -70,9 +72,11 @@ func (tx *Tx) TakeVolume(runner int64) (name string, err error) {
 		Name: name, Server: set.Server, Address: set.Address, URL: set.URL, Runner: runner, UsedAt: stamp(tx.now)})
 }
 
-func (tx *Tx) nextVolume() (name string, err error) {
-	next, err := tx.q.NextVolume(tx.ctx)
-	return fmt.Sprintf("runpool-cache-%s-%d", next.Instance, next.VolumesMade), err
+// newVolume draws a name, since the engine gives a volume that it has to whoever
+// asks for one by its name.
+func (tx *Tx) newVolume() (name string, err error) {
+	instance, err := tx.q.Instance(tx.ctx)
+	return "runpool-cache-" + instance + "-" + strings.ToLower(rand.Text()[:16]), err
 }
 
 // VolumeMeasured keeps how large a cache volume is.

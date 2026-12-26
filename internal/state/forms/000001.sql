@@ -37,9 +37,7 @@ CREATE TABLE host (
     sets_made         INTEGER NOT NULL DEFAULT 0,
     -- And how many runners, so that a late word about one whose row is gone never
     -- reaches another. SQLite's own count is lost when a move makes a table again.
-    runners_made      INTEGER NOT NULL DEFAULT 0,
-    -- And how many cache volumes, for a late word about one of them.
-    volumes_made      INTEGER NOT NULL DEFAULT 0
+    runners_made      INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 
 -- The scale sets, each from before GitHub is asked for it until it is deleted
@@ -155,6 +153,8 @@ CREATE INDEX runners_open ON runners (id) WHERE state <> 'gone' OR settled_at = 
 -- The cache volumes, each from before the engine makes it until it is out of the
 -- engine. One that leaves is given to nobody, and goes once no runner has it.
 CREATE TABLE cache_volumes (
+    -- It is drawn, and no count gives it: with a former copy of the store the count
+    -- would begin again, and the engine still has what was made since.
     name          TEXT NOT NULL PRIMARY KEY,
     -- The one repository whose jobs use it, by GitHub's number of it.
     server        TEXT NOT NULL,

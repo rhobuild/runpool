@@ -39,7 +39,6 @@ type Host struct {
 	EntriesJSON     string
 	SetsMade        int64
 	RunnersMade     int64
-	VolumesMade     int64
 }
 
 type Loop struct {

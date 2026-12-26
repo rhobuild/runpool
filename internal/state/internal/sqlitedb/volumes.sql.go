@@ -53,22 +53,6 @@ func (q *Queries) MeasureVolume(ctx context.Context, arg MeasureVolumeParams) (i
 	return result.RowsAffected()
 }
 
-const nextVolume = `-- name: NextVolume :one
-UPDATE host SET volumes_made = volumes_made + 1 WHERE id = 1 RETURNING volumes_made, instance
-`
-
-type NextVolumeRow struct {
-	VolumesMade int64
-	Instance    string
-}
-
-func (q *Queries) NextVolume(ctx context.Context) (NextVolumeRow, error) {
-	row := q.db.QueryRowContext(ctx, nextVolume)
-	var i NextVolumeRow
-	err := row.Scan(&i.VolumesMade, &i.Instance)
-	return i, err
-}
-
 const retireVolume = `-- name: RetireVolume :execrows
 UPDATE cache_volumes SET leaving = 1 WHERE name = ?1
 `

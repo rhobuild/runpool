@@ -5,7 +5,10 @@ package state
 
 import (
 	"errors"
-	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -82,8 +85,10 @@ func TestWhatIsKnownOfAVolumeIsGivenBack(t *testing.T) {
 		renamed := ofRepository("71")
 		renamed.Place.URL = "https://github.com/example/renamed"
 		update(t.T, s, inOrder(adds(ofRepository("71")), takes(1, "first", &name)))
-		want := Volume{Name: "runpool-cache-" + s.Instance() + "-1", Place: place, Runner: 1, Used: now()}
-		same(t.T, "the volume that the runner gets", name, want.Name)
+		if !strings.HasPrefix(name, "runpool-cache-"+s.Instance()+"-") {
+			t.Errorf("the runner gets the volume %s, which does not say whose it is", name)
+		}
+		want := Volume{Name: name, Place: place, Runner: 1, Used: now()}
 		same(t.T, "a new volume", volumes(t.T, s), []Volume{want})
 		for _, step := range []struct {
 			do    func(*Tx) error
@@ -119,10 +124,11 @@ func TestAVolumeHasOneRunner(t *testing.T) {
 		if one == two {
 			t.Fatalf("both have %s", one)
 		}
-		name := func(number int) string { return fmt.Sprintf("runpool-cache-%s-%d", s.Instance(), number) }
 		for _, step := range []func(*Tx) error{readies(1), orders(1), ends(1, End{}), leaves(1)} {
 			update(t.T, s, step)
-			same(t.T, "while both are taken, the next one has", nextOf(t.T, s, 1), name(3))
+			if have := nextOf(t.T, s, 1); have == one || have == two {
+				t.Errorf("while both are taken, the next one has %s", have)
+			}
 		}
 		for _, last := range []struct {
 			runner int64
@@ -151,8 +157,10 @@ func TestAVolumeIsOfOneRepository(t *testing.T) {
 	another.Profile = "large"
 	elsewhere := ofRepository("71")
 	elsewhere.Place.Server = "github.example.com"
+	unknown := ofRepository("71")
+	unknown.Place.Scope = "of a later version"
 	update(t, s, inOrder(takes(1, "first", &volume), ends(1, End{}), goes(1),
-		adds(another), adds(ofRepository("72")), adds(elsewhere), adds(wanted)))
+		adds(another), adds(ofRepository("72")), adds(elsewhere), adds(wanted), adds(unknown)))
 	before := volumes(t, s)
 	if have := nextOf(t, s, 2); have != volume {
 		t.Errorf("another set of the repository gets %s; want %s", have, volume)
@@ -162,9 +170,9 @@ func TestAVolumeIsOfOneRepository(t *testing.T) {
 			t.Errorf("%s gets %s too", what, have)
 		}
 	}
-	shared := forJob("of an organization")
-	shared.Set = 5
-	for _, n := range []NewRunner{shared, forProof("of no set")} {
+	shared, other := forJob("of an organization"), forJob("of what is no repository")
+	shared.Set, other.Set = 5, 6
+	for _, n := range []NewRunner{shared, other, forProof("of no set")} {
 		update(t, s, func(tx *Tx) error { // the change goes on
 			r, err := tx.AddRunner(n, large)
 			if err != nil {
@@ -179,13 +187,37 @@ func TestAVolumeIsOfOneRepository(t *testing.T) {
 	same(t, "the volumes", volumes(t, s), before)
 }
 
+// TestAFormerCopyGivesNoNameAgain: whoever goes back to a copy has a store that
+// knows nothing of the volumes made since, and an engine that has them. By the same
+// name a repository would get what another one left there.
+func TestAFormerCopyGivesNoNameAgain(t *testing.T) {
+	dir := t.TempDir()
+	s := enter(t, Open, dir)
+	update(t, s, inOrder(adds(ofRepository("71")), adds(ofRepository("72"))))
+	closed(t, s)
+	copied := contents(t, dir)[File]
+	var before, after string
+	s = enter(t, Open, dir)
+	update(t, s, takes(1, "before", &before))
+	closed(t, s)
+	if err := os.WriteFile(filepath.Join(dir, File), []byte(copied), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s = enter(t, Open, dir)
+	same(t, "the volumes of the copy", volumes(t, s), []Volume{})
+	update(t, s, takes(2, "after", &after))
+	if before == after {
+		t.Errorf("another repository gets %s too", after)
+	}
+}
+
 // TestAWordReachesOneVolumeAlone, and not the one beside it.
 func TestAWordReachesOneVolumeAlone(t *testing.T) {
 	s := caching(t)
 	var volume, other string
 	update(t, s, inOrder(takes(1, "first", &volume), takes(1, "second", &other)))
 	update(t, s, measures(other, 5e9))
-	before := volumes(t, s)[1:]
+	before := slices.DeleteFunc(volumes(t, s), func(v Volume) bool { return v.Name == volume })
 	update(t, s, inOrder(measures(volume, 1), retiresVolume(volume), ends(1, End{}), goes(1), forgetsVolume(volume)))
 	same(t, "the other volume", volumes(t, s), before)
 }

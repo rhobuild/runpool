@@ -8,6 +8,7 @@ const (
 	volumeKnown   = "TestWhatIsKnownOfAVolumeIsGivenBack"
 	oneRunner     = "TestAVolumeHasOneRunner"
 	oneRepository = "TestAVolumeIsOfOneRepository"
+	noNameAgain   = "TestAFormerCopyGivesNoNameAgain"
 	beforeItsOwn  = "TestARunnerTakesItsVolumeBeforeItsContainers"
 	toNobody      = "TestAVolumeThatLeavesIsGivenToNobody"
 )
@@ -63,6 +64,16 @@ var cacheVolumes = []Fault{
 		Old:  "FreeVolumeParams{Server: set.Server, Address: set.Address}",
 		New:  `FreeVolumeParams{Server: "github.com", Address: set.Address}`,
 		Test: oneRepository,
+	},
+	{
+		Name: "a cache volume has a name by how many there are, which a former copy of the store gives again",
+		File: volumeRows,
+		Old:  `strings.ToLower(rand.Text()[:16]), err`,
+		New: `func() string {
+		all, _ := tx.Volumes()
+		return strings.Repeat("a", len(all)+1)
+	}(), err`,
+		Test: noNameAgain,
 	},
 	{
 		Name: "a repository that was renamed keeps its former address on its cache volume",
