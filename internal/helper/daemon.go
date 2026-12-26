@@ -31,7 +31,7 @@ const Socket = "/var/run/docker.sock"
 const daemonTime = 2 * time.Minute
 
 // errNoTime is why the wait for Docker ends when no one told it to.
-var errNoTime = fmt.Errorf("it had %v", daemonTime)
+var errNoTime = had(daemonTime)
 
 // daemon is the Docker of a job.
 type daemon struct {
@@ -177,7 +177,7 @@ func has(id identity, right os.FileMode, path string) (bool, error) {
 	}
 }
 
-// kept is how much of what Docker says is kept beside its log: as much as fits in
+// kept is how much of what a program says is kept beside its log: as much as fits in
 // a word of the helper. Docker says why it falls twice, in its log and after it.
 const kept = order.MaxLine
 
