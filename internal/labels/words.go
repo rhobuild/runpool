@@ -41,8 +41,9 @@ func Fault(word string) string {
 type Truth string
 
 const (
-	// Unsaid is every word that names no system and no architecture. What it
-	// means is the operator's own matter.
+	// Unsaid is every other word, also one with such a name inside it: a
+	// profile called cross-arm64 may well be of an amd64 machine. What it means
+	// is the operator's own matter.
 	Unsaid Truth = ""
 	True   Truth = "true"
 	False  Truth = "false"
@@ -50,17 +51,21 @@ const (
 
 // About says whether a word is true of a machine of Runpool, which has Linux
 // and the architecture that is given, by the name that Go has for it. The words
-// are those that GitHub gives to an ordinary runner, and their other spellings.
+// are the systems and architectures that GitHub names on an ordinary runner, the
+// names that Go has for the same ones, and their other spellings.
+//
+// The configuration of 2.0.0 refuses what is false. So no word enters this list
+// once that version is out: a file that was accepted would be refused.
 func About(word, architecture string) Truth {
 	named := ""
 	switch Fold(word) {
 	case "linux":
 		return True
-	case "x64", "amd64", "x86_64":
+	case "x64", "amd64", "x86_64", "x86-64":
 		named = "amd64"
 	case "arm64", "aarch64":
 		named = "arm64"
-	case "windows", "macos", "osx", "arm", "x86", "i386":
+	case "windows", "macos", "osx", "darwin", "arm", "x86", "386", "i386", "i686":
 		return False
 	default:
 		return Unsaid

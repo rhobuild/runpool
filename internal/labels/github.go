@@ -15,6 +15,10 @@ import (
 // The list is the one of 2026-12-25, of these two pages:
 // https://docs.github.com/en/actions/reference/runners/github-hosted-runners
 // https://docs.github.com/en/actions/reference/runners/larger-runners
+//
+// The configuration of 2.0.0 refuses these words. So a label that GitHub
+// publishes once that version is out does not enter the list, and is one that
+// LooksLikeGitHubs tells: a file that was accepted would be refused.
 func GitHubs(word string) bool {
 	switch Fold(word) {
 	case "ubuntu-latest", "ubuntu-slim",

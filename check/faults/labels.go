@@ -9,6 +9,8 @@ const (
 	labelGitHub = "internal/labels/github.go"
 )
 
+func init() { List = append(List, labels...) }
+
 // labels is what would send a job to a machine that it did not ask for, or let
 // a profile have a word that promises what it does not give.
 var labels = []Fault{
@@ -60,8 +62,8 @@ var labels = []Fault{
 		Name: "a label may begin with a sign",
 		File: labelWords,
 		Old:  "		case i == 0:",
-		New:  "		case i < 0:",
-		Test: "TestWhatMayNotBeAWord/a_sign_first",
+		New:  "		case i == 0 && r == '-':",
+		Test: "TestWhatMayNotBeAWord/a_dot_first",
 	},
 	{
 		Name: "a label has no limit",
@@ -87,16 +89,16 @@ var labels = []Fault{
 	{
 		Name: "one spelling of an architecture says nothing of the machine",
 		File: labelWords,
-		Old:  `	case "arm64", "aarch64":`,
-		New:  `	case "arm64":`,
+		Old:  `"x86_64", "x86-64":`,
+		New:  `"x86_64":`,
 		Test: "TestAWordOfTheMachineIsTrue",
 	},
 	{
 		Name: "a system that no job gets says nothing of the machine",
 		File: labelWords,
-		Old: `"i386":
+		Old: `"i686":
 		return False`,
-		New: `"i386":
+		New: `"i686":
 		return Unsaid`,
 		Test: "TestAWordOfTheMachineIsTrue",
 	},

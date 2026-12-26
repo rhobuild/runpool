@@ -28,6 +28,8 @@ func TestWhatMayNotBeAWord(t *testing.T) {
 		"a value":              {"cpu=6", "has '='"},
 		"a letter with a sign": {"montaña", "has 'ñ'"},
 		"a sign first":         {"-large", "begins with '-'"},
+		"a dot first":          {".large", "begins with '.'"},
+		"an underscore first":  {"_large", "begins with '_'"},
 		"too long":             {strings.Repeat("a", MaxLength+1), "has 65 characters"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -47,10 +49,10 @@ func TestAWordOfTheMachineIsTrue(t *testing.T) {
 		amd64, arm64 Truth
 	}{
 		{[]string{"linux", "Linux"}, True, True},
-		{[]string{"x64", "X64", "amd64", "x86_64"}, True, False},
+		{[]string{"x64", "X64", "amd64", "x86_64", "x86-64"}, True, False},
 		{[]string{"arm64", "ARM64", "aarch64"}, False, True},
-		{[]string{"windows", "macos", "macOS", "osx", "arm", "x86", "i386"}, False, False},
-		{[]string{"large", "java", "self-hosted", "arm64-large", "linux-x64", "ubuntu-latest", ""}, Unsaid, Unsaid},
+		{[]string{"windows", "macos", "macOS", "osx", "darwin", "arm", "x86", "386", "i386", "i686"}, False, False},
+		{[]string{"large", "java", "self-hosted", "cross-arm64", "linux-x64", "ubuntu-latest", ""}, Unsaid, Unsaid},
 	} {
 		for _, word := range tc.words {
 			if got := About(word, "amd64"); got != tc.amd64 {
