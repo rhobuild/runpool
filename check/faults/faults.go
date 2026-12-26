@@ -21,10 +21,13 @@ type Fault struct {
 	Test string
 	// In is the folder of the test, when it is not the one of the file.
 	In string
+	// System is the only one whose computers have the test, as GOOS names it,
+	// and is empty when all of them have it.
+	System string
 }
 
-// List is what the tests of any computer refuse. Each file of this package adds
-// its own faults to it, so a change that brings a new file touches no other.
+// List is what the tests refuse without a Docker host. Each file of this package
+// adds its own faults to it, so a change that brings a new file touches no other.
 var List []Fault
 
 // Engine is what only a real engine shows, and its tests need a Docker host.
