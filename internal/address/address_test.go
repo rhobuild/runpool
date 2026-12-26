@@ -31,6 +31,8 @@ func TestAnAddressIsReadInItsOneForm(t *testing.T) {
 			Organization, "github.com", "acme", "", "https://github.com/acme"},
 		"https://www.GitHub.com/acme": {
 			Organization, "github.com", "acme", "", "https://github.com/acme"},
+		"https://www.github.com:443/acme": {
+			Organization, "github.com", "acme", "", "https://github.com/acme"},
 		"https://github.com:443/acme": {
 			Organization, "github.com", "acme", "", "https://github.com/acme"},
 		"https://ghe.example.com:/acme": {
