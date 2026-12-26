@@ -4,10 +4,12 @@
 package state
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
 	"testing"
+	"time"
 )
 
 // TestEveryFormIsInTheProgram: sqlc reads the folder and the program its list,
@@ -40,21 +42,27 @@ func TestWhatSQLCReadsIsASCII(t *testing.T) {
 	}
 }
 
-// told is all that a store says to who opens it.
+// told is all that a store says to who opens it, and the number of the next scale
+// set, which says how many there were. Nothing that it writes for that stays.
 func told(t *testing.T, dir string) (string, error) {
 	t.Helper()
-	s, err := OpenReadOnly(t.Context(), dir)
+	s, err := Open(t.Context(), dir)
 	if err != nil {
 		return "", err
 	}
 	defer s.Close()
-	all := s.Instance()
-	err = s.View(t.Context(), func(v *View) error {
-		h, err := v.Host()
-		images, failed := v.Images()
-		all += fmt.Sprintf("\n%+v\n%+v", h, images)
-		return errors.Join(err, failed)
+	all, undone := s.Instance(), errors.New("nothing of it stays")
+	err = s.Update(t.Context(), func(tx *Tx) error {
+		h, err := tx.Host()
+		images, failed := tx.Images()
+		sets, lost := tx.Sets()
+		next, refused := tx.AddSet(NewSet{Place: Place{Number: "next"}, Profile: "next"})
+		all += fmt.Sprintf("\n%+v\n%+v\n%+v\n%d", h, images, sets, next.ID)
+		return cmp.Or(errors.Join(err, failed, lost, refused), undone)
 	})
+	if errors.Is(err, undone) {
+		err = nil
+	}
 	return all, err
 }
 
@@ -73,6 +81,12 @@ func live(t *testing.T, s *Store) {
 		func(tx *Tx) error { _, err := tx.ImageFailed(java, "1"); return err }, finishes("1"),
 		func(tx *Tx) error { return tx.ImageEnds(java, "1", now(), EndCounted) },
 		func(tx *Tx) error { return tx.ImageTrouble(java, "1", "image_missing", "the registry answers 401") }))
+	update(t, s, inOrder(adds(wanted), func(tx *Tx) error { return tx.SetMade(1, 7) },
+		func(tx *Tx) error {
+			return errors.Join(tx.SetHeard(1), tx.SetCounted(1, 2), tx.WordsAsked(1, []string{"gpu"}))
+		},
+		func(tx *Tx) error { _, err := tx.StartFailed(1, time.Minute); return err },
+		func(tx *Tx) error { return tx.SetTrouble(1, "credential_refused", "GitHub answers 401") }))
 }
 
 // TestEveryColumnIsWrittenAndRead asks the store for its columns, so a new one

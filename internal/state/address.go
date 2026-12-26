@@ -20,7 +20,7 @@ const (
 	moves  = "moves"
 )
 
-// address says which file to open and how, in the form that the driver reads.
+// addressOf says which file to open and how, in the form that the driver reads.
 // What it asks for is asked of each connection, so none is ever without it.
 //
 //   - busy_timeout: wait for whoever writes, and no longer than limit.
@@ -36,7 +36,7 @@ const (
 //
 // The path is absolute, since the first part of a relative one would be the name
 // of a server, and is escaped, since a folder may have a ? or a # in its name.
-func address(path, mode string) (string, error) {
+func addressOf(path, mode string) (string, error) {
 	path, err := filepath.Abs(path)
 	if err != nil {
 		return "", err

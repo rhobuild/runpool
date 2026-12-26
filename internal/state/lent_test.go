@@ -52,3 +52,42 @@ func TestALentStoreFailsInTheMiddleOfARead(t *testing.T) {
 		})
 	}
 }
+
+// TestAListThatIsCutEndsItsChange: a pool that took the first sets for all of
+// them would make the others again.
+func TestAListThatIsCutEndsItsChange(t *testing.T) {
+	errDisk := errors.New("the disk failed")
+	s := statetest.New(t)
+	if err := s.Update(t.Context(), func(tx *state.Tx) error {
+		for _, profile := range []string{"small", "standard", "large"} {
+			if _, err := tx.AddSet(state.NewSet{Place: state.Place{Number: "41"}, Profile: profile}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s.Break(statetest.Rows, statetest.Times(1, errDisk).After(1))
+	if err := s.Update(t.Context(), func(tx *state.Tx) error {
+		if err := tx.DisksUnmeasured("before"); err != nil {
+			t.Error(err)
+		}
+		if sets, err := tx.Sets(); len(sets) != 0 || !errors.Is(err, errDisk) {
+			t.Errorf("it has %d sets, and %v", len(sets), err)
+		}
+		return nil
+	}); !errors.Is(err, state.ErrUndone) {
+		t.Errorf("the change ended with %v", err)
+	}
+	if err := s.View(t.Context(), func(v *state.View) error {
+		host, err := v.Host()
+		sets, failed := v.Sets()
+		if host.DisksError != "" || len(sets) != 3 {
+			t.Errorf("the store has %q, and %d sets", host.DisksError, len(sets))
+		}
+		return errors.Join(err, failed)
+	}); err != nil {
+		t.Error(err)
+	}
+}

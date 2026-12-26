@@ -30,8 +30,54 @@ CREATE TABLE host (
     admission_since   INTEGER NOT NULL DEFAULT 0,
 
     -- The entries of the configuration that are closed and have no scale set.
-    entries_json      TEXT NOT NULL DEFAULT '[]'
+    entries_json      TEXT NOT NULL DEFAULT '[]',
+
+    -- How many scale sets it ever had. The next one takes the next number, since
+    -- GitHub may still have one whose row is gone.
+    sets_made         INTEGER NOT NULL DEFAULT 0
 ) STRICT;
+
+-- The scale sets, each from before GitHub is asked for it until it is deleted
+-- there. A server numbers repositories and organizations apart, and the sets of
+-- each of them begin again, so no number says by itself which one it is.
+CREATE TABLE scale_sets (
+    id            INTEGER PRIMARY KEY,
+    name          TEXT NOT NULL UNIQUE,
+
+    server        TEXT NOT NULL,
+    scope         TEXT NOT NULL,
+    -- GitHub's number of it, which a new name does not change. An enterprise has
+    -- its name here.
+    address       TEXT NOT NULL COLLATE NOCASE,
+    url           TEXT NOT NULL,
+    runner_group  INTEGER NOT NULL,
+    group_name    TEXT NOT NULL,
+    profile       TEXT NOT NULL COLLATE NOCASE,
+    architecture  TEXT NOT NULL,
+    -- Those beside the name of the profile, sorted, so one list has one text.
+    labels_json   TEXT NOT NULL COLLATE NOCASE,
+    asked_json    TEXT NOT NULL DEFAULT '{}',
+
+    set_number    INTEGER NOT NULL DEFAULT 0, -- 0 until GitHub gave one
+    state         TEXT NOT NULL CHECK (state IN ('wanted', 'serving', 'refused', 'leaving')),
+    trouble_code  TEXT NOT NULL DEFAULT '',
+    trouble_text  TEXT NOT NULL DEFAULT '',
+    trouble_since INTEGER NOT NULL DEFAULT 0,
+
+    assigned      INTEGER NOT NULL DEFAULT 0,
+    assigned_at   INTEGER NOT NULL DEFAULT 0,
+    contact_at    INTEGER NOT NULL DEFAULT 0,
+
+    failures      INTEGER NOT NULL DEFAULT 0,
+    not_before    INTEGER NOT NULL DEFAULT 0
+) STRICT;
+
+-- What is wanted has one scale set, beside any number that leave.
+CREATE UNIQUE INDEX scale_sets_wanted
+    ON scale_sets (server, scope, address, runner_group, profile, architecture, labels_json)
+    WHERE state <> 'leaving';
+
+CREATE UNIQUE INDEX scale_sets_at_github ON scale_sets (server, scope, address, set_number) WHERE set_number <> 0;
 
 -- The images that jobs run in, each by the name that it is asked by and by its
 -- digest. The engine keeps no word of who pulled an image, so its row alone says
