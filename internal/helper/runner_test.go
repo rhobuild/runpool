@@ -52,10 +52,13 @@ func TestTheCredentialIsOneWholeLine(t *testing.T) {
 
 func TestACapsuleDoesNotWaitForEver(t *testing.T) {
 	stopped, later := errors.New("stopped"), errors.New("another limit, which is later")
-	for _, test := range []struct{ name, want string }{
-		{"nobody comes", "no credential came: it had 1m0s"},
-		{"it is told to stop", "no credential came: stopped"},
-		{"Docker falls", "no credential came before Docker ended"},
+	for _, test := range []struct {
+		name, want string
+		after      time.Duration
+	}{
+		{"nobody comes", "no credential came: it had 1m0s", time.Minute},
+		{"it is told to stop", "no credential came: stopped", time.Second},
+		{"Docker falls", "no credential came before Docker ended", time.Second},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -68,12 +71,14 @@ func TestACapsuleDoesNotWaitForEver(t *testing.T) {
 				fell := make(chan struct{})
 				switch test.name {
 				case "it is told to stop":
-					time.AfterFunc(time.Second, func() { stop(stopped) })
+					time.AfterFunc(test.after, func() { stop(stopped) })
 				case "Docker falls":
-					time.AfterFunc(time.Second, func() { close(fell) })
+					time.AfterFunc(test.after, func() { close(fell) })
 				}
-				if got, err := credential(ctx, in, time.Minute, fell); got != "" || err == nil || err.Error() != test.want {
-					t.Errorf("it ended with %v", err)
+				began := time.Now()
+				got, err := credential(ctx, in, time.Minute, fell)
+				if got != "" || err == nil || err.Error() != test.want || time.Since(began) != test.after {
+					t.Errorf("after %v it ended with %v", time.Since(began), err)
 				}
 			})
 		})

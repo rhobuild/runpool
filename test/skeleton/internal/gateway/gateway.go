@@ -14,7 +14,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/rhobuild/runpool/v2/test/skeleton/internal/order"
+	"github.com/rhobuild/runpool/v2/internal/helper/order"
 )
 
 // dockerResolver is the server of names that Docker gives to a container of

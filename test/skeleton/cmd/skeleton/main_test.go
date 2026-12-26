@@ -8,10 +8,14 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/rhobuild/runpool/v2/test/skeleton/internal/controller"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/result"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/trial"
 )
@@ -66,6 +70,51 @@ func TestTheCodeSaysHowACellEnded(t *testing.T) {
 				t.Errorf("the summary is %q, %v", text, err)
 			}
 		})
+	}
+}
+
+// TestTheImageHoldsWhatTheControllerGives, and beside a job the program that ships.
+func TestTheImageHoldsWhatTheControllerGives(t *testing.T) {
+	list := exec.CommandContext(t.Context(), "go", append([]string{"list", "-f", "{{.Name}} {{.ImportPath}}"}, programs...)...)
+	list.Dir = "../../../.."
+	out, err := list.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	built := make(map[string]string)
+	for line := range strings.Lines(string(out)) {
+		if name, ok := strings.CutPrefix(strings.TrimSpace(line), "main "); ok {
+			built[path.Base(name)] = name
+		}
+	}
+	if got := built["runpool-helper"]; got != "github.com/rhobuild/runpool/v2/cmd/runpool-helper" {
+		t.Errorf("a job gets the helper of %q", got)
+	}
+	recipe, err := os.ReadFile("../../Dockerfile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var held []string
+	for line := range strings.Lines(string(recipe)) {
+		names := strings.Fields(line)
+		if len(names) < 3 || names[0] != "COPY" {
+			continue
+		}
+		if to := names[len(names)-1]; to != "/" {
+			held = append(held, to) // a folder, by its own path
+			continue
+		}
+		for _, name := range names[1 : len(names)-1] {
+			if built[name] == "" {
+				t.Errorf("the image takes %s, and nobody builds it", name)
+			}
+			held = append(held, "/"+name)
+		}
+	}
+	for _, want := range []string{"/runpool", controller.HelperPath, controller.GatewayPath, controller.StandInPath, controller.ToolsPath} {
+		if !slices.Contains(held, want) {
+			t.Errorf("the image has no %s: %q", want, held)
+		}
 	}
 }
 

@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rhobuild/runpool/v2/internal/helper/order"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/controller"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/hostnet"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/job"
-	"github.com/rhobuild/runpool/v2/test/skeleton/internal/order"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/result"
 )
 
@@ -26,7 +26,7 @@ func hostLinks() []hostnet.Link {
 	return []hostnet.Link{{Name: "eth0", Addresses: []netip.Prefix{netip.MustParsePrefix("10.9.0.4/24")}}}
 }
 
-func said(word, runner string) controller.Event {
+func said(word order.Kind, runner string) controller.Event {
 	return controller.Event{What: controller.Said, Word: &order.Word{Word: word, Runner: runner}}
 }
 
@@ -77,7 +77,7 @@ func TestEachAnswerOfAJournalCanBeNo(t *testing.T) {
 			return slices.DeleteFunc(events, func(one controller.Event) bool { return one.What == what })
 		}
 	}
-	word := func(word string) func([]controller.Event) []controller.Event {
+	word := func(word order.Kind) func([]controller.Event) []controller.Event {
 		return func(events []controller.Event) []controller.Event {
 			return slices.DeleteFunc(events, func(one controller.Event) bool { return one.Word != nil && one.Word.Word == word })
 		}
@@ -118,6 +118,33 @@ func TestEachAnswerOfAJournalCanBeNo(t *testing.T) {
 				if line.Name == test.line && line.Answer != want || test.line == "" && line.Answer != result.Yes {
 					t.Errorf("%+v", line)
 				}
+			}
+		})
+	}
+}
+
+func TestWhyNoRunnerStartedIsTold(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		word order.Word
+		want string
+	}{
+		{"the image lacks something", order.Word{Word: order.Lacks, Names: []string{"the program docker", "the user runner"}}, "lacks the program docker, the user runner"},
+		{"Docker refused its file", order.Word{Word: order.Failed, Why: "Docker ended before it answered"}, "failed: Docker ended before it answered"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			events := []controller.Event{
+				said(order.Ready, ""), {What: controller.Made}, {What: controller.Said, Word: &test.word}, ended(order.NoRunner),
+				{What: controller.Removed}, {What: controller.Done},
+			}
+			for at := range events {
+				events[at].At = noon.Add(time.Duration(at) * time.Second)
+			}
+			if seen, err := ready(events); err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Errorf("its line says %q, %v", seen, err)
+			}
+			if seen, err := tell(events, nil, noon, noon); err != nil || !strings.Contains(seen, "said "+test.want+", ended with 79") {
+				t.Errorf("after an absence it is told as %q, %v", seen, err)
 			}
 		})
 	}

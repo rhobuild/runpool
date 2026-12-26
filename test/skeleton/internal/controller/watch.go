@@ -164,7 +164,7 @@ func (c *Controller) callOpen(ctx context.Context, tries []witness.Try) error {
 	}
 	id, err := c.engine.Create(ctx, engine.Spec{
 		Name: c.name("open"), Image: c.own.Image, Labels: c.labels(), Network: uplinkName, Input: true,
-		Entrypoint: []string{HelperPath}, Arguments: []string{"call"}, ReadOnly: true, Memory: gatewayMemory, Processes: gatewayProcesses,
+		Entrypoint: []string{GatewayPath}, Arguments: []string{"call"}, ReadOnly: true, Memory: gatewayMemory, Processes: gatewayProcesses,
 	})
 	if err != nil {
 		return err

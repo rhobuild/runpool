@@ -7,39 +7,54 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"time"
 
+	port "github.com/rhobuild/runpool/v2/internal/engine"
+	"github.com/rhobuild/runpool/v2/internal/helper/order"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/engine"
-	"github.com/rhobuild/runpool/v2/test/skeleton/internal/order"
 )
 
-// askTime is how long to wait before an engine that went away is asked again.
-const askTime = time.Second
+const (
+	// askTime is how long to wait before an engine that went away is asked again.
+	askTime = time.Second
+	// lastTime is how long the last words of a container that ended are waited for.
+	lastTime = 10 * time.Second
+)
 
-// follow tells the words of a container in the journal until it ends, and
-// gives them to whoever waits for one. An engine that goes away and comes
-// back is followed again from where it left.
-func (c *Controller) follow(ctx context.Context, id string, since time.Time) <-chan order.Word {
-	words := make(chan order.Word, 16)
+// voice is what a container says while it is followed.
+type voice struct {
+	// words are for whoever waits for one. All of them are in the journal.
+	words chan order.Word
+	// silent is closed when the container ended and all that it said was read.
+	silent chan struct{}
+}
+
+// follow tells the words of a container in the journal until it ends. begun says
+// that a job may already be the one who speaks. An engine that goes away and comes
+// back is followed again, without what the container said meanwhile.
+func (c *Controller) follow(ctx context.Context, id string, since time.Time, begun bool) voice {
+	v := voice{words: make(chan order.Word, 16), silent: make(chan struct{})}
 	tell := func(event Event) {
-		event.Container = id
+		event.What, event.Container = Said, id
 		if err := c.journal.Write(event); err != nil {
 			c.fail(err)
 		}
 	}
-	hear := &ear{
-		word: func(word order.Word) {
-			tell(Event{What: Said, Word: &word})
-			select {
-			case words <- word:
-			default: // Nobody waits for it. It is in the journal.
-			}
-		},
-		tell: func(what string) { tell(Event{What: Said, Detail: what}) },
-	}
+	ear := order.NewEar(begun, func(word order.Word) {
+		tell(Event{Word: &word})
+		select {
+		case v.words <- word:
+		default: // Nobody waits for it.
+		}
+	}, func(remark order.Remark) { tell(Event{Detail: "dropped: " + remark.String()}) })
 	go func() {
+		defer close(v.silent)
 		for ctx.Err() == nil {
-			err := c.engine.Words(ctx, id, since, hear)
+			dropped, err := c.listenTo(ctx, id, since, ear)
+			if dropped > 0 {
+				tell(Event{Detail: fmt.Sprintf("dropped: %d bytes over the limits or in a line with no end", dropped)})
+			}
 			since = time.Now()
 			if found, look := c.engine.Container(ctx, id); engine.Gone(err) || engine.Gone(look) || look == nil && !found.Running {
 				return
@@ -47,7 +62,17 @@ func (c *Controller) follow(ctx context.Context, id string, since time.Time) <-c
 			pause(ctx, askTime)
 		}
 	}()
-	return words
+	return v
+}
+
+// listenTo gives an ear each line that a container writes, within the limits of a
+// helper, until it ends or the engine goes away. It reads to the end whatever is
+// written: a reader that stopped would stop the one who writes.
+func (c *Controller) listenTo(ctx context.Context, id string, since time.Time, ear *order.Ear) (dropped int64, err error) {
+	out, in := io.Pipe()
+	defer func() { _ = out.Close() }() // It ends whoever still writes.
+	go func() { _ = in.CloseWithError(c.engine.Words(ctx, id, since, in)) }()
+	return port.Lines(out, port.Bound{Line: order.MaxLine, Bytes: order.MaxHeard, Every: order.HeardIn}, ear.Line)
 }
 
 func pause(ctx context.Context, long time.Duration) {
@@ -59,7 +84,7 @@ func pause(ctx context.Context, long time.Duration) {
 
 // ready waits for a container to say that it is. If it ends before, its code
 // is given back; what it said is in the journal.
-func (c *Controller) ready(ctx context.Context, id string, words <-chan order.Word) (*int, error) {
+func (c *Controller) ready(ctx context.Context, id string, said voice) (*int, error) {
 	ctx, cancel := context.WithTimeout(ctx, readyTime)
 	defer cancel()
 	type end struct {
@@ -73,7 +98,7 @@ func (c *Controller) ready(ctx context.Context, id string, words <-chan order.Wo
 	}()
 	for {
 		select {
-		case word := <-words:
+		case word := <-said.words:
 			if word.Word == order.Ready {
 				return nil, nil
 			}
@@ -81,18 +106,30 @@ func (c *Controller) ready(ctx context.Context, id string, words <-chan order.Wo
 			if e.err != nil {
 				return nil, fmt.Errorf("wait for it to be ready: %w", e.err)
 			}
+			said.wait(ctx)
 			return &e.code, nil
 		}
 	}
 }
 
+// wait is for a container that ended: why it did may be its last word, and nobody
+// reads a journal after the end of the job.
+func (v voice) wait(ctx context.Context) {
+	select {
+	case <-v.silent:
+	case <-time.After(lastTime):
+	case <-ctx.Done():
+	}
+}
+
 // end waits for the end of a capsule, through every absence of the engine:
 // an engine that does not answer says nothing about the job.
-func (c *Controller) end(ctx context.Context, id string) (int, error) {
+func (c *Controller) end(ctx context.Context, id string, said voice) (int, error) {
 	for {
 		code, err := c.engine.Wait(ctx, id)
 		switch {
 		case err == nil:
+			said.wait(ctx)
 			return code, nil
 		case ctx.Err() != nil:
 			return 0, ctx.Err()

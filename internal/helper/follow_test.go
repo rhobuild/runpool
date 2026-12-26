@@ -116,7 +116,7 @@ func TestARunnerSaysGoodbye(t *testing.T) {
 		}
 	}
 	m := machine{t, t.TempDir()}
-	m.set(9, listenerName, "S", 5)
+	m.set(9, ListenerName, "S", 5)
 	watch := watcher{root: m.root, self: 1, words: io.Discard, reap: func(int) { _ = input.Close() }}
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
@@ -163,8 +163,8 @@ func TestARunnerSaysGoodbyeOnceItsListenerIsThere(t *testing.T) {
 		want   syscall.Signal
 	}{
 		{"it is not there", func() { m.set(5, "run.sh", "S", 1) }, syscall.SIGKILL},
-		{"it works", func() { m.set(9, listenerName, "S", 5) }, syscall.SIGTERM},
-		{"it ended", func() { m.set(9, listenerName, "Z", 5) }, syscall.SIGKILL},
+		{"it works", func() { m.set(9, ListenerName, "S", 5) }, syscall.SIGTERM},
+		{"it ended", func() { m.set(9, ListenerName, "Z", 5) }, syscall.SIGKILL},
 		{"a process cannot be read", func() { m.spoil(9) }, syscall.SIGTERM},
 	} {
 		test.change()

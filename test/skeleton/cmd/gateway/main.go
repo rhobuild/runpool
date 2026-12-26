@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 Rhobuild
 
-// Command runpool-helper is what Runpool puts beside a job: PID 1 of its
-// capsule, and the gateway that is its only neighbour. It links nothing but
-// the standard library.
+// Command gateway is the only neighbour of a capsule in the skeleton. It also
+// makes the calls that the witness of the controller has to hear. It links nothing
+// but the standard library.
 package main
 
 import (
@@ -16,12 +16,11 @@ import (
 	"syscall"
 
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/gateway"
-	"github.com/rhobuild/runpool/v2/test/skeleton/internal/helper"
-	"github.com/rhobuild/runpool/v2/test/skeleton/internal/order"
+	"github.com/rhobuild/runpool/v2/test/skeleton/internal/strict"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/witness"
 )
 
-const usage = "usage: runpool-helper capsule | gateway TOOLS | call"
+const usage = "usage: gateway serve TOOLS | call"
 
 func main() {
 	os.Exit(run(context.Background(), os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) //nolint:forbidigo // the first context of the program
@@ -34,9 +33,7 @@ func run(ctx context.Context, arguments []string, in io.Reader, out, log io.Writ
 	}
 	var err error
 	switch {
-	case verb == "capsule" && len(arguments) == 1:
-		return helper.Capsule{In: in, Words: out, Log: log}.Run(ctx)
-	case verb == "gateway" && len(arguments) == 2:
+	case verb == "serve" && len(arguments) == 2:
 		ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		err = gateway.Run(ctx, arguments[1], in, out)
@@ -46,7 +43,7 @@ func run(ctx context.Context, arguments []string, in io.Reader, out, log io.Writ
 		err = fmt.Errorf("%s", usage)
 	}
 	if err != nil {
-		_, _ = fmt.Fprintln(log, "runpool-helper:", err) // The code says it too.
+		_, _ = fmt.Fprintln(log, "gateway:", err) // The code says it too.
 		return 2
 	}
 	return 0
@@ -62,7 +59,7 @@ func call(ctx context.Context, in io.Reader, out io.Writer) error {
 		return err
 	}
 	var tries []witness.Try
-	if err := order.Strict(text, &tries); err != nil {
+	if err := strict.Decode(text, &tries); err != nil {
 		return fmt.Errorf("the list of calls: %w", err)
 	}
 	return json.NewEncoder(out).Encode(map[string]int{"calls": len(tries), "sent": witness.Call(ctx, tries)})
