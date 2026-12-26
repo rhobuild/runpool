@@ -22,6 +22,8 @@ import (
 // it, and to nothing that is printed or kept.
 var revealed = map[string]string{
 	"internal/capsule/capsule.go Launcher.prepare spec.JITConfig":               "the input of the capsule that runs the job",
+	"internal/engine/docker/images.go loginFor login.Password":                  "Docker, for the registry that it is of",
+	"internal/engine/docker/images.go loginFor login.User":                      "Docker, for the registry that it is of",
 	"internal/githubactions/client.go NewClient app.PrivateKey":                 "the client of GitHub, which signs with it",
 	"internal/githubactions/client.go NewClient cfg.Credential.Token":           "the client of GitHub, which sends it",
 	"test/contract/githubactions/rest_test.go restClient.do c.token":            "a request to GitHub",

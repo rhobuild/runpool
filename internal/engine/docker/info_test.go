@@ -27,11 +27,19 @@ func TestParseSwapTotalRejectsMissingOrMalformedValues(t *testing.T) {
 	}
 }
 
-func TestRootlessModeComesFromDaemonSecurityOptions(t *testing.T) {
-	if rootlessFromSecurityOptions([]string{"name=seccomp", "name=rootless"}) != true {
-		t.Error("rootless security option was not recognized")
-	}
-	if rootlessFromSecurityOptions([]string{"name=seccomp", "name=apparmor"}) != false {
-		t.Error("rootless mode was reported without the daemon security option")
+// TestAnOptionOfSecurityIsReadByItsName: the path of a profile may have the name
+// of another option in it.
+func TestAnOptionOfSecurityIsReadByItsName(t *testing.T) {
+	for _, c := range []struct {
+		options []string
+		want    bool
+	}{
+		{[]string{"name=seccomp,profile=builtin", "name=rootless"}, true},
+		{[]string{"name=seccomp,profile=builtin", "name=apparmor"}, false},
+		{[]string{"name=seccomp,profile=/etc/rootless.json"}, false},
+	} {
+		if got := hasOption(c.options, "rootless"); got != c.want {
+			t.Errorf("%q has the option rootless: %v; want %v", c.options, got, c.want)
+		}
 	}
 }

@@ -3,11 +3,13 @@
 // into a container, resolve missing images, and list what this instance
 // owns by label. Scheduling policy and capsule orchestration live above
 // it.
+//
+// The controller works with Client. Engine answers the port of package
+// engine, and no program asks through it yet.
 package docker
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -29,41 +31,17 @@ type Client struct {
 	// leaked helper is; the default is silent because the ownership
 	// labels guarantee a later sweep finds it.
 	onCleanupError func(name string, err error)
-	// pullPause shortens the wait between pull attempts for a test.
-	pullPause time.Duration
 }
 
 // OnCleanupError registers an observer for helper removals that failed.
 func (c *Client) OnCleanupError(fn func(name string, err error)) { c.onCleanupError = fn }
 
-// New connects to the local daemon and proves liveness immediately: a
-// controller that cannot reach its daemon must fail at startup, not at
-// first lease.
-//
-// The ping negotiates the API version rather than leaving it to the
-// first real request. Not for speed — serve reads the daemon's facts on
-// the next line, so the lazy negotiation was already settled on the
-// startup goroutine long before anything ran concurrently. What it buys
-// is a failure with somewhere to appear: the lazy path runs inside
-// getAPIPath, which discards the error, so a version this client cannot
-// use surfaces as whatever the first request happens to fail with. Here
-// it surfaces as a refusal to start, next to the reason.
-//
-// A daemon whose version this client cannot use is one it should not
-// start against, and saying so is not the same as saying the daemon is
-// unreachable — the daemon answered.
+// New connects to the local daemon and proves that it answers: a controller that
+// cannot reach its daemon must fail at startup, not at first lease.
 func New(ctx context.Context) (*Client, error) {
-	cli, err := client.New(client.FromEnv)
+	cli, err := connect(ctx)
 	if err != nil {
 		return nil, err
-	}
-	if _, err := cli.Ping(ctx, client.PingOptions{}); err != nil {
-		cli.Close()
-		return nil, fmt.Errorf("docker daemon unreachable: %w", err)
-	}
-	if _, err := cli.Ping(ctx, client.PingOptions{NegotiateAPIVersion: true}); err != nil {
-		cli.Close()
-		return nil, fmt.Errorf("docker daemon answered but its API version is unusable: %w", err)
 	}
 	return &Client{cli: cli, onCleanupError: func(string, error) {}}, nil
 }
@@ -137,93 +115,8 @@ func (c *Client) StartContainer(ctx context.Context, id string) error {
 	return err
 }
 
-// pullAttempts is how many times a pull is tried when the registry
-// answered in a way it may not answer again.
-//
-// A pull is the one step in a launch that depends on a third party being
-// reachable, and a failed one is not free: it fails the create, which
-// spends the attempt's retry budget, and an attempt that spends all of it
-// is held for a person. So minutes of registry trouble became an operator
-// resolving attempts by hand -- which until this release meant stopping
-// the controller.
-//
-// Three, and no more: the budget above this is what covers a registry
-// that is properly down, and a launch that waits longer holds a lease
-// while it does.
-const pullAttempts = 3
-
-// pullRetryPause is held on the client so a test can exercise the retry
-// without waiting out real seconds.
-func (c *Client) pullRetryPause() time.Duration {
-	if c.pullPause > 0 {
-		return c.pullPause
-	}
-	return 2 * time.Second
-}
-
 func (c *Client) pull(ctx context.Context, ref string) error {
-	return pullWithRetry(ctx, ref, c.pullRetryPause(), c.pullOnce)
-}
-
-// pullWithRetry is the retry policy, separated from the wire so it is
-// provable without a registry: the adapter's own behaviour is shown
-// live, and how many times it tries is not something a live suite can
-// demonstrate without an outage to demonstrate it in.
-func pullWithRetry(ctx context.Context, ref string, pause time.Duration,
-	once func(context.Context, string) error) error {
-
-	for attempt := 1; ; attempt++ {
-		err := once(ctx, ref)
-		if err == nil || attempt == pullAttempts || !worthPullingAgain(err) {
-			return err
-		}
-		// Asked before the pause, not inside it: a select between a
-		// cancelled context and an elapsed timer picks either one, so a
-		// launch already abandoned could pull again on its way out.
-		if err := ctx.Err(); err != nil {
-			return fmt.Errorf("pull %s: %w", ref, err)
-		}
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("pull %s: %w", ref, ctx.Err())
-		case <-time.After(pause):
-		}
-	}
-}
-
-func (c *Client) pullOnce(ctx context.Context, ref string) error {
-	resp, err := c.cli.ImagePull(ctx, ref, client.ImagePullOptions{})
-	if err != nil {
-		return fmt.Errorf("pull %s: %w", ref, err)
-	}
-	defer resp.Close()
-	// Wait drains the progress stream and reports a failure reported
-	// inside it, which a plain copy to io.Discard would swallow.
-	if err := resp.Wait(ctx); err != nil {
-		return fmt.Errorf("pull %s: %w", ref, err)
-	}
-	return nil
-}
-
-// worthPullingAgain reports whether the registry might answer differently.
-//
-// Named the other way round -- the answers that will not change -- because
-// that list is the one this package can state. A reference nobody
-// published, a credential that does not carry, a malformed reference: no
-// pause makes any of them true. Everything else, including an error the
-// daemon reported inside the progress stream and did not type, is tried
-// again, because a transport failure arrives untyped and is the case this
-// exists for.
-func worthPullingAgain(err error) bool {
-	switch {
-	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
-		return false
-	case cerrdefs.IsNotFound(err), cerrdefs.IsUnauthorized(err),
-		cerrdefs.IsPermissionDenied(err), cerrdefs.IsInvalidArgument(err),
-		cerrdefs.IsNotImplemented(err):
-		return false
-	}
-	return true
+	return pullWithRetry(ctx, ref, betweenPulls, pullOnce(c.cli, client.ImagePullOptions{}))
 }
 
 // RunTask creates, starts and awaits a short-lived container (a chown or
@@ -300,35 +193,6 @@ func (c *Client) TailLogs(ctx context.Context, id string, lines int) (string, er
 func (c *Client) RemoveContainer(ctx context.Context, id string) error {
 	_, err := c.cli.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
 	return ignoreNotFound(err)
-}
-
-// ignoreNotFound turns "this does not exist" into success, so a cleanup
-// that already partly ran can finish rather than stall. It uses the
-// SDK's typed check; matching on message text breaks silently when
-// wording changes.
-func ignoreNotFound(err error) error {
-	if err == nil || cerrdefs.IsNotFound(err) {
-		return nil
-	}
-	return err
-}
-
-// classify names what a daemon error means, keeping the daemon's own
-// text: the sentinel is for branching and the text is for reading. An
-// error it has no name for is returned as it came, because inventing a
-// category for it would be a claim this package cannot make.
-func classify(err error) error {
-	switch {
-	case err == nil:
-		return nil
-	case cerrdefs.IsNotFound(err):
-		return fmt.Errorf("%w: %w", engine.ErrNotFound, err)
-	case cerrdefs.IsAlreadyExists(err), cerrdefs.IsConflict(err):
-		return fmt.Errorf("%w: %w", engine.ErrAlreadyExists, err)
-	case cerrdefs.IsUnavailable(err), client.IsErrConnectionFailed(err):
-		return fmt.Errorf("%w: %w", engine.ErrUnavailable, err)
-	}
-	return err
 }
 
 // OwnedIDByName resolves an object by its deterministic name and proves

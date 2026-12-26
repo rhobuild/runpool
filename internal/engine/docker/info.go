@@ -31,7 +31,7 @@ func (c *Client) Info(ctx context.Context) (engine.HostInfo, error) {
 		MemoryLimit:    info.MemoryLimit,
 		SwapLimit:      info.SwapLimit,
 		PidsLimit:      info.PidsLimit,
-		Rootless:       rootlessFromSecurityOptions(info.SecurityOptions),
+		Rootless:       hasOption(info.SecurityOptions, "rootless"),
 		NCPU:           info.NCPU,
 		MemTotalBytes:  info.MemTotal,
 		SwapTotalBytes: swapTotal,
