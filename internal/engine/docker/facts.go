@@ -3,7 +3,6 @@ package docker
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/moby/moby/client"
 )
@@ -39,17 +38,8 @@ func (c *Client) DaemonFacts(ctx context.Context) (DaemonFacts, error) {
 		CgroupDriver:  info.CgroupDriver,
 		StorageDriver: info.Driver,
 		DataRoot:      info.DockerRootDir,
-		Rootless:      rootlessFromSecurityOptions(info.SecurityOptions),
+		Rootless:      hasOption(info.SecurityOptions, "rootless"),
 		Containerd:    info.ContainerdCommit.ID,
 		Runc:          info.RuncCommit.ID,
 	}, nil
-}
-
-func rootlessFromSecurityOptions(options []string) bool {
-	for _, option := range options {
-		if strings.Contains(option, "rootless") {
-			return true
-		}
-	}
-	return false
 }
