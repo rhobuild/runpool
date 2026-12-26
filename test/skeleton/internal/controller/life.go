@@ -13,11 +13,12 @@ import (
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/egress"
+	"github.com/rhobuild/runpool/v2/internal/helper"
+	"github.com/rhobuild/runpool/v2/internal/helper/order"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/engine"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/gateway"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/hostnet"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/job"
-	"github.com/rhobuild/runpool/v2/test/skeleton/internal/order"
 )
 
 // uplinkName is the network that every gateway leaves the machine by.
@@ -95,7 +96,7 @@ func (c *Controller) gateway(ctx context.Context, closed, uplink netip.Prefix) (
 	}
 	id, err := c.engine.Create(ctx, engine.Spec{
 		Name: c.name("gateway"), Image: c.own.Image, Labels: c.labels(), Network: uplinkName, Input: true,
-		Entrypoint: []string{HelperPath}, Arguments: []string{"gateway", ToolsPath},
+		Entrypoint: []string{GatewayPath}, Arguments: []string{"serve", ToolsPath},
 		Capabilities: []string{"NET_ADMIN"}, ReadOnly: true, Settings: gatewaySettings,
 		Memory: gatewayMemory, Processes: gatewayProcesses,
 	})
@@ -112,8 +113,7 @@ func (c *Controller) gateway(ctx context.Context, closed, uplink netip.Prefix) (
 	if err := c.engine.Input(ctx, id, policy); err != nil {
 		return netip.Addr{}, fmt.Errorf("give it its policy: %w", err)
 	}
-	words := c.follow(ctx, id, since)
-	ended, err := c.ready(ctx, id, words)
+	ended, err := c.ready(ctx, id, c.follow(ctx, id, since, false))
 	if err != nil {
 		return netip.Addr{}, err
 	}
@@ -169,7 +169,7 @@ func (c *Controller) capsule(ctx context.Context, image engine.Image, neighbour 
 	tar, err := delivery(c.root, order.Order{
 		Version: order.Version, Gateway: neighbour,
 		User: image.User, Folder: image.Folder, Variables: image.Variables,
-		Runner: []string{order.StandInPath, "run"}, Listener: image.Folder + "/bin/Runner.Listener",
+		Runner: []string{job.StandInPath, "run"}, Listener: image.Folder + "/bin/" + helper.ListenerName,
 		Cache: job.Folder, Wait: c.task.Patience,
 	}, c.task.Aside)
 	if err != nil {
@@ -194,23 +194,23 @@ func (c *Controller) capsule(ctx context.Context, image engine.Image, neighbour 
 	if err := c.engine.Start(ctx, id); err != nil {
 		return 0, err
 	}
-	words := c.follow(ctx, id, since)
+	said := c.follow(ctx, id, since, false)
 	if c.task.Silent {
-		return c.end(ctx, id)
+		return c.end(ctx, id, said)
 	}
-	if ended, err := c.ready(ctx, id, words); err != nil || ended != nil {
+	if ended, err := c.ready(ctx, id, said); err != nil || ended != nil {
 		if ended != nil {
 			return *ended, nil
 		}
 		return 0, fmt.Errorf("the capsule: %w", err)
 	}
-	return c.send(ctx, id)
+	return c.send(ctx, id, said)
 }
 
 // send gives the credential to a capsule that is ready. That it is sent is
 // written before: after a restart, a capsule that may have it is not one to
 // throw away.
-func (c *Controller) send(ctx context.Context, id string) (int, error) {
+func (c *Controller) send(ctx context.Context, id string, said voice) (int, error) {
 	credential, err := c.task.Plan.Credential()
 	if err != nil {
 		return 0, err
@@ -221,5 +221,5 @@ func (c *Controller) send(ctx context.Context, id string) (int, error) {
 	if err := c.engine.Input(ctx, id, credential); err != nil {
 		return 0, fmt.Errorf("send the credential: %w", err)
 	}
-	return c.end(ctx, id)
+	return c.end(ctx, id, said)
 }

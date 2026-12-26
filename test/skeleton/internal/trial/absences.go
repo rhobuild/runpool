@@ -168,7 +168,7 @@ func tell(events []controller.Event, ticks []job.Tick, gone, back time.Time) (st
 		case event.Code != nil:
 			text += fmt.Sprintf(" with %d (%s)", *event.Code, event.Detail)
 		case event.Word != nil:
-			text += " " + event.Word.Word
+			text += " " + spoken(*event.Word)
 		case event.Detail != "":
 			text += fmt.Sprintf(" (%s)", event.Detail)
 		}

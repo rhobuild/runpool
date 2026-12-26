@@ -14,8 +14,8 @@ import (
 	"strings"
 
 	"github.com/rhobuild/runpool/v2/internal/atomicfile"
+	"github.com/rhobuild/runpool/v2/internal/helper/order"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/gateway"
-	"github.com/rhobuild/runpool/v2/test/skeleton/internal/order"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/result"
 )
 
@@ -31,7 +31,7 @@ const DistroFolder = "/usr/sbin"
 
 // staticFolders are the two places where ours may lie: before the eyes of the
 // Docker inside, or beside them.
-var staticFolders = []string{order.BinFolder, order.AsideFolder}
+var staticFolders = []string{order.BinFolder, AsideFolder}
 
 // WriterFile says which of the two the Docker of a job wrote its rules with.
 const WriterFile = "writer"
@@ -96,7 +96,7 @@ func (b *bench) rules(ctx context.Context) error {
 		}
 		// A network of its own, so that the gateway's rules meet none of
 		// Docker's.
-		text, err := b.must(ctx, "sudo", "--non-interactive", "unshare", "--net", order.StandInPath, "gateway-rules", folder)
+		text, err := b.must(ctx, "sudo", "--non-interactive", "unshare", "--net", StandInPath, "gateway-rules", folder)
 		if err != nil {
 			return err
 		}

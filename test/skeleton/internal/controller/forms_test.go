@@ -23,7 +23,6 @@ import (
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/gateway"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/hostnet"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/job"
-	"github.com/rhobuild/runpool/v2/test/skeleton/internal/order"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/witness"
 )
 
@@ -52,7 +51,7 @@ func TestEachContainerHasTheFormOfItsPart(t *testing.T) {
 		if !got.AsRoot || len(got.Capabilities) > 0 || !maps.Equal(got.Volumes, map[string]string{"/var/lib/docker": "", job.Folder: "lane"}) {
 			t.Errorf("the rights of the capsule are %+v", got)
 		}
-		if !bytes.Contains(d.given, []byte(strings.TrimPrefix(order.AsideFolder, "/")+"/iptables")) {
+		if !bytes.Contains(d.given, []byte(strings.TrimPrefix(job.AsideFolder, "/")+"/iptables")) {
 			t.Error("the task asked for the iptables beside, and the capsule did not get it there")
 		}
 

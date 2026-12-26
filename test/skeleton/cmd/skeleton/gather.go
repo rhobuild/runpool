@@ -17,8 +17,11 @@ import (
 // source is the folder of the skeleton, from the root of the repository.
 const source = "test/skeleton"
 
-// programs are what the image holds beside the static iptables.
-var programs = []string{"runpool", "runpool-helper", "stand-in"}
+// programs are what the image holds beside the static iptables, by their packages.
+// What goes beside a job is the product's own, so that this tries what ships.
+var programs = []string{
+	"./" + source + "/cmd/runpool", "./cmd/runpool-helper", "./" + source + "/cmd/gateway", "./" + source + "/cmd/stand-in",
+}
 
 // gather builds the programs and puts all that the image is made from in one
 // new folder: the image is then built from finished files alone.
@@ -29,14 +32,11 @@ func gather(ctx context.Context, m machine.Machine, architecture, tools, output 
 	if err := os.Mkdir(output, 0o755); err != nil {
 		return err
 	}
-	for _, program := range programs {
-		build := exec.CommandContext(ctx, "go", "build", "-trimpath", "-ldflags=-s -w",
-			"-o", filepath.Join(output, program), "./"+source+"/cmd/"+program)
-		build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux", "GOARCH="+architecture)
-		build.Stdout, build.Stderr = m.Log, m.Log
-		if err := build.Run(); err != nil {
-			return fmt.Errorf("build %s: %w", program, err)
-		}
+	build := exec.CommandContext(ctx, "go", append([]string{"build", "-trimpath", "-ldflags=-s -w", "-o", output}, programs...)...)
+	build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux", "GOARCH="+architecture)
+	build.Stdout, build.Stderr = m.Log, m.Log
+	if err := build.Run(); err != nil {
+		return fmt.Errorf("build the programs: %w", err)
 	}
 	for _, name := range []string{"Dockerfile", "ubuntu.Dockerfile"} {
 		text, err := os.ReadFile(filepath.Join(source, name))

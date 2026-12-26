@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rhobuild/runpool/v2/internal/helper/order"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/hostnet"
-	"github.com/rhobuild/runpool/v2/test/skeleton/internal/order"
 )
 
 // What a line of the journal may say.

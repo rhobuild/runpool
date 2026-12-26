@@ -5,9 +5,13 @@ runs on machines that GitHub hosts, before anything is built on that form. It is
 a trial, and nothing of it ships. As the product takes a piece, the piece leaves
 this folder, and what is left goes with `.github/workflows/skeleton.yml`.
 
-It has no GitHub in it. A stand-in takes the place of the runner: it gets its
-orders as the runner gets its credential, starts a process with the name of the
-runner's worker, and does fixed steps with the Docker of its capsule.
+What goes beside a job is the product's own `cmd/runpool-helper`, built from the
+same tree, with its order, its words and their limits. The rest is of this folder.
+
+It has no GitHub in it. A stand-in takes the place of the runner: it has the name of
+the runner's listener, gets its orders as the runner gets its credential, starts a
+process with the name of the runner's worker, and does fixed steps with the Docker
+of its capsule.
 
 ## How it runs
 
@@ -16,8 +20,8 @@ result of its own, and none has a secret. On each one:
 
 1. `skeleton install` puts one exact version of Docker Engine on the machine.
 2. `skeleton iptables` builds the static iptables from its sources.
-3. `skeleton image` gathers the one image: the controller, the helper that goes
-   beside a job, the stand-in and the iptables.
+3. `skeleton image` gathers the one image: the controller, the product's helper, the
+   gateway, the stand-in and the iptables.
 4. `skeleton run` runs the jobs below, each with a controller of its own.
 5. `skeleton read` judges the lines that the trial wrote.
 
@@ -51,7 +55,8 @@ tells, in this order:
 2. How two containers are that were stopped by hand before Docker went away, one
    with each policy.
 3. Whether the job lived, how long Docker was away, how many seconds after that had
-   a container inside and a way out, what the controller told, and what was left.
+   a container inside and a way out, what the controller told, and what was left. A
+   job that ended with 143 was asked to end, and one with 137 was killed.
 
 The artifact also keeps, for each job, the journal of the controller and the
 logs of its containers, and every text of rules that was compared.
@@ -81,7 +86,7 @@ All four cells pass, and these questions have an answer:
 | No line but `engine` | The image or the comparison image could not be made | The log of the step that runs |
 | `gateway-rules` fails with a rule that is not there | The kernel of the machine lacks a match or a target that a rule needs, or writes it in another way | `gateway.log` of the job, which names the rule |
 | `gateway-rules` fails with a time that ended | The gateway did not get its policy, or its network did not come up | `journal.jsonl` and `gateway.log` |
-| `capsule-ready` fails | The Docker inside did not start: storage, cgroup or firewall | `capsule.log`, where Docker says why |
+| `capsule-ready` fails | The image lacks something, or the Docker inside did not start: storage, cgroup or firewall | The detail, where the helper says why, and `capsule.log` |
 | `controller-hears-changes` alone fails | The kernel's news do not arrive without a capability, so the networks would have to be read again and again | `journal.jsonl` |
 | `controller-is-witness` is not judged | A firewall of the machine drops what an open container sends, so silence proves nothing there | The counts of the event `heard` in `journal.jsonl` |
 | `controller-is-witness` fails | Something of a job arrived at the machine: the form is wrong, and nothing is built on it | The same |

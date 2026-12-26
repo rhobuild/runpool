@@ -11,7 +11,8 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/rhobuild/runpool/v2/test/skeleton/internal/order"
+	"github.com/rhobuild/runpool/v2/internal/helper"
+	"github.com/rhobuild/runpool/v2/test/skeleton/internal/strict"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/witness"
 )
 
@@ -25,6 +26,15 @@ const (
 // Folder is where the cache lane of a job stands, and where the stand-in
 // leaves its evidence: it is all that outlives a job.
 const Folder = "/cache"
+
+// Where a capsule of this trial holds what no other has.
+const (
+	// AsideFolder holds our iptables when Docker is not to find it.
+	AsideFolder = "/runpool/aside"
+	// StandInPath has the name of the runner's listener. The helper asks a runner
+	// to end only when it sees a process of that name.
+	StandInPath = "/runpool/" + helper.ListenerName
+)
 
 // Plan is what a stand-in is told. It travels as the credential, so nothing
 // at all happens unless the credential arrives.
@@ -57,7 +67,7 @@ func ReadCredential(word string) (Plan, error) {
 		return Plan{}, fmt.Errorf("the credential: %w", err)
 	}
 	var p Plan
-	if err := order.Strict(text, &p); err != nil {
+	if err := strict.Decode(text, &p); err != nil {
 		return Plan{}, fmt.Errorf("the credential: %w", err)
 	}
 	return p, nil

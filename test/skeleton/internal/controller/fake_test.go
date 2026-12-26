@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/engine"
-	"github.com/rhobuild/runpool/v2/test/skeleton/internal/order"
 )
 
 // docker is an engine in memory. A container is known by its name, which is
@@ -40,8 +39,13 @@ type docker struct {
 	architecture string
 	jobTime      time.Duration
 	jobCode      int
-	// mute are the containers that end with a code and never are ready.
+	// mute are the containers that end with a code and never are ready. last is the
+	// last line of one of them, which is read some time after its end.
 	mute map[string]int
+	last string
+	late time.Duration
+	// says are the lines of a job that has its credential.
+	says []string
 	// stuck is why nothing can be removed.
 	stuck error
 	// awayAt is when the engine goes away, and awayFor for how long.
@@ -217,7 +221,9 @@ func (d *docker) Input(_ context.Context, id, line string) error {
 		}
 		return nil
 	}
-	one.said <- `{"word":"` + order.Busy + `"}`
+	for _, line := range append([]string{`{"word":"busy"}`}, d.says...) {
+		one.said <- line
+	}
 	time.AfterFunc(d.jobTime, func() { d.end(one, d.jobCode) })
 	return nil
 }
@@ -243,7 +249,13 @@ func (d *docker) Words(ctx context.Context, id string, _ time.Time, to io.Writer
 				return err
 			}
 		case <-one.ended:
-			return nil
+			if pause(ctx, d.late); ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if _, mute := d.mute[id]; mute && d.last != "" {
+				_, err = io.WriteString(to, d.last+"\n")
+			}
+			return err
 		case <-gone:
 			return errAway
 		case <-ctx.Done():

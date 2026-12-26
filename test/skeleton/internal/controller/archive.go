@@ -11,14 +11,16 @@ import (
 	"path/filepath"
 
 	"github.com/rhobuild/runpool/v2/build/iptables"
-	"github.com/rhobuild/runpool/v2/test/skeleton/internal/order"
+	"github.com/rhobuild/runpool/v2/internal/helper/order"
+	"github.com/rhobuild/runpool/v2/test/skeleton/internal/job"
 )
 
 // Where the controller's image holds what it gives to others.
 const (
 	HelperPath = "/runpool-helper"
 	ToolsPath  = "/runpool-tools"
-	// StandInPath is of this trial alone, in the place of GitHub's runner.
+	// Both are of this trial alone. The stand-in takes the place of GitHub's runner.
+	GatewayPath = "/gateway"
 	StandInPath = "/stand-in"
 )
 
@@ -32,7 +34,7 @@ func delivery(root string, o order.Order, aside bool) (*bytes.Buffer, error) {
 	}
 	tools := order.BinFolder
 	if aside {
-		tools = order.AsideFolder
+		tools = job.AsideFolder
 	}
 	var out bytes.Buffer
 	archive := tar.NewWriter(&out)
@@ -46,7 +48,7 @@ func delivery(root string, o order.Order, aside bool) (*bytes.Buffer, error) {
 	}
 	for from, to := range map[string]string{
 		HelperPath:                         order.HelperPath,
-		StandInPath:                        order.StandInPath,
+		StandInPath:                        job.StandInPath,
 		ToolsPath + "/" + iptables.Program: tools + "/" + iptables.Program,
 	} {
 		program, err := os.ReadFile(filepath.Join(root, from))

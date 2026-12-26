@@ -11,7 +11,7 @@ import (
 	"fmt"
 	"net/netip"
 
-	"github.com/rhobuild/runpool/v2/test/skeleton/internal/order"
+	"github.com/rhobuild/runpool/v2/test/skeleton/internal/strict"
 )
 
 // PolicyVersion is the one form of the policy that this gateway takes.
@@ -34,7 +34,7 @@ type Policy struct {
 // passing over one would leave open what the controller meant to close.
 func DecodePolicy(text []byte) (Policy, error) {
 	var p Policy
-	if err := order.Strict(text, &p); err != nil {
+	if err := strict.Decode(text, &p); err != nil {
 		return Policy{}, fmt.Errorf("the policy: %w", err)
 	}
 	return p, p.check()
