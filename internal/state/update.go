@@ -20,7 +20,7 @@ const limit = 5 * time.Second
 // until the function that it was given to returns.
 type View struct {
 	ctx context.Context
-	tx  *sql.Tx
+	tx  *statements
 	q   *sqlitedb.Queries
 }
 
@@ -39,9 +39,10 @@ func (s *Store) View(ctx context.Context, do func(*View) error) error {
 
 // Update gives do a change of the store, which stays whole or not at all. An
 // error, of do or of the store, says that nothing of it stayed, and the one of
-// do is given as it is. One case is open: when the disk fails as the change is
-// kept, and the program is killed before the next one, the next start may find
-// it there.
+// do is given as it is. The first statement that fails ends the change, also
+// when do goes on. One case is open: when the disk fails as the change is kept,
+// and the program is killed before the next one, the next start may find it
+// there.
 //
 // While do runs it has the only connection, so it calls neither Update nor View:
 // they would wait until the limit had ended this change, and then make their own.
@@ -66,6 +67,7 @@ func (s *Store) transact(ctx context.Context, readOnly bool, do func(View) error
 	// Before the answer, also after a panic: the end of the context would do it
 	// too, but a moment later.
 	defer tx.Rollback() //nolint:errcheck // after a commit there is nothing to undo, and that is its error
+	s.undone.Store(false)
 	// A door with no lock may be open while a newer version moves the store, and
 	// what this one would write or read is then of tables that are no longer so.
 	var form int
@@ -75,8 +77,12 @@ func (s *Store) transact(ctx context.Context, readOnly bool, do func(View) error
 	if form != s.form {
 		return fmt.Errorf("%w (it was of form %d when it was opened, and is of form %d)", ErrNewer, s.form, form)
 	}
-	if err := do(View{ctx, tx, sqlitedb.New(tx)}); err != nil {
+	given := &statements{tx: tx, undone: &s.undone}
+	if err := do(View{ctx, given, sqlitedb.New(given)}); err != nil {
 		return err
+	}
+	if given.notice(ctx); given.failed != nil {
+		return fmt.Errorf("a statement failed, and ended the transaction: %w", given.failed)
 	}
 	if err := tx.Commit(); err != nil {
 		if ended := context.Cause(ctx); ended != nil {

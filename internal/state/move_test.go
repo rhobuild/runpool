@@ -6,10 +6,8 @@ package state
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"strings"
 	"syscall"
 	"testing"
@@ -52,15 +50,10 @@ func atPoint(t *testing.T, do func(point string) error) {
 	t.Cleanup(func() { at = nothing })
 }
 
-// TestMain lets the program of the tests be a controller that is killed at one
-// point of its move.
-func TestMain(m *testing.M) {
-	dir, end := os.Getenv("STATE_TEST_FOLDER"), os.Getenv("STATE_TEST_POINT")
-	if dir == "" {
-		os.Exit(m.Run())
-	}
+// cutInItsMove is a controller that is killed at one point of its move.
+func cutInItsMove(ctx context.Context, dir string, args []string) error {
 	at = func(point string) error {
-		if point != end {
+		if point != args[0] {
 			return nil
 		}
 		if err := syscall.Kill(os.Getpid(), syscall.SIGKILL); err != nil {
@@ -68,9 +61,8 @@ func TestMain(m *testing.M) {
 		}
 		select {}
 	}
-	_, err := controller(first, second, third)(context.Background(), dir)
-	fmt.Println("it was not killed:", err)
-	os.Exit(1)
+	_, err := controller(first, second, third)(ctx, dir)
+	return fmt.Errorf("it was not killed: %w", err)
 }
 
 // controller is Open of the version that knows these forms.
@@ -159,10 +151,6 @@ func TestAMoveIsWholeOrNothing(t *testing.T) {
 
 // TestAMoveThatIsCutIsRunAgain kills a controller at each point of its move.
 func TestAMoveThatIsCutIsRunAgain(t *testing.T) {
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
 	for point, left := range map[string]string{
 		"the copy is judged": "before-form-3.db.partial",
 		"it begins":          "before-form-3.db",
@@ -171,11 +159,7 @@ func TestAMoveThatIsCutIsRunAgain(t *testing.T) {
 	} {
 		t.Run(point, func(t *testing.T) {
 			dir := lived(t, first)
-			program := exec.CommandContext(t.Context(), self)
-			program.Env = append(os.Environ(), "STATE_TEST_FOLDER="+dir, "STATE_TEST_POINT="+point)
-			said, err := program.CombinedOutput()
-			var ended *exec.ExitError
-			if !errors.As(err, &ended) || ended.Sys().(syscall.WaitStatus).Signal() != syscall.SIGKILL {
+			if said, err := child(t, "move", dir, point).CombinedOutput(); !killed(err) {
 				t.Fatalf("the controller was not killed: %v\n%s", err, said)
 			}
 			if _, there := contents(t, dir)[left]; !there {

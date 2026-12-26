@@ -21,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
@@ -55,6 +56,7 @@ type Store struct {
 	form     int      // the one that it had when it was opened
 	instance string
 	running  sync.RWMutex // each call reads it, and Close writes it
+	undone   atomic.Bool  // SQLite undid a transaction since the last one began
 }
 
 // door is what a way in may do, before it gives the store and after.
@@ -134,7 +136,7 @@ func (s *Store) enter(ctx context.Context, mode string, forms []string) error {
 			return fmt.Errorf("move it from form %d to form %d: %w", form, len(forms), err)
 		}
 	}
-	if s.db, err = connect(s.path, mode); err != nil {
+	if s.db, err = connectTelling(s.path, mode, func() { s.undone.Store(true) }); err != nil {
 		return err
 	}
 	if form == 0 {
@@ -249,14 +251,20 @@ func (s *Store) end() error {
 // connect gives the one connection of a store. The pool makes it at the first
 // question, and makes it again the same way when it is lost.
 func connect(path, mode string) (*sql.DB, error) {
+	return connectTelling(path, mode, func() {})
+}
+
+// connectTelling is connect for who has to hear when SQLite undoes a transaction.
+func connectTelling(path, mode string, undone func()) (*sql.DB, error) {
 	at, err := address(path, mode)
 	if err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("sqlite", at)
+	connector, err := sqlite.NewConnector(at)
 	if err != nil {
 		return nil, err
 	}
+	db := sql.OpenDB(telling{connector, undone})
 	db.SetMaxOpenConns(1)
 	return db, nil
 }
