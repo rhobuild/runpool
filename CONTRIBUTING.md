@@ -32,7 +32,7 @@ as can one check by its name or some tests:
 ```bash
 go tool check lint
 go tool check code sql
-go tool check test -run TestName ./internal/gateway
+go tool check test -run TestName ./internal/runners
 go tool check vulnerabilities
 go tool check workflow-safety
 go tool check images
@@ -105,16 +105,15 @@ configuration validation, the lease machine, the cache planner — is tested in
 its own package with no daemon.
 
 **Mechanics are proved live.** `internal/engine/docker`,
-`internal/githubactions`, the daemon-facing half of
-`internal/capsule` and the socket-facing half of `internal/gateway` are
-thin translations of an external API. A unit test there asserts the mock,
-so they are proved by the suites that run against a real daemon and a real
-provider instead.
+`internal/githubactions`, the daemon-facing half of `internal/legacy/capsule`
+and the socket-facing half of `internal/legacy/gateway` are thin translations
+of an external API. A unit test there asserts the mock, so they are proved by
+the suites that run against a real daemon and a real provider instead.
 
 The exception is what a live daemon cannot be asked for. It cannot be told
 to be unreachable, to answer with something nobody has a name for, or to
 refuse a name that is taken — and those answers decide whether an attempt
-is settled or held for a person. `internal/capsule` holds the daemon
+is settled or held for a person. `internal/legacy/capsule` holds the daemon
 through an interface it declares itself, so those refusals can be asked
 for and are proved hermetically. What still needs a daemon:
 
@@ -122,11 +121,11 @@ for and are proved hermetically. What still needs a daemon:
 | --- | --- |
 | Docker adapter, capsule lifecycle, cgroup and envelope enforcement | `go tool check docker` for each change; `scripts/contracts/docker.sh`, `scripts/contracts/capsule.sh` on a host of your own |
 | What `internal/engine` promises, by its Docker adapter | `test/suite/engine`, by `go tool check docker` for each change: the cases of `internal/engine/enginetest`, which hold the fake engine too, but for the two that only a real one can fail. No case asks for `Self` |
-| Egress relay, DNS, firewall, bypass attempts | `test/contract/capsule` (`bypass_test.go`, `budget_test.go`) |
-| Installing a policy into the kernel: `gateway.installPolicy`, `ApplyFirewall`, `ClassifyLegs` | `test/contract/capsule/bypass_test.go` — these shell out to `iptables-restore` and read the container's own interfaces, so faking them would be simulating the platform rather than isolating a dependency. What is decidable without one — `RenderIPTables`, `Policy.Validate`, `ClassifyPolicy` — is tested hermetically. |
+| Egress relay, DNS, firewall, bypass attempts | `internal/legacy/test/contract/capsule` (`bypass_test.go`, `budget_test.go`) |
+| Installing a policy into the kernel: `gateway.installPolicy`, `ApplyFirewall`, `ClassifyLegs` | `internal/legacy/test/contract/capsule/bypass_test.go` — these shell out to `iptables-restore` and read the container's own interfaces, so faking them would be simulating the platform rather than isolating a dependency. What is decidable without one — `RenderIPTables`, `Policy.Validate`, `ClassifyPolicy` — is tested hermetically. |
 | GitHub Actions adapter, scale sets, sessions, acquisition | `scripts/contracts/` provider suites under `test/contract/githubactions` |
 | SQLite durability and crash recovery | `scripts/contracts/sqlite.sh` |
-| Whole-controller recovery, cache reuse, restart | `test/e2e/controller` |
+| Whole-controller recovery, cache reuse, restart | `internal/legacy/test/e2e/controller` |
 
 When a bug is found in that second group, the fix belongs in a pure
 function the first group can reach. The capsule's execution observation is

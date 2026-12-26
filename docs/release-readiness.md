@@ -9,10 +9,10 @@ objective publication gates; it is not a development log.
 Docker Engine 29.7.2, the latest official stable Debian 13 package at the
 2026-08-16 policy review, is what every release so far has been qualified
 against. The exact platform reference in
-[`build/platform.lock.json`](../build/platform.lock.json) is `frozen`: the
-production-class host's kernel, API, runtime, cgroup, storage, firewall,
-Buildx and Compose facts were captured on 2026-08-26 and reviewed before
-any candidate tag existed, which is the point of freezing them there.
+[`internal/legacy/platform/platform.lock.json`](../internal/legacy/platform/platform.lock.json)
+is `frozen`: the production-class host's kernel, API, runtime, cgroup, storage,
+firewall, Buildx and Compose facts were captured on 2026-08-26 and reviewed
+before any candidate tag existed, which is the point of freezing them there.
 
 A release does not re-freeze it. The lock is reviewed evidence about a
 host, so it stands until the host changes, and one lock has carried every

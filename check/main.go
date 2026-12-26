@@ -6,7 +6,7 @@
 //	go tool check                       lint, build and test
 //	go tool check lint                  one group
 //	go tool check code sql              some checks, by name
-//	go tool check test -run X ./internal/gateway
+//	go tool check test -run X ./internal/runners
 //	go tool check docker -cell NAME     what needs an engine, on that machine
 //
 // With -controller, -capsule and -version the last one judges the two images of a

@@ -515,7 +515,7 @@ that workload to `dedicated-daemon` if it cannot use the restricted relay.
 
 ## Where the rules actually live
 
-Every constraint above is enforced by `internal/config`, and the error
+Every constraint above is enforced by `internal/legacy/config`, and the error
 messages name the field path and the reason. This page describes them;
 it does not define them. Where the two disagree, the validator is right
 and this page is a bug.

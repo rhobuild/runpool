@@ -23,7 +23,7 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 
 echo "== cross-compile linux/amd64 (CGO_ENABLED=0) =="
-GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go test -c -o "$out/capsule-contract.test" ./test/contract/capsule
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go test -c -o "$out/capsule-contract.test" ./internal/legacy/test/contract/capsule
 go run ./build -platform linux/amd64
 
 echo "== build the capsule image on $host =="
@@ -34,7 +34,7 @@ trap 'rm -rf "$out"; ssh "$host" "rm -rf $remote_dir_q" || true' EXIT
 # The harness goes with it: the deadline the suite is allowed lives there,
 # so this driver and the release gate give it the same one.
 scp -q "$out/src.tgz" "$out/capsule-contract.test" \
-  test/contract/capsule/remote-harness.sh "$host":"$remote_dir/"
+  internal/legacy/test/contract/capsule/remote-harness.sh "$host":"$remote_dir/"
 # shellcheck disable=SC2029 # client-side expansion is intended: remote_dir comes from the remote mktemp above
 ssh "$host" "set -e
 mkdir -p '$remote_dir/src'

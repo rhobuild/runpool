@@ -33,7 +33,7 @@ Compatibility and support are evidence-based:
 | --- | --- |
 | `< 28.0` | Incompatible: the required isolated bridge mode does not exist |
 | `28.x` | Compatible floor implemented; not selected for the first release qualification |
-| `29.7.2` | Latest official stable Debian 13 package at the 2026-08-16 policy review; selected for the first release qualification, and frozen as the exact reference in [`build/platform.lock.json`](../../build/platform.lock.json) |
+| `29.7.2` | Latest official stable Debian 13 package at the 2026-08-16 policy review; selected for the first release qualification, and frozen as the exact reference in [`internal/legacy/platform/platform.lock.json`](../../internal/legacy/platform/platform.lock.json) |
 | Other `29.x` | Expected to negotiate successfully, but must pass the complete live matrix before being listed as tested or supported |
 | Future majors | Unknown until their release notes and live matrix are reviewed |
 
@@ -51,10 +51,10 @@ The policy selects Docker Engine
 [29.7.2](https://docs.docker.com/engine/release-notes/29/#2972) from Docker's
 [official stable Debian channel](https://download.docker.com/linux/debian/dists/trixie/pool/stable/amd64/).
 The exact platform reference is **frozen** in
-`build/platform.lock.json`, captured from the production-class host before any
-candidate tag exists. Release qualification compares an observed host against
-those values and fails closed on any difference; the host under test never
-defines its own expectation.
+`internal/legacy/platform/platform.lock.json`, captured from the
+production-class host before any candidate tag exists. Release qualification
+compares an observed host against those values and fails closed on any
+difference; the host under test never defines its own expectation.
 
 | | Reference value |
 | --- | --- |
@@ -95,9 +95,10 @@ the other.**
 publish. The controller is a static Go binary and the capsule's Dockerfile
 builds for both.
 
-*Qualified* is [`build/platform.lock.json`](../../build/platform.lock.json),
-one entry per platform whose suites were run and whose host facts were
-reviewed and frozen. It records `amd64` today and nothing else.
+*Qualified* is
+[`internal/legacy/platform/platform.lock.json`](../../internal/legacy/platform/platform.lock.json),
+one entry per platform whose suites were run and whose host facts were reviewed
+and frozen. It records `amd64` today and nothing else.
 
 So `linux/arm64` is **built and unqualified**: the build produces the
 capsule image and the controller binary for it, and

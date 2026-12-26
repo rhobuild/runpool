@@ -24,15 +24,15 @@ const root = "../.."
 // where the text goes from there. A new one has to send it to whoever asks for
 // it, and to nothing that is printed or kept.
 var revealed = map[string]string{
-	"internal/capsule/capsule.go Launcher.prepare spec.JITConfig":               "the input of the capsule that runs the job",
-	"internal/engine/docker/images.go loginFor login.Password":                  "Docker, for the registry that it is of",
-	"internal/engine/docker/images.go loginFor login.User":                      "Docker, for the registry that it is of",
-	"internal/githubactions/client.go NewClient app.PrivateKey":                 "the client of GitHub, which signs with it",
-	"internal/githubactions/client.go NewClient cfg.Credential.Token":           "the client of GitHub, which sends it",
-	"test/contract/githubactions/rest_test.go restClient.do c.token":            "a request to GitHub",
-	"test/e2e/controller/docker_test.go dockerHarness.prepare d.settings.token": "the volume that the controller reads it from",
-	"test/e2e/controller/e2e_test.go settings.showsToken s.token":               "a search of the log for it",
-	"test/e2e/controller/github_test.go githubClient.request g.token":           "a request to GitHub",
+	"internal/legacy/capsule/capsule.go Launcher.prepare spec.JITConfig":                        "the input of the capsule that runs the job",
+	"internal/engine/docker/images.go loginFor login.Password":                                  "Docker, for the registry that it is of",
+	"internal/engine/docker/images.go loginFor login.User":                                      "Docker, for the registry that it is of",
+	"internal/githubactions/client.go NewClient app.PrivateKey":                                 "the client of GitHub, which signs with it",
+	"internal/githubactions/client.go NewClient cfg.Credential.Token":                           "the client of GitHub, which sends it",
+	"test/contract/githubactions/rest_test.go restClient.do c.token":                            "a request to GitHub",
+	"internal/legacy/test/e2e/controller/docker_test.go dockerHarness.prepare d.settings.token": "the volume that the controller reads it from",
+	"internal/legacy/test/e2e/controller/e2e_test.go settings.showsToken s.token":               "a search of the log for it",
+	"internal/legacy/test/e2e/controller/github_test.go githubClient.request g.token":           "a request to GitHub",
 }
 
 // apart are the folders that the rule leaves out.

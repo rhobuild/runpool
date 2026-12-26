@@ -162,7 +162,7 @@ jobs:
           go test -count=1 -v -timeout 40m ./test/contract/githubactions/... 2>&1 | tee upstream-evidence/contract.log
           if [ -n "$QUALIFYING" ]; then
             completed=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-            go run ./internal/qualification/cmd/suite-evidence \
+            go run ./internal/legacy/qualification/cmd/suite-evidence \
               -suite contracts-github-actions -commit "$QUALIFICATION_COMMIT" -run "$QUALIFICATION_RUN_URL" \
               -started-at "$started" -completed-at "$completed" \
               -environment github-hosted -runner ubuntu-24.04 \

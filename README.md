@@ -95,7 +95,7 @@ git clone https://github.com/rhobuild/runpool.git
 cd runpool
 go run ./build
 ln -s "dist/linux/$(go env GOARCH)/runpool" runpool
-./runpool config validate --file internal/config/testdata/example.yaml
+./runpool config validate --file deploy/compose/config.example.yaml
 go test ./...
 ```
 
@@ -160,10 +160,11 @@ controller: no domain, reverse-proxy route, or public port is required.
 > [!IMPORTANT]
 > A version is release-qualified only after a no-skip qualification run on the
 > exact platform frozen before its candidate in
-> [`build/platform.lock.json`](build/platform.lock.json). Each release carries
-> the record that run produced, bound to its commit and to the image digests it
-> publishes; [release readiness](docs/release-readiness.md) lists the gates and
-> the evidence each one leaves.
+> [`internal/legacy/platform/platform.lock.json`](internal/legacy/platform/platform.lock.json).
+> Each release carries the record that run produced, bound to its commit and to
+> the image digests it publishes;
+> [release readiness](docs/release-readiness.md) lists the gates and the
+> evidence each one leaves.
 
 | Platform | Entry point |
 | --- | --- |

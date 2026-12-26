@@ -42,7 +42,8 @@ container with no user namespace, and a job controls the Docker daemon inside
 it. It needs no fault in the kernel, in Docker or in Runpool to act on the
 host, and from there on the controller, its credential, its state and every
 other service. No test holds this, because there is no boundary here to test:
-it follows from the privilege that `internal/capsule` gives to every capsule.
+it follows from the privilege that `internal/legacy/capsule` gives to every
+capsule.
 
 Two rules follow for an operator:
 

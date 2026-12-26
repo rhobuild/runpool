@@ -9,7 +9,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/rhobuild/runpool/v2/internal/store"
+	"github.com/rhobuild/runpool/v2/internal/legacy/store"
 )
 
 func TestOneControllerHoldsAVolume(t *testing.T) {

@@ -92,7 +92,7 @@ on and SemVer is what describes them:
 | Configuration schema | [Configuration reference](reference/configuration.md); the validator is the authority |
 | `status --json` document | [Status API reference](reference/status-api.md) — versioned separately as `v2` |
 | On-disk state | Migrations, forward-only after a release |
-| Capsule control protocol | `internal/capsule/protocol` — the version a capsule declares and the controller speaks; a capsule declaring a version this build does not speak is refused, never guessed at |
+| Capsule control protocol | `internal/legacy/capsule/protocol` — the version a capsule declares and the controller speaks; a capsule declaring a version this build does not speak is refused, never guessed at |
 | Operational procedures | [Runbook](runbook.md) |
 
 The configuration and status API versions move independently of the product
@@ -101,8 +101,8 @@ surface's own version.
 
 ## The support matrix
 
-See the [support matrix](reference/support-matrix.md) for what runs on
-what, and [SUPPORT.md](../SUPPORT.md) for where to ask. The release-reference
+See the [support matrix](reference/support-matrix.md) for what runs on what,
+and [SUPPORT.md](../SUPPORT.md) for where to ask. The release-reference
 platforms are exact configurations, one per platform qualified, frozen in
-`build/platform.lock.json` and checked by the contract suite rather than
-assumed; they do not replace the runtime compatibility range.
+`internal/legacy/platform/platform.lock.json` and checked by the contract suite
+rather than assumed; they do not replace the runtime compatibility range.

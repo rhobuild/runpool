@@ -108,7 +108,7 @@ func TestACallNamesItsChecks(t *testing.T) {
 		{args: "test code", want: "code test"},
 		{args: "vulnerabilities", want: "vulnerabilities"},
 		{args: "test", want: "test"},
-		{args: "test -run TestA ./internal/gateway", want: "test", pattern: "TestA", packages: "./internal/gateway"},
+		{args: "test -run TestA ./internal/runners", want: "test", pattern: "TestA", packages: "./internal/runners"},
 		{args: "test ./a ./b", want: "test", packages: "./a ./b"},
 		{args: "test ./a -run TestA", want: "-run goes before the packages"},
 		{args: "test -short", want: "flag provided but not defined: -short"},
