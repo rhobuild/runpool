@@ -135,13 +135,16 @@ func ParseBool(text string) (bool, error) {
 	return text == "true", nil
 }
 
-// Positive takes what one of the others gives, and refuses a zero. It is for a
-// field where none means anything, since each of them reads a zero as a zero.
-func Positive[N ~int64](n N, err error) (N, error) {
-	if err == nil && n <= 0 {
-		return 0, errZero
+// Positive gives a reader that refuses a zero too, as in Positive(ParseSize). It is
+// for a field where none means anything, since the others read a zero as a zero.
+func Positive[N ~int64](read func(string) (N, error)) func(string) (N, error) {
+	return func(text string) (N, error) {
+		n, err := read(text)
+		if err == nil && n <= 0 {
+			return 0, errZero
+		}
+		return n, err
 	}
-	return n, err
 }
 
 // refusal says why a text has not the form that it needs. What some programs read

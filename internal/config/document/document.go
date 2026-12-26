@@ -47,13 +47,15 @@ const (
 	// makes of it: 1_000, 0x10 and 1.9 are here as they stand in the file.
 	Text Kind = "text"
 	// Nothing is a key with no value, null or ~. A text of any of those is in quotes,
-	// and so is an empty one.
+	// and so is an empty one. A value that was not read is this too.
 	Nothing Kind = "nothing"
 )
 
 // Kind says which form the value has.
 func (v Value) Kind() Kind {
 	switch {
+	case v.written == nil:
+		return Nothing
 	case v.node.Kind == yaml.MappingNode:
 		return Mapping
 	case v.node.Kind == yaml.SequenceNode:
