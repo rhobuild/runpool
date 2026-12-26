@@ -11,6 +11,7 @@ const (
 	renamedSet      = "TestARenameIsTheSameSet"
 	nameOnce        = "TestANameIsNeverGivenTwice"
 	noNumber        = "TestAPlaceWithNoNumberHasNoSet"
+	noSetNumber     = "TestASetWithNoNumberDoesNotServe"
 	servesAgain     = "TestARefusedSetServesAgain"
 	setTroubleSince = "TestATroubleOfASetKeepsItsBeginning"
 	troubleStays    = "TestATroubleMovesNoSet"
@@ -19,6 +20,7 @@ const (
 	startsInARow    = "TestTheStartsThatFailInARowAreCounted"
 	setSaysWhy      = "TestASetIsNotRefusedOrTroubledWithNoCode"
 	wordOrder       = "TestWordsInAnotherOrderAreTheSameSet"
+	setsChange      = "TestTwoSetsServeWhileTheWordsChange"
 	wordsAsked      = "TestTheWordsOfASetSayWhenTheyWereAsked"
 )
 
@@ -81,6 +83,13 @@ var keptSets = []Fault{
 		Old:  `if n.Place.Number == "" {`,
 		New:  `if n.Place.Number == "" && n.Place.Server == "" {`,
 		Test: noNumber,
+	},
+	{
+		Name: "a scale set serves with no number",
+		File: scaleSets,
+		Old:  "if number < 1 {",
+		New:  "if number < 0 {",
+		Test: noSetNumber,
 	},
 	{
 		Name: "a scale set that serves again is told with why it was refused",
@@ -153,6 +162,17 @@ var keptSets = []Fault{
 		Test: setSteps,
 	},
 	{
+		Name: "every scale set is forgotten once one is deleted",
+		File: scaleSets,
+		Old:  "return tx.q.DeleteSet(tx.ctx, id)",
+		New: `all, err := tx.q.Sets(tx.ctx)
+	for _, row := range all {
+		err = errors.Join(err, tx.q.DeleteSet(tx.ctx, row.ID))
+	}
+	return err`,
+		Test: setsChange,
+	},
+	{
 		Name: "a number that no message brought is taken for a contact",
 		File: scaleSets,
 		Old:  "row.Assigned, row.AssignedAt = int64(assigned), stamp(tx.now)",
@@ -202,6 +222,16 @@ var keptSets = []Fault{
 		File: setWords,
 		Old:  "cmp.Compare(labels.Fold(a), labels.Fold(b))",
 		New:  "cmp.Compare(a, b)",
+		Test: wordOrder,
+	},
+	{
+		Name: "a scale set is made with its labels in other capitals",
+		File: setWords,
+		Old:  "	slices.SortStableFunc(others,",
+		New: `	for i := range others {
+		others[i] = labels.Fold(others[i])
+	}
+	slices.SortStableFunc(others,`,
 		Test: wordOrder,
 	},
 	{

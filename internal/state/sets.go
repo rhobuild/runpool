@@ -19,7 +19,7 @@ import (
 type Place struct {
 	Server string
 	Scope  address.Scope
-	Number string // GitHub's own of it, or its name where GitHub gives none
+	Number string // GitHub's own of it, or the name of an enterprise
 	URL    string // as it was last seen, since a repository may get another name
 }
 
@@ -40,7 +40,7 @@ type NewSet struct {
 	Place        Place
 	Group        Group
 	Profile      string
-	Architecture string
+	Architecture string   // x64 or arm64, since another machine reads it in the name
 	Labels       []string // beside the name of the profile, in any order and case
 }
 
@@ -59,7 +59,7 @@ type Set struct {
 	State   SetState
 	Trouble // why it was refused, or what is wrong with one that was not
 
-	Assigned   int // the jobs that GitHub last said that it has
+	Assigned   int // the jobs that it was last known to have
 	AssignedAt time.Time
 	ContactAt  time.Time // when GitHub last answered in its session
 
@@ -165,6 +165,9 @@ func (tx *Tx) nextSet(n NewSet, others string) (sqlitedb.ScaleSet, error) {
 // nothing is wrong with it then. One that serves already may get another number,
 // when GitHub had lost it, and what is wrong with that one stays.
 func (tx *Tx) SetMade(id int64, number int) error {
+	if number < 1 {
+		return errors.New("a scale set has no number, so nothing says that GitHub has it")
+	}
 	return tx.changeSet(id, func(row *sqlitedb.ScaleSet) error {
 		row.SetNumber = int64(number)
 		if SetState(row.State) != SetServing {

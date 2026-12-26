@@ -134,6 +134,21 @@ func TestATroubleOfASetKeepsItsBeginning(t *testing.T) {
 	})
 }
 
+// TestASetWithNoNumberDoesNotServe: an answer that gives none does not say that
+// GitHub has the set, and the name finds it again.
+func TestASetWithNoNumberDoesNotServe(t *testing.T) {
+	s := enter(t, Open, t.TempDir())
+	update(t, s, adds(wanted))
+	before := sets(t, s)
+	update(t, s, func(tx *Tx) error {
+		if made(0)(tx) == nil {
+			t.Error("it serves with no number")
+		}
+		return nil
+	})
+	same(t, "the sets", sets(t, s), before)
+}
+
 // TestASetIsNotRefusedOrTroubledWithNoCode, or nothing would say why.
 func TestASetIsNotRefusedOrTroubledWithNoCode(t *testing.T) {
 	s := enter(t, Open, t.TempDir())

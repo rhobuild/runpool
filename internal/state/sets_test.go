@@ -98,7 +98,11 @@ func TestWhatIsKnownOfASetIsGivenBack(t *testing.T) {
 		t.pass(time.Minute)
 		update(t.T, s, troubles("credential_refused", "GitHub answers 401"))
 		want.Trouble = Trouble{Code: "credential_refused", Text: "GitHub answers 401", Since: now()}
-		update(t.T, s, adds(but(func(n *NewSet) { n.Place.Number = "42" })))
+		repository, err := address.Parse("https://github.com/example/app") // of the same number
+		if err != nil {
+			t.Fatal(err)
+		}
+		update(t.T, s, adds(but(func(n *NewSet) { n.Place = PlaceOf(repository, "41") })))
 		closed(t.T, s)
 		have := sets(t.T, enter(t.T, OpenReadOnly, dir))
 		if len(have) != 2 || have[1].ID != 2 {
@@ -136,10 +140,12 @@ func TestWordsInAnotherOrderAreTheSameSet(t *testing.T) {
 	}
 	same(t, "a profile in other capitals", asks(t, s, but(func(n *NewSet) { n.Profile = "Standard" })), before)
 	same(t, "the sets", sets(t, s), []Set{before})
+	other := asks(t, s, but(func(n *NewSet) { n.Profile, n.Labels = "Large", []string{"Linux", "GPU", "linux"} }))
+	same(t, "a new set, as it is first written", other.Labels, []Label{{Name: "Large"}, {Name: "GPU"}, {Name: "Linux"}})
 }
 
-// TestAnEnterpriseIsKnownByItsNameInAnyCapitals, since GitHub gives no number of
-// it.
+// TestAnEnterpriseIsKnownByItsNameInAnyCapitals, since that is what its address
+// says of it.
 func TestAnEnterpriseIsKnownByItsNameInAnyCapitals(t *testing.T) {
 	s := enter(t, Open, t.TempDir())
 	for _, name := range []string{"example", "Example"} {
@@ -149,13 +155,18 @@ func TestAnEnterpriseIsKnownByItsNameInAnyCapitals(t *testing.T) {
 	}
 }
 
-// TestWhatIsWantedHasOneRow, whoever writes it, and each row a name of its own.
+// TestWhatIsWantedHasOneRow, whoever writes it, and each row a name of its own
+// and a state that is known.
 func TestWhatIsWantedHasOneRow(t *testing.T) {
 	s := enter(t, Open, t.TempDir())
 	update(t, s, adds(wanted))
-	for name, change := range map[string]func(*sqlitedb.ScaleSet){
-		"the same set":  func(row *sqlitedb.ScaleSet) { row.Name = "another" },
-		"the same name": func(row *sqlitedb.ScaleSet) { row.Profile = "another" },
+	for name, one := range map[string]struct {
+		change func(*sqlitedb.ScaleSet)
+		want   int
+	}{
+		"the same set":  {func(row *sqlitedb.ScaleSet) { row.Name = "another" }, sqlite3.SQLITE_CONSTRAINT_UNIQUE},
+		"the same name": {func(row *sqlitedb.ScaleSet) { row.Profile = "another" }, sqlite3.SQLITE_CONSTRAINT_UNIQUE},
+		"another state": {func(row *sqlitedb.ScaleSet) { row.Name, row.Profile, row.State = "another", "another", "another" }, sqlite3.SQLITE_CONSTRAINT_CHECK},
 	} {
 		if err := s.Update(t.Context(), func(tx *Tx) error {
 			row, err := tx.set(1)
@@ -163,9 +174,9 @@ func TestWhatIsWantedHasOneRow(t *testing.T) {
 				return err
 			}
 			row.ID = 2
-			change(&row)
+			one.change(&row)
 			return tx.saveSet(row)
-		}); code(err) != sqlite3.SQLITE_CONSTRAINT_UNIQUE {
+		}); code(err) != one.want {
 			t.Errorf("%s, in another row: %v", name, err)
 		}
 	}
@@ -212,7 +223,8 @@ func TestARenameIsTheSameSet(t *testing.T) {
 }
 
 // TestTwoSetsServeWhileTheWordsChange: the labels of a set are fixed when it is
-// made. The former words may come back while their set still leaves.
+// made. The former words may come back while their set still leaves, with the
+// number that it has at GitHub until it is deleted.
 func TestTwoSetsServeWhileTheWordsChange(t *testing.T) {
 	s := enter(t, Open, t.TempDir())
 	update(t, s, inOrder(adds(wanted), made(7)))
@@ -229,6 +241,11 @@ func TestTwoSetsServeWhileTheWordsChange(t *testing.T) {
 	if len(have) != 3 || have[0].State != SetLeaving || third.ID != 3 || third.State != SetWanted || third.Number != 0 {
 		t.Errorf("the sets are %+v; want another beside the one that leaves", have)
 	}
+	if err := s.Update(t.Context(), func(tx *Tx) error { return tx.SetMade(third.ID, 7) }); code(err) != sqlite3.SQLITE_CONSTRAINT_UNIQUE {
+		t.Errorf("the number of the one that leaves is given to another: %v", err)
+	}
+	update(t, s, deletes)
+	same(t, "the sets, once one is deleted", sets(t, s), have[1:])
 }
 
 // TestANameIsNeverGivenTwice: GitHub may still have the set of a row that is
