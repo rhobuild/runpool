@@ -63,6 +63,8 @@ func CheckRange(one netip.Prefix) error {
 	switch {
 	case !one.Addr().Is4():
 		return fmt.Errorf("%s is no range of IPv4, and a job has no other", one)
+	case one.Bits() == 0:
+		return fmt.Errorf("%s is every address, and a range names some of them", one)
 	case one != one.Masked():
 		return fmt.Errorf("%s does not begin with its first address, which is %s", one, one.Masked())
 	}

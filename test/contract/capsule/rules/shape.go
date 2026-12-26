@@ -4,7 +4,6 @@
 package rules
 
 import (
-	"fmt"
 	"net/netip"
 	"strings"
 )
@@ -45,22 +44,4 @@ func whole(address string) string {
 		return netip.PrefixFrom(one, one.BitLen()).String()
 	}
 	return address
-}
-
-// Misplaced says where a set does not hold, in the same places, the rules of
-// the wanted one by their shape. It is what a program asks after it wrote.
-func Misplaced(want, got Set) []string {
-	return Differences(want.shapes(), got.shapes())
-}
-
-func (s Set) shapes() Set {
-	all := make(Set)
-	for name, chain := range s {
-		shapes := &Chain{Policy: chain.Policy}
-		for _, rule := range chain.Rules {
-			shapes.Rules = append(shapes.Rules, fmt.Sprintf("%+v", Read(rule)))
-		}
-		all[name] = shapes
-	}
-	return all
 }

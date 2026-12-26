@@ -15,12 +15,12 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/rhobuild/runpool/v2/test/skeleton/internal/gateway"
+	"github.com/rhobuild/runpool/v2/internal/gateway"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/strict"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/witness"
 )
 
-const usage = "usage: gateway serve TOOLS | call"
+const usage = "usage: gateway serve | call"
 
 func main() {
 	os.Exit(run(context.Background(), os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) //nolint:forbidigo // the first context of the program
@@ -33,10 +33,10 @@ func run(ctx context.Context, arguments []string, in io.Reader, out, log io.Writ
 	}
 	var err error
 	switch {
-	case verb == "serve" && len(arguments) == 2:
+	case verb == "serve" && len(arguments) == 1:
 		ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		err = gateway.Run(ctx, arguments[1], in, out)
+		return gateway.New(in, out, log).Run(ctx)
 	case verb == "call" && len(arguments) == 1:
 		err = call(ctx, in, out)
 	default:

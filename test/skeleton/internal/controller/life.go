@@ -5,7 +5,6 @@ package controller
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -13,10 +12,10 @@ import (
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/egress"
+	"github.com/rhobuild/runpool/v2/internal/gateway"
 	"github.com/rhobuild/runpool/v2/internal/helper"
 	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/engine"
-	"github.com/rhobuild/runpool/v2/test/skeleton/internal/gateway"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/job"
 )
 
@@ -30,7 +29,6 @@ const (
 	capsuleProcesses = 8192
 	gatewayMemory    = 128 << 20
 	gatewayProcesses = 128
-	connections      = 1024
 )
 
 // readyTime is how long a gateway and a capsule have to say that they are
@@ -95,7 +93,7 @@ func (c *Controller) gateway(ctx context.Context, closed, uplink netip.Prefix) (
 	}
 	id, err := c.engine.Create(ctx, engine.Spec{
 		Name: c.name("gateway"), Image: c.own.Image, Labels: c.labels(), Network: uplinkName, Input: true,
-		Entrypoint: []string{GatewayPath}, Arguments: []string{"serve", ToolsPath},
+		Entrypoint: []string{GatewayPath}, Arguments: []string{"serve"},
 		Capabilities: []string{"NET_ADMIN"}, ReadOnly: true, Settings: gatewaySettings,
 		Memory: gatewayMemory, Processes: gatewayProcesses,
 	})
@@ -147,10 +145,9 @@ func (c *Controller) policy(ctx context.Context, closed, uplink netip.Prefix) (s
 	}
 	machine.Engine = append(ranges, uplink)
 	policy := gateway.Policy{
-		Version: gateway.PolicyVersion, Job: closed, Uplink: uplink, Connections: connections,
-		Closed: machine.Reach(nil, nil).Closed,
+		Version: gateway.PolicyVersion, Job: closed, Uplink: uplink, Reach: machine.Reach(nil, nil),
 	}
-	line, err := json.Marshal(policy)
+	line, err := policy.Encode()
 	return string(line), err
 }
 

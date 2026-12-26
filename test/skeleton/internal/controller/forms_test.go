@@ -19,9 +19,9 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/rhobuild/runpool/v2/internal/gateway"
 	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/engine"
-	"github.com/rhobuild/runpool/v2/test/skeleton/internal/gateway"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/job"
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/witness"
 )
@@ -57,7 +57,7 @@ func TestEachContainerHasTheFormOfItsPart(t *testing.T) {
 
 		// Each starts one program, by its path in the image or in what it is given.
 		for name, want := range map[string][]string{
-			gatewayName: {"/gateway", "serve", "/runpool-tools"}, capsuleName: {"/runpool/helper", "capsule"},
+			gatewayName: {"/gateway", "serve"}, capsuleName: {"/runpool/helper", "capsule"},
 		} {
 			if got := slices.Concat(d.specs[name].Entrypoint, d.specs[name].Arguments); !slices.Equal(got, want) {
 				t.Errorf("%s starts %q", name, got)

@@ -97,11 +97,8 @@ func TestAShapeIsTheSameHoweverItIsWritten(t *testing.T) {
 		{"another protocol", "-p tcp -j DROP", "-p udp -j DROP", false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			text := func(rule string) Set {
-				return parse(t, "*filter\n:FORWARD DROP [0:0]\n-A FORWARD "+rule+"\nCOMMIT\n")
-			}
-			if wrong := Misplaced(text(test.one), text(test.other)); (len(wrong) == 0) != test.same {
-				t.Errorf("%q", wrong)
+			if one, other := Read(test.one), Read(test.other); (one == other) != test.same {
+				t.Errorf("%+v and %+v", one, other)
 			}
 		})
 	}
@@ -150,9 +147,6 @@ func FuzzParse(f *testing.F) {
 		}
 		if found := Differences(set, set); len(found) > 0 {
 			t.Errorf("it differs from itself: %q", found)
-		}
-		if found := Misplaced(set, set); len(found) > 0 {
-			t.Errorf("its shapes differ from themselves: %q", found)
 		}
 		_ = set.Without("DOCKER")
 	})

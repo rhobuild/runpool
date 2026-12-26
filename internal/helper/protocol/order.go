@@ -69,19 +69,8 @@ func (o Order) Encode() ([]byte, error) {
 // Decode reads an order. A field that it does not know is an error and not a
 // silence, since the one who wrote it counts on it.
 func Decode(text []byte) (Order, error) {
-	// The version goes first and alone: a later one may have other fields, and
-	// what is wrong then is the version and not the first of them.
-	var first struct {
-		Version int `json:"version"`
-	}
-	if err := json.NewDecoder(bytes.NewReader(text)).Decode(&first); err != nil {
-		return Order{}, fmt.Errorf("the order: %w", err)
-	}
-	if err := checkVersion(first.Version); err != nil {
-		return Order{}, err
-	}
 	var o Order
-	if err := strict(text, &o); err != nil {
+	if err := Take(text, Version, &o); err != nil {
 		return Order{}, fmt.Errorf("the order: %w", err)
 	}
 	if err := o.check(); err != nil {
@@ -90,18 +79,33 @@ func Decode(text []byte) (Order, error) {
 	return o, nil
 }
 
-func checkVersion(version int) error {
-	if version != Version {
-		return fmt.Errorf("the order has version %d, and this helper takes %d", version, Version)
+// ErrForm is what is wrong with a text that is not of the form that it was read as.
+var ErrForm = errors.New("it is of another form")
+
+// Take reads a text of the controller whose form has a version. A field that the form does
+// not have is an error, and so is another version.
+func Take(text []byte, version int, form any) error {
+	// The version goes first and alone: a later one may have other fields, and
+	// what is wrong then is the version and not the first of them.
+	var first struct {
+		Version int `json:"version"`
+	}
+	if err := json.NewDecoder(bytes.NewReader(text)).Decode(&first); err != nil {
+		return fmt.Errorf("%w: %w", ErrForm, err)
+	}
+	if first.Version != version {
+		return fmt.Errorf("%w: version %d, and this helper takes %d", ErrForm, first.Version, version)
+	}
+	if err := strict(text, form); err != nil {
+		return fmt.Errorf("%w: %w", ErrForm, err)
 	}
 	return nil
 }
 
 func (o Order) check() error {
-	if err := checkVersion(o.Version); err != nil {
-		return err
-	}
 	switch {
+	case o.Version != Version:
+		return fmt.Errorf("the order has version %d, and not %d", o.Version, Version)
 	case !o.Gateway.Is4():
 		return fmt.Errorf("the order names no IPv4 gateway: %q", o.Gateway)
 	case o.User == "":

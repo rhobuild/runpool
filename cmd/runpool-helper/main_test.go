@@ -26,7 +26,7 @@ func TestMain(m *testing.M) {
 		os.Exit(1) // It has ended already, and no test may start from here.
 	case "runpool-helper with a life of a test":
 		// It does not start again, so that its life is the one of the test.
-		os.Exit(run(os.Args[1:], func(string, []string, []string) error { return nil }, &waits{}))
+		os.Exit(run(os.Args[1:], func(string, []string, []string) error { return nil }, map[string]life{"capsule": &waits{}}))
 	}
 	os.Exit(m.Run())
 }
@@ -67,16 +67,35 @@ func TestTheHelperStartsAgainInItsOwnProcess(t *testing.T) {
 	command.Stdout, command.Stderr = &words, &log
 	err := command.Run()
 	pid := command.Process.Pid
-	want := fmt.Sprintf("%d 1\n%d 0\nrunpool-helper: usage: runpool-helper capsule\n", pid, pid)
+	want := fmt.Sprintf("%d 1\n%d 0\nrunpool-helper: "+usage+"\n", pid, pid)
 	if log.String() != want {
 		t.Errorf("it began and logged %q, and not %q", &log, want)
 	}
-	if words.String() != `{"word":"failed","why":"usage: runpool-helper capsule"}`+"\n" {
+	if words.String() != `{"word":"failed","why":"`+usage+`"}`+"\n" {
 		t.Errorf("it says %q", &words)
 	}
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() != 79 {
 		t.Errorf("it ends with %v", err)
+	}
+}
+
+// TestEachWordStartsItsOwnLife, seen by what each one says of an input with no policy: a
+// gateway says it to the controller too, and a renewal has no word for it.
+func TestEachWordStartsItsOwnLife(t *testing.T) {
+	const why = "the policy: it is of another form: EOF"
+	for name, said := range map[string]string{"gateway": `{"word":"failed","why":"` + why + `"}` + "\n", "policy": ""} {
+		command := program(t, "runpool-helper", name)
+		var words, log strings.Builder
+		command.Stdout, command.Stderr = &words, &log
+		err := command.Run()
+		if words.String() != said || !strings.HasSuffix(log.String(), "runpool-helper: "+why+"\n") {
+			t.Errorf("%s says %q and logs %q", name, &words, &log)
+		}
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 80 {
+			t.Errorf("%s ends with %v", name, err)
+		}
 	}
 }
 
@@ -86,7 +105,7 @@ func TestNoCapsuleLivesWithTheVariablesOfItsImage(t *testing.T) {
 	t.Setenv("OF_THE_IMAGE", "1")
 	refused := errors.New("refused")
 	capsule := &waits{}
-	code := run(nil, func(string, []string, []string) error { return refused }, capsule)
+	code := run(nil, func(string, []string, []string) error { return refused }, map[string]life{"capsule": capsule})
 	if code != 1 || !errors.Is(capsule.refused, refused) {
 		t.Errorf("it ends with %d, %v", code, capsule.refused)
 	}
@@ -130,7 +149,7 @@ func TestTheHelperLinksTheStandardLibraryAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	const module = "github.com/rhobuild/runpool/v2"
-	want := []string{module + "/cmd/runpool-helper", module + "/internal/helper", module + "/internal/helper/protocol"}
+	want := []string{module + "/cmd/runpool-helper", module + "/internal/egress", module + "/internal/gateway", module + "/internal/helper", module + "/internal/helper/protocol"}
 	got := strings.Fields(string(out))
 	slices.Sort(got)
 	if !slices.Equal(got, want) {

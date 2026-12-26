@@ -61,7 +61,7 @@ func TestTheRulesAreThoseThatUbuntuWrites(t *testing.T) {
 var has = map[string][]string{
 	"Docker IPv4":      {"docker0", "all0", "inside0", "alone0", "six0", "routed0", "10.201.0.10:80", "10.201.0.10:81"},
 	"Docker IPv6":      {"six0", "[fd00:201:3::10]:80"},
-	"the gateway IPv4": {"job0", "up0", "10.202.2.3/32", "10.202.3.4/32", "1024", "MASQUERADE", "TCPMSS"},
+	"the gateway IPv4": {"job0", "up0", "10.202.2.3/32", "10.202.3.4/32", "1024", "3/4", "MASQUERADE", "TCPMSS"},
 	"the gateway IPv6": {"DROP"},
 }
 
@@ -91,8 +91,8 @@ func networks(t *testing.T, in *capsule) {
 	container("routed0", "--network", "routed0", "--ip", "10.201.4.10", "--publish", "18087:80/tcp")
 }
 
-// ofAGateway are the rules of a gateway, by their kind. What they close is of no matter
-// but for their form.
+// ofAGateway are the rules of a gateway, by their kind, as internal/gateway writes them for
+// one policy. A test there holds them equal.
 //
 //go:embed testdata/gateway.*
 var ofAGateway embed.FS

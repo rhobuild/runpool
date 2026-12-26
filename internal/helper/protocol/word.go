@@ -17,7 +17,7 @@ import (
 // Kind is which word it is.
 type Kind string
 
-// The words of the helper of a capsule.
+// The words of the helper of a capsule. A gateway says Ready and Failed alone.
 const (
 	// Ready says that the capsule waits for its credential.
 	Ready Kind = "ready"
@@ -29,8 +29,13 @@ const (
 	Busy Kind = "busy"
 )
 
-// NoRunner is the exit code of a capsule in which no runner started.
-const NoRunner = 79
+const (
+	// NoRunner is the exit code of a capsule in which no runner started.
+	NoRunner = 79
+	// OtherForm is the exit code of a gateway, and of what gives it another policy, when
+	// the policy is not of the form that it takes.
+	OtherForm = 80
+)
 
 // How much is read of what a capsule says: the length of a line with its end,
 // and all the lines of a time. A job may write there without end.
@@ -45,6 +50,8 @@ type Word struct {
 	Word Kind `json:"word"`
 	// Runner is the version of the runner, with Ready.
 	Runner string `json:"runner,omitempty"`
+	// Policy is the form of a policy that a gateway takes, with Ready.
+	Policy int `json:"policy,omitempty"`
 	// Names is what the image has not, with Lacks.
 	Names []string `json:"names,omitempty"`
 	// Why is one sentence, with Failed.
