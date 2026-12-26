@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Rhobuild
+
+package consistency
+
+import (
+	"errors"
+	"fmt"
+	"math/rand/v2"
+	"testing"
+	"time"
+
+	"github.com/rhobuild/runpool/v2/internal/labels"
+	"github.com/rhobuild/runpool/v2/internal/runners"
+	"github.com/rhobuild/runpool/v2/internal/state"
+	"github.com/rhobuild/runpool/v2/internal/state/statetest"
+)
+
+// TestTheStoreAndTheCountHaveTheSameWords: the store keeps the life of a runner
+// and links nothing that decides, so it has words of its own. The count reads
+// them as they are.
+func TestTheStoreAndTheCountHaveTheSameWords(t *testing.T) {
+	for store, count := range map[state.RunnerState]runners.State{
+		state.RunnerCreating: runners.Creating, state.RunnerReady: runners.Ready, state.RunnerOrdered: runners.Ordered,
+		state.RunnerEnded: runners.Ended, state.RunnerGone: runners.Gone,
+	} {
+		if string(store) != string(count) {
+			t.Errorf("a runner is %q in the store, and %q for the count", store, count)
+		}
+	}
+	for store, count := range map[state.Purpose]runners.Purpose{state.ForJob: runners.Job, state.ForProof: runners.Proof} {
+		if string(store) != string(count) {
+			t.Errorf("a runner is for a %q in the store, and for a %q for the count", store, count)
+		}
+	}
+}
+
+// TestTheStoreAndTheCountGiveTheSameRoom: who starts a runner asks what is free,
+// and the store asks again as it writes the row. If the two differed, each start
+// would be decided and refused, once and again.
+func TestTheStoreAndTheCountGiveTheSameRoom(t *testing.T) {
+	s := statetest.New(t)
+	draw := rand.New(rand.NewPCG(1, 2))
+	given, refused := 0, 0
+	for i := range 150 {
+		if err := s.Update(t.Context(), func(tx *state.Tx) error {
+			all, err := tx.Runners()
+			if err != nil {
+				return err
+			}
+			var counted []runners.Runner
+			for _, one := range all {
+				counted = append(counted, runners.Runner{Size: runners.Size(one.Size), State: runners.State(one.State)})
+			}
+			room := state.Size{CPU: draw.Int64N(20), Memory: draw.Int64N(20), Swap: draw.Int64N(20)}
+			size := state.Size{CPU: 1 + draw.Int64N(4), Memory: 1 + draw.Int64N(4), Swap: draw.Int64N(4)}
+			fits := runners.Size(size).Fit(runners.Free(runners.Size(room), runners.Size{}, counted)) > 0
+			set, err := tx.AddSet(state.NewSet{Place: state.Place{Number: "41"}, Profile: "standard", Architecture: labels.X64})
+			if err != nil {
+				return err
+			}
+			_, err = tx.AddRunner(state.NewRunner{Name: fmt.Sprint(i), Purpose: state.ForJob, Set: set.ID, Profile: "standard", Image: "sha256:1", Size: size}, room)
+			switch {
+			case fits && err == nil:
+				given++
+			case !fits && errors.Is(err, state.ErrNoRoom):
+				refused++
+			default:
+				t.Errorf("%+v beside %+v in a room of %+v: it fits is %t for the count, and the store says %v", size, counted, room, fits, err)
+			}
+			if len(all) == 0 {
+				return nil
+			}
+			return next(tx, all[draw.IntN(len(all))])
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if given == 0 || refused == 0 {
+		t.Errorf("%d were given a place and %d refused; want some of each", given, refused)
+	}
+}
+
+// next takes a runner one step on in its life, and to its end from the last one.
+func next(tx *state.Tx, one state.Runner) error {
+	switch one.State {
+	case state.RunnerCreating:
+		return tx.RunnerReady(one.ID)
+	case state.RunnerReady:
+		return tx.RunnerOrdered(one.ID, one.ID, time.Now().Add(time.Hour))
+	case state.RunnerOrdered:
+		return tx.RunnerEnded(one.ID, state.End{})
+	case state.RunnerEnded:
+		return tx.RunnerGone(one.ID)
+	default:
+		return errors.Join(tx.RunnerLeft(one.ID), tx.JobCompleted(one.Name, state.Job{}))
+	}
+}

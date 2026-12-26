@@ -1,0 +1,42 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- SPDX-FileCopyrightText: 2026 Rhobuild
+
+-- name: OpenRunners :many
+SELECT * FROM runners WHERE state <> 'gone' OR settled_at = 0 OR left_at = 0 ORDER BY id;
+
+-- name: Runner :one
+SELECT * FROM runners WHERE id = @id;
+
+-- name: RunnerNamed :one
+SELECT * FROM runners WHERE name = @name;
+
+-- name: Taken :one
+SELECT CAST(coalesce(sum(cpu), 0) AS INTEGER) AS cpu, CAST(coalesce(sum(memory), 0) AS INTEGER) AS memory,
+    CAST(coalesce(sum(swap), 0) AS INTEGER) AS swap
+FROM runners WHERE state <> 'gone';
+
+-- name: AddRunner :one
+INSERT INTO runners (name, purpose, scale_set, profile, image, cpu, memory, swap, state, created_at)
+VALUES (@name, @purpose, @scale_set, @profile, @image, @cpu, @memory, @swap, 'creating', @created_at)
+RETURNING *;
+
+-- name: SaveRunner :exec
+INSERT INTO runners (id, name, purpose, scale_set, profile, image, cpu, memory, swap,
+    state, created_at, ready_at, ordered_at, deadline_at, busy_at, ended_at, gone_at,
+    runner_number, settled_at, left_at, exit_code, outcome, gateway_error, gateway_since, job_json)
+VALUES (@id, @name, @purpose, @scale_set, @profile, @image, @cpu, @memory, @swap,
+    @state, @created_at, @ready_at, @ordered_at, @deadline_at, @busy_at, @ended_at, @gone_at,
+    @runner_number, @settled_at, @left_at, @exit_code, @outcome, @gateway_error, @gateway_since, @job_json)
+ON CONFLICT (id) DO UPDATE SET state = excluded.state, ready_at = excluded.ready_at,
+    ordered_at = excluded.ordered_at, deadline_at = excluded.deadline_at, busy_at = excluded.busy_at,
+    ended_at = excluded.ended_at, gone_at = excluded.gone_at, runner_number = excluded.runner_number,
+    settled_at = excluded.settled_at, left_at = excluded.left_at, exit_code = excluded.exit_code,
+    outcome = excluded.outcome, gateway_error = excluded.gateway_error, gateway_since = excluded.gateway_since,
+    job_json = excluded.job_json;
+
+-- name: Settle :exec
+UPDATE runners SET settled_at = @now
+WHERE settled_at = 0 AND scale_set = @scale_set AND state IN ('ended', 'gone') AND ended_at < @ended_before;
+
+-- name: RunnersThatStay :one
+SELECT count(*) FROM runners WHERE scale_set = @scale_set AND (state <> 'gone' OR left_at = 0);

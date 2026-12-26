@@ -6,6 +6,7 @@ package helper
 import (
 	"io"
 	"slices"
+	"syscall"
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/helper/order"
@@ -14,6 +15,9 @@ import (
 // WorkerName is the process that GitHub's runner starts when a job begins and
 // that ends with it.
 const WorkerName = "Runner.Worker"
+
+// listenerName is the process of GitHub's runner that asks for a job.
+const listenerName = "Runner.Listener"
 
 // The helper looks at the processes each lookTime. While the worker lives it says
 // again each sayTime that it is busy, for a controller that started meanwhile.
@@ -72,4 +76,19 @@ func (w watcher) run(done <-chan struct{}, log func(format string, values ...any
 		case <-look.C:
 		}
 	}
+}
+
+// ending is the signal that ends the runner. run.sh catches a stop some
+// milliseconds before it has a process to pass it to, and that stop is lost. Until
+// its listener is there nobody has a job or says goodbye, so it is just ended.
+func (w watcher) ending() syscall.Signal {
+	all, err := processes(w.root)
+	there := err != nil // It may be the one that was not read.
+	for _, one := range all {
+		there = there || one.name == listenerName && one.state != zombie
+	}
+	if there {
+		return syscall.SIGTERM
+	}
+	return syscall.SIGKILL
 }

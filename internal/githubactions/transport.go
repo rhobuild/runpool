@@ -117,7 +117,7 @@ func (o observed) RoundTrip(req *http.Request) (*http.Response, error) {
 	a := &answer{place: placeOf(req.URL.Path)}
 	c, asked := req.Context().Value(callKey{}).(*call)
 	if asked {
-		c.last = a
+		c.last, c.spent = a, req.Method == c.how.once && a.place != exchange
 	}
 	resp, err := o.next.RoundTrip(req)
 	if err != nil {

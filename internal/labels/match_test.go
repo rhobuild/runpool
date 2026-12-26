@@ -76,3 +76,37 @@ func TestCaseDoesNotMatter(t *testing.T) {
 		}
 	}
 }
+
+// TestALabelOfTwoProfilesIsTold, with who has it. One that a single profile has
+// is not, on one machine or on two.
+func TestALabelOfTwoProfilesIsTold(t *testing.T) {
+	sets := append([]Set{{Labels: []string{"gpu", "BIG"}}}, machines...)
+	sets = append(sets, Set{Profile: "Java", Labels: []string{"Java", "tools"}}, Set{Profile: "java", Labels: []string{"java", "tools"}})
+	want := []struct {
+		label string
+		who   []string
+	}{
+		{"BIG", []string{"", "large", "java-large"}},
+		{"standard", []string{"standard-x64", "standard-arm64"}},
+		{"linux", []string{"standard-x64", "large", "java", "java-large", "standard-arm64"}},
+		{"x64", []string{"standard-x64", "large", "java", "java-large"}},
+		{"jdk", []string{"java", "java-large"}},
+	}
+	got := Alone(sets)
+	if len(got) != len(want) {
+		t.Fatalf("it tells %+v; want %d labels", got, len(want))
+	}
+	for i, shared := range got {
+		if shared.Label != want[i].label || !slices.Equal(profiles(shared.Sets), want[i].who) {
+			t.Errorf("%q alone gets %q; want %q to get %q", shared.Label, profiles(shared.Sets), want[i].label, want[i].who)
+		}
+	}
+}
+
+// TestANameOnTwoArchitecturesIsTold: whoever writes it gets either.
+func TestANameOnTwoArchitecturesIsTold(t *testing.T) {
+	got := Alone([]Set{at(X64, here, "standard"), at(ARM64, there, "standard")})
+	if len(got) != 1 || got[0].Label != "standard" || len(got[0].Sets) != 2 {
+		t.Errorf("it tells %+v", got)
+	}
+}

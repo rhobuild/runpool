@@ -185,9 +185,9 @@ func TestAMoveThatIsCutIsRunAgain(t *testing.T) {
 const (
 	pointing = `
 CREATE TABLE sets (id INTEGER PRIMARY KEY, name TEXT NOT NULL) STRICT;
-CREATE TABLE runners (id INTEGER PRIMARY KEY, scale_set INTEGER REFERENCES sets (id) ON DELETE SET NULL) STRICT;
+CREATE TABLE members (id INTEGER PRIMARY KEY, scale_set INTEGER REFERENCES sets (id) ON DELETE SET NULL) STRICT;
 INSERT INTO sets VALUES (7, 'seven');
-INSERT INTO runners VALUES (1, 7);`
+INSERT INTO members VALUES (1, 7);`
 	remade = `
 CREATE TABLE sets_again (id INTEGER PRIMARY KEY, name TEXT NOT NULL, note TEXT NOT NULL DEFAULT '') STRICT;
 INSERT INTO sets_again (id, name) SELECT id, name FROM sets;
@@ -198,8 +198,8 @@ ALTER TABLE sets_again RENAME TO sets;`
 func TestAMoveEmptiesNoReference(t *testing.T) {
 	dir := lived(t, form1+pointing)
 	s := enter(t, controller(form1+pointing, remade), dir)
-	holds(t, s, "SELECT coalesce(scale_set, 'none') FROM runners", "7")
-	if _, err := s.db.Exec("INSERT INTO runners VALUES (2, 8)"); err == nil {
+	holds(t, s, "SELECT coalesce(scale_set, 'none') FROM members", "7")
+	if _, err := s.db.Exec("INSERT INTO members VALUES (2, 8)"); err == nil {
 		t.Error("after its move the store takes a row that points at nothing")
 	}
 }
@@ -209,7 +209,7 @@ func TestAMoveEmptiesNoReference(t *testing.T) {
 func TestAMoveLeavesNoReferenceToNothing(t *testing.T) {
 	dir := lived(t, form1+pointing)
 	err := refused(t, controller(form1+pointing, "DELETE FROM sets;"), dir)
-	if !strings.Contains(err.Error(), "a row of runners that points at none of sets") {
+	if !strings.Contains(err.Error(), "a row of members that points at none of sets") {
 		t.Errorf("the refusal does not say what points at nothing: %v", err)
 	}
 	holds(t, enter(t, controller(form1+pointing), dir), "SELECT count(*) FROM sets", "1")

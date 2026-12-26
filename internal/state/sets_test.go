@@ -13,6 +13,7 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 
 	"github.com/rhobuild/runpool/v2/internal/address"
+	"github.com/rhobuild/runpool/v2/internal/labels"
 	"github.com/rhobuild/runpool/v2/internal/state/internal/sqlitedb"
 )
 
@@ -257,6 +258,40 @@ func TestANameIsNeverGivenTwice(t *testing.T) {
 	if next := asks(t, s, wanted); next.ID != 2 || next.Name != "standard.x64."+s.Instance()+"-2" {
 		t.Errorf("the next one is %d, %s", next.ID, next.Name)
 	}
+}
+
+// TestAnotherMachineReadsWhoseASetIs, with the instance as a store makes it.
+func TestAnotherMachineReadsWhoseASetIs(t *testing.T) {
+	s := enter(t, Open, t.TempDir())
+	set := asks(t, s, wanted)
+	want := labels.Name{Profile: "standard", Architecture: labels.X64, Instance: s.Instance(), Number: 1}
+	if name, ok := labels.ParseName(set.Name); !ok || name != want {
+		t.Errorf("%s is read as %+v, %t; want %+v", set.Name, name, ok, want)
+	}
+}
+
+// TestASetHasANameThatIsRead, or another machine would count it as one of
+// somebody else.
+func TestASetHasANameThatIsRead(t *testing.T) {
+	s := enter(t, Open, t.TempDir())
+	for name, change := range map[string]func(*NewSet){
+		"the architecture of Go":      func(n *NewSet) { n.Architecture = "amd64" },
+		"no architecture":             func(n *NewSet) { n.Architecture = "" },
+		"no profile":                  func(n *NewSet) { n.Profile = "" },
+		"a profile with a space":      func(n *NewSet) { n.Profile = "two words" },
+		"an architecture in capitals": func(n *NewSet) { n.Architecture = "X64" },
+	} {
+		n := wanted
+		change(&n)
+		update(t, s, func(tx *Tx) error { // the change goes on
+			if set, err := tx.AddSet(n); err == nil {
+				t.Errorf("%s: it is called %s", name, set.Name)
+			}
+			return nil
+		})
+	}
+	same(t, "the scale sets", len(sets(t, s)), 0)
+	same(t, "the first one", asks(t, s, wanted).ID, 1)
 }
 
 func TestAPlaceWithNoNumberHasNoSet(t *testing.T) {

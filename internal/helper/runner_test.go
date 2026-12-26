@@ -331,7 +331,10 @@ func listener(act string) int {
 
 // runOnce is the program that GitHub's runner is started by. It says all that it
 // was given, but for its credential: of that one, whether it is the marked one.
-func runOnce(string) int {
+func runOnce(act string) int {
+	if act != "" {
+		return work(act)
+	}
 	given := os.Getenv("ACTIONS_RUNNER_INPUT_JITCONFIG") == marked
 	if err := os.Unsetenv(CredentialName); err != nil {
 		panic(err)

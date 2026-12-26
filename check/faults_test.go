@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"runtime"
 	"slices"
@@ -169,6 +170,46 @@ func TestTestsThatBreakOffAreNotTakenForTestsThatAreGone(t *testing.T) {
 	}
 }
 
+// TestTwoPackagesOfOneNameAreJudged, and what one of them has wrong hides nothing
+// of the other.
+func TestTwoPackagesOfOneNameAreJudged(t *testing.T) {
+	t.Parallel()
+	const code, test = "package a\n\nfunc One() int { return 1 }\n",
+		"package a\n\nimport \"testing\"\n\nfunc TestOne(t *testing.T) {\n\tif One() != 1 {\n\t\tt.Error(\"it is not\")\n\t}\n}\n"
+	const first, second = "a/a.go:3: the fault “of a/a.go”: it does not compile: undefined: no",
+		"other/a/a.go:3: the fault “of other/a/a.go”: it does not compile: undefined: no"
+	for _, c := range []struct {
+		name, first, second string // what each one is with its fault
+		asks                string // what the test of the second one calls
+		read                int
+		says                []string
+		unknown             string // why nothing is judged
+	}{
+		{"both compile", "return 2", "return 2", "One()", 2, nil, "<nil>"},
+		{"one does not", "return 2", "return no", "One()", 1, []string{second}, "<nil>"},
+		{"neither does", "return no", "return no", "One()", 0, []string{first, second}, "<nil>"},
+		{"nor does the other test", "return no", "return 2", "Two()", 0, []string{first}, "<nil>"},
+		{"one test does not by itself", "return 2", "return 2", "Two()", 0, nil, "undefined: Two"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			planted := plant(t, map[string]string{
+				"go.mod": "module example.test/a\n\ngo 1.25\n", "a/a.go": code, "a/a_test.go": test,
+				"other/a/a.go": code, "other/a/a_test.go": strings.Replace(test, "One()", c.asks, 1),
+			})
+			var list []faults.Fault
+			for file, becomes := range map[string]string{"a/a.go": c.first, "other/a/a.go": c.second} {
+				list = append(list, faults.Fault{Name: "of " + file, File: file, Old: "return 1", New: becomes, Test: "TestOne"})
+			}
+			v := refused(t.Context(), planted, list, given(time.Minute))
+			got := shown(v.problems)
+			slices.Sort(got)
+			if same(t, got, c.says...); !strings.Contains(fmt.Sprint(v.err), c.unknown) || v.read != c.read {
+				t.Errorf("it judged %d: %v", v.read, v.err)
+			}
+		})
+	}
+}
+
 // TestATestWhoseParentEndedFirstIsNotGone, and what a test prints is not taken
 // for the word with which it ended.
 func TestATestWhoseParentEndedFirstIsNotGone(t *testing.T) {
@@ -227,6 +268,17 @@ func TestAListThatIsCutIsNotJudged(t *testing.T) {
 				t.Errorf("it judged %d and ended with %d: %v", v.read, v.code(), v.err)
 			}
 		})
+	}
+}
+
+// TestACallThatIsCutBeforeItsProgramsAreThereJudgesNothing, and says who cut it.
+func TestACallThatIsCutBeforeItsProgramsAreThereJudgesNothing(t *testing.T) {
+	t.Parallel()
+	ctx, cut := context.WithCancelCause(t.Context())
+	cut(errors.New("a person stopped it"))
+	v := refused(ctx, small(t), []faults.Fault{wrong("a value", nil)}, given(time.Minute))
+	if v.code() != stopped || len(v.problems) > 0 || !strings.Contains(fmt.Sprint(v.err), "a person stopped it") {
+		t.Errorf("it ended with %d: %v %q", v.code(), v.err, shown(v.problems))
 	}
 }
 
