@@ -111,13 +111,26 @@ func start(t *testing.T, job, files string, change func(*protocol.Order)) *capsu
 // create makes a capsule as a job has it. change says what its order has of its own.
 func create(t *testing.T, job, files string, change func(*protocol.Order)) *capsule {
 	t.Helper()
-	network, c := name(t, "network"), &capsule{name: name(t, "capsule")}
+	network := name(t, "network")
 	ask(t, "", "network", "create", "--internal", network)
 	t.Cleanup(func() { tidy(t, "network", "rm", network) })
-	subnet, err := netip.ParsePrefix(ask(t, "", "network", "inspect", "--format", "{{(index .IPAM.Config 0).Subnet}}", network))
+	return createOn(t, network, rangeOf(t, network).Masked().Addr().Next(), job, files, change)
+}
+
+// rangeOf is that of a network of the engine.
+func rangeOf(t *testing.T, network string) netip.Prefix {
+	t.Helper()
+	one, err := netip.ParsePrefix(ask(t, "", "network", "inspect", "--format", "{{(index .IPAM.Config 0).Subnet}}", network))
 	if err != nil {
 		t.Fatal(err)
 	}
+	return one
+}
+
+// createOn makes a capsule on a network whose way out is a gateway.
+func createOn(t *testing.T, network string, gateway netip.Addr, job, files string, change func(*protocol.Order)) *capsule {
+	t.Helper()
+	c := &capsule{name: name(t, "capsule")}
 	var image struct {
 		User, WorkingDir string
 		Env              []string
@@ -127,7 +140,7 @@ func create(t *testing.T, job, files string, change func(*protocol.Order)) *caps
 	}
 	listener := image.WorkingDir + "/bin/Runner.Listener"
 	order := protocol.Order{
-		Version: protocol.Version, Gateway: subnet.Masked().Addr().Next(), User: image.User, Folder: image.WorkingDir,
+		Version: protocol.Version, Gateway: gateway, User: image.User, Folder: image.WorkingDir,
 		Variables: image.Env, Runner: []string{listener}, Listener: listener, Wait: 15 * 60,
 	}
 	if change != nil {

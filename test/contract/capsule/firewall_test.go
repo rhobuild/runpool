@@ -41,7 +41,7 @@ func TestTheRulesAreThoseThatUbuntuWrites(t *testing.T) {
 				in.ready(t)
 				networks(t, in)
 				read(t, in.name, "Docker", all)
-				gateway(t, job, its)
+				writeGateway(t, job, its)
 				read(t, name(t, "gateway"), "the gateway", all)
 			})
 		}
@@ -100,9 +100,9 @@ var ofAGateway embed.FS
 // absent is a rule that nothing writes.
 const absent = "FORWARD -i nobody0 -j DROP"
 
-// gateway writes the rules of a gateway in a container with the rights and the empty
+// writeGateway writes the rules of a gateway in a container with the rights and the empty
 // network of one, and asks for each of them, and for one that is not there.
-func gateway(t *testing.T, job, files string) {
+func writeGateway(t *testing.T, job, files string) {
 	t.Helper()
 	gateway := name(t, "gateway")
 	ask(t, "", "create", "--name", gateway, "--network", "none", "--cap-drop", "ALL", "--cap-add", "NET_ADMIN", "--user", "0",
