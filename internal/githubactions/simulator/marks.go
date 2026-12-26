@@ -30,9 +30,9 @@ const (
 	nobodyMeasure = "Nobody has measured it."
 )
 
-// marks has every behaviour. A test binds it to the fields of Behavior, to the
-// tests that show each one and to what measured it, so none is without its
-// mark. A behaviour that is measured later changes its mark in the same change.
+// marks has every behaviour. A test binds it to the fields of Behavior and to the
+// tests that show each one, so none is without its mark. A behaviour that is
+// measured later changes its mark in the same change.
 var marks = []mark{
 	{does: "refuses a credential that it did not give", shown: "TestAWrongTokenIsRefused",
 		measured: []string{"TestInvalidCredentialFailsClosed"}},

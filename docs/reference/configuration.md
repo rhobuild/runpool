@@ -137,7 +137,7 @@ A tier is a named resource envelope with its own parallelism limit.
 | `resources.swap` | Additional swap above memory, `>= 0B`; default `0B` |
 | `resources.pids` | Process ceiling, `>= 1`; default `1024` |
 | `capsuleImage` | Capsule image for this tier's jobs, digest-qualified; default is the image this build ships |
-| `jobTimeout` | How long Runpool waits for a capsule that stopped reporting, `>= 1m`; default `8h` |
+| `jobTimeout` | The longest that Runpool lets a job of this tier run, `>= 1m`; default `8h` |
 
 **The envelope covers the capsule and its egress gateway together.** The
 gateway takes a fixed reserve out of it, so a tier whose resources are
@@ -147,21 +147,33 @@ because something invisible was charged to it.
 
 #### The job ceiling
 
-`jobTimeout` is not the job's time limit. GitHub ends a job at its own
-`timeout-minutes` — 360 minutes at most — the runner exits, and the lease
-resolves through the ordinary path. The ceiling is what bounds a capsule
-that stops reporting instead: a wedged process, a daemon that will not
-stop, a capsule that lost the ability to say anything. Without it, that
+`jobTimeout` is the longest that Runpool waits for a job of the tier.
+GitHub has two limits of its own: the job's
+[`timeout-minutes`](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idtimeout-minutes),
+which is 360 when the workflow sets none, and
+[five days](https://docs.github.com/en/actions/reference/limits) for any
+job on a self-hosted runner. When GitHub ends a job at either, the runner
+exits and the lease resolves through the ordinary path. The ceiling also
+bounds a capsule that stops reporting: a wedged process, a daemon that will
+not stop, a capsule that lost the ability to say anything. Without it, that
 lease would hold its credit and its privileged container indefinitely.
 
-So it belongs above the largest legitimate run, not below it. The default
-of `8h` leaves the provider's own maximum two hours to fire, reach the
-runner, exit it and be observed here, and `168h` is the most a tier may
-set — a wedged capsule holds a lane, an admission credit and a cache lane
-for the whole ceiling, so an unbounded value is how that becomes
+**A job that needs more than eight hours asks for the time twice:** with
+`timeout-minutes` in its workflow, and with `jobTimeout` in its tier. GitHub
+does not tell Runpool what the workflow asked for, so at the ceiling
+Runpool ends a healthy job too. A step has a `timeout-minutes` of its own,
+[360 at most](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepstimeout-minutes),
+and GitHub does not say what becomes of one that sets none in a longer job.
+
+So the ceiling belongs above the largest legitimate run, not below it. The
+default of `8h` leaves GitHub's own default of 360 minutes two hours to
+fire, reach the runner, exit it and be observed here, and `168h` is the most
+a tier may set — a wedged capsule holds a lane, an admission credit and a
+cache lane for the whole ceiling, so an unbounded value is how that becomes
 permanent by configuration. Lower it on a tier whose work is short to get
-its capacity back sooner; the log says which tier's ceiling ended a
-capsule, so it is never mistaken for a job that failed.
+its capacity back sooner. The log of the controller that started a capsule
+says which tier's ceiling ended it, so it is not mistaken for a job that
+failed.
 
 **It bounds the wait for the job, and nothing else.** Getting a capsule
 to the point of running — minting a credential, acquiring a lane,

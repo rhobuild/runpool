@@ -1,148 +1,82 @@
 # The state is one file that grows by forms
 
-**Status:** accepted
-**Date:** 2026-12-26
+- Date: 2026-12-26
 
-Replaces [SQLite driver](2026-08-11-sqlite-driver.md) in 2.0.0, and holds all of
-it that stays. 1.x ships what that record says.
+## Status
 
-2.0.0 keeps its state in one file of SQLite, `state.db`, in the state volume. It
-is the only part of Runpool that has to last. The file says whose it is and which
-form its tables have. A new version moves it forward at its first start, after a
-copy of it, and nothing moves it back.
+Accepted. It replaces [SQLite driver: modernc.org/sqlite](2026-08-11-sqlite-driver.md) in version 2.
 
-## The driver
+## Context
 
-`modernc.org/sqlite`, SQLite carried over to Go. The programs stay static, and no
-architecture needs a C compiler. It is held to the suite that the record of
-2026-08-11 describes: commits that outlive a kill, writers that wait for each
-other, a disk that is full. It and `modernc.org/libc` are one dependency: they
-change together, and the suite runs again.
+The state is the only part of Runpool that has to last. A controller may be killed at any moment,
+the jobs may fill the disk, and a later version may need other tables. SQLite has to survive four
+things, and the tests of `internal/state` hold it to them:
 
-If it fails, `mattn/go-sqlite3` takes its place, with a C compiler in the build.
-No package but the one of the store knows which driver there is.
+- **a kill:** all that was told as done is there, and no change is cut in half;
+- **several processes that write at once:** one waits for another, and each change is kept once;
+- **a full disk:** a change that fails leaves nothing, and with room again the next one is kept;
+- **a copy while others have the store open:** it also has what is only in the log of SQLite.
 
-## How the file is opened
+## Decision
 
-What a connection asks for is in the address of the file, so that none is ever
-without it. Each one asks for two things:
+- **The state is one file of SQLite, `state.db`, in the state volume.** The driver is
+  `modernc.org/sqlite`, SQLite carried over to Go: the programs stay static, and no architecture
+  needs a C compiler. It and `modernc.org/libc` are one dependency: they change together, and those
+  tests judge each change. No package of version 2 outside `internal/state` knows the driver.
+- **What a connection asks for is in the address of the file,** so none is ever without it. The log
+  (`wal`) with `synchronous=full` keeps what was told as done through a kill and a power cut. A
+  change waits before it reads, and not after, when what it read may be old. Foreign keys are
+  judged. What SQLite sorts, or may have to undo, stays in memory: a container whose root is
+  read-only may have no folder for temporary files, or one that is smaller than the store.
+- **A program has one connection,** and every read and every write is in a transaction. A wait for
+  another writer ends after 5 seconds, and each transaction has the same limit.
+- **One controller holds the folder,** by a lock that the kernel lets go of when the program ends.
+  The volume is of one host, since the log of SQLite does not work between two.
+- **The file says whose it is and which form it has,** by its `application_id` and `user_version`.
+  Both are read before anything is opened for writing. A file with another mark is not changed.
+- **A form is a file of SQL, and its number is its place.** The first makes the tables, and each
+  later one changes what the one before it made. A new store runs them all.
+- **A form that a release had never changes,** since a store says its form by a number alone.
+  `TestAPublishedFormKeepsItsBytes` asks for the digest of the forms of each release that the
+  changelog names. Until the first candidate of 2.0.0 the first form may still change.
+- **All the forms that a store lacks, and the new number, are one transaction.** So the file has at
+  each moment the whole form of one version. With one for each form, a failure between two would
+  leave a file that neither version serves.
+- **The keys are off while the forms run, and are judged at the end.** SQLite makes a table again by
+  dropping it, and with the keys on that would empty or delete what points at it. This is the order
+  that [SQLite's page](https://www.sqlite.org/lang_altertable.html#otheralter) gives.
+- **Only the controller moves a store,** at its start and with the lock held. A command that meets a
+  former form says so and changes nothing. One of the former version that asks for no lock may be open
+  meanwhile, so each transaction asks for the form again, and is refused when it is another. The move
+  has no limit of time: with one, a store that is large for its disk could never move.
+- **Before a move to form N the store is copied to `before-form-N.db`,** beside it. `VACUUM INTO`
+  writes it while the move holds the lock for writing, so it has all that was told as done. It gets
+  that name, and the store moves, once its form is right, SQLite finds it sound and the disk has it.
+- **Each try writes the copy again, and one stays.** After a move that failed the former version may
+  serve for a week, which an old copy would lack. A move that ends takes away the copy before its
+  own, and one that is refused, its own. The copy of a newer form is left alone.
+- **Nothing moves a store back.** To go back is to give the copy the name of the store, and to
+  delete the log too, which belongs to the file that leaves. What was done since the copy is lost.
+  The former version refuses a store that moved, and gives these steps when it can open the copy.
+- **`uninstall` deletes the copies first and `state.db` last,** so one that was cut finds the store
+  again and ends. The file of the lock stays: without it two programs could hold two of one name.
 
-- `busy_timeout` of 5 seconds: it waits for another writer, and no longer.
-- `temp_store=memory`: what SQLite sorts, or may have to undo, goes to no folder
-  for temporary files. A container whose root is read-only may have none, or one
-  that is smaller than the store. A form that changes every row takes memory of
-  about twice the store for it.
+## Consequences
 
-Each one that writes asks for three more:
+- A move needs room for the copy and for all that the forms write, in the log and then in the file.
+  When they make every table again, that is almost three times the store, beside it.
+- A form that changes every row takes memory of about twice the store.
+- The tests cut no power: they see that the program waits for the disk at the right moments.
 
-- `journal_mode=wal` and `synchronous=full`: what was told as done is there after
-  a kill and after a power cut.
-- `foreign_keys=1`: SQLite does not judge them unless it is asked. The move alone
-  turns them off, and judges them itself.
-- `_txlock=immediate`: a change waits before it reads, and not after, when what it
-  read may be old.
+## Alternatives considered
 
-A program has one connection. Every read and every write is in a transaction, and
-each has a limit of 5 seconds. One controller holds the folder, by a lock that the
-kernel lets go of when the program ends. The volume is of one host, since the log
-of SQLite does not work between two.
-
-The `application_id` of the file says that it is the state of Runpool, and its
-`user_version` says its form. Both are read before anything is opened for
-writing. A file with another mark is not ours and is not changed.
-
-## How it grows
-
-**A form is a file of SQL, and its number is its place.** The first makes the
-tables, and each later one changes what the one before it made. A new store runs
-them all. The queries are generated from the same files.
-
-**One that a release had never changes.** A store says its form by a number alone,
-so the number has to mean the same tables for ever. The changelog names each
-release before its tag, and a test asks for the digest of the forms of each one
-that is named there. Until 2.0.0 has its first candidate the first form may still
-change.
-
-**All the forms that a store lacks, and the new number, are one transaction.** So
-the file has at each moment the whole form of one released version. If each form
-were kept alone, a failure between two would leave a file that neither version
-serves.
-
-**The keys are off while the forms run, and are judged at the end.** SQLite makes a
-table again by dropping it, and with the keys on that would empty or delete what
-points at it. This is the order that
-[SQLite's page](https://www.sqlite.org/lang_altertable.html#otheralter) gives.
-
-**Only the controller moves a store,** at its start and with the lock held. A
-command that meets a former form says so and changes nothing. One of the former
-version that asks for no lock may be open meanwhile: each transaction asks for the
-form again, and is refused when it is another.
-
-**The move has no limit of time.** With one, a store that is large for its disk
-could never move.
-
-## The copy
-
-Before a move to form N the store is copied to `before-form-N.db`, beside it.
-
-- `VACUUM INTO` writes it, from one moment of the store, while the move holds the
-  lock for writing. So the copy has all that was told as done. A copy of the bytes
-  would lack what is still in the log.
-- It is written under another name. It gets its own when it is of the right form,
-  SQLite finds nothing wrong in it, and the disk has it. The store moves after
-  that.
-- **Each try writes it again.** When a move fails the store stays as it was, and
-  the former version may serve for a week before the next try. The copy of the
-  first try would lose that week.
-- **One stays.** The next move that ends takes away the one before it, and one that
-  is refused takes away its own, which would only fill the disk. A version leaves
-  alone the copy of a form that it does not know.
-
-A move needs room for the copy and for all that the forms write, which is in the
-log first and then in the file. When they make every table again, that is almost
-three times the store, beside it.
-
-**To go back is to give the copy the name of the store.** The former version
-refuses the store that was moved, and says which files to delete and which one to
-rename when the copy is one that it can open. The log beside the store goes too: it
-belongs to the file that leaves. What was done since the copy is lost, and there
-is no way back that keeps it.
-
-## The end
-
-`uninstall` deletes the store last. The copies go first and `state.db` after all
-the rest, so that one that was cut finds the store again and ends. The file of
-the lock stays, because to delete it would let two programs hold two files of one
-name.
-
-## What changes from 1.x
-
-| | 1.x | 2.0.0 |
-| --- | --- | --- |
-| The move | A transaction for each migration | One for all of them |
-| A second try | A copy more, beside the first | The same copy, written again |
-| The copies | They stay until a person deletes them, also after `uninstall` | One stays, and `uninstall` deletes it |
-| Whether the schema is the known one | A digest inside the file | The number of the form, and the digest of each release in a test |
-| A wait for another writer | 10 seconds | 5 seconds |
-
-## What was considered
-
-- **A library for migrations.** `golang-migrate` marks the database when a
-  migration fails, and a person has to correct it and
-  [force its version](https://github.com/golang-migrate/migrate/blob/master/FAQ.md).
-  `goose` keeps the version in a table, and here it has to be known before
-  anything is opened for writing. Neither makes the copy, and what they would
-  save is a loop.
+- **`mattn/go-sqlite3`.** It needs a C compiler for each architecture.
+- **`ncruces/go-sqlite3`.** It needs none either. It is the way out if this driver fails those
+  tests.
+- **A library for migrations.** After a failure `golang-migrate` needs a person to
+  [force its version](https://github.com/golang-migrate/migrate/blob/master/FAQ.md). `goose` keeps
+  the version in a table, and here it is read before anything is opened for writing. Neither makes
+  the copy, and what they would save is a loop.
 - **Forms that go back.** One that drops a column cannot give back what was in it.
-- **To keep every copy.** Each is the whole store, on the disk that the caches of
-  the jobs fill.
-- **The backup API of SQLite.** It copies in steps while others write, which this
-  move does not need, and also what was deleted.
-
-## What is not verified
-
-- 2.0.0 has one form, so no released version has moved a store yet. The tests move
-  one by forms of their own, and kill the program while it judges the copy and at
-  three points of the move.
-- That a disk keeps what it said it has through a real power cut. The tests see
-  that the program waits for it at the right moments.
+- **To keep every copy.** Each is the whole store, on the disk that the caches of the jobs fill.
+- **The backup API of SQLite.** It also copies what was deleted, in steps of no use to this move.

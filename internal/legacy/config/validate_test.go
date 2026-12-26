@@ -610,15 +610,14 @@ func TestLeaseHistoryRoundTripsThroughTheEffectiveDocument(t *testing.T) {
 	}
 }
 
-// TestJobCeiling: the ceiling is Runpool's wait for a capsule that
-// stopped reporting, not the job's own limit, so its default clears the
-// provider's maximum for a job — a backstop below that ends work the
-// provider still permits.
+// TestJobCeiling: the ceiling is the longest that Runpool waits for a job,
+// so its default clears what the provider gives a job whose workflow says
+// nothing — one below that ends work that the provider still permits.
 func TestJobCeiling(t *testing.T) {
-	const providerJobMaximum = 360 * time.Minute
-	if d := time.Duration(DefaultJobTimeout); d <= providerJobMaximum {
-		t.Errorf("default ceiling is %s, which is not above the provider's own %s maximum",
-			d, providerJobMaximum)
+	const providerDefault = 360 * time.Minute
+	if d := time.Duration(DefaultJobTimeout); d <= providerDefault {
+		t.Errorf("default ceiling is %s, which is not above the %s that the provider gives by itself",
+			d, providerDefault)
 	}
 	if got := (Tier{}).Ceiling(); got != time.Duration(DefaultJobTimeout) {
 		t.Errorf("a tier naming no ceiling waits %s, want the default", got)

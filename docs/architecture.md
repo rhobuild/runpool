@@ -283,6 +283,6 @@ the whole life of its job, and no later pass would revisit it.
 ## Further reading
 
 - [Threat model](security/threat-model.md) — what is defended and what is accepted
-- [ADRs](adr/README.md) — each irreversible choice with its evidence
+- [ADRs](adr/README.md) — each decision that limits the code, with its reason
 - [Runbook](runbook.md) — every operational procedure
 - [Release readiness](release-readiness.md) — what remains before a release

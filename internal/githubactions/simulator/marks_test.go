@@ -7,7 +7,6 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -43,23 +42,6 @@ func same(t *testing.T, what string, exist, marked []string) {
 	slices.Sort(marked)
 	if !slices.Equal(exist, marked) {
 		t.Errorf("%s are\n%v\nand the marks have\n%v", what, exist, marked)
-	}
-}
-
-// A mark names what is there: a test of the contract, or a record.
-func TestWhatMeasuredABehaviorExists(t *testing.T) {
-	root := filepath.Join("..", "..", "..")
-	contract := testsOf(t, filepath.Join(root, "test", "contract", "githubactions"))
-	for _, m := range marks {
-		for _, by := range m.measured {
-			if strings.HasPrefix(by, "Test") {
-				if !slices.Contains(contract, by) {
-					t.Errorf("%q names %s, which is no test of the contract", m.does, by)
-				}
-			} else if _, err := os.Stat(filepath.Join(root, "docs", "adr", by)); err != nil {
-				t.Errorf("%q names a record: %v", m.does, err)
-			}
-		}
 	}
 }
 

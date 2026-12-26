@@ -96,11 +96,16 @@ test fixtures.
 
 **A test is kept for what the program does for whoever uses it,** and stands beside the
 code that it judges, or in `test/` when it needs an engine, GitHub or a disk of its own.
-The programs that check, build and publish the tree have their own. A test judges a name,
-a folder, an import, the words of a page or a workflow only when a user would lose
-something without it and nothing else would tell. Whoever reviews a change reads the rest,
-and a tool of `go tool check` tells the ones that it can.
+The programs that check, build and publish the tree have tests of what they do. A test
+judges a name, a folder, an import, the words of a page or a workflow only when a user
+would lose something without it and nothing else would tell: a secret that is kept as
+plain text, tables of a published store that change under their number, a deployment that
+ends the controller in the middle of its shutdown.
 [The record](docs/adr/2026-12-26-a-test-is-kept-for-what-the-program-does.md) says why.
+
+A tool of `go tool check` tells what it can of the rest. Whoever reviews a change reads the
+imports, the names and the pages that it touches, and what a change of a workflow leaves
+unread, by [the page of the checks](docs/maintainers/ci.md#what-a-merge-waits-for).
 
 **A line that a test runs is not a line that a test looks at.** So whoever reviews a
 change breaks its code in a copy, one promise at a time, and sees that a test fails for
