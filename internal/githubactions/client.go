@@ -12,7 +12,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"strings"
 
 	"github.com/actions/scaleset"
 
@@ -20,23 +19,6 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/secret"
 	"github.com/rhobuild/runpool/v2/internal/version"
 )
-
-// IsHostedDomain reports whether GitHub itself operates the host: the
-// public site or a data-residency domain. It mirrors the upstream
-// client's own classification — github.com, www.github.com,
-// github.localhost and any subdomain of ghe.com resolve to the hosted
-// API endpoints, and every other host is addressed as an Enterprise
-// Server. The predicate exists for visibility, not admission: a
-// credential configured for an unrecognised host still travels there,
-// and the startup log and the doctor are the surfaces that say so.
-func IsHostedDomain(host string) bool {
-	host = strings.ToLower(host)
-	switch host {
-	case "github.com", "www.github.com", "github.localhost":
-		return true
-	}
-	return strings.HasSuffix(host, ".ghe.com")
-}
 
 type ClientConfig struct {
 	// ConfigURL is the canonical target URL, at any scope a target
