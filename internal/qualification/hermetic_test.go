@@ -16,7 +16,7 @@ var passedCase = regexp.MustCompile(`-case ([a-z-]+)=passed`)
 // TestTheHermeticSuiteIsEachJobOfCI. The hermetic suite of a release is each job
 // of ci but the live Docker contracts, and its cases are those of Linux, the
 // system of that suite. A new job is one of them until it is named here. That
-// the job reads how each one ended is what test/tree holds.
+// a job which always runs reads how each one ended is what test/tree holds.
 func TestTheHermeticSuiteIsEachJobOfCI(t *testing.T) {
 	const (
 		asks = "qualification-evidence"
@@ -43,6 +43,9 @@ func TestTheHermeticSuiteIsEachJobOfCI(t *testing.T) {
 		if _, ok := jobs[name]; !ok {
 			t.Errorf("ci has no job %s, and it is named here", name)
 		}
+	}
+	if got := jobs[asks].If; got != "always()" {
+		t.Errorf("the job %s has the condition %q, so it is skipped when a job fails, and GitHub takes that for a pass", asks, got)
 	}
 	for _, step := range jobs[asks].Steps {
 		for _, one := range passedCase.FindAllStringSubmatch(step.Run, -1) {

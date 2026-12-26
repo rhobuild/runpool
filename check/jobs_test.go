@@ -34,7 +34,7 @@ func TestEachLimitIsUnderTheNext(t *testing.T) {
 	}
 	jobs := 0
 	for id, job := range gate(t) {
-		if slices.ContainsFunc(job.Steps, func(s workflow.Step) bool { return strings.HasPrefix(s.Run, command) }) {
+		if slices.ContainsFunc(job.Steps, func(s workflow.Step) bool { return strings.HasPrefix(strings.TrimSpace(s.Run)+" ", command) }) {
 			jobs++
 			if of := time.Duration(job.Minutes) * time.Minute; limit >= of {
 				t.Errorf("the call has %s and its job %s has %s", limit, id, of)

@@ -173,7 +173,7 @@ GitHub takes a job that was skipped for one that passed, and it skips a job when
 one that it needs fails. So a job that failed, with no gate that reads its
 result, could leave a green check behind. `internal/ci/gate` reads the results,
 and `test/tree` refuses each workflow that would leave one unread: a job that the
-gate does not need, a gate or another job that a condition may skip,
+gate does not need, a gate, another job or a step that a condition may skip,
 `continue-on-error`, an event that does not start both workflows or starts them
 for some paths alone, and a run that another one may cancel. It also refuses a job
 that names a secret, so a pull request from a fork runs every job. A new job of

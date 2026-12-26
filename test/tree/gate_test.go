@@ -16,7 +16,8 @@ import (
 )
 
 // awaited is the check that a merge waits for in each workflow that a pull
-// request starts. The rules of main ask for these by name and for no other.
+// request starts. Once the rulesets of main are in force they ask for these by
+// name and for no other.
 var awaited = map[string]string{"ci.yml": "ci-gate", "codeql.yml": "security analysis"}
 
 const (
@@ -133,6 +134,11 @@ func judgeJobs(one workflow.Workflow, check string, say sayer) {
 		case job.If != "" && (id != sometimes || job.If != condition):
 			say("job %s may be skipped by its condition: %s", id, job.If)
 		}
+		for _, step := range job.Steps {
+			if step.If != "" && !slices.Contains(always, step.If) {
+				say("job %s: the step %q may be skipped by its condition, and the job passes: %s", id, step.Name, step.If)
+			}
+		}
 		if job.Concurrency != nil {
 			say("job %s has a group, in which another run may cancel it", id)
 		}
@@ -191,7 +197,7 @@ func namesSecret(value any) bool {
 	return false
 }
 
-// sound is two workflows with no fault, for a test to plant one in.
+// sound is three workflows with no fault, for a test to plant one in.
 var sound = map[string]string{
 	"ci.yml": `name: ci
 on:
