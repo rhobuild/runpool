@@ -4,9 +4,9 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -22,20 +22,14 @@ import (
 	"github.com/rhobuild/runpool/v2/check/faults"
 )
 
-const (
-	// faultsLimit is that of the whole list, with its build. It is under the
-	// limit of the call, as that of the tests is.
-	faultsLimit = 4 * time.Minute
-	// faultLimit ends one test. A test that waits for ever does not refuse a
-	// fault: it would take this long each time, and say nothing of it.
-	faultLimit = 20 * time.Second
-)
+// faultLimit ends one test. A test that waits for ever does not refuse a fault:
+// it would take this long each time, and say nothing of it. The limit of the
+// call is that of the whole list.
+const faultLimit = 20 * time.Second
 
 // judgeFaults plants each fault of the list and runs the one test that has to
 // refuse it.
 func judgeFaults(ctx context.Context, t *tree, _ asked) verdict {
-	ctx, cancel := context.WithTimeoutCause(ctx, faultsLimit, fmt.Errorf("the limit of %s ended", faultsLimit))
-	defer cancel()
 	v := refused(ctx, t, faults.List, faultLimit)
 	if len(faults.Engine) > 0 {
 		v.waits = append(v.waits, fmt.Sprintf("%d faults, which need a Docker host", len(faults.Engine)))
@@ -79,34 +73,46 @@ func refused(ctx context.Context, t *tree, list []faults.Fault, limit time.Durat
 	)
 	for in, here := range byFolder {
 		binary := filepath.Join(folder, path.Base(in)+".test")
+		if runtime.GOOS == "windows" {
+			binary += ".exe"
+		}
 		if _, err := os.Stat(binary); err != nil {
-			v.add(told[in]...)
-			v.left = append(v.left, fmt.Sprintf("%d faults of %s, which does not build", len(here), in))
+			mu.Lock() // the packages before this one are being judged
+			// When all of it built, the folder has no test.
+			if told == nil {
+				for _, p := range here {
+					v.add(p.untested())
+				}
+			} else {
+				v.add(told[in]...)
+				v.left = append(v.left, fmt.Sprintf("%d faults of %s, which does not build", len(here), in))
+			}
+			mu.Unlock()
 			continue
 		}
-		run := func(number string, limit time.Duration, pattern string) (output, error) {
+		run := func(number, limit, pattern string) (output, error) {
 			turns <- true
 			defer func() { <-turns }()
 			return t.start(ctx, t.path(in), slices.Concat(offline, nowhere, []string{chosen + "=" + number}),
-				binary, "-test.v", "-test.timeout="+limit.String(), "-test.run="+pattern)
+				binary, "-test.v", "-test.timeout="+limit, "-test.run="+pattern)
 		}
 		all.Go(func() {
 			found, without, err := t.unplanted(here, run)
 			mu.Lock()
 			v.add(found...)
-			v.err = errors.Join(v.err, err)
+			v.err = cmp.Or(v.err, err) // one that ends the list ends each run
 			mu.Unlock()
 			for _, p := range without {
 				all.Go(func() {
-					o, err := run(strconv.Itoa(p.number), limit, exactly(p.Test))
+					o, err := run(strconv.Itoa(p.number), limit.String(), exactly(p.Test))
 					mu.Lock()
 					defer mu.Unlock()
 					if err != nil {
-						v.err = errors.Join(v.err, err)
+						v.err = cmp.Or(v.err, err)
 						return
 					}
 					v.read++
-					if what := passes(o); what != "" {
+					if what := p.passes(o); what != "" {
 						v.add(p.problem("%s "+what, p.Test))
 					}
 				})
@@ -165,23 +171,22 @@ func exactly(name string) string {
 
 // unplanted runs the tests with no fault, since one that fails by itself or
 // is not there refuses nothing. It gives the faults whose test passed.
-func (t *tree) unplanted(here []placed, run func(string, time.Duration, string) (output, error)) (found []problem, good []placed, err error) {
+func (t *tree) unplanted(here []placed, run func(number, limit, pattern string) (output, error)) (found []problem, good []placed, err error) {
 	var tops []string
 	for _, p := range here {
 		top, _, _ := strings.Cut(p.Test, "/")
 		tops = append(tops, regexp.QuoteMeta(top))
 	}
 	slices.Sort(tops)
-	o, err := run("", faultsLimit, "^("+strings.Join(slices.Compact(tops), "|")+")$")
+	o, err := run("", testLimit, "^("+strings.Join(slices.Compact(tops), "|")+")$")
 	if err != nil {
 		return nil, nil, err
 	}
 	for _, p := range here {
-		m := regexp.MustCompile(`(?m)^\s*--- (PASS|FAIL|SKIP): ` + regexp.QuoteMeta(p.Test) + ` \(`).FindStringSubmatch(o.stdout)
-		switch {
-		case m == nil:
-			found = append(found, p.problem("there is no test %s in %s", p.Test, p.folder()))
-		case m[1] == "PASS":
+		switch p.ended(o) {
+		case "":
+			found = append(found, p.untested())
+		case "PASS":
 			good = append(good, p)
 		default:
 			found = append(found, p.problem("%s does not pass without it", p.Test))
@@ -190,14 +195,31 @@ func (t *tree) unplanted(here []placed, run func(string, time.Duration, string) 
 	return found, good, nil
 }
 
+func (p placed) untested() problem {
+	return p.problem("there is no test %s in %s", p.Test, p.folder())
+}
+
+// ended is the word with which the test ended, and is empty when it did not say
+// one.
+func (p placed) ended(o output) string {
+	m := regexp.MustCompile(`(?m)^\s*--- (PASS|FAIL|SKIP): ` + regexp.QuoteMeta(p.Test) + ` \(`).FindStringSubmatch(o.stdout)
+	if m == nil {
+		return ""
+	}
+	return m[1]
+}
+
 // passes says in what way a test did not refuse its fault, and is empty when it
-// did.
-func passes(o output) string {
+// did. The test has to say it: a program that the system ended, for want of
+// memory for one, says nothing of the fault.
+func (p placed) passes(o output) string {
 	switch {
 	case o.code == 0:
 		return "passes with it"
 	case strings.Contains(o.stdout+o.stderr, "panic: test timed out after "):
 		return "does not end with it, and a test has to fail by itself"
+	case p.ended(o) != "FAIL":
+		return fmt.Sprintf("does not say that it fails with it: its program ended with %d", o.code)
 	}
 	return ""
 }

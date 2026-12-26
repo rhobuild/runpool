@@ -6,6 +6,7 @@ package faults
 const (
 	judged = "check/faults.go"
 	ways   = "TestEachWayInWhichAFaultPasses"
+	cut    = "TestAListThatIsCutIsNotJudged/"
 )
 
 // itself is what would let this command say that a tree holds when it does not.
@@ -34,7 +35,7 @@ var itself = []Fault{
 	{
 		Name: "a test that nobody finds is taken for one that refuses",
 		File: judged,
-		Old:  `			found = append(found, p.problem("there is no test %s in %s", p.Test, p.folder()))`,
+		Old:  "			found = append(found, p.untested())",
 		New:  "			good = append(good, p)",
 		Test: ways,
 	},
@@ -60,6 +61,34 @@ var itself = []Fault{
 		Test: "TestATestThatHangsRefusesNothing",
 	},
 	{
+		Name: "a test whose program the system ended is taken for one that refuses",
+		File: judged,
+		Old:  `	case p.ended(o) != "FAIL":`,
+		New:  "	case false:",
+		Test: ways,
+	},
+	{
+		Name: "a planted fault reaches the Docker of the computer",
+		File: judged,
+		Old:  "slices.Concat(offline, nowhere, []string{chosen",
+		New:  "slices.Concat(offline, []string{chosen",
+		Test: ways,
+	},
+	{
+		Name: "a test that was cut is taken for one that refuses",
+		File: judged,
+		Old:  "						v.err = cmp.Or(v.err, err)\n						return\n",
+		New:  "						err = nil\n",
+		Test: cut + "with_its_fault",
+	},
+	{
+		Name: "the faults of a package whose tests were cut are left out",
+		File: judged,
+		Old:  "			v.err = cmp.Or(v.err, err) // one that ends the list ends each run\n",
+		New:  "			_ = err\n",
+		Test: cut + "with_none",
+	},
+	{
 		Name: "a fault whose text is there twice is planted at the first place",
 		File: "check/overlay.go",
 		Old:  "	case count > 1:",
@@ -69,7 +98,14 @@ var itself = []Fault{
 	{
 		Name: "the faults of a package that does not build are taken for judged",
 		File: judged,
-		Old:  `			v.left = append(v.left, fmt.Sprintf("%d faults of %s, which does not build", len(here), in))` + "\n",
+		Old:  `				v.left = append(v.left, fmt.Sprintf("%d faults of %s, which does not build", len(here), in))` + "\n",
 		Test: "TestAFaultThatDoesNotCompile",
+	},
+	{
+		Name: "the faults of a folder that has no test are not named",
+		File: judged,
+		Old:  "					v.add(p.untested())\n",
+		New:  "					_ = p\n",
+		Test: ways,
 	},
 }

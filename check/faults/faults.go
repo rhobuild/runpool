@@ -44,6 +44,9 @@ const (
 	cleanup    = "internal/command/cleanup.go"
 	doctor     = "internal/command/doctor.go"
 	docker     = "internal/engine/docker/docker.go"
+	leases     = "internal/lease/lease.go"
+	sandbox    = "internal/netsandbox/netsandbox.go"
+	socket     = "internal/app/opsocket.go"
 	dns        = "internal/gateway/dns.go"
 	proxy      = "internal/gateway/proxy.go"
 )

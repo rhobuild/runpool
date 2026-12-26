@@ -4,6 +4,9 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"net"
 	"slices"
 	"strings"
 	"testing"
@@ -20,7 +23,9 @@ func small(t *testing.T) *tree {
 		"a/a.go": "package a\n\nconst Of = 2\n\nfunc Half(n int) (half int, err error) {\n\thalf = n / Of\n\treturn half, nil\n}\n\n" +
 			"type Door struct{ Open bool }\n\nfunc (d *Door) Close() { d.Open = false }\n\n" +
 			"func Rest(n int) int { return n % Of }\n",
-		"a/a_test.go": test + "func TestHalf(t *testing.T) {\n\tt.Run(\"of four\", func(t *testing.T) {\n" +
+		"a/a_test.go": strings.Replace(test, "\"testing\"", "(\n\t\"os\"\n\t\"testing\"\n)", 1) +
+			"func TestDocker(t *testing.T) {\n\tif half, _ := Half(4); half != 2 || os.Getenv(\"DOCKER_HOST\") != \"" +
+			strings.TrimPrefix(nowhere[0], "DOCKER_HOST=") + "\" {\n\t\tt.Error(half)\n\t}\n}\n\nfunc TestHalf(t *testing.T) {\n\tt.Run(\"of four\", func(t *testing.T) {\n" +
 			"\t\tif half, _ := Half(4); half != 2 {\n\t\t\tt.Error(half)\n\t\t}\n\t})\n\tt.Run(\"of zero\", func(t *testing.T) { _, _ = Half(0) })\n" +
 			"\tt.Run(\"of zero and two\", func(t *testing.T) {\n\t\tif half, _ := Half(2); half != 1 {\n\t\t\tt.Error(half)\n\t\t}\n\t})\n}\n\n" +
 			"func TestClose(t *testing.T) {\n\td := Door{true}\n\td.Close()\n\tif d.Open {\n\t\tt.Error(\"it is open\")\n\t}\n}\n\n" +
@@ -29,6 +34,7 @@ func small(t *testing.T) *tree {
 			"func TestRest(t *testing.T) {\n\tif a.Rest(3) != 1 {\n\t\tt.Error(\"of three\")\n\t}\n}\n",
 		"b/b.go":      "package a\n\nfunc One() int { return 1 }\n",
 		"b/b_test.go": test + "func TestOne(t *testing.T) {\n\tif One() != 1 {\n\t\tt.Error(\"it is not\")\n\t}\n}\n",
+		"c/c.go":      "package c\n\nfunc Two() int { return 2 }\n",
 	})
 }
 
@@ -42,9 +48,10 @@ func wrong(name string, change func(*faults.Fault)) faults.Fault {
 }
 
 func TestEachWayInWhichAFaultPasses(t *testing.T) {
-	t.Parallel()
+	t.Setenv("DOCKER_HOST", "unix:///var/run/docker.sock") // of a computer that has it
 	list := []faults.Fault{
 		wrong("a value", nil),
+		wrong("with no Docker", func(f *faults.Fault) { f.Test = "TestDocker" }),
 		wrong("no value", func(f *faults.Fault) { f.Old, f.New, f.Test = "d.Open = false", "", "TestClose" }),
 		wrong("in another folder", func(f *faults.Fault) { f.Old, f.New, f.Test, f.In = "n % Of", "n", "TestRest", "whole" }),
 		wrong("blind", func(f *faults.Fault) { f.Test = "TestHalf/of_zero" }),
@@ -56,6 +63,8 @@ func TestEachWayInWhichAFaultPasses(t *testing.T) {
 		wrong("no file", func(f *faults.Fault) { f.File = "a/c.go" }),
 		wrong("no test", func(f *faults.Fault) { f.Test = "TestGone" }),
 		wrong("no subtest", func(f *faults.Fault) { f.Test = "TestHalf/of_five" }),
+		wrong("no test file", func(f *faults.Fault) { f.File, f.Old, f.New = "c/c.go", "return 2", "return 1" }),
+		wrong("no word", func(f *faults.Fault) { f.New = "go func() { panic(n) }(); select {}" }),
 		wrong("a test that fails", func(f *faults.Fault) { f.Test = "TestFails" }),
 		wrong("a test that skips", func(f *faults.Fault) { f.Test = "TestSkips" }),
 	}
@@ -76,8 +85,10 @@ func TestEachWayInWhichAFaultPasses(t *testing.T) {
 		"a/a.go:6: the fault “blind”: TestHalf/of_zero passes with it",
 		"a/a.go:6: the fault “no subtest”: there is no test TestHalf/of_five in a",
 		"a/a.go:6: the fault “no test”: there is no test TestGone in a",
-		"a/c.go: the fault “no file”: its file is gone")
-	if v.read != 4 { // the three that are refused and the one that is not
+		"a/a.go:6: the fault “no word”: TestHalf/of_four does not say that it fails with it: its program ended with 2",
+		"a/c.go: the fault “no file”: its file is gone",
+		"c/c.go:3: the fault “no test file”: there is no test TestHalf/of_four in c")
+	if v.read != 6 { // the four that are refused and the two that are not
 		t.Errorf("it judged %d", v.read)
 	}
 }
@@ -89,12 +100,17 @@ func TestAFaultThatDoesNotCompile(t *testing.T) {
 		wrong("a value", nil),
 		wrong("no name", func(f *faults.Fault) { f.New = "half = m" }),
 		{Name: "elsewhere", File: "b/b.go", Old: "return 1", New: "return 2", Test: "TestOne"},
+		{Name: "elsewhere too", File: "b/b.go", Old: "return 1", New: "return 2", Test: "TestTwo"},
 	}
 	v := refused(t.Context(), small(t), list, time.Minute)
 	if v.err != nil {
 		t.Fatal(v.err)
 	}
-	same(t, shown(v.problems), "a/a.go:6: the fault “no name”: it does not compile: undefined: m")
+	got := shown(v.problems)
+	slices.Sort(got)
+	same(t, got,
+		"a/a.go:6: the fault “no name”: it does not compile: undefined: m",
+		"b/b.go:3: the fault “elsewhere too”: there is no test TestTwo in b")
 	same(t, v.left, "2 faults of a, which does not build")
 	if v.read != 1 {
 		t.Errorf("it judged %d", v.read)
@@ -109,6 +125,41 @@ func TestATestThatHangsRefusesNothing(t *testing.T) {
 	v := refused(t.Context(), small(t), []faults.Fault{hangs}, time.Second)
 	same(t, shown(v.problems),
 		"a/a.go:6: the fault “for ever”: TestHalf/of_four does not end with it, and a test has to fail by itself")
+}
+
+// TestAListThatIsCutIsNotJudged, whichever of the two runs of a test is the one
+// that had not ended.
+func TestAListThatIsCutIsNotJudged(t *testing.T) {
+	t.Parallel()
+	began, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer began.Close()
+	hangs := `call, _ := net.Dial("tcp", "` + began.Addr().String() + `"); _, err := call.Read(make([]byte, 1)); return err`
+	for _, test := range []struct{ name, is, becomes string }{
+		{"with its fault", "return nil", hangs}, {"with none", hangs, "return nil"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			planted := plant(t, map[string]string{
+				"go.mod":      "module example.test/a\n\ngo 1.25\n",
+				"a/a.go":      "package a\n\nimport \"net\"\n\nvar Call net.Conn\n\nfunc Ask() error { " + test.is + " }\n",
+				"a/a_test.go": "package a\n\nimport \"testing\"\n\nfunc TestAsk(t *testing.T) {\n\tif err := Ask(); err != nil {\n\t\tt.Error(err)\n\t}\n}\n",
+			})
+			ctx, cancel := context.WithCancelCause(t.Context())
+			defer cancel(nil)
+			go func() {
+				if one, err := began.Accept(); err == nil {
+					cancel(errors.New("a person stopped it"))
+					one.Close()
+				}
+			}()
+			v := refused(ctx, planted, []faults.Fault{{Name: "it is cut", File: "a/a.go", Old: test.is, New: test.becomes, Test: "TestAsk"}}, time.Minute)
+			if v.code() != stopped || v.read != 0 || !strings.Contains(v.err.Error(), "a person stopped it") {
+				t.Errorf("it judged %d and ended with %d: %v", v.read, v.code(), v.err)
+			}
+		})
+	}
 }
 
 // TestWhatNeedsAnEngineIsSaid, since no fault of that list is judged here.

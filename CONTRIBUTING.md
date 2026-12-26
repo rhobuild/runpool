@@ -54,7 +54,7 @@ tests or for the whole tree.
 
 It runs on Linux and on macOS. On Windows the product does not compile, since
 the store locks its file with a call that Windows does not have, so there
-`programs`, `test` and `reference` fail whatever the change is.
+`programs`, `test`, `faults` and `reference` fail whatever the change is.
 
 Use the scripts under `scripts/contracts/` for live Docker, SQLite and
 capsule contracts; the provider contract runs from its own CI workflow

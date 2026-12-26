@@ -100,7 +100,7 @@ func booted() *bootingDaemon {
 }
 
 // TestACapsuleIsMadeBehindItsGateway: the gateway is there before the capsule is,
-// and it is the one way out that the capsule is told of.
+// and the capsule is given its address.
 func TestACapsuleIsMadeBehindItsGateway(t *testing.T) {
 	d := booted()
 	if err := d.prepared(t.Context()); err != nil {

@@ -24,7 +24,7 @@ const (
 	drained = "TestDrainWindowExpiryMarksAbandonment"
 )
 
-// limits takes away each limit of time, so that what it bounds waits for ever.
+// limits takes away limits of time, so that what each one bounds waits for ever.
 var limits = []Fault{
 	// The jobs.
 	endless("a job outlives the time that its tier gives it",
@@ -59,7 +59,65 @@ var limits = []Fault{
 	endless("a helper that the engine does not remove keeps who asked for it",
 		docker, detached, "30*time.Second", "TestAHelperThatStaysIsGivenUp"),
 
+	{
+		Name: "a refresh of the policy of the gateways has no end",
+		File: sandbox,
+		Old:  inherited + "budget)",
+		New:  "context.WithCancel(ctx)",
+		Test: "TestDiscoveringTheEnvironmentIsBounded",
+	},
+	{
+		Name: "the engine is asked for ever which gateways there are",
+		File: sandbox,
+		Old:  inherited + "gatewayControlTimeout)\n	defer cancel()\n	return n.daemon.ListOwnedContainers",
+		New:  "context.WithCancel(ctx)\n	defer cancel()\n	return n.daemon.ListOwnedContainers",
+		Test: "TestEnumeratingGatewaysIsBounded",
+	},
+	{
+		Name: "the engine is waited for without end to remove a gateway",
+		File: sandbox,
+		Old:  inherited + "gatewayControlTimeout)\n	defer cancel()\n	return n.daemon.RemoveContainer",
+		New:  "context.WithCancel(ctx)\n	defer cancel()\n	return n.daemon.RemoveContainer",
+		Test: "TestClosingAGatewayIsBoundedInBothSteps",
+	},
+
 	// The store and the sessions.
+	{
+		Name: "what a job is known to have done waits for the store for ever",
+		File: leases,
+		Old:  detached + "15*time.Second)\n	defer cancel()\n	return m.store.Tx(ctx, func(tx *store.Tx) error {\n		return tx.RecordEvidence",
+		New:  "context.WithCancel(context.WithoutCancel(ctx))\n	defer cancel()\n	return m.store.Tx(ctx, func(tx *store.Tx) error {\n		return tx.RecordEvidence",
+		Test: limited + "what_a_job_is_known_to_have_done", In: "internal/app",
+	},
+	{
+		Name: "what was seen of the start of a job waits for the store for ever",
+		File: leases,
+		Old:  detached + "15*time.Second)\n	defer cancel()\n	return m.store.Tx(ctx, func(tx *store.Tx) error {\n		return tx.RecordLeaseStart",
+		New:  "context.WithCancel(context.WithoutCancel(ctx))\n	defer cancel()\n	return m.store.Tx(ctx, func(tx *store.Tx) error {\n		return tx.RecordLeaseStart",
+		Test: limited + "what_was_seen_of_the_start_of_a_job", In: "internal/app",
+	},
+	{
+		Name: "the end of a lease waits for the store for ever",
+		File: leases,
+		Old:  detached + "30*time.Second)",
+		New:  "context.WithCancel(context.WithoutCancel(ctx))",
+		Test: limited + "the_end_of_a_lease", In: "internal/app",
+	},
+	{
+		Name: "a lease whose cleanup failed waits for the store for ever",
+		File: leases,
+		Old:  alone + "15*time.Second)",
+		New:  "context.WithCancel(context.Background())",
+		Test: limited + "a_lease_whose_cleanup_failed", In: "internal/app",
+	},
+	endless("what a person decided waits for the store for ever",
+		socket, inherited, "30*time.Second", limited+"what_a_person_decided_of_an_attempt"),
+	{
+		Name: "a command that says nothing keeps every other one from the program",
+		File: socket,
+		Old:  "	_ = conn.SetDeadline(time.Now().Add(30 * time.Second))\n",
+		Test: limited + "a_person's_command_that_asks_for_nothing",
+	},
 	endless("the state of an attempt waits for the store for ever",
 		runtime, detached, "15*time.Second", limited+"the_state_of_an_attempt"),
 	endless("the place of a job waits for the store for ever",

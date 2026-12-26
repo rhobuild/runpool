@@ -6,6 +6,7 @@ package app
 import (
 	"context"
 	"errors"
+	"net"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -124,6 +125,38 @@ func TestWhatNeverAnswersIsGivenUp(t *testing.T) {
 		{"the outcome of a look at the networks", sandboxRecordBudget, func(t *testing.T, h *harness) func() {
 			h.silentStore(t)
 			return func() { h.srv.recordSandboxPass(t.Context(), nil) }
+		}},
+		{"what a job is known to have done", 15 * time.Second, func(t *testing.T, h *harness) func() {
+			h.silentStore(t)
+			return func() {
+				_ = h.srv.executor.leases.RecordEvidence(t.Context(), "lease", store.EvidenceStartAuthorized)
+			}
+		}},
+		{"what was seen of the start of a job", 15 * time.Second, func(t *testing.T, h *harness) func() {
+			h.silentStore(t)
+			return func() {
+				_ = h.srv.executor.leases.RecordStartObservation(t.Context(), "lease", assignment.ObservedRunning)
+			}
+		}},
+		{"the end of a lease", 30 * time.Second, func(t *testing.T, h *harness) func() {
+			h.silentStore(t)
+			return func() { _ = h.srv.executor.leases.Finalize(t.Context(), "lease", assignment.NoObservation) }
+		}},
+		{"a lease whose cleanup failed", 15 * time.Second, func(t *testing.T, h *harness) func() {
+			h.silentStore(t)
+			return func() { h.srv.executor.leases.Quarantine("lease") }
+		}},
+		{"what a person decided of an attempt", 30 * time.Second, func(t *testing.T, h *harness) func() {
+			h.silentStore(t)
+			return func() {
+				_ = h.srv.applyResolution(t.Context(), ResolveRequest{
+					Op: opResolve, Attempt: "attempt", Decision: DecisionRetry, Reason: "it did not run", Actor: "a person"})
+			}
+		}},
+		{"a person's command that asks for nothing", 30 * time.Second, func(t *testing.T, h *harness) func() {
+			conn, caller := net.Pipe()
+			t.Cleanup(func() { caller.Close() })
+			return func() { h.srv.answerResolution(t.Context(), conn) }
 		}},
 		{"what an acknowledgement ended with", 15 * time.Second, func(t *testing.T, h *harness) func() {
 			delivery, err := h.srv.supervisor.persistDelivery(t.Context(), h.bind, &githubactions.Message{ID: 1})

@@ -58,8 +58,15 @@ func (outside) RemoteAddr() net.Addr {
 	return net.TCPAddrFromAddrPort(netip.AddrPortFrom(server, 443))
 }
 
-// relayTo is a relay whose every name leads to what connect gives.
+// relayTo is a relay whose every name leads to what connect gives, and to a
+// server that says nothing when it is nil. None leads out of the test.
 func relayTo(t *testing.T, connect func() net.Conn) *Relay {
+	if connect == nil {
+		connect = func() net.Conn {
+			upstream, _ := pipe(t)
+			return upstream
+		}
+	}
 	store, _ := policyFile(t, "10.0.0.0/8")
 	return &Relay{
 		Policy: store,
