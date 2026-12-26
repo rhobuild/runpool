@@ -106,7 +106,10 @@ var narrowDeps = map[string][]string{
 	// is what an escape finds already loaded.
 	module + "/internal/helper": {module + "/internal/helper/order"},
 	// The port names what a container engine does and holds no client.
-	module + "/internal/engine": {module + "/internal/assignment"},
+	module + "/internal/engine": {
+		module + "/internal/assignment",
+		module + "/internal/secret",
+	},
 	// And its adapter translates; an adapter that learned the store would
 	// put persistence behind the port every consumer thinks is a daemon.
 	module + "/internal/engine/docker": {
