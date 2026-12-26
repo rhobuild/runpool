@@ -79,7 +79,8 @@ func TestAWayThatFailedIsNotJudged(t *testing.T) {
 
 // cut takes Docker away for four seconds in the middle of a job that ends well.
 // What Docker says of each container then changes. It gives what was seen, and
-// what Docker was asked for until it went.
+// what Docker was asked for until it went. One that waits for longer than that
+// takes would ask on, by a process each second, and ends with an error.
 func cut(t *testing.T, one *Trial, asked func() []string, way absence, change map[string]string) (seen string, until []string, err error) {
 	t.Helper()
 	folder, volume := os.Getenv("TRIAL_TEST_DOCKER"), t.TempDir()
@@ -100,6 +101,8 @@ func cut(t *testing.T, one *Trial, asked func() []string, way absence, change ma
 		if openErr != nil {
 			t.Fatal(openErr)
 		}
+		ctx, cancel := context.WithTimeout(t.Context(), shortTime)
+		defer cancel()
 		var failures []error
 		for _, event := range []controller.Event{{What: controller.Sent}, ended(jobCode), {What: controller.Removed}, {What: controller.Done}} {
 			failures = append(failures, journal.Write(event))
@@ -110,7 +113,7 @@ func cut(t *testing.T, one *Trial, asked func() []string, way absence, change ma
 		if err := errors.Join(append(failures, journal.Close(), ticks.Close())...); err != nil {
 			t.Fatal(err)
 		}
-		seen, err = one.through(t.Context(), way, func(ctx context.Context) error {
+		seen, err = one.through(ctx, way, func(ctx context.Context) error {
 			until = asked()
 			defer answer(t, folder, says)
 			return machine.Pause(ctx, 4*time.Second)

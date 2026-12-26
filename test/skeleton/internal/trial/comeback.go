@@ -28,12 +28,12 @@ const socket = "/var/run/docker.sock"
 // returnTime is how long the controller has to run again once Docker answers.
 const returnTime = time.Minute
 
-// again waits until the controller runs after an absence of Docker, and tells
-// how it came to. When Docker did not start it, or left it with a socket that
+// again waits so long until the controller runs after an absence of Docker, and
+// tells how it came to. When Docker did not start it, or left it with a socket that
 // nobody hears, the trial starts it, so that the job has an end to tell.
-func (r *running) again(ctx context.Context, live bool, gone time.Time) (string, error) {
+func (r *running) again(ctx context.Context, live bool, gone time.Time, long time.Duration) (string, error) {
 	name := controller.Name(r.name, "controller")
-	limit := time.Now().Add(returnTime)
+	limit := time.Now().Add(long)
 	for {
 		now, err := r.trial.stateOf(ctx, name)
 		if err != nil {
@@ -50,13 +50,13 @@ func (r *running) again(ctx context.Context, live bool, gone time.Time) (string,
 				return "", err
 			}
 		case now.status == "exited":
-			seen := fmt.Sprintf("Docker did not start the controller again in %s", returnTime)
+			seen := fmt.Sprintf("Docker did not start the controller again in %s", long)
 			if err := r.help(ctx, "start"); err != nil {
 				return seen, err
 			}
 			return seen + ", and the trial did", nil
 		default:
-			return fmt.Sprintf("Docker did not start the controller again in %s, and it is %s", returnTime, now.status), nil
+			return fmt.Sprintf("Docker did not start the controller again in %s, and it is %s", long, now.status), nil
 		}
 	}
 }

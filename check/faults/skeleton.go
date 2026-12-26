@@ -110,8 +110,8 @@ var skeleton = []Fault{
 	{
 		Name: "a controller that lived through is waited for as one that Docker ended",
 		File: absences,
-		Old:  "r.again(ctx, one.live, gone)",
-		New:  "r.again(ctx, false, gone)",
+		Old:  "r.again(ctx, one.live, gone, returnTime)",
+		New:  "r.again(ctx, false, gone, returnTime)",
 		Test: "TestTheSocketOfAControllerThatLivedIsLookedFor",
 	},
 	{

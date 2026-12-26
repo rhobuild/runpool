@@ -22,6 +22,10 @@ const (
 	after  = " 2000-01-01T00:00:03.5Z 4712"
 )
 
+// shortTime is what a test waits in the place of returnTime. Each second of it
+// starts a process, which takes a time of its own.
+const shortTime = 8 * time.Second
+
 func TestTheReturnOfTheControllerIsTold(t *testing.T) {
 	name := controller.Name("job", "controller")
 	for _, test := range []struct {
@@ -36,8 +40,8 @@ func TestTheReturnOfTheControllerIsTold(t *testing.T) {
 	}{
 		{"it is started late", false, "exited" + before, "running" + after, true, "Docker started the controller again", "", 5 * time.Second},
 		{"an old start is no return", false, "running" + before, "running" + after, true, "Docker started the controller again", "", 5 * time.Second},
-		{"it stays down", false, "exited" + before, "exited" + before, true, "did not start the controller again in 1m0s, and the trial did", "start " + name, returnTime},
-		{"it falls again and again", false, "restarting" + before, "restarting" + after, true, "did not start the controller again in 1m0s, and it is restarting", "", returnTime},
+		{"it stays down", false, "exited" + before, "exited" + before, true, "did not start the controller again in 8s, and the trial did", "start " + name, shortTime},
+		{"it falls again and again", false, "restarting" + before, "restarting" + after, true, "did not start the controller again in 8s, and it is restarting", "", shortTime},
 		{"it lives through", true, "running" + before, "running" + before, true, "ran on, and its docker.sock is still the machine's", "", 0},
 		{"its socket is another one", true, "running" + before, "running" + before, false, "its docker.sock is no longer the machine's, so the trial started it again", "restart " + name, 0},
 		{"it is started all the same", true, "exited" + before, "running" + after, true, "Docker started the controller again", "", 5 * time.Second},
@@ -54,7 +58,7 @@ func TestTheReturnOfTheControllerIsTold(t *testing.T) {
 					return test.same, nil
 				}
 				time.AfterFunc(5*time.Second-time.Millisecond, func() { answer(t, folder, map[string]string{name: test.then}) })
-				seen, err := r.again(t.Context(), test.live, gone)
+				seen, err := r.again(t.Context(), test.live, gone, shortTime)
 				if took := time.Since(gone); err != nil || !strings.Contains(seen, test.says) || took != test.takes {
 					t.Errorf("after %s: %q, %v", took, seen, err)
 				}
@@ -71,22 +75,22 @@ func TestASocketThatCannotBeSeenIsNoAnswer(t *testing.T) {
 	one, _ := stage(t, map[string]string{"inspect": "running" + before})
 	r := begun(t, one)
 	r.sees = func(string) (bool, error) { return false, os.ErrPermission }
-	if seen, err := r.again(t.Context(), true, time.Now()); !errors.Is(err, os.ErrPermission) || seen != "the controller ran on" {
+	if seen, err := r.again(t.Context(), true, time.Now(), shortTime); !errors.Is(err, os.ErrPermission) || seen != "the controller ran on" {
 		t.Errorf("%q, %v", seen, err)
 	}
 }
 
 func TestAControllerThatCannotBeStartedIsNotWaitedFor(t *testing.T) {
 	for _, test := range []struct{ state, says string }{
-		{"exited" + before, "Docker did not start the controller again in 1m0s"},
+		{"exited" + before, "Docker did not start the controller again in 8s"},
 		{"running" + before, "the controller ran on, and its docker.sock is no longer the machine's"},
 	} {
 		one, _ := stage(t, map[string]string{"inspect": test.state, "start": refused, "restart": refused})
 		synctest.Test(t, func(t *testing.T) {
 			r := begun(t, one)
-			r.deadline = time.Now().Add(returnTime + 10*time.Second)
+			r.deadline = time.Now().Add(shortTime + 10*time.Second)
 			r.sees = func(string) (bool, error) { return false, nil }
-			if seen, err := r.again(t.Context(), true, time.Now()); err == nil || seen != test.says {
+			if seen, err := r.again(t.Context(), true, time.Now(), shortTime); err == nil || seen != test.says {
 				t.Errorf("%q, %v", seen, err)
 			}
 			began := time.Now()

@@ -104,7 +104,7 @@ func (t *Trial) through(ctx context.Context, one absence, away func(context.Cont
 	gone := time.Now()
 	awayErr := away(ctx)
 	back := time.Now()
-	came, againErr := r.again(ctx, one.live, gone)
+	came, againErr := r.again(ctx, one.live, gone, returnTime)
 	events, err := r.finish(ctx)
 	stay, stayErr := t.lookAtTwo(ctx, one.line)
 	seen = phrases(came, stay)
