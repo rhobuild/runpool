@@ -51,7 +51,7 @@ func TestTheCodeSaysHowACellEnded(t *testing.T) {
 	}{
 		{"all holds", cell(t, "", nil), holds},
 		{"one does not hold", cell(t, result.Memory, &result.Line{Name: result.Memory, Answer: result.No, Detail: "it broke"}), fails},
-		{"one is missing", cell(t, result.KillOn, nil), notJudged},
+		{"one is missing", cell(t, result.KillOnAlways, nil), notJudged},
 		{"one had no control", cell(t, result.Witness, &result.Line{Name: result.Witness, Answer: result.Unjudged, Detail: "a silence"}), notJudged},
 		{"nothing was written", t.TempDir(), notRun},
 	} {

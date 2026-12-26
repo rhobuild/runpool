@@ -18,18 +18,24 @@ import (
 	"github.com/rhobuild/runpool/v2/test/skeleton/internal/result"
 )
 
-// absence is one way in which the engine goes away.
+// absence is one way in which the engine goes away, and the restart policy of
+// the controller that it leaves behind.
 type absence struct {
 	line   string
 	live   bool
 	killed bool
+	policy string
 }
 
+// After an orderly restart both policies start the same containers, but for
+// one that a person stopped. So that way is tried with one of them.
 var allAbsences = []absence{
-	{line: result.RestartOff},
-	{line: result.KillOff, killed: true},
-	{line: result.RestartOn, live: true},
-	{line: result.KillOn, live: true, killed: true},
+	{line: result.RestartOff, policy: always},
+	{line: result.KillOffUnless, killed: true, policy: unlessStopped},
+	{line: result.KillOffAlways, killed: true, policy: always},
+	{line: result.RestartOn, live: true, policy: always},
+	{line: result.KillOnUnless, live: true, killed: true, policy: unlessStopped},
+	{line: result.KillOnAlways, live: true, killed: true, policy: always},
 }
 
 // holdSeconds is how long a job is held: enough for the engine to go and come
@@ -41,14 +47,15 @@ const holdSeconds = 60
 const firstTicks = 5
 
 // absences runs one job for each way. Whether the job lives is what is asked,
-// so neither answer is a failure of the trial; no answer is.
+// so neither answer is a failure of the trial; no answer is. What was seen
+// before a failure is told with it.
 func (t *Trial) absences(ctx context.Context) error {
 	var failures []error
 	for _, one := range allAbsences {
 		seen, err := t.absence(ctx, one)
 		line := result.Line{Name: one.line, Answer: result.Told, Detail: seen}
 		if err != nil {
-			line.Answer, line.Detail = result.Unjudged, err.Error()
+			line.Answer, line.Detail = result.Unjudged, phrases(seen, err.Error())
 		}
 		failures = append(failures, t.line(line))
 	}
@@ -59,12 +66,27 @@ func (t *Trial) absence(ctx context.Context, one absence) (string, error) {
 	if err := t.LiveRestore(ctx, one.live); err != nil {
 		return "", err
 	}
+	away := t.Restart
+	if one.killed {
+		away = t.Kill
+	}
+	return t.through(ctx, one, away)
+}
+
+// through takes the engine away in the middle of a job, and tells what became
+// of the controller, of the two containers that were stopped by hand and of the
+// job.
+func (t *Trial) through(ctx context.Context, one absence, away func(context.Context) error) (seen string, err error) {
+	defer func() { err = errors.Join(err, t.dropTwo(ctx, one.line)) }()
+	if err := t.stopTwo(ctx, one.line); err != nil {
+		return "", err
+	}
 	plan := t.plan(job.Hold, "")
 	plan.Seconds = holdSeconds
 	r, err := t.start(ctx, controller.Task{
 		Name: one.line, Image: runnerImage, Lane: "runpool-skeleton-" + one.line,
 		Patience: 300, Limit: 10 * 60, Plan: plan,
-	})
+	}, one.policy)
 	if err != nil {
 		return "", err
 	}
@@ -73,26 +95,26 @@ func (t *Trial) absence(ctx context.Context, one absence) (string, error) {
 		return "", errors.Join(err, endErr)
 	}
 	gone := time.Now()
-	away := t.Restart
-	if one.killed {
-		away = t.Kill
-	}
 	awayErr := away(ctx)
 	back := time.Now()
-	helped, againErr := r.again(ctx)
+	came, againErr := r.again(ctx, one.live, gone)
 	events, err := r.finish(ctx)
-	if err := errors.Join(awayErr, againErr, err); err != nil {
-		return "", err
+	stay, stayErr := t.lookAtTwo(ctx, one.line)
+	seen = phrases(came, stay)
+	if err := errors.Join(awayErr, againErr, err, stayErr); err != nil {
+		return seen, err
 	}
 	ticks, err := result.Read[job.Tick](filepath.Join(r.lane, job.TickFile))
 	if err != nil {
-		return "", err
+		return seen, err
 	}
-	seen, err := tell(events, ticks, gone, back)
-	if helped {
-		seen += "; the engine did not start the controller again, and the trial did"
-	}
-	return seen, err
+	lived, err := tell(events, ticks, gone, back)
+	return phrases(seen, lived), err
+}
+
+// phrases joins what was seen, without what was not.
+func phrases(all ...string) string {
+	return strings.Join(slices.DeleteFunc(all, func(one string) bool { return one == "" }), "; ")
 }
 
 // well waits until the held job has ticked some times with all in its place.

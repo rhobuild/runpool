@@ -33,7 +33,8 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// docker keeps what it is asked, and answers by the first word of it.
+// docker keeps what it is asked, and answers by the last word of it, which may be
+// the name of a container, or else by the first.
 func docker(folder string, arguments []string) error {
 	asked, err := os.OpenFile(filepath.Join(folder, "asked"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
@@ -53,7 +54,11 @@ func docker(folder string, arguments []string) error {
 	if err := json.Unmarshal(text, &answers); err != nil {
 		return err
 	}
-	fmt.Println(answers[arguments[0]])
+	answer, named := answers[arguments[len(arguments)-1]]
+	if !named {
+		answer = answers[arguments[0]]
+	}
+	fmt.Println(answer)
 	return nil
 }
 
@@ -69,11 +74,7 @@ func stage(t *testing.T, answers map[string]string) (*Trial, func() []string) {
 	if err := os.Symlink(program, filepath.Join(folder, "docker")); err != nil {
 		t.Fatal(err)
 	}
-	text, err := json.Marshal(answers)
-	if err != nil {
-		t.Fatal(err)
-	}
-	put(t, folder, "answers", string(text))
+	answer(t, folder, answers)
 	t.Setenv("PATH", folder)
 	t.Setenv("TRIAL_TEST_DOCKER", folder)
 	t.Setenv("GORACE", "atexit_sleep_ms=0") // Each docker would end a second later.
@@ -89,6 +90,16 @@ func stage(t *testing.T, answers map[string]string) (*Trial, func() []string) {
 		}
 		return strings.Split(strings.TrimSpace(string(text)), "\n")
 	}
+}
+
+// answer gives the docker of a stage its answers, in the place of those it had.
+func answer(t *testing.T, folder string, answers map[string]string) {
+	t.Helper()
+	text, err := json.Marshal(answers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, folder, "answers", string(text))
 }
 
 // begun is a job whose journal holds some events, and whose time is long.
@@ -124,19 +135,6 @@ func TestNothingMoreIsWaitedForFromAJobThatIsDone(t *testing.T) {
 	}
 	if took := time.Since(began); took > 30*time.Second {
 		t.Errorf("it was waited for during %s", took)
-	}
-}
-
-func TestTheControllerIsStartedAgainWhenTheEngineDidNot(t *testing.T) {
-	for status, wanted := range map[string]bool{"running": false, "restarting": false, "exited": true} {
-		one, asked := stage(t, map[string]string{"inspect": status})
-		helped, err := begun(t, one).again(t.Context())
-		if err != nil || helped != wanted {
-			t.Errorf("%s: %v, %v", status, helped, err)
-		}
-		if started := slices.Contains(asked(), "start "+controller.Name("job", "controller")); started != wanted {
-			t.Errorf("%s: it was asked for %q", status, asked())
-		}
 	}
 }
 
