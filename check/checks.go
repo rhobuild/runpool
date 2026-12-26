@@ -54,7 +54,7 @@ var checks = []check{
 func usage() string {
 	var b strings.Builder
 	b.WriteString("usage: go tool check [lint|build|test|NAME]...\n       go tool check test [-run PATTERN] [PACKAGE]...\n" +
-		"       go tool check docker -cell NAME\n\n")
+		"       go tool check docker -cell NAME [-controller IMAGE -capsule IMAGE -version VERSION]\n\n")
 	for _, c := range checks {
 		group := c.group
 		if group == "" {
@@ -64,7 +64,8 @@ func usage() string {
 	}
 	b.WriteString("\nWith no name it runs lint, build and test. The second column is the group, and - is a check that runs by its name alone.\n" +
 		"A call for some of the tests plants no fault. docker makes networks and containers with every right, so it is for a\n" +
-		"machine that is thrown away after it, and names it.\n")
+		"machine that is thrown away after it, and names it. With the two images of a release, each by its digest, it judges\n" +
+		"those and not the ones of this tree.\n")
 	return b.String()
 }
 

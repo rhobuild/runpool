@@ -157,7 +157,8 @@ it.
   took is a push that succeeds. Dispatching `release.yml` by hand is that push,
   and it stops before qualifying or publishing anything.
 - Keep both packages public. The repository is public; a release whose images
-  nobody can pull is not one.
+  nobody can pull is not one. [Its gate](ci.md#the-images-of-a-release) pulls both
+  with no login, and stops there when one is not.
 - Protect `release-candidate` with release-maintainer approval. It gates the
   one job that writes to the registry before anything has been qualified: the
   candidate images a release later promotes. The protected `v*` tag is what

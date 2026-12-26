@@ -188,7 +188,7 @@ func TestACallOfDockerNamesItsMachine(t *testing.T) {
 		"docker":              "docker needs -cell NAME, the machine that it runs on: it makes containers with every right there. The names are [" + cell.All[0].String(),
 		"docker -cell":        "flag needs an argument: -cell",
 		"docker -cell mine":   `no machine has the name "mine", and these are the names: [` + cell.All[0].String(),
-		"docker images":       `docker takes nothing but -cell NAME, and this is "images"`,
+		"docker images":       `docker takes nothing but its flags, and this is "images"`,
 		"images docker":       "docker is asked for alone",
 		"docker -run TestOne": "flag provided but not defined: -run",
 	} {

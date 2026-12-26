@@ -26,8 +26,8 @@ var suites = []Fault{
 	{
 		Name: "the suites run on a machine that does not say what it is",
 		File: judgesDocker,
-		Old:  "	if err != nil {\n		return \"\", err\n	}\n	if different",
-		New:  "	if err != nil {\n		return \"\", nil\n	}\n	if different",
+		Old:  "	if err != nil {\n		return facts, \"\", err\n	}\n	if different",
+		New:  "	if err != nil {\n		return facts, \"\", nil\n	}\n	if different",
 		Test: nothingMade + "an_engine_with_no_word_for_its_store",
 	},
 	{
@@ -54,8 +54,8 @@ var suites = []Fault{
 	{
 		Name: "a suite starts whatever capsule the machine had",
 		File: judgesDocker,
-		Old:  "tagOf(capsule.name), developed)",
-		New:  "tagOf(capsule.name), developed[:7])",
+		Old:  `"tag", starts, developed)`,
+		New:  `"tag", starts, developed[:7])`,
 		Test: suitesRun,
 	},
 	{

@@ -34,6 +34,7 @@ the commit and the image digests it was produced from.
 | Gate | Completion evidence |
 | --- | --- |
 | Hermetic CI | `ci.yml` passes the rules of the Go code, race, planted faults, sqlc parity, builds, link checks, vulnerability scan, and image build; its aggregate manifest names every successful boundary |
+| Candidates on each engine | Each machine that [the page of the checks](maintainers/ci.md#the-images-of-a-release) names pulls both candidates by digest with no login, finds that they are of this commit and this version, and passes every Docker suite with them; `release.json` names the engines, and the release has it |
 | Live Docker contracts | Docker, capsule, egress, cache, SQLite, and lifecycle suites pass without skips on the reference host |
 | Upstream provider contracts | Live GitHub Actions contracts pass without skips using short-lived GitHub App installation tokens |
 | Controller end-to-end workload | The exact controller runs in `shared-daemon`, receives real fixture assignments, launches the exact capsule candidate under restricted egress, completes checkout, dependency download, Docker build and registry push, proves cache reuse and generation isolation, survives `SIGKILL` through successor adoption, removes owned resources, and preserves unrelated container and network sentinels by exact id and the volume sentinel by name. The workload passes once on `ubuntu-24.04` for portable coverage and once on the exact reference host for release authorization |
@@ -55,18 +56,19 @@ A protected SemVer tag starts the release workflow. The workflow:
 1. compiles the programs of that commit once for each platform, and pushes
    immutable controller and capsule candidates that hold them; the standalone
    binary is the controller image's own file;
-2. qualifies that exact commit, both image digests and the retained artifact
-   checksums, running the live and end-to-end suites on the reference host and
-   the remaining gates on hosted runners;
-3. requires hermetic CI, live Docker and provider contracts, and the real
+2. runs the gate of every change with those two images, on each engine that a
+   check names, and states in `release.json` which engines judged them;
+3. qualifies that exact commit, both image digests and the retained artifact
+   checksums, running the live and end-to-end suites on the reference host;
+4. requires hermetic CI, live Docker and provider contracts, and the real
    controller end-to-end workload with no skipped required contract;
-4. creates `release-qualification.json` only after every structured suite
+5. creates `release-qualification.json` only after every structured suite
    manifest proves the complete expected case set, then verifies the record
    again against the commit and candidate digests at publication;
-5. promotes the qualified image digests and publishes the already-built
+6. promotes the qualified image digests and publishes the already-built
    standalone artifacts without rebuilding them;
-6. creates provenance and SBOM attestations; and
-7. creates a draft GitHub release behind the protected `release` environment.
+7. creates provenance and SBOM attestations; and
+8. creates a draft GitHub release behind the protected `release` environment.
 
 The workflow cannot publish from a branch, a different commit, an unmeasured
 platform, a different image, or a post-qualification rebuild.

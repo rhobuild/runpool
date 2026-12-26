@@ -395,16 +395,16 @@ func TestReleaseToolingStaysOutOfTheProduct(t *testing.T) {
 	}
 }
 
-// TestTheToolsLinkTheStandardLibraryAlone: the command that judges this tree
-// also judges its modules, another fetches them, the gate runs when a job failed,
-// and a job that installs an engine has none. So each has to start when a module
+// TestTheToolsLinkTheStandardLibraryAlone: the command that judges this tree also
+// judges its modules, another fetches them, the gate runs when a job failed, and what
+// installs an engine or states a proof has none. So each has to start when a module
 // is missing or wrong, and fast, since a call compiles what changed of it.
 func TestTheToolsLinkTheStandardLibraryAlone(t *testing.T) {
-	out, err := exec.Command("go", "list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", "tool", module+"/internal/ci/gate", module+"/check/cell/install").Output()
+	out, err := exec.Command("go", "list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", "tool", module+"/internal/ci/gate", module+"/internal/ci/statement", module+"/check/cell/install").Output()
 	if err != nil {
 		t.Fatalf("go list -deps tool: %v", err)
 	}
-	want := "check check/again check/cell check/cell/install check/faults internal/atomicfile internal/ci/gate internal/ci/retry"
+	want := "check check/again check/cell check/cell/install check/faults internal/atomicfile internal/ci/gate internal/ci/retry internal/ci/statement"
 	if got := strings.Join(slices.Sorted(strings.FieldsSeq(strings.ReplaceAll(string(out), module+"/", ""))), " "); got != want {
 		t.Errorf("the tools are made of %v; want %v and the standard library", got, want)
 	}

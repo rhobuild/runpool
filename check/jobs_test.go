@@ -29,17 +29,34 @@ func gate(t *testing.T) map[string]workflow.Job {
 
 const command = "go tool check "
 
-// ofTheLeg is what a call takes from the environment of its step.
-var ofTheLeg = regexp.MustCompile(`"\$([A-Z]+)"`)
+var (
+	// ofTheLeg is what a call takes from the environment of its step.
+	ofTheLeg = regexp.MustCompile(`"\$([A-Z]+)"`)
+	// ofTheCaller is a flag that takes what the workflow is called with.
+	ofTheCaller = regexp.MustCompile(` -([a-z]+) "\$([A-Z]+)"`)
+)
 
-// calls gives what a step asks the command for: once, or once for each leg of the
-// matrix when it takes a word from there.
-func calls(job workflow.Job, step workflow.Step) (all []string) {
+// calls gives what a step asks the command for in the run of a change: once, or once
+// for each leg of the matrix when it takes a word from there.
+func calls(job workflow.Job, step workflow.Step) []string { return callsWith(job, step, nil) }
+
+// callsWith gives the same for a run that another workflow called with some inputs.
+// The flag of one that is empty is left out, which says the same.
+func callsWith(job workflow.Job, step workflow.Step, inputs map[string]string) (all []string) {
 	call, ok := strings.CutPrefix(strings.TrimSpace(step.Run)+" ", command)
 	if !ok {
 		return nil
 	}
-	call = strings.TrimSpace(call)
+	call = ofTheCaller.ReplaceAllStringFunc(strings.TrimSpace(call), func(flag string) string {
+		word := ofTheCaller.FindStringSubmatch(flag)
+		input, called := strings.CutPrefix(step.Env[word[2]], "${{ inputs.")
+		if value := inputs[strings.TrimSuffix(input, " }}")]; called && value != "" {
+			return " -" + word[1] + " " + value
+		} else if called {
+			return ""
+		}
+		return flag
+	})
 	word := ofTheLeg.FindStringSubmatch(call)
 	if word == nil {
 		return []string{call}
@@ -195,5 +212,29 @@ func TestTheKeyOfACacheNamesWhatItsJobBrings(t *testing.T) {
 			}
 			of[strings.Join(key, " ")] = judged
 		}
+	}
+}
+
+// TestEachMachineJudgesTheImagesOfARelease: a flag that takes another input, or an
+// input that no flag takes, would prove other images than the ones that are published.
+func TestEachMachineJudgesTheImagesOfARelease(t *testing.T) {
+	job, of, machines := gate(t)["docker"], ready, []cell.Cell{}
+	of.Commit = "" // the tree says it
+	for _, step := range job.Steps {
+		for _, call := range callsWith(job, step, map[string]string{"controller": of.Controller, "capsule": of.Capsule, "version": of.Version}) {
+			ask, err := read(strings.Fields(call))
+			if err != nil || ask.release != of {
+				t.Errorf("%s judges %+v: %v", call, ask.release, err)
+			}
+			machines = append(machines, ask.machine)
+		}
+	}
+	if !slices.Equal(machines, cell.All) {
+		t.Errorf("a release is judged on %v, and the machines are %v", machines, cell.All)
+	}
+	if !slices.ContainsFunc(job.Steps, func(step workflow.Step) bool {
+		return step.With["path"] == "dist/"+cell.ProofFile && step.With["name"] == strings.Replace(cell.All[0].Artifact(), cell.All[0].String(), "${{ matrix.cell }}", 1)
+	}) {
+		t.Error("no step keeps the proof of a machine by the name that the statement of a release looks for")
 	}
 }
