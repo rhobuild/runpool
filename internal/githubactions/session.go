@@ -26,22 +26,14 @@ type Session struct {
 }
 
 func (c *Client) OpenSession(ctx context.Context, scaleSetID int, owner string) (*Session, error) {
-	mc, err := c.c.MessageSessionClient(ctx, scaleSetID, owner)
+	mc, err := ask(ctx, "open a session", func(ctx context.Context) (*scaleset.MessageSessionClient, error) {
+		return c.c.MessageSessionClient(ctx, scaleSetID, owner)
+	})
 	if err != nil {
-		return nil, fmt.Errorf("open message session: %w", err)
+		return nil, err
 	}
 	return &Session{mc: mc, initial: fromStatistics(mc.Session().Statistics)}, nil
 }
-
-// ErrSessionConflict is the broker refusing a session because the scale set
-// already has an active one. After a controller crash it holds the dead
-// session until it expires by inactivity, so a successor that already
-// owns the local lock must wait and retry rather than fail. A live
-// duplicate is impossible: the state lock admits one controller.
-//
-// It is any answer of 409, so only what OpenSession returns is read as
-// this refusal.
-var ErrSessionConflict = scaleset.ConflictError
 
 // Initial is the statistics snapshot taken when the session opened; on
 // restart it already carries the assigned backlog this instance must
@@ -60,7 +52,9 @@ func (s *Session) SetCapacity(n int) { s.capacity.Store(int64(n)) }
 //
 // An empty long poll returns (nil, nil).
 func (s *Session) Receive(ctx context.Context) (*Message, error) {
-	msg, err := s.mc.GetMessage(ctx, int(s.lastID), int(s.capacity.Load()))
+	msg, err := ask(ctx, "wait for a message", func(ctx context.Context) (*scaleset.RunnerScaleSetMessage, error) {
+		return s.mc.GetMessage(ctx, int(s.lastID), int(s.capacity.Load()))
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -74,7 +68,9 @@ func (s *Session) Receive(ctx context.Context) (*Message, error) {
 	// adapter.
 	ids, byID := offerable(available)
 	if len(ids) > 0 {
-		acquired, err := s.mc.AcquireJobs(ctx, ids)
+		acquired, err := ask(ctx, fmt.Sprintf("acquire %d offered jobs", len(ids)), func(ctx context.Context) ([]int64, error) {
+			return s.mc.AcquireJobs(ctx, ids)
+		})
 		// A failed acquisition costs the offers in this message and
 		// nothing else: they stay queued upstream and are offered again.
 		// The assignments alongside them are already this binding's work,
@@ -82,8 +78,7 @@ func (s *Session) Receive(ctx context.Context) (*Message, error) {
 		// leave it unacknowledged at the head of an ordered queue — one
 		// refusal would stop the binding instead of one acquisition.
 		if err != nil {
-			out.AcquireError = fmt.Errorf("acquire %d offered jobs: %w", len(ids), err)
-			acquired = nil
+			out.AcquireError = err
 		}
 		mergeAcquired(&out, acquired, byID)
 	}
@@ -125,14 +120,17 @@ func offerable(available []assignment.WorkloadAssignment) ([]int64, map[int64]as
 // the cursor. Until it is called the same message is redelivered, which
 // is what makes the persist-then-acknowledge order crash-safe.
 func (s *Session) Acknowledge(ctx context.Context, messageID assignment.SourceDeliveryID) error {
-	if err := s.mc.DeleteMessage(ctx, int(messageID)); err != nil {
-		return fmt.Errorf("acknowledge message %d: %w", messageID, err)
+	err := tell(ctx, fmt.Sprintf("acknowledge message %d", messageID), func(ctx context.Context) error {
+		return s.mc.DeleteMessage(ctx, int(messageID))
+	})
+	if err != nil {
+		return err
 	}
 	s.lastID = messageID
 	return nil
 }
 
-func (s *Session) Close(ctx context.Context) error { return s.mc.Close(ctx) }
+func (s *Session) Close(ctx context.Context) error { return tell(ctx, "close the session", s.mc.Close) }
 
 // mergeAcquired folds the broker's grants into the message. One grant,
 // one workload: the pairing is spent when it is used, so a second grant

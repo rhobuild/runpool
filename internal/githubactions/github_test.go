@@ -1,0 +1,200 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Rhobuild
+
+package githubactions
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"testing/synctest"
+
+	"github.com/rhobuild/runpool/v2/internal/credential"
+	"github.com/rhobuild/runpool/v2/internal/secret"
+)
+
+// The requests of the client, as an http.ServeMux names them.
+const (
+	service     = "/tenant/_apis/runtime/"
+	theSet      = service + "runnerscalesets/7"
+	registering = "POST /api/v3/repos/acme/app/actions/runners/registration-token"
+	findGroup   = "GET " + service + "runnergroups/"
+	findSet     = "GET " + service + "runnerscalesets"
+	createSet   = "POST " + service + "runnerscalesets"
+	updateSet   = "PATCH " + theSet
+	deleteSet   = "DELETE " + theSet
+	makeRunner  = "POST " + theSet + "/generatejitconfig"
+	takeJobs    = "POST " + theSet + "/acquirejobs"
+	open        = "POST " + theSet + "/sessions"
+	renew       = "PATCH " + theSet + "/sessions/{session}"
+	closeIt     = "DELETE " + theSet + "/sessions/{session}"
+	poll        = "GET /queue"
+	acknowledge = "DELETE /queue/{message}"
+	dropRunner  = "DELETE /tenant/_apis/distributedtask/pools/0/agents/{runner}"
+)
+
+// marked is in what no error and no log may repeat, as example.com is: each
+// credential, and what a URL has beside its host.
+const marked = "marked"
+
+const openSession = `{"sessionId":"6f1c7f0e-6d5c-4d0b-9d5b-0a1b2c3d4e5f","messageQueueAccessToken":"` + marked + `-token",
+	"messageQueueUrl":"http://example.com/queue?of=` + marked + `-query","statistics":{"totalAssignedJobs":1}}`
+
+// whenAllGoesWell is the answer to each request. A set named "old" is there, and
+// permits what a set may not.
+var whenAllGoesWell = map[string]http.HandlerFunc{
+	findGroup: says(http.StatusOK, `{"count":1,"value":[{"id":1,"name":"Default","isDefaultGroup":true}]}`),
+	findSet: func(w http.ResponseWriter, r *http.Request) {
+		if r.FormValue("name") == "old" {
+			says(http.StatusOK, `{"count":1,"value":[{"id":7,"name":"old"}]}`)(w, r)
+			return
+		}
+		says(http.StatusOK, `{"count":0,"value":[]}`)(w, r)
+	},
+	createSet:  says(http.StatusOK, `{"id":7,"name":"new","RunnerSetting":{"disableUpdate":true}}`),
+	updateSet:  says(http.StatusOK, `{"id":7,"name":"old","RunnerSetting":{"disableUpdate":true}}`),
+	deleteSet:  says(http.StatusNoContent, ""),
+	makeRunner: says(http.StatusOK, `{"runner":{"id":5,"name":"runner"},"encodedJITConfig":"`+marked+`-credential"}`),
+	takeJobs:   says(http.StatusOK, `{"count":1,"value":[11]}`),
+	open:       says(http.StatusOK, openSession),
+	renew:      says(http.StatusOK, openSession),
+	closeIt:    says(http.StatusNoContent, ""),
+	poll: says(http.StatusOK, `{"messageId":3,"messageType":"RunnerScaleSetJobMessages",
+		"body":"[{\"messageType\":\"JobAvailable\",\"jobId\":\"a\",\"runnerRequestId\":11}]"}`),
+	acknowledge: says(http.StatusNoContent, ""),
+	dropRunner:  says(http.StatusNoContent, ""),
+}
+
+func says(status int, body string, headers ...string) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		for i := 0; i < len(headers); i += 2 {
+			w.Header().Set(headers[i], headers[i+1])
+		}
+		w.WriteHeader(status)
+		fmt.Fprint(w, body)
+	}
+}
+
+// dies ends the connection with no answer, and cut does it half way through one.
+func dies(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }
+
+func cut(status int, body string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		says(status, body, "Content-Length", "1000")(w, r)
+		w.(http.Flusher).Flush()
+		panic(http.ErrAbortHandler)
+	}
+}
+
+// usage is one way in which the program asks GitHub, with its last request. The
+// name begins with that of the method.
+type usage struct {
+	name, request string
+	ask           func(context.Context, *Client) error
+}
+
+var uses = []usage{
+	{"RunnerGroupID", findGroup, func(ctx context.Context, c *Client) error { _, err := c.RunnerGroupID(ctx, ""); return err }},
+	{"RunnerGroupID, with a token to get", registering, func(ctx context.Context, c *Client) error { _, err := c.RunnerGroupID(ctx, ""); return err }},
+	{"ScaleSetByName", findSet, func(ctx context.Context, c *Client) error { _, _, err := c.ScaleSetByName(ctx, "", "old"); return err }},
+	{"EnsureScaleSet, of a new one", createSet, ensure("new")},
+	{"EnsureScaleSet, of an old one", updateSet, ensure("old")},
+	{"DeleteScaleSet", deleteSet, func(ctx context.Context, c *Client) error { return c.DeleteScaleSet(ctx, 7) }},
+	{"GenerateJITConfig", makeRunner, func(ctx context.Context, c *Client) error {
+		_, err := c.GenerateJITConfig(ctx, 7, "runner", "_work")
+		return err
+	}},
+	{"RemoveRunner", dropRunner, func(ctx context.Context, c *Client) error { return c.RemoveRunner(ctx, 5) }},
+	{"OpenSession", open, func(ctx context.Context, c *Client) error { _, err := c.OpenSession(ctx, 7, "owner"); return err }},
+	{"Receive", poll, during(func(ctx context.Context, s *Session) error { _, err := s.Receive(ctx); return err })},
+	{"Receive, with an offer", takeJobs, during(func(ctx context.Context, s *Session) error {
+		m, err := s.Receive(ctx)
+		if err != nil {
+			return err
+		}
+		return m.AcquireError
+	})},
+	{"Acknowledge", acknowledge, during(func(ctx context.Context, s *Session) error { return s.Acknowledge(ctx, 3) })},
+	{"Close", closeIt, during(func(ctx context.Context, s *Session) error { return s.Close(ctx) })},
+}
+
+func ensure(name string) func(context.Context, *Client) error {
+	return func(ctx context.Context, c *Client) error {
+		_, err := c.EnsureScaleSet(ctx, "", name, 0, true, func() error { return nil })
+		return err
+	}
+}
+
+func during(ask func(context.Context, *Session) error) func(context.Context, *Client) error {
+	return func(ctx context.Context, c *Client) error {
+		s, err := c.OpenSession(ctx, 7, "owner")
+		if err != nil {
+			return err
+		}
+		return ask(ctx, s)
+	}
+}
+
+// clientOf makes a client of a GitHub that answers the given requests in another
+// way. It runs in a bubble, where the pauses of the client take no time.
+func clientOf(t *testing.T, changed map[string]http.HandlerFunc) *Client {
+	t.Helper()
+	good, bad := http.NewServeMux(), http.NewServeMux()
+	for request, answer := range whenAllGoesWell {
+		good.HandleFunc(request, answer)
+	}
+	for request, answer := range changed {
+		bad.HandleFunc(request, answer)
+	}
+	well := authenticating(good.ServeHTTP)
+	server := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, request := bad.Handler(r); request != "" {
+			bad.ServeHTTP(w, r)
+			return
+		}
+		well.ServeHTTP(w, r)
+	}))
+	client, err := NewClient(ClientConfig{ConfigURL: "http://example.com/acme/app",
+		Credential: credential.Secret{Token: secret.Hide(marked + "-credential")}, Transport: server.Client().Transport})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client
+}
+
+// failure gives the error of one of the uses, with a client of its own.
+func failure(t *testing.T, use string, changed map[string]http.HandlerFunc) (got error) {
+	t.Helper()
+	at := slices.IndexFunc(uses, func(u usage) bool { return u.name == use })
+	if at < 0 {
+		t.Fatalf("no use has the name %q", use)
+	}
+	synctest.Test(t, func(t *testing.T) { got = uses[at].ask(t.Context(), clientOf(t, changed)) })
+	return got
+}
+
+// TestEachUseGoesWell, so that what the other tests change is what fails, and
+// each method that may fail is among the uses.
+func TestEachUseGoesWell(t *testing.T) {
+	named := map[string]bool{}
+	for _, u := range uses {
+		if err := failure(t, u.name, nil); err != nil {
+			t.Errorf("%s: %v", u.name, err)
+		}
+		method, _, _ := strings.Cut(u.name, ",")
+		named[method] = true
+	}
+	for _, of := range []reflect.Type{reflect.TypeFor[*Client](), reflect.TypeFor[*Session]()} {
+		for method := range of.Methods() {
+			out := method.Type.NumOut()
+			if out > 0 && method.Type.Out(out-1) == reflect.TypeFor[error]() && !named[method.Name] {
+				t.Errorf("%s of %s may fail, and is not among the uses", method.Name, of)
+			}
+		}
+	}
+}
