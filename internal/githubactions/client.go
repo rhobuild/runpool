@@ -331,6 +331,22 @@ func (c *Client) runner(ctx context.Context, how way, scaleSetID int, name, work
 	})
 }
 
+// RunnerNamed gives the number of a runner by its name, and says whether there is one.
+// It is how the runner is found whose registration had no answer.
+func (c *Client) RunnerNamed(ctx context.Context, name string) (id int, found bool, err error) {
+	runner, err := ask(ctx, fmt.Sprintf("find runner %q", name), repeating, func(ctx context.Context) (*scaleset.RunnerReference, error) {
+		runner, err := c.c.GetRunnerByName(ctx, name)
+		if err == nil && runner != nil && runner.ID == 0 {
+			return nil, lacking("id")
+		}
+		return runner, err
+	})
+	if err != nil || runner == nil {
+		return 0, false, err
+	}
+	return runner.ID, true, nil
+}
+
 // RemoveRunner deregisters a runner, including one that never started, which is
 // how a runner that was generated and not launched is cleaned. ErrRunnerNotFound
 // and ErrJobStillRunning are opposite outcomes of it: the first is the cleanup

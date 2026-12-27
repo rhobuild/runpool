@@ -37,8 +37,8 @@ type Run struct {
 }
 
 // simulated is the folder of the suite that each change runs against the simulated
-// GitHub. There is none yet, and a test asks for its name once there is one.
-const simulated = ""
+// GitHub. A test holds that it is one that does.
+const simulated = "internal/controller"
 
 // stated makes the statement of a release from the proofs that its machines left. It
 // is refused when one of them is missing, or is of anything but this release.

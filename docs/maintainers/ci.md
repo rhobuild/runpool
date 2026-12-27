@@ -232,7 +232,7 @@ before that program has ended well.
 `release.json` also says with which GitHub the calls of the product were tried. `real`
 is the last run of `GitHub contract tests` on `main` that ended, whatever it found:
 it is no condition. `simulated` is the folder of the suite that each change runs against
-the simulated GitHub, and it is empty because there is none yet.
+the simulated GitHub.
 
 **A person who starts `Release` by hand from `main` rehearses this.** The run builds the
 candidates under a version that no release has, judges them on the six machines and

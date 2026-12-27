@@ -37,6 +37,7 @@ const (
 	closeIt     = "DELETE " + theSet + "/sessions/{session}"
 	poll        = "GET /queue"
 	acknowledge = "DELETE /queue/{message}"
+	findRunner  = "GET /tenant/_apis/distributedtask/pools/0/agents"
 	dropRunner  = "DELETE /tenant/_apis/distributedtask/pools/0/agents/{runner}"
 )
 
@@ -69,6 +70,7 @@ var whenAllGoesWell = map[string]http.HandlerFunc{
 	poll: says(http.StatusOK, `{"messageId":3,"messageType":"RunnerScaleSetJobMessages",
 		"body":"[{\"messageType\":\"JobAvailable\",\"jobId\":\"a\",\"runnerRequestId\":11}]"}`),
 	acknowledge: says(http.StatusNoContent, ""),
+	findRunner:  says(http.StatusOK, `{"count":1,"value":[{"id":5,"name":"runner"}]}`),
 	dropRunner:  says(http.StatusNoContent, ""),
 }
 
@@ -115,6 +117,7 @@ var uses = []usage{
 		_, err := c.NewRunner(ctx, 7, "runner", "_work")
 		return err
 	}},
+	{"RunnerNamed", findRunner, func(ctx context.Context, c *Client) error { _, _, err := c.RunnerNamed(ctx, "runner"); return err }},
 	{"RemoveRunner", dropRunner, func(ctx context.Context, c *Client) error { return c.RemoveRunner(ctx, 5) }},
 	{"OpenSession", open, func(ctx context.Context, c *Client) error { _, err := c.OpenSession(ctx, 7, "owner"); return err }},
 	{"Receive", poll, during(func(ctx context.Context, s *Session) error { _, err := s.Receive(ctx); return err })},

@@ -176,6 +176,39 @@ func TestAJobOutlivesItsGateway(t *testing.T) {
 	})
 }
 
+// TestOneRunnerIsStoppedAndNoOther: it has the time of its limits, and then the engine ends it.
+func TestOneRunnerIsStoppedAndNoOther(t *testing.T) {
+	play(t, nil, nil, func(t *testing.T, s *stage) {
+		time.AfterFunc(time.Minute, func() {
+			if err := s.maker.Stop(t.Context(), "one", "r1"); err != nil {
+				t.Error(err)
+			}
+		})
+		ends := map[string]int{}
+		for _, runner := range []string{"r1", "r2"} {
+			s.job.Runner = runner
+			begun := time.Now()
+			state, err := s.run(t, "7 after 10m")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ends[runner] = state.Code; runner == "r1" && time.Since(begun).Round(time.Second) != time.Minute+s.job.Limits.Stop {
+				t.Errorf("it ended after %s", time.Since(begun))
+			}
+		}
+		if ends["r1"] == 7 || ends["r2"] != 7 {
+			t.Errorf("they ended with %v; want 7 of the one that nobody stopped", ends)
+		}
+		if err := s.maker.Stop(t.Context(), "one", "r3"); err != nil {
+			t.Errorf("one that is not there: %v", err)
+		}
+		s.Break(enginetest.Owned, enginetest.Times(1, engine.ErrUnavailable))
+		if err := s.maker.Stop(t.Context(), "one", "r1"); !errors.Is(err, engine.ErrUnavailable) {
+			t.Errorf("of an engine that does not answer it says %v", err)
+		}
+	})
+}
+
 func TestOneRunnerIsRemovedAndNoOther(t *testing.T) {
 	play(t, nil, nil, func(t *testing.T, s *stage) {
 		left := func() map[string]int {

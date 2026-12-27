@@ -44,6 +44,20 @@ func TestAFaultReachesAsManyCallsAsItSays(t *testing.T) {
 	})
 }
 
+// The product hears for how long GitHub asks to wait, or that it does not say it.
+func TestALimitAsksToWait(t *testing.T) {
+	for _, wait := range []time.Duration{0, 14 * time.Minute} {
+		bubble(t, nil, func(t *testing.T, w *world) {
+			c := w.client(repository)
+			w.Break(simulator.JIT, simulator.Limited(1, wait))
+			_, err := c.NewRunner(w.Context(), 1, "runner-1", "_work")
+			if e, ok := errors.AsType[*githubactions.Error](err); !ok || !errors.Is(e, githubactions.ErrLimited) || e.RetryAfter != wait {
+				t.Errorf("a limit of %s: %+v", wait, err)
+			}
+		})
+	}
+}
+
 // An outage is every call refused, until it is mended.
 func TestAnOutageLastsUntilItIsMended(t *testing.T) {
 	bubble(t, nil, func(t *testing.T, w *world) {

@@ -165,6 +165,7 @@ type answer struct {
 	status int
 	body   []byte
 	form   form
+	wait   string // its Retry-After
 }
 
 // reply answers with a value, or with no body when it is nil.

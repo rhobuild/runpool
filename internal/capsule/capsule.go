@@ -31,6 +31,8 @@ const (
 	dockerFolder = "/var/lib/docker"
 	// readyTime is how long both containers have to say that they are ready.
 	readyTime = 3 * time.Minute
+	// findTime is how long the engine has to say what a runner has on the machine.
+	findTime = 30 * time.Second
 	// patience is how many seconds a capsule waits for its credential before it ends by itself.
 	patience = 5 * 60
 )
@@ -49,6 +51,7 @@ type Engine interface {
 	Output(ctx context.Context, id string, since time.Time, b engine.Bound, each func(line []byte)) (dropped int64, err error)
 	State(ctx context.Context, id string) (engine.State, error)
 	Wait(ctx context.Context, id string) (engine.State, error)
+	Stop(ctx context.Context, id string) error
 	Owned(ctx context.Context, instance string) ([]engine.Object, error)
 	Remove(ctx context.Context, o engine.Object) error
 }
@@ -144,7 +147,9 @@ func (m Maker) Run(ctx context.Context, j Job, ask Credential, tell Tell) (engin
 func (m Maker) Stay(ctx context.Context, instance, runner string, tell Tell) (engine.State, error) {
 	ctx, end := context.WithCancel(ctx) // What is heard ends with this call.
 	defer end()
-	all, err := m.Engine.Owned(ctx, instance)
+	soon, late := context.WithTimeoutCause(ctx, findTime, fmt.Errorf("the engine did not answer in %s", findTime))
+	defer late()
+	all, err := m.Engine.Owned(soon, instance)
 	var id string
 	for _, one := range all {
 		switch {
@@ -165,6 +170,18 @@ func (m Maker) Stay(ctx context.Context, instance, runner string, tell Tell) (en
 		tell.Trouble(fmt.Errorf("what there is of %s: %w", runner, err))
 	}
 	return m.listen(ctx, id, theCapsule, true, tell).end()
+}
+
+// Stop asks the capsule of a runner to end, and the engine ends it when the time of its
+// limits is over. Run or Stay gives how it ended. One that is not there is no error.
+func (m Maker) Stop(ctx context.Context, instance, runner string) error {
+	all, err := m.Engine.Owned(ctx, instance)
+	for _, one := range all {
+		if one.Kind == engine.KindContainer && one.Owner.Part == engine.PartCapsule && one.Owner.Runner == runner {
+			return m.Engine.Stop(ctx, one.ID)
+		}
+	}
+	return err
 }
 
 // Remove takes away all that a runner has on the machine. After an error it is asked again,

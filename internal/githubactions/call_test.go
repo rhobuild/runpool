@@ -206,6 +206,24 @@ func TestARunnerIsAskedForByItsNameAndFolder(t *testing.T) {
 	}
 }
 
+// TestARunnerIsFoundByItsName, and one that is not there is no error.
+func TestARunnerIsFoundByItsName(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client := clientOf(t, answers{findRunner: func(w http.ResponseWriter, r *http.Request) {
+			if r.FormValue("agentName") == "runner" {
+				usual(findRunner)(w, r)
+				return
+			}
+			says(http.StatusOK, `{"count":0,"value":[]}`)(w, r)
+		}})
+		for name, want := range map[string]int{"runner": 5, "another": 0} {
+			if id, found, err := client.RunnerNamed(t.Context(), name); err != nil || id != want || found != (want != 0) {
+				t.Errorf("%s: %d, %t, %v; want %d", name, id, found, err, want)
+			}
+		}
+	})
+}
+
 // TestABadAnswerEndsNothing: an answer that lacks what it is for is told as one, and the
 // program goes on to ask by the same client. The error names the request, by which
 // GitHub finds it.
@@ -220,6 +238,7 @@ func TestABadAnswerEndsNothing(t *testing.T) {
 		"a set":    {"ScaleSetByName", findSet, http.StatusOK, none},
 		"a token":  {"RunnerGroupID", registering, http.StatusCreated, "null"},
 		"a runner": {"NewRunner", makeRunner, http.StatusOK, "null"},
+		"a number": {"RunnerNamed", findRunner, http.StatusOK, `{"count":1,"value":[{"name":"runner"}]}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
