@@ -12,7 +12,7 @@ type mark struct {
 	fields []string
 	// shown is the test of this package that shows it.
 	shown string
-	// measured names what saw the real GitHub do it: a test of
+	// measured names what saw the real GitHub do it: a test or a question of
 	// test/contract/githubactions, or a record of docs/adr.
 	measured []string
 	// assumed is where the rest comes from, and what nobody has seen.
@@ -64,8 +64,12 @@ var marks = []mark{
 	{does: "refuses a second set of one name in a group, and not of one label", shown: "TestNamesAreUniqueInAGroupAndLabelsAreNot",
 		measured: []string{"TestObservationScaleSetsMayShareALabel"},
 		assumed:  "The refusal of the name is read in " + sharedSets + ". That another group may have it is not measured."},
-	{does: "tells of a set its name, group, labels, setting and age, and no more", shown: "TestASetTellsNoMore",
-		assumed: "The real answer has more fields, such as statistics and a status, by " + sharedSets + ". None says who made the set."},
+	{does: "tells of a set that is made, listed or updated its name, group, labels, setting and age, and no more", shown: "TestASetTellsNoMore",
+		assumed: "The real answer has more fields, such as a status, by " + sharedSets + ". None says who made the set."},
+	{does: "tells, of a set that is read by its number, what it has, also while it announces zero", shown: "TestAReadingTellsWhatASetHas",
+		measured: []string{"reading-at-zero"},
+		assumed: "Measured for the assigned jobs alone, and that it shows none of those that wait. That a list of sets, a new one " +
+			"and an update tell none is not measured."},
 	{does: "drops the labels of a set on a server that does not take them", fields: []string{"DropsLabels"},
 		shown: "TestAServerMayDropTheLabels", assumed: clientReadme + ", on GitHub Enterprise Server."},
 	{does: "gives back the jobs of a set that is deleted, and forgets its runners", shown: "TestADeletedSetGivesItsJobsBack",
@@ -81,8 +85,9 @@ var marks = []mark{
 	{does: "shares the jobs of two sets by the room of each, and fills the first that was made", fields: []string{"MostRoomFirst"},
 		shown: "TestTwoSetsShareByTheirRoom", assumed: "Four runs in " + sharedSets + " fit it."},
 	{does: "gives a set no more than it announced, and takes nothing back when it announces less", shown: "TestTheLastNumberIsTheRoom",
-		measured: []string{"2026-08-11-advertised-capacity.md"},
-		assumed:  "The record measured zero alone. The other numbers, and the lower one, are read in " + sharedSets + "."},
+		measured: []string{"2026-08-11-advertised-capacity.md", "number-is-kept", "reading-at-zero"},
+		assumed: "That nothing is taken back is measured for zero alone, with one job. For a lower number that is not zero it is " +
+			"read in " + sharedSets + "."},
 	{does: "goes by the last number while the set has no session", shown: "TestTheNumberStaysWithNoSession",
 		assumed: "Read in " + sharedSets + ", for a session that was deleted."},
 	{does: "gives a set of a group the jobs of the repositories that the group admits", shown: "TestAGroupAdmitsRepositories",
@@ -111,8 +116,8 @@ var marks = []mark{
 		measured: []string{"TestNothingIsDeliveredAtZeroCapacity"},
 		assumed:  "That the start and the end of a job wait too is not measured."},
 	{does: "delivers after a raise what waited", fields: []string{"RaiseDelivers"}, shown: "TestARaiseDeliversWhatWaited",
-		measured: []string{"TestAWaitingJobIsDeliveredAfterARaise", "2026-12-24-a-raise-delivers-what-waited.md"},
-		assumed:  "GitHub takes 0.8 to 1.0 s for it, and the simulator none."},
+		measured: []string{"TestAWaitingJobIsDeliveredAfterARaise", "raise-delivers", "2026-12-24-a-raise-delivers-what-waited.md"},
+		assumed:  "GitHub takes up to 1.0 s for it, and the simulator none."},
 	{does: "gives a message again, the same, until it is acknowledged", shown: "TestAMessageComesUntilItIsAcknowledged",
 		measured: []string{"TestDeliveryIdentityIsStable"}},
 	{does: "numbers the messages of each set from 100000001", shown: "TestMessagesAreNumberedInEachSet",

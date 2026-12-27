@@ -135,6 +135,26 @@ func TestASetTellsNoMore(t *testing.T) {
 	})
 }
 
+// A set that announces zero hears nothing, and a reading tells it the job that it has. The one
+// that waits is in no number.
+func TestAReadingTellsWhatASetHas(t *testing.T) {
+	bubble(t, nil, func(t *testing.T, w *world) {
+		l := w.listen(repository, "linux")
+		l.poll(1)
+		w.Queue(job("linux"))
+		l.poll(1)
+		w.Queue(job("linux"))
+		if m := l.poll(0); m != nil {
+			t.Fatalf("message = %+v; want none at zero", m)
+		}
+		status, set := w.service(repository).ask(http.MethodGet, sets+"/1", nil)
+		said, _ := set["statistics"].(map[string]any)
+		if status != http.StatusOK || set["name"] != "linux" || said["totalAssignedJobs"] != 1.0 || said["totalAvailableJobs"] != 0.0 {
+			t.Errorf("%d, %v; want the set with one job assigned and none on offer", status, set)
+		}
+	})
+}
+
 func TestAServerMayDropTheLabels(t *testing.T) {
 	bubble(t, func(b *simulator.Behavior) { b.DropsLabels = true }, func(t *testing.T, w *world) {
 		if _, set := w.service(repository).make(1, "linux", "small"); !slices.Equal(labelsOf(set), []string{"linux"}) {

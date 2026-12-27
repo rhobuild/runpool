@@ -64,8 +64,7 @@ func TestTheSimulatedGitHubIsAsked(t *testing.T) {
 		at             func(*testing.T) place.Place
 		holds          bool
 	}{
-		// By what was read, a set that is read tells no number. Nobody has measured it.
-		{"a reading tells no number", "reading-at-zero", 3, measured(as), false},
+		{"a reading tells the number", "reading-at-zero", 3, measured(as), true},
 		{"a raise delivers", "raise-delivers", 12, measured(as), true},
 		{"a raise loses what waited", "raise-delivers", 3, measured(func(b *simulator.Behavior) { b.RaiseDelivers = false }), false},
 		{"the number is kept", "number-is-kept", 3, measured(as), true},
@@ -122,22 +121,27 @@ func raises(slow int, takes time.Duration) func(*testing.T) place.Place {
 	})
 }
 
-// tells makes GitHub say, of a set that is read, how many jobs it has.
-func tells(via http.RoundTripper) by {
-	return func(r *http.Request) (*http.Response, error) {
-		answer, err := via.RoundTrip(r)
-		if err != nil || r.Method != http.MethodGet || !strings.HasSuffix(path.Dir(r.URL.Path), "/runnerscalesets") {
+// tells makes GitHub say other numbers of a set that is read, or none.
+func tells(numbers map[string]int) func(*testing.T) place.Place {
+	return changed(func(via http.RoundTripper) by {
+		return func(r *http.Request) (*http.Response, error) {
+			answer, err := via.RoundTrip(r)
+			if err != nil || r.Method != http.MethodGet || !strings.HasSuffix(path.Dir(r.URL.Path), "/runnerscalesets") {
+				return answer, err
+			}
+			var set map[string]any
+			if err := errors.Join(json.NewDecoder(answer.Body).Decode(&set), answer.Body.Close()); err != nil {
+				return nil, err
+			}
+			delete(set, "statistics")
+			if numbers != nil {
+				set["statistics"] = numbers
+			}
+			body, err := json.Marshal(set)
+			answer.Body, answer.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
 			return answer, err
 		}
-		var set map[string]any
-		if err := errors.Join(json.NewDecoder(answer.Body).Decode(&set), answer.Body.Close()); err != nil {
-			return nil, err
-		}
-		set["statistics"] = map[string]int{"totalAssignedJobs": 1, "totalAvailableJobs": 1}
-		body, err := json.Marshal(set)
-		answer.Body, answer.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
-		return answer, err
-	}
+	})
 }
 
 // TestTheRuleOfEachQuestion: what each one takes for a yes, and for a no.
@@ -149,7 +153,10 @@ func TestTheRuleOfEachQuestion(t *testing.T) {
 		at             func(*testing.T) place.Place
 		holds          bool
 	}{
-		{"a reading tells the number", "reading-at-zero", 1, changed(tells), true},
+		{"a reading tells no number", "reading-at-zero", 1, tells(nil), false},
+		{"a reading tells the number of before", "reading-at-zero", 1, tells(map[string]int{"totalAssignedJobs": 0}), false},
+		{"a reading shows the job that waits too", "reading-at-zero", 1,
+			tells(map[string]int{"totalAssignedJobs": 1, "totalAvailableJobs": 1}), true},
 		{"one raise of 100 takes 4 s", "raise-delivers", 100, raises(1, 4*time.Second), true},
 		{"two raises of 100 take 4 s", "raise-delivers", 100, raises(2, 4*time.Second), false},
 		{"one raise of 100 takes 11 s", "raise-delivers", 100, raises(1, 11*time.Second), false},
