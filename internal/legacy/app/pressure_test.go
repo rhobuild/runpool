@@ -3,7 +3,7 @@ package app
 import (
 	"testing"
 
-	"github.com/rhobuild/runpool/v2/internal/disk"
+	"github.com/rhobuild/runpool/v2/internal/legacy/disk"
 	"github.com/rhobuild/runpool/v2/internal/legacy/store"
 )
 

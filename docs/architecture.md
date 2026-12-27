@@ -17,7 +17,7 @@ cmd/runpool
         -> internal/legacy/egress      pure egress policy: deny sets and decisions
         -> internal/legacy/netsandbox  the egress policy lifecycle: discovery, snapshot, fan-out
         -> internal/legacy/cache       cache lanes and their garbage collection
-        -> internal/disk               the disk-pressure state machine
+        -> internal/legacy/disk        the disk-pressure state machine
         -> internal/legacy/doctor      host preflight
         -> internal/credential         what a credential is, and the file of its secret
         -> internal/legacy/credential
