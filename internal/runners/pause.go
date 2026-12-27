@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Rhobuild
+
+package runners
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+)
+
+const (
+	// proves is after how many failures in a row the next start is a proof, so that the
+	// jobs of the set stay at GitHub until one is seen to start.
+	proves = 3
+	// The least and the most that GitHub is left alone when it asks to wait.
+	holdsLeast, holdsMost = time.Minute, time.Hour
+)
+
+// Wait is how long a scale set starts nobody after some failures in a row.
+func Wait(failures int) time.Duration {
+	waits := [...]time.Duration{30 * time.Second, time.Minute, 2 * time.Minute, 5 * time.Minute, 10 * time.Minute}
+	return waits[min(max(failures, 1), len(waits))-1]
+}
+
+// Standing is how the last starts of a scale set went, as its row has it.
+type Standing struct {
+	Failures  int // in a row
+	NotBefore time.Time
+}
+
+// Hold is until when GitHub asked to wait. Whatever asks with one credential has the
+// same one, since the limit is of the credential. It is in memory alone: after a restart
+// GitHub says it again.
+type Hold struct {
+	mu    sync.Mutex
+	until time.Time
+}
+
+// Until is when GitHub may be asked again. It is in the past when nothing holds.
+func (h *Hold) Until() time.Time {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.until
+}
+
+// heard reads in an answer whether GitHub asks to wait.
+func (h *Hold) heard(err error) (asks bool) {
+	limited, asks := errors.AsType[*Limited](err)
+	if asks {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		h.until = later(h.until, time.Now().Add(min(max(limited.For, holdsLeast), holdsMost)))
+	}
+	return asks
+}
+
+// wait lasts until GitHub may be asked.
+func (h *Hold) wait(ctx context.Context) error {
+	for {
+		left := time.Until(h.Until())
+		if left <= 0 {
+			return ctx.Err()
+		}
+		if err := rest(ctx, left); err != nil {
+			return err
+		}
+	}
+}
+
+// pause is when a scale set may start its next runner. What failed on the machine and
+// what failed for another reason are counted apart: a proof shows whether the machine
+// starts a runner, and would say nothing of the other.
+type pause struct {
+	mu      sync.Mutex
+	machine Standing
+	other   Standing
+}
+
+func (p *pause) next() (Purpose, time.Time) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	purpose := Job
+	if p.machine.Failures >= proves {
+		purpose = Proof
+	}
+	return purpose, later(p.machine.NotBefore, p.other.NotBefore)
+}
+
+// fail counts one more failure of a kind, and gives how long the next start waits.
+func (p *pause) fail(of *Standing) time.Duration {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	of.Failures++
+	wait := Wait(of.Failures)
+	of.NotBefore = time.Now().Add(wait)
+	return wait
+}
+
+// mend ends the failures of a kind, and says whether there were any.
+func (p *pause) mend(of *Standing) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	failed := of.Failures > 0
+	*of = Standing{}
+	return failed
+}
+
+func later(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
+}
+
+// rest waits, and gives why when the context ends first.
+func rest(ctx context.Context, long time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(long):
+		return nil
+	}
+}

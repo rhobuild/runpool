@@ -39,6 +39,7 @@ type Runner struct {
 	job     *job
 	// unused is the time that it has no job.
 	unused stretch
+	busy   chan struct{}
 	done   chan struct{}
 }
 
@@ -58,7 +59,7 @@ func (g *GitHub) configureRunner(c *call) answer {
 		}
 		numbers := g.count(s.address)
 		numbers.runner++
-		r := &Runner{github: g, set: s, id: numbers.runner, name: in.Name, made: time.Now(), done: make(chan struct{})}
+		r := &Runner{github: g, set: s, id: numbers.runner, name: in.Name, made: time.Now(), busy: make(chan struct{}), done: make(chan struct{})}
 		r.encoded = base64.StdEncoding.EncodeToString(fmt.Appendf(nil, "%s %d %d", s.address, r.id, g.next()))
 		g.runners = append(g.runners, r)
 		return reply(http.StatusOK, map[string]any{"runner": r.view(), "encodedJITConfig": r.encoded})
@@ -93,6 +94,10 @@ func (g *GitHub) removeRunner(c *call) answer {
 		if r.set.address != address || strconv.Itoa(r.id) != c.PathValue("runner") {
 			continue
 		}
+		if r.job != nil && g.behavior.RemovesBusy {
+			g.runners = slices.DeleteFunc(g.runners, func(x *Runner) bool { return x == r })
+			return answer{status: http.StatusNoContent}
+		}
 		if r.job != nil {
 			return refuse(http.StatusBadRequest, "JobStillRunningException", "The runner %s is still running a job.", r.name)
 		}
@@ -121,6 +126,9 @@ func (g *GitHub) StartRunner(encoded string) (*Runner, error) {
 	}
 	return nil, ErrNoSuchRunner
 }
+
+// Busy is closed when the runner has its job.
+func (r *Runner) Busy() <-chan struct{} { return r.busy }
 
 // Done is closed when the program of the runner ends.
 func (r *Runner) Done() <-chan struct{} { return r.done }
@@ -168,6 +176,7 @@ func (g *GitHub) occupy() {
 func (g *GitHub) start(j *job, r *Runner) {
 	j.state, j.runner, j.Runner, j.Started = running, r, r.name, time.Now()
 	r.state, r.job = busy, j
+	close(r.busy)
 	r.set.send(g.behavior.Started, j.event("JobStarted", ""))
 	if j.Lasts > 0 {
 		g.after(j.Lasts, func() {

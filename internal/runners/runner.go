@@ -2,11 +2,12 @@
 // SPDX-FileCopyrightText: 2026 Rhobuild
 
 // Package runners decides how many runners a scale set needs and which ones it
-// has too many of. It counts them against the number of jobs that GitHub
-// assigned, and pairs no runner with a job, since GitHub gives any job to any
-// idle runner of the set.
+// has too many of, and leads each one from its row to its end. It counts them
+// against the number of jobs that GitHub assigned, and pairs no runner with a job,
+// since GitHub gives any job to any idle runner of the set.
 //
-// It reads no clock, no store and no engine: the same state has the same answer.
+// What decides reads no clock, no store and no engine: the same state has the same
+// answer. Life alone has a clock, and asks the others by the interfaces of parts.go.
 package runners
 
 import "time"
@@ -41,13 +42,21 @@ const (
 type Runner struct {
 	// ID is the number of its row. Among those that are there, the newest has
 	// the highest.
-	ID      int64
+	ID int64
+	// Name is the one that it has at GitHub and on the machine. No other has it.
+	Name    string
 	Size    Size
 	Purpose Purpose
 	State   State
+	// Number is GitHub's own of it, and zero until its order.
+	Number int64
 	// Ordered, Busy and Ended are when it got its order, when it said that it
 	// has a job and when it ended. Each is zero until then.
 	Ordered, Busy, Ended time.Time
+	// Deadline is when its order ends, whatever its job does.
+	Deadline time.Time
+	// Left is when GitHub was known to have it no more.
+	Left time.Time
 	// Settled is when it was known that GitHub's number has its job no more.
 	// One that cannot have had a job settles as it ends.
 	Settled time.Time

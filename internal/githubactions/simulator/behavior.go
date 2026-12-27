@@ -56,6 +56,8 @@ type Behavior struct {
 	// Lost is how long a job goes on being shown as running when its
 	// runner has gone without a word.
 	Lost time.Duration
+	// RemovesBusy removes a runner in the middle of its job, which goes on.
+	RemovesBusy bool
 
 	// SessionLife is how long a session with no poll keeps its set from
 	// another one.

@@ -112,6 +112,27 @@ func TestARunnerIsRemovedUnlessItHasAJob(t *testing.T) {
 	})
 }
 
+// The job of a runner that GitHub no longer has goes on to its end.
+func TestARunnerMayBeRemovedInTheMiddleOfItsJob(t *testing.T) {
+	bubble(t, func(b *simulator.Behavior) { b.RemovesBusy = true }, func(t *testing.T, w *world) {
+		l := w.listen(repository, "linux")
+		run := w.Queue(simulator.Job{Repository: repository, Labels: []string{"linux"}, Lasts: 5 * time.Minute})
+		l.poll(1)
+		r := l.runner("busy")
+		<-r.Busy()
+		if err := l.client.RemoveRunner(w.Context(), 1); err != nil {
+			t.Fatal(err)
+		}
+		if err := l.client.RemoveRunner(w.Context(), 1); !errors.Is(err, githubactions.ErrRunnerNotFound) {
+			t.Errorf("removed again: %v; want it not found", err)
+		}
+		<-r.Done()
+		if got := w.Job(run); got.Result != simulator.Succeeded || got.Ended.Sub(got.Started) != 5*time.Minute {
+			t.Errorf("job = %+v; want it to run to its end", got)
+		}
+	})
+}
+
 func TestAConfigurationStartsOneRunner(t *testing.T) {
 	bubble(t, nil, func(t *testing.T, w *world) {
 		l := w.listen(repository, "linux")

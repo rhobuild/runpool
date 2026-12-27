@@ -25,6 +25,8 @@ type Fault struct {
 	form   form
 	// lacks are the fields that are taken out of the answer.
 	lacks []string
+	// wait is how long the answer asks to wait, or empty.
+	wait string
 }
 
 // form is how much of an answer arrives.
@@ -42,6 +44,16 @@ const (
 
 // Times refuses the next n calls with a status, and nothing is done.
 func Times(n, status int) Fault { return Fault{times: n, status: status} }
+
+// Limited answers the next n calls that there are too many, and nothing is done. It asks
+// to wait for a time, or with zero does not say for how long.
+func Limited(n int, wait time.Duration) Fault {
+	f := Times(n, http.StatusTooManyRequests)
+	if wait > 0 {
+		f.wait = strconv.Itoa(int(wait / time.Second))
+	}
+	return f
+}
 
 // Always refuses each call with a status until it is mended.
 func Always(status int) Fault { return Fault{status: status} }
@@ -115,7 +127,7 @@ func (f *Fault) play(do func() answer) answer {
 	if len(f.lacks) > 0 {
 		a = a.without(f.lacks)
 	}
-	a.form = f.form
+	a.form, a.wait = f.form, f.wait
 	return a
 }
 
@@ -142,6 +154,9 @@ func (a answer) write(w http.ResponseWriter, r *http.Request) {
 	case whole:
 		if len(a.body) > 0 {
 			w.Header().Set("Content-Type", "application/json")
+		}
+		if a.wait != "" {
+			w.Header().Set("Retry-After", a.wait)
 		}
 		w.WriteHeader(a.status)
 		w.Write(a.body) //nolint:errcheck // the client has left, and nobody else is told
