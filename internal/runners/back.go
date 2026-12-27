@@ -59,6 +59,7 @@ func (l *Life) takes(ctx context.Context, one *led) bool {
 	}
 	var left bool
 	var err error
+	one.freed = time.Now()
 	answered := make(chan struct{})
 	go func() { // An answer may come late although nobody waits for it, and would keep the place.
 		defer close(answered)

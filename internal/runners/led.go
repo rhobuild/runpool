@@ -18,9 +18,10 @@ type led struct {
 	take        chan struct{}  // it is to be taken back
 
 	// Each of these has one writer, and is read once that one is over.
-	asked bool // GitHub was asked for it
-	left  bool // GitHub said that it has it no more
-	taken bool // it was taken back, unless it turns out to have a job
+	asked bool      // GitHub was asked for it
+	left  bool      // GitHub said that it has it no more
+	taken bool      // it was taken back, unless it turns out to have a job
+	freed time.Time // when GitHub was last asked to let it go
 
 	mu      sync.Mutex
 	ordered bool      // it may have its credential

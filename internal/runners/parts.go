@@ -33,6 +33,20 @@ type Book interface {
 	Runners(ctx context.Context) ([]Runner, error)
 }
 
+// Ledger is the Book of a whole machine: it also gives a runner its place there, and keeps
+// what the count of a scale set found.
+type Ledger interface {
+	Book
+	// Add gives a runner its row, which is its place until it is gone. The room is what all of
+	// them may take together, and one that does not fit in it is refused.
+	Add(ctx context.Context, r Runner, room Size) (Runner, error)
+	// Settle is of the runners of a set that ended before a moment: no number of it has their
+	// jobs any more.
+	Settle(ctx context.Context, set int64, endedBefore time.Time) error
+	// Counted keeps how many jobs a set has, when its runners showed it and no message said it.
+	Counted(ctx context.Context, set int64, assigned int) error
+}
+
 // ErrOver is of a step that a runner has behind it, or that is of none: the book would
 // refuse it each time.
 var ErrOver = errors.New("the book has no such step for it")
@@ -69,13 +83,18 @@ type Machine interface {
 	Stop(ctx context.Context, name string) error
 	// Remove asks what there is of a runner, and takes it away.
 	Remove(ctx context.Context, name string) error
-	// Owned names each runner of which there is something. With an error it may lack some.
+	// Owned names each runner of which there is something. With an error it may lack some, and
+	// with ErrNoAnswer in it nobody was there to say it.
 	Owned(ctx context.Context) (names []string, err error)
 }
 
 // ErrNotThere is of a runner that the machine does not have. No other error of Stay, or
 // of Run after the credential was asked for, says that the runner is over.
 var ErrNotThere = errors.New("the machine does not have it")
+
+// ErrNoAnswer is of an engine that does not answer. One that refuses, or that cannot read
+// something of what it has, does.
+var ErrNoAnswer = errors.New("the engine does not answer")
 
 // Tell is what the machine tells while a runner lives. Neither may wait.
 type Tell struct {

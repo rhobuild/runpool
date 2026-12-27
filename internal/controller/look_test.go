@@ -5,6 +5,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -213,6 +214,21 @@ func TestALookThatFailsAgainIsToldAgain(t *testing.T) {
 		s.pass(2 * time.Minute)
 		if n := strings.Count(s.logged(), "the look for"); n != 2 {
 			s.Errorf("it is told %d times: %s", n, s.logged())
+		}
+	})
+}
+
+// TestAnEngineThatIsGoneGivesNoAnswer, and one that refuses does: the controller ends when it
+// has none for too long.
+func TestAnEngineThatIsGoneGivesNoAnswer(t *testing.T) {
+	play(t, nil, func(s *stand) {
+		machine := s.control(s.set("linux"), new(runners.Hold), day).Machine
+		for why, gone := range map[error]bool{engine.ErrUnavailable: true, errDisk: false} {
+			mend := s.engine.Break(enginetest.Owned, enginetest.Always(why))
+			if _, err := machine.Owned(s.Context()); !errors.Is(err, why) || errors.Is(err, runners.ErrNoAnswer) != gone {
+				s.Errorf("it gives %v", err)
+			}
+			mend()
 		}
 	})
 }

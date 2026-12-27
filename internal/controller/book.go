@@ -63,7 +63,7 @@ func (b Book) Runners(ctx context.Context) (all []runners.Runner, err error) {
 }
 
 func runnerOf(r state.Runner) runners.Runner {
-	return runners.Runner{ID: r.ID, Name: r.Name, Set: r.Set, Size: runners.Size(r.Size), Purpose: runners.Purpose(r.Purpose),
+	return runners.Runner{ID: r.ID, Name: r.Name, Set: r.Set, Profile: r.Profile, Size: runners.Size(r.Size), Purpose: runners.Purpose(r.Purpose),
 		State: runners.State(r.State), Number: r.Number, Ordered: r.Ordered, Busy: r.Busy, Ended: r.Ended, Deadline: r.Deadline,
 		Left: r.Left, Settled: r.Settled}
 }
