@@ -72,7 +72,7 @@ func (l *Life) takes(ctx context.Context, one *led) bool {
 	if err != nil && ctx.Err() != nil {
 		return true
 	}
-	if l.Hold.heard(err); err != nil {
+	if l.Hold.Heard(err); err != nil {
 		l.trouble(one, "ask GitHub to let it go", err)
 		return false
 	}
@@ -102,7 +102,7 @@ func (l *Life) leave(ctx context.Context, one *led) {
 			return err
 		}
 		err := l.forget(ctx, one)
-		l.Hold.heard(err)
+		l.Hold.Heard(err)
 		return err
 	}) {
 		l.write(ctx, one, "that it left GitHub", func(ctx context.Context) error { return l.Book.Left(ctx, one.ID) })

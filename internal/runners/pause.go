@@ -45,8 +45,8 @@ func (h *Hold) Until() time.Time {
 	return h.until
 }
 
-// heard reads in an answer whether GitHub asks to wait.
-func (h *Hold) heard(err error) (asks bool) {
+// Heard reads in an answer whether GitHub asks to wait.
+func (h *Hold) Heard(err error) (asks bool) {
 	limited, asks := errors.AsType[*Limited](err)
 	if asks {
 		h.mu.Lock()

@@ -1,0 +1,179 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Rhobuild
+
+package scalesets
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/rhobuild/runpool/v2/internal/address"
+	"github.com/rhobuild/runpool/v2/internal/labels"
+	"github.com/rhobuild/runpool/v2/internal/runners"
+)
+
+// tries is how many names are tried in one pass when GitHub has another set by each of them. The
+// next pass goes on from there.
+const tries = 100
+
+// ensure has GitHub hold a set that is wanted, and has it served. The row comes first, so a set
+// whose answer was lost is found by its name. The rows are those of before.
+func (k *Keeper) ensure(ctx context.Context, g GitHub, w Wanted, rows []Row) error {
+	for range tries {
+		r, err := k.Book.Add(ctx, w)
+		if err != nil {
+			return fmt.Errorf("write down a scale set of %s: %w", w.Profile, err)
+		}
+		r.Credential = w.Credential
+		set, found, err := find(ctx, g, r)
+		if err != nil {
+			return k.fails(ctx, r, err)
+		}
+		if !found {
+			return k.create(ctx, g, r)
+		}
+		other := differs(set, r)
+		if other == nil {
+			return k.serves(ctx, r, set)
+		}
+		if r.State == Refused && set.Number == r.Number {
+			return k.drop(ctx, g, r) // It could not be deleted when it was made.
+		}
+		// GitHub was asked for a row of before, and may have made this one for it.
+		before := slices.ContainsFunc(rows, func(b Row) bool { return b.ID == r.ID })
+		if before && set.Number != r.Number && madeFor(set, r) {
+			return k.undo(ctx, g, r, set, other)
+		}
+		// Somebody changed it. Or it has only the name of the row, as after somebody went back to
+		// a copy of the store, whose names begin again: that one is left as it is, since nothing
+		// here says who has it.
+		if err := k.Book.Retire(ctx, r.ID); err != nil {
+			return fmt.Errorf("retire the scale set %s: %w", r.Name, err)
+		}
+		if before {
+			continue
+		}
+		// GitHub was never asked for this row. It ends here, or the set would be looked for as
+		// one that was made for it.
+		k.unknown(r, other)
+		if err := k.Book.Delete(ctx, r.ID); err != nil {
+			return fmt.Errorf("end the row of the scale set %s: %w", r.Name, err)
+		}
+	}
+	return fmt.Errorf("GitHub has another scale set by each of %d names for %s", tries, w.Profile)
+}
+
+// find looks for the set of a row, by its number and then by its name: one that was made again
+// may have another number than the row.
+func find(ctx context.Context, g GitHub, r Row) (Set, bool, error) {
+	if r.Number != 0 {
+		if set, found, err := g.SetByID(ctx, r.Number); err != nil || found {
+			return set, found, err
+		}
+	}
+	return g.SetNamed(ctx, r.Group.Number, r.Name)
+}
+
+// madeFor says whether GitHub can have made a set for a row though it is not as the row asks: with
+// fewer labels, or with its name in their place, as an Enterprise Server that takes none.
+func madeFor(set Set, r Row) bool {
+	return labels.Set{Labels: append([]string{r.Name}, r.Labels...)}.Holds(set.Labels)
+}
+
+// unknown logs a set that has the name of a row and was not made for it.
+func (k *Keeper) unknown(r Row, other error) {
+	k.Log.Warn("GitHub has a scale set that this store does not know", "address", r.Place.URL, "name", r.Name, "error", other)
+}
+
+// differs says why a set of GitHub is not the one that a row asks for, or nothing when it is.
+func differs(set Set, r Row) error {
+	switch {
+	case !strings.EqualFold(set.Name, r.Name):
+		return fmt.Errorf("it is called %s now", set.Name)
+	case set.Group != r.Group.Number:
+		return errors.New("it is in another runner group")
+	case set.Updates:
+		return errors.New("its runners may update themselves")
+	case !alike(set.Labels, r.Labels):
+		text := fmt.Sprintf("it has the labels [%s] and not [%s]", strings.Join(set.Labels, ", "), strings.Join(r.Labels, ", "))
+		if !address.GitHubRuns(r.Place.Server) {
+			text += ". GitHub Enterprise Server gives a set its name for its one label before 3.18, and up to 3.20 " +
+				"until its administrator turns on DistributedTask.AllowRunnerScaleSetCustomLabels"
+		}
+		return errors.New(text)
+	}
+	return nil
+}
+
+// create asks GitHub for a set that it does not have. After a refusal there is none. After any
+// other failure there may be one, which is looked for at once by its name.
+func (k *Keeper) create(ctx context.Context, g GitHub, r Row) error {
+	set, err := g.MakeSet(ctx, r.Group.Number, r.Name, r.Labels)
+	if err != nil && set.Number == 0 {
+		failure, failed := errors.AsType[*Failure](err)
+		_, rests := errors.AsType[*runners.Limited](err)
+		if failed && failure.Status >= 400 && failure.Status < 500 && !rests {
+			t := troubleOf(err, setRefused)
+			if err := k.Book.Refuse(ctx, r.ID, t.Code, t.Text); err != nil {
+				return fmt.Errorf("write down that the scale set %s is refused: %w", r.Name, err)
+			}
+			return err
+		}
+		if rests {
+			return k.fails(ctx, r, err)
+		}
+		again, found, lost := g.SetNamed(ctx, r.Group.Number, r.Name)
+		if lost != nil || !found {
+			return k.fails(ctx, r, errors.Join(err, lost))
+		}
+		set, err = again, nil
+	}
+	if other := differs(set, r); other != nil {
+		err = other
+	}
+	if err != nil {
+		return k.undo(ctx, g, r, set, err)
+	}
+	return k.serves(ctx, r, set)
+}
+
+// undo is of a set that GitHub made otherwise than it was asked. Its number is written down
+// before it is deleted, so that one that stays is known for ours.
+func (k *Keeper) undo(ctx context.Context, g GitHub, r Row, set Set, why error) error {
+	err := fmt.Errorf("the scale set %s was made otherwise than asked: %w", r.Name, why)
+	if err := k.Book.Otherwise(ctx, r.ID, set.Number, setRefused, err.Error()); err != nil {
+		return fmt.Errorf("write down that GitHub has the scale set %s: %w", r.Name, err)
+	}
+	r.Number = set.Number
+	k.tell(r.Name, err)
+	return k.drop(ctx, g, r)
+}
+
+// serves writes down that GitHub has a set as it is wanted, and has it served.
+func (k *Keeper) serves(ctx context.Context, r Row, set Set) error {
+	if r.State != Serving || r.Number != set.Number {
+		if err := k.Book.Made(ctx, r.ID, set.Number); err != nil {
+			return fmt.Errorf("write down that GitHub has the scale set %s: %w", r.Name, err)
+		}
+		r.State, r.Number = Serving, set.Number
+	}
+	k.tell(r.Name, nil)
+	k.Pool.Serve(r)
+	return k.note(ctx, r, Trouble{})
+}
+
+// drop deletes a set of a refused row, which was never served.
+func (k *Keeper) drop(ctx context.Context, g GitHub, r Row) error {
+	if err := g.DeleteSet(ctx, r.Number); err != nil {
+		return fmt.Errorf("delete the scale set %s, which was made otherwise than asked: %w", r.Name, err)
+	}
+	return nil
+}
+
+// fails keeps why GitHub does not have a set as it is wanted, or did not say it.
+func (k *Keeper) fails(ctx context.Context, r Row, err error) error {
+	return errors.Join(err, k.note(ctx, r, troubleOf(err, githubFailing)))
+}

@@ -57,6 +57,10 @@ func refusesSet(code, text string) func(*Tx) error {
 	return func(tx *Tx) error { return tx.RefuseSet(1, code, text) }
 }
 
+func madeOtherwise(number int, code, text string) func(*Tx) error {
+	return func(tx *Tx) error { return tx.SetMadeOtherwise(1, number, code, text) }
+}
+
 func troubles(code, text string) func(*Tx) error {
 	return func(tx *Tx) error { return tx.SetTrouble(1, code, text) }
 }
