@@ -28,6 +28,7 @@ type Parts struct {
 	Machine Machine
 	GitHub  GitHub
 	Hold    *Hold         // of the credential that GitHub is asked with
+	Crew    *Crew         // of the machine
 	Set     int64         // the row of the scale set
 	Lasts   time.Duration // how long a runner has from its order
 	Log     *slog.Logger
@@ -55,7 +56,7 @@ func (l *Life) Next() (Purpose, time.Time) {
 	return purpose, later(at, l.Hold.Until())
 }
 
-// Start makes a runner whose row was just written, and leads it to its end as Lead does.
+// Start makes a runner that Crew.Add just wrote down, and leads it to its end as Lead does.
 func (l *Life) Start(ctx context.Context, r Runner) {
 	one := lead(r)
 	one.starts = true
@@ -65,10 +66,20 @@ func (l *Life) Start(ctx context.Context, r Runner) {
 // Lead takes a runner of an earlier controller from where its row stands to its end, and
 // comes back when neither the machine nor GitHub has it. No error ends a runner that may
 // have a job: what fails is asked again. When the context ends everything stays as it is,
-// for the next controller, which takes away one that was still being made.
-func (l *Life) Lead(ctx context.Context, r Runner) { l.lead(ctx, lead(r)) }
+// for the next controller, which takes away one that was still being made. It does nothing
+// for one that is led already.
+func (l *Life) Lead(ctx context.Context, r Runner) {
+	if l.Crew.claim(r.Name) {
+		l.lead(ctx, lead(r))
+	}
+}
 
 func (l *Life) lead(ctx context.Context, one *led) {
+	defer l.Crew.release(one.Name)
+	if one.State == Gone { // Only GitHub may have it, and it waits for nobody else.
+		l.leave(ctx, one)
+		return
+	}
 	l.mu.Lock()
 	l.led[one.ID] = one
 	l.mu.Unlock()
@@ -91,11 +102,9 @@ func (l *Life) lead(ctx context.Context, one *led) {
 	if ctx.Err() != nil {
 		return
 	}
-	if one.State != Gone {
-		end := one.end(exit, err)
-		l.judge(ctx, one, end, err)
-		l.write(ctx, one, "its end", func(ctx context.Context) error { return l.Book.Ended(ctx, one.ID, end) })
-	}
+	end := one.end(exit, err)
+	l.judge(ctx, one, end, err)
+	l.write(ctx, one, "its end", func(ctx context.Context) error { return l.Book.Ended(ctx, one.ID, end) })
 	// Its place waits for the machine alone: a GitHub that does not answer would keep it.
 	beside.Go(func() { l.leave(ctx, one) })
 	if l.insist(ctx, one, "remove it from the machine", soon, func(ctx context.Context) error {

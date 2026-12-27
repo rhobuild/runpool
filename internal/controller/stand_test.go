@@ -64,7 +64,8 @@ type stand struct {
 	said   bytes.Buffer // the log
 	states []state.RunnerState
 	ends   map[int64]runners.End
-	last   int // the runners that were made
+	last   int   // the runners that were made
+	room   int64 // how many the machine has room for
 }
 
 func play(t *testing.T, change func(*simulator.Behavior), body func(s *stand)) {
@@ -75,7 +76,7 @@ func play(t *testing.T, change func(*simulator.Behavior), body func(s *stand)) {
 		if change != nil {
 			change(&behavior)
 		}
-		s := &stand{T: t, store: statetest.New(t), engine: enginetest.New(t, machine), github: simulator.New(behavior), ends: map[int64]runners.End{}}
+		s := &stand{T: t, store: statetest.New(t), engine: enginetest.New(t, machine), github: simulator.New(behavior), ends: map[int64]runners.End{}, room: 1}
 		s.via, s.log = s.github.Transport(t), slog.New(slog.NewTextHandler(s, nil))
 		image := engine.Image{Architecture: machine.Architecture, User: "runner", Folder: "/home/runner"}
 		image.ID = s.engine.Add(image, map[string]enginetest.Program{protocol.HelperPath: s.helper})
@@ -208,6 +209,7 @@ type controlled struct {
 	*runners.Life
 	s    *stand
 	of   set
+	late time.Duration // from the row of a new runner until whoever wrote it goes on
 	ctx  context.Context
 	end  context.CancelFunc
 	many sync.WaitGroup
@@ -232,23 +234,35 @@ func (s *stand) control(of set, hold *runners.Hold, lasts time.Duration) *contro
 		Book:    noted{Book{s.store.Store}, s},
 		Machine: Machine{Maker: s.maker, Instance: "one", Job: func(context.Context, runners.Runner) (capsule.Job, error) { return s.job, nil }},
 		GitHub:  GitHub{Client: of.client, Set: int(of.number)},
-		Hold:    hold, Set: of.row, Lasts: lasts, Log: s.log,
+		Hold:    hold, Crew: new(runners.Crew), Set: of.row, Lasts: lasts, Log: s.log,
 	}, last)
 	return c
+}
+
+// write gives a runner its row.
+func (s *stand) write(name string, purpose runners.Purpose, of set) (r runners.Runner, err error) {
+	err = s.store.Update(s.Context(), func(tx *state.Tx) error {
+		row, err := tx.AddRunner(state.NewRunner{Name: name, Purpose: state.Purpose(purpose), Set: of.row, Profile: of.name,
+			Image: "sha256:1", Size: state.Size{CPU: 1, Memory: 1}}, state.Size{CPU: s.room, Memory: s.room})
+		r = runnerOf(row)
+		return err
+	})
+	return r, err
 }
 
 // start gives a runner its row and leads it, and gives its number.
 func (c *controlled) start(purpose runners.Purpose) (id int64) {
 	c.s.Helper()
 	c.s.last++
-	var row state.Runner
-	c.s.must(c.s.store.Update(c.s.Context(), func(tx *state.Tx) (err error) {
-		row, err = tx.AddRunner(state.NewRunner{Name: fmt.Sprintf("runner-%d", c.s.last), Purpose: state.Purpose(purpose), Set: c.of.row,
-			Profile: c.of.name, Image: "sha256:1", Size: state.Size{CPU: 1, Memory: 1}}, state.Size{CPU: 1, Memory: 1})
-		return err
-	}))
-	c.many.Go(func() { c.Start(c.ctx, runnerOf(row)) })
-	return row.ID
+	name := fmt.Sprintf("runner-%d", c.s.last)
+	r, err := c.Crew.Add(name, func() (runners.Runner, error) {
+		r, err := c.s.write(name, purpose, c.of)
+		time.Sleep(c.late) //nolint:forbidigo // in a bubble it moves the simulated clock, and waits for no machine
+		return r, err
+	})
+	c.s.must(err)
+	c.many.Go(func() { c.Start(c.ctx, r) })
+	return r.ID
 }
 
 // lead takes up a runner that another controller started.
@@ -256,9 +270,14 @@ func (c *controlled) lead(r state.Runner) {
 	c.many.Go(func() { c.Lead(c.ctx, runnerOf(r)) })
 }
 
-func runnerOf(r state.Runner) runners.Runner {
-	return runners.Runner{ID: r.ID, Name: r.Name, Size: runners.Size(r.Size), Purpose: runners.Purpose(r.Purpose),
-		State: runners.State(r.State), Number: r.Number, Ordered: r.Ordered, Busy: r.Busy, Ended: r.Ended, Deadline: r.Deadline, Left: r.Left}
+// keep has the controller look for whom nobody leads, in its set and in others that it has.
+func (c *controlled) keep(others ...*controlled) {
+	lives := map[int64]*runners.Life{c.of.row: c.Life}
+	for _, other := range others {
+		other.Crew, lives[other.of.row] = c.Crew, other.Life
+	}
+	k := runners.Keeper{Book: c.Book, Machine: c.Machine, Crew: c.Crew, Life: func(set int64) *runners.Life { return lives[set] }, Log: c.s.log}
+	c.many.Go(func() { k.Keep(c.ctx) })
 }
 
 // stop ends the controller, and nothing else.
