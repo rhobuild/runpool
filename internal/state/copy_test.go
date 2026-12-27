@@ -4,6 +4,7 @@
 package state
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -74,41 +75,29 @@ func TestOnlyACopyThatHelpsIsNamed(t *testing.T) {
 	}
 }
 
-// TestACopyIsSoundBeforeItHasItsName breaks the store by hand, and the version
-// that comes next leaves it as it is.
+// TestACopyIsSoundBeforeItHasItsName has SQLite fail at a row of the copy, where it
+// found nothing wrong in the store. The version that comes next leaves the store as it
+// is.
 func TestACopyIsSoundBeforeItHasItsName(t *testing.T) {
-	for name, broken := range map[string]func(*testing.T, string){
-		"a value that was lost": func(t *testing.T, dir string) {
-			byHand(t, dir, "CREATE TABLE last (text TEXT) STRICT; INSERT INTO last VALUES (NULL); PRAGMA writable_schema = 1;"+
-				"UPDATE sqlite_schema SET sql = 'CREATE TABLE last (text TEXT NOT NULL) STRICT' WHERE name = 'last'")
-		},
-		"a page that was lost": func(t *testing.T, dir string) {
-			byHand(t, dir, "CREATE TABLE last (text TEXT) STRICT; INSERT INTO last VALUES ('lost'); PRAGMA journal_mode = DELETE")
-			path := filepath.Join(dir, File)
-			text := []byte(contents(t, dir)[File])
-			copy(text[len(text)-4096:], slices.Repeat([]byte{0xff}, 4096))
-			if err := os.WriteFile(path, text, 0o600); err != nil {
-				t.Fatal(err)
-			}
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			dir := lived(t, form1)
-			broken(t, dir)
-			if err := os.WriteFile(filepath.Join(dir, "before-form-2.db"), []byte("of a former try"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			err := refused(t, controller(form1, second), dir)
-			if !strings.Contains(err.Error(), "copy it first: ") {
-				t.Errorf("the refusal is not of the copy: %v", err)
-			}
-			has(t, dir, File, LockFile, "before-form-2.db")
-			if got := contents(t, dir)["before-form-2.db"]; got != "of a former try" {
-				t.Errorf("the copy of the former try has %.40q", got)
-			}
-			holds(t, enter(t, knows(door{mode: reads}, form1), dir), "PRAGMA user_version", "1")
-		})
+	dir := lived(t, first)
+	if err := os.WriteFile(filepath.Join(dir, "before-form-2.db"), []byte("of a former try"), 0o600); err != nil {
+		t.Fatal(err)
 	}
+	atPoint(t, func(string) error {
+		if copies(dir) {
+			return errors.New("the row does not read")
+		}
+		return nil
+	})
+	err := refused(t, controller(first, second), dir)
+	if !strings.Contains(err.Error(), "copy it first: the copy is not sound: ") {
+		t.Errorf("the refusal is not of the copy: %v", err)
+	}
+	has(t, dir, File, LockFile, "before-form-2.db")
+	if got := contents(t, dir)["before-form-2.db"]; got != "of a former try" {
+		t.Errorf("the copy of the former try has %.40q", got)
+	}
+	holds(t, enter(t, knows(door{mode: reads}, first), dir), "PRAGMA user_version", "1")
 }
 
 func TestWhatIsNoCopyIsRefused(t *testing.T) {
@@ -119,6 +108,11 @@ func TestWhatIsNoCopyIsRefused(t *testing.T) {
 	}
 	if err := sound(t.Context(), path, 2); err == nil {
 		t.Error("one of another form is taken")
+	}
+	damaged := lived(t, form1)
+	byHand(t, damaged, losing)
+	if err := sound(t.Context(), filepath.Join(damaged, File), 1); err == nil || !strings.Contains(err.Error(), "last.text") {
+		t.Errorf("one in which SQLite finds a fault gives %v", err)
 	}
 	byHand(t, dir, "PRAGMA application_id = 7")
 	if err := sound(t.Context(), path, 1); err == nil {

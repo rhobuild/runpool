@@ -47,22 +47,36 @@ func (s *Store) View(ctx context.Context, do func(*View) error) error {
 // kept since.
 //
 // While do runs it has the only connection, so it calls neither Update nor View:
-// they would wait until the limit had ended this change, and then make their own.
-// It does not call Close, which waits for do.
+// they would wait for it until their limit. It does not call Close, which waits for
+// do.
 func (s *Store) Update(ctx context.Context, do func(*Tx) error) error {
 	return s.transact(ctx, false, func(v View) error {
 		return do(&Tx{v, time.Now().UTC().Truncate(time.Millisecond)})
 	})
 }
 
-func (s *Store) transact(ctx context.Context, readOnly bool, do func(View) error) error {
+func (s *Store) transact(caller context.Context, readOnly bool, do func(View) error) error {
 	if !s.running.TryRLock() {
 		return errors.New("the store is being closed")
 	}
 	defer s.running.RUnlock()
-	ctx, cancel := context.WithTimeout(ctx, limit)
+	ctx, cancel := context.WithTimeout(caller, limit)
 	defer cancel()
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: readOnly})
+	// The connection is of this program alone, so who waits for it waits for another
+	// call, and who has it waits for other programs.
+	conn, err := s.db.Conn(ctx)
+	if errors.Is(err, context.DeadlineExceeded) && caller.Err() == nil {
+		err = fmt.Errorf("another call of this program has held the state for %s: %w", limit, err)
+	}
+	if err != nil {
+		return fmt.Errorf("begin a transaction: %w", err)
+	}
+	defer conn.Close()
+	asked := time.Now()
+	tx, err := conn.BeginTx(ctx, &sql.TxOptions{ReadOnly: readOnly})
+	if !readOnly {
+		err = outwaited(caller, asked, err)
+	}
 	if err != nil {
 		return fmt.Errorf("begin a transaction: %w", err)
 	}
@@ -93,4 +107,14 @@ func (s *Store) transact(ctx context.Context, readOnly bool, do func(View) error
 		return fmt.Errorf("commit: %w", err)
 	}
 	return nil
+}
+
+// outwaited says of a change that could not begin that another program writes, and
+// for how long it waited. The wait of SQLite is as long as the limit of a call, so
+// either may end first. One that its caller left sooner says nothing of others.
+func outwaited(caller context.Context, asked time.Time, err error) error {
+	if !busy(err) && (caller.Err() != nil || !errors.Is(err, context.DeadlineExceeded)) {
+		return err
+	}
+	return fmt.Errorf("another program has been writing in the state for %s: %w", time.Since(asked).Round(time.Second/10), err)
 }

@@ -4,9 +4,12 @@
 package state_test
 
 import (
+	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/rhobuild/runpool/v2/internal/address"
 	"github.com/rhobuild/runpool/v2/internal/state"
@@ -52,6 +55,18 @@ func TestALentStoreFailsInTheMiddleOfARead(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestALookBlamesNobodyWhoWrites: it does not wait for them, whatever keeps it.
+func TestALookBlamesNobodyWhoWrites(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := statetest.New(t)
+		s.Break(statetest.Reads, statetest.Never())
+		err := s.View(t.Context(), func(*state.View) error { return nil })
+		if !errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "another program") {
+			t.Errorf("the look ends with %v", err)
+		}
+	})
 }
 
 // TestAListThatIsCutEndsItsChange: a pool that took the first sets for all of

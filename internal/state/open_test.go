@@ -81,6 +81,7 @@ func TestOnlyOneDoorMakesAStore(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			wants(t, refused(t, by, dir), ErrNoState)
+			wants(t, refused(t, by, filepath.Join(dir, "none")), ErrNoState)
 			if files := contents(t, dir); len(files) > 0 {
 				t.Errorf("it left %v in an empty folder", slices.Collect(maps.Keys(files)))
 			}
@@ -231,17 +232,19 @@ func TestALinkIsNoStore(t *testing.T) {
 }
 
 // TestADoorThatWritesGivesAStoreThatTakesChanges: SQLite opens a file that it
-// may not write for reading. Root may write any file, so there it is opened, and
+// may not write for reading, and those that a kill leaves beside it too. Root may write any file, so there it is opened, and
 // then the change has to work.
 func TestADoorThatWritesGivesAStoreThatTakesChanges(t *testing.T) {
+	made := t.TempDir()
+	enter(t, Open, made)
+	killed := contents(t, made)
 	for name, by := range openers {
 		for kind, may := range map[string]struct {
 			of   string
 			mode os.FileMode
-		}{"the file": {File, 0o400}, "the folder": {".", 0o500}} {
+		}{"the file": {File, 0o400}, "the log": {File + "-wal", 0o400}, "the index of the log": {File + "-shm", 0o400}, "the folder": {".", 0o500}} {
 			t.Run(name+"/"+kind, func(t *testing.T) {
-				dir := t.TempDir()
-				closed(t, enter(t, Open, dir))
+				dir := folder(t, killed)
 				if err := os.Chmod(filepath.Join(dir, may.of), may.mode); err != nil {
 					t.Fatal(err)
 				}

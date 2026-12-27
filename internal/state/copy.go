@@ -79,14 +79,17 @@ func sound(ctx context.Context, path string, form int) error {
 		return err
 	}
 	defer db.Close()
-	var found string
-	if err := db.QueryRowContext(ctx, "PRAGMA integrity_check(1)").Scan(&found); err != nil {
+	fault, err := firstFault(ctx, db)
+	if err != nil || fault == "" {
 		return err
 	}
-	if found != "ok" {
-		return errors.New(found)
-	}
-	return nil
+	return errors.New(fault)
+}
+
+// putBack says how a copy takes the place of the store. The log goes too: SQLite
+// would read it into the copy, which would then have what the store had.
+func putBack(copied string) string {
+	return fmt.Sprintf("delete %[1]s, %[1]s-wal and %[1]s-shm, and rename %[2]s to %[1]s", File, filepath.Base(copied))
 }
 
 // wayBack says how a former version gets its store again, when the copy that it
@@ -97,8 +100,7 @@ func wayBack(ctx context.Context, path string, form, known int) string {
 	if err != nil || id != mark || has > known {
 		return ""
 	}
-	return fmt.Sprintf(". To go back, which loses what was done since: stop Runpool, delete %[1]s, %[1]s-wal and %[1]s-shm, and rename %[2]s to %[1]s",
-		File, filepath.Base(copied))
+	return ". To go back, which loses what was done since: stop Runpool, " + putBack(copied)
 }
 
 // backup is a file of the folder that holds a copy, or one that was cut.
