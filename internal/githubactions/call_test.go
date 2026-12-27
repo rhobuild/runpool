@@ -72,6 +72,8 @@ func TestACallEndsInItsTime(t *testing.T) {
 			limit, said = 90*time.Second, "it took more than 1m30s"
 		case "Receive":
 			limit, said = 140*time.Second, "it took more than 2m20s"
+		case "Leave":
+			limit, said = 8*time.Second, "it took more than 8s"
 		}
 		for name, answer := range map[string]http.HandlerFunc{"no answer": silent, "an answer with no end": endless} {
 			t.Run(u.name+", "+name, func(t *testing.T) {
@@ -112,6 +114,52 @@ func TestACallThatWaitsForAnotherEndsInItsTime(t *testing.T) {
 			})
 		})
 	}
+}
+
+// TestACallEndsThoughTheClientDoesNot: the lock behind which it waits for a token looks at no
+// context, and whoever has it may have much longer. What the call had and what becomes of it
+// is told to nobody, and ends nothing.
+func TestACallEndsThoughTheClientDoesNot(t *testing.T) {
+	for name, tc := range map[string]struct {
+		caller time.Duration
+		took   time.Duration
+		want   string
+	}{
+		"its limit":  {time.Hour, 9 * time.Second, "wait: no answer came: it took more than 8s"},
+		"its caller": {time.Second, 2 * time.Second, "wait: context deadline exceeded"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, end := context.WithTimeout(t.Context(), tc.caller)
+				defer end()
+				begun := time.Now()
+				got, err := ask(ctx, "wait", closing, func(ctx context.Context) (int, error) {
+					ctx.Value(callKey{}).(*call).last = &answer{status: http.StatusBadGateway, broken: io.ErrUnexpectedEOF}
+					<-time.After(time.Minute)
+					panic(panics)
+				})
+				if took := time.Since(begun); took != tc.took || got != 0 || err == nil || err.Error() != tc.want {
+					t.Errorf("after %s: %d, %v; want %q after %s", took, got, err, tc.want, tc.took)
+				}
+				<-time.After(time.Minute)
+			})
+		})
+	}
+}
+
+// TestAnAnswerThatComesAsItsCallerEndsIsKept: it may be a message, which GitHub gives once.
+func TestAnAnswerThatComesAsItsCallerEndsIsKept(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, end := context.WithTimeout(t.Context(), time.Second)
+		defer end()
+		got, err := ask(ctx, "wait", repeating, func(ctx context.Context) (int, error) {
+			<-ctx.Done()
+			return 7, nil
+		})
+		if got != 7 || err != nil {
+			t.Errorf("the call gave %d, %v; want 7", got, err)
+		}
+	})
 }
 
 // TestALimitIsToldAtOnce when its pause does not fit in the call, and always when it

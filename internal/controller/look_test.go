@@ -189,8 +189,8 @@ func TestAStopOfTheLook(t *testing.T) {
 		of := s.set("linux")
 		s.gone("runner-1", of)
 		mend := s.engine.Break(enginetest.Owned, enginetest.Never())
-		s.far = 10 * time.Second // This way to GitHub does not hear that a call is over.
-		for _, waits := range []time.Duration{0, 9 * time.Second} {
+		s.far = 10 * time.Second // This way to GitHub does not hear that a call is over, and is left alone after a second.
+		for _, waits := range []time.Duration{0, time.Second} {
 			c := s.control(of, new(runners.Hold), day)
 			c.keep()
 			s.pass(time.Second)
@@ -198,6 +198,7 @@ func TestAStopOfTheLook(t *testing.T) {
 			if c.stop(); time.Since(began) != waits || s.logged() != "" {
 				s.Errorf("it stopped after %s, not %s, and the log has %q", time.Since(began), waits, s.logged())
 			}
+			s.pass(s.far)
 			mend()
 		}
 	})

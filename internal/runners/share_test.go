@@ -95,6 +95,30 @@ func TestARetiredSetLeaves(t *testing.T) {
 	})
 }
 
+// TestASetThatLeavesTellsThatItHasNoRoom also when nothing of it is here, and it is forgotten at
+// once: whoever listens to GitHub for it announces the last room until he is told of another.
+func TestASetThatLeavesTellsThatItHasNoRoom(t *testing.T) {
+	play(t, 1, func(b *bench) {
+		b.set(1, 1)
+		b.run()
+		b.pass(time.Minute)
+		room, changed := b.Room(1)
+		if room != 1 {
+			t.Fatalf("it has room for %d jobs; want 1", room)
+		}
+		b.Retire(1)
+		b.pass(0)
+		select {
+		case <-changed:
+		default:
+			t.Error("nobody was told that it has another room")
+		}
+		if room, _ = b.Room(1); room != 0 || b.life(1) != nil {
+			t.Errorf("it has room for %d jobs, and its life is %p", room, b.life(1))
+		}
+	})
+}
+
 // TestASetWhoseRunnersFailTakesNoJob until a proof worked, and starts fewer and fewer.
 func TestASetWhoseRunnersFailTakesNoJob(t *testing.T) {
 	play(t, 3, func(b *bench) {
