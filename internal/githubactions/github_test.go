@@ -28,6 +28,7 @@ const (
 	findGroup   = "GET " + service + "runnergroups/"
 	findSet     = "GET " + service + "runnerscalesets"
 	createSet   = "POST " + service + "runnerscalesets"
+	readSet     = "GET " + theSet
 	updateSet   = "PATCH " + theSet
 	deleteSet   = "DELETE " + theSet
 	makeRunner  = "POST " + theSet + "/generatejitconfig"
@@ -48,18 +49,25 @@ const marked = "marked"
 const openSession = `{"sessionId":"6f1c7f0e-6d5c-4d0b-9d5b-0a1b2c3d4e5f","messageQueueAccessToken":"` + marked + `-token",
 	"messageQueueUrl":"http://example.com/queue?of=` + marked + `-query","statistics":{"totalAssignedJobs":1}}`
 
-// whenAllGoesWell is the answer to each request. A set named "old" is there, and
-// permits what a set may not.
+// newSet is one that was made with the label "java", and oldSet one that permits what a
+// set may not.
+const (
+	newSet = `{"id":7,"name":"new","runnerGroupId":1,"labels":[{"name":"java"}],"RunnerSetting":{"disableUpdate":true}}`
+	oldSet = `{"id":7,"name":"old","runnerGroupId":1}`
+)
+
+// whenAllGoesWell is the answer to each request. A set named "old" is there.
 var whenAllGoesWell = map[string]http.HandlerFunc{
 	findGroup: says(http.StatusOK, `{"count":1,"value":[{"id":1,"name":"Default","isDefaultGroup":true}]}`),
 	findSet: func(w http.ResponseWriter, r *http.Request) {
 		if r.FormValue("name") == "old" {
-			says(http.StatusOK, `{"count":1,"value":[{"id":7,"name":"old"}]}`)(w, r)
+			says(http.StatusOK, `{"count":1,"value":[`+oldSet+`]}`)(w, r)
 			return
 		}
 		says(http.StatusOK, `{"count":0,"value":[]}`)(w, r)
 	},
-	createSet:  says(http.StatusOK, `{"id":7,"name":"new","RunnerSetting":{"disableUpdate":true}}`),
+	createSet:  says(http.StatusOK, newSet),
+	readSet:    says(http.StatusOK, oldSet),
 	updateSet:  says(http.StatusOK, `{"id":7,"name":"old","RunnerSetting":{"disableUpdate":true}}`),
 	deleteSet:  says(http.StatusNoContent, ""),
 	makeRunner: says(http.StatusOK, `{"runner":{"id":5,"name":"runner"},"encodedJITConfig":"`+marked+`-credential"}`),
@@ -108,6 +116,13 @@ var uses = []usage{
 	{"ScaleSetByName", findSet, func(ctx context.Context, c *Client) error { _, _, err := c.ScaleSetByName(ctx, "", "old"); return err }},
 	{"EnsureScaleSet, of a new one", createSet, ensure("new")},
 	{"EnsureScaleSet, of an old one", updateSet, ensure("old")},
+	{"MakeSet", createSet, func(ctx context.Context, c *Client) error {
+		_, err := c.MakeSet(ctx, 1, "new", []string{"java"})
+		return err
+	}},
+	{"SetNamed", findSet, func(ctx context.Context, c *Client) error { _, _, err := c.SetNamed(ctx, 1, "old"); return err }},
+	{"SetByID", readSet, func(ctx context.Context, c *Client) error { _, _, err := c.SetByID(ctx, 7); return err }},
+	{"SetsOf", findSet, func(ctx context.Context, c *Client) error { _, err := c.SetsOf(ctx, 1); return err }},
 	{"DeleteScaleSet", deleteSet, func(ctx context.Context, c *Client) error { return c.DeleteScaleSet(ctx, 7) }},
 	{"GenerateJITConfig", makeRunner, func(ctx context.Context, c *Client) error {
 		_, err := c.GenerateJITConfig(ctx, 7, "runner", "_work")

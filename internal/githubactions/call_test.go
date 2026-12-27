@@ -138,7 +138,7 @@ func TestALimitIsToldAtOnce(t *testing.T) {
 // and would be done twice. An answer that is cut half way is asked for again in a
 // poll alone, so only what is sent once has that case.
 func TestWhatFailsForAMomentIsAskedAgain(t *testing.T) {
-	once := map[string]bool{"EnsureScaleSet, of a new one": true, "NewRunner": true, "OpenSession": true, "Poll, with an offer": true, "Poll": true}
+	once := map[string]bool{"EnsureScaleSet, of a new one": true, "MakeSet": true, "NewRunner": true, "OpenSession": true, "Poll, with an offer": true, "Poll": true}
 	for _, u := range uses {
 		for name, tc := range map[string]struct {
 			answer http.HandlerFunc

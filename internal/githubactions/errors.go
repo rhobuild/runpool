@@ -35,6 +35,9 @@ var (
 	ErrJobStillRunning = errors.New("the runner still has a job")
 	// ErrSetExists: a scale set has that name already.
 	ErrSetExists = errors.New("there is a scale set of that name")
+	// ErrLabelsDropped: a scale set was made with other labels than those that were
+	// asked for, as by a GitHub Enterprise Server that takes one alone.
+	ErrLabelsDropped = errors.New("the server gave it other labels")
 	// ErrNoGroup: the target has no runner group of that name.
 	ErrNoGroup = errors.New("there is no such runner group")
 	// ErrNotFound is any other thing that is not there: the scale set, or the

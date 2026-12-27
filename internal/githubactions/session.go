@@ -131,7 +131,7 @@ func (s *Session) next(ctx context.Context, how way, room int) (msg *scaleset.Ru
 		if msg.MessageID < 1 {
 			return nil, lacking("id") // by which GitHub is told to forget it
 		}
-		seen, _ = ctx.Value(callKey{}).(*call).last.message()
+		seen, _ = lastOf(ctx).message()
 		return msg, nil
 	})
 	return msg, seen, s.failed(err)
