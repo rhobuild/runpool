@@ -185,7 +185,7 @@ func (l *Life) refused(ctx context.Context, one *led, what string, err error) er
 	if ctx.Err() != nil {
 		return err // The controller stops, and the next one takes the runner away.
 	}
-	if !l.Hold.heard(err) {
+	if !l.Hold.Heard(err) {
 		l.pause.fail(&l.pause.other)
 	}
 	l.trouble(one, what, err)

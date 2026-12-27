@@ -38,17 +38,18 @@ func TestAStepOfASetOutOfItsPlaceChangesNothing(t *testing.T) {
 			do     func(*Tx) error
 			states []SetState
 		}{
-			"made":     {made(8), wantedStill},
-			"refused":  {refusesSet("scale_set_refused", ""), wantedStill},
-			"troubled": {troubles("credential_refused", ""), []SetState{SetWanted, SetServing, SetLeaving}},
-			"mended":   {mends, []SetState{SetWanted, SetServing, SetLeaving}},
-			"retired":  {retires, wantedStill},
-			"deleted":  {deletes, []SetState{SetLeaving}},
-			"heard":    {func(tx *Tx) error { return tx.SetHeard(1) }, known},
-			"counted":  {func(tx *Tx) error { return tx.SetCounted(1, 2) }, known},
-			"asked":    {func(tx *Tx) error { return tx.WordsAsked(1, []string{"gpu"}) }, known},
-			"failed":   {func(tx *Tx) error { _, err := tx.StartFailed(1, time.Hour); return err }, known},
-			"worked":   {func(tx *Tx) error { return tx.StartWorked(1) }, known},
+			"made":           {made(8), wantedStill},
+			"refused":        {refusesSet("scale_set_refused", ""), wantedStill},
+			"made otherwise": {madeOtherwise(8, "scale_set_refused", ""), wantedStill},
+			"troubled":       {troubles("credential_refused", ""), []SetState{SetWanted, SetServing, SetLeaving}},
+			"mended":         {mends, []SetState{SetWanted, SetServing, SetLeaving}},
+			"retired":        {retires, wantedStill},
+			"deleted":        {deletes, []SetState{SetLeaving}},
+			"heard":          {func(tx *Tx) error { return tx.SetHeard(1) }, known},
+			"counted":        {func(tx *Tx) error { return tx.SetCounted(1, 2) }, known},
+			"asked":          {func(tx *Tx) error { return tx.WordsAsked(1, []string{"gpu"}) }, known},
+			"failed":         {func(tx *Tx) error { _, err := tx.StartFailed(1, time.Hour); return err }, known},
+			"worked":         {func(tx *Tx) error { return tx.StartWorked(1) }, known},
 		} {
 			for state, s := range stores {
 				before, want := sets(t.T, s), error(nil)
@@ -129,6 +130,13 @@ func TestATroubleOfASetKeepsItsBeginning(t *testing.T) {
 		tells(refusesSet("unreachable", "for an hour"), Trouble{"unreachable", "for an hour", began})
 		second := now()
 		tells(refusesSet("scale_set_refused", ""), Trouble{Code: "scale_set_refused", Since: second})
+		tells(madeOtherwise(9, "scale_set_refused", "one label"), Trouble{"scale_set_refused", "one label", second})
+		if have := sets(t.T, s)[0]; have.State != SetRefused || have.Number != 9 {
+			t.Errorf("one that was made otherwise is %+v", have)
+		}
+		if err := s.Update(t.Context(), madeOtherwise(0, "scale_set_refused", "")); err == nil {
+			t.Error("a set with no number was made")
+		}
 		tells(retires, Trouble{})
 		tells(troubles("scale_set_refused", ""), Trouble{Code: "scale_set_refused", Since: now()})
 	})

@@ -194,6 +194,18 @@ func (tx *Tx) RefuseSet(id int64, code, text string) error {
 	}, SetWanted, SetServing, SetRefused)
 }
 
+// SetMadeOtherwise closes a set that GitHub has and that is not as it was asked
+// for. It keeps why, and the number by which it is deleted there.
+func (tx *Tx) SetMadeOtherwise(id int64, number int, code, text string) error {
+	if number < 1 {
+		return errors.New("a scale set has no number, so nothing says that GitHub has it")
+	}
+	return tx.changeSet(id, func(row *sqlitedb.ScaleSet) error {
+		row.SetNumber, row.State = int64(number), string(SetRefused)
+		return tx.troubleSet(row, code, text)
+	}, SetWanted, SetServing, SetRefused)
+}
+
 // SetTrouble says what is wrong with a set, which stays in its state, as when
 // GitHub refuses its credential. A refused one has its own reason, which
 // RefuseSet changes.
