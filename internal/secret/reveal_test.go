@@ -29,6 +29,8 @@ var revealed = map[string]string{
 	"internal/engine/docker/errors.go mute one":                                                 "nowhere: it is looked for in an error, to hide it there",
 	"internal/engine/docker/images.go loginFor login.Password":                                  "Docker, for the registry that it is of",
 	"internal/engine/docker/images.go loginFor login.User":                                      "Docker, for the registry that it is of",
+	"internal/githubactions/address_test.go TestARunnerIsOfItsSet jit.Encoded":                  "the simulated GitHub, which starts the runner",
+	"internal/githubactions/api.go Client.send bearer":                                          "a request to GitHub",
 	"internal/githubactions/client.go NewClient app.PrivateKey":                                 "the client of GitHub, which signs with it",
 	"internal/githubactions/client.go NewClient cfg.Credential.Token":                           "the client of GitHub, which sends it",
 	"test/contract/githubactions/rest/client.go Client.call token":                              "a request to GitHub",

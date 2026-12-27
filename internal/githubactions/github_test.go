@@ -15,6 +15,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/rhobuild/runpool/v2/internal/address"
 	"github.com/rhobuild/runpool/v2/internal/credential"
 	"github.com/rhobuild/runpool/v2/internal/secret"
 )
@@ -40,6 +41,11 @@ const (
 	acknowledge = "DELETE /queue/{message}"
 	findRunner  = "GET /tenant/_apis/distributedtask/pools/0/agents"
 	dropRunner  = "DELETE /tenant/_apis/distributedtask/pools/0/agents/{runner}"
+
+	readAddress  = "GET /api/v3/repos/acme/app"
+	listRunners  = "GET /api/v3/repos/acme/app/actions/runners"
+	listGroups   = "GET /api/v3/orgs/acme/actions/runner-groups"
+	listAdmitted = "GET /api/v3/orgs/acme/actions/runner-groups/2/repositories"
 )
 
 // marked is in what no error and no log may repeat, as example.com is: each
@@ -80,6 +86,12 @@ var whenAllGoesWell = map[string]http.HandlerFunc{
 	acknowledge: says(http.StatusNoContent, ""),
 	findRunner:  says(http.StatusOK, `{"count":1,"value":[{"id":5,"name":"runner"}]}`),
 	dropRunner:  says(http.StatusNoContent, ""),
+
+	readAddress: says(http.StatusOK, `{"id":31,"private":true}`),
+	listRunners: says(http.StatusOK, `{"total_count":1,"runners":[{"id":5,"name":"runner","status":"online","busy":false}]}`),
+	listGroups: says(http.StatusOK, `{"total_count":1,"runner_groups":[{"id":2,"name":"Second","default":false,
+		"visibility":"selected","allows_public_repositories":false}]}`),
+	listAdmitted: says(http.StatusOK, `{"total_count":1,"repositories":[{"id":31}]}`),
 }
 
 func says(status int, body string, headers ...string) http.HandlerFunc {
@@ -134,6 +146,16 @@ var uses = []usage{
 	}},
 	{"RunnerNamed", findRunner, func(ctx context.Context, c *Client) error { _, _, err := c.RunnerNamed(ctx, "runner"); return err }},
 	{"RemoveRunner", dropRunner, func(ctx context.Context, c *Client) error { return c.RemoveRunner(ctx, 5) }},
+	{"Address", readAddress, func(ctx context.Context, c *Client) error { _, err := c.Address(ctx); return err }},
+	{"Groups", findGroup, func(ctx context.Context, c *Client) error { _, err := c.Groups(ctx); return err }},
+	{"Groups, of an organization", listGroups, inOrganization(func(ctx context.Context, c *Client) error { _, err := c.Groups(ctx); return err })},
+	{"Admitted", readAddress, func(ctx context.Context, c *Client) error { _, err := c.Admitted(ctx, 1); return err }},
+	{"Admitted, of an organization", listAdmitted, inOrganization(func(ctx context.Context, c *Client) error {
+		_, err := c.Admitted(ctx, 2)
+		return err
+	})},
+	{"RunnersOf", listRunners, func(ctx context.Context, c *Client) error { _, err := c.RunnersOf(ctx, 7); return err }},
+	{"RunnersOf, with the set of each", findRunner, func(ctx context.Context, c *Client) error { _, err := c.RunnersOf(ctx, 7); return err }},
 	{"OpenSession", open, func(ctx context.Context, c *Client) error { _, err := c.OpenSession(ctx, 7, "owner"); return err }},
 	{"Receive", poll, during(func(ctx context.Context, s *Session) error { _, err := s.Receive(ctx); return err })},
 	{"Receive, with an offer", takeJobs, during(func(ctx context.Context, s *Session) error {
@@ -173,6 +195,15 @@ func ensure(name string) func(context.Context, *Client) error {
 	}
 }
 
+// inOrganization asks as a client of the whole organization.
+func inOrganization(ask func(context.Context, *Client) error) func(context.Context, *Client) error {
+	return func(ctx context.Context, c *Client) error {
+		whole := *c
+		whole.at = address.Address{Scope: address.Organization, Host: c.at.Host, Owner: c.at.Owner}
+		return ask(ctx, &whole)
+	}
+}
+
 func during(ask func(context.Context, *Session) error) func(context.Context, *Client) error {
 	return func(ctx context.Context, c *Client) error {
 		s, err := c.OpenSession(ctx, 7, "owner")
@@ -207,16 +238,31 @@ func serverOf(t *testing.T, changed map[string]http.HandlerFunc) *httptest.Serve
 // client take no time.
 func clientOf(t *testing.T, changed map[string]http.HandlerFunc) *Client {
 	t.Helper()
+	return clientWith(t, credential.Secret{Token: secret.Hide(marked + "-credential")}, changed)
+}
+
+func clientWith(t *testing.T, used credential.Secret, changed map[string]http.HandlerFunc) *Client {
+	t.Helper()
 	// Each request has a connection of its own. When one that was kept turns out to be
 	// closed, net/http asks again by itself for what only reads.
 	transport := serverOf(t, changed).Client().Transport.(*http.Transport)
 	transport.DisableKeepAlives = true
-	client, err := NewClient(ClientConfig{ConfigURL: "http://example.com/acme/app",
-		Credential: credential.Secret{Token: secret.Hide(marked + "-credential")}, Transport: transport})
+	client, err := NewClient(ClientConfig{ConfigURL: "https://example.com/acme/app", Credential: used, Transport: unsealed{transport}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return client
+}
+
+// unsealed carries the requests with no TLS, which would take most of the time of these tests.
+type unsealed struct{ *http.Transport }
+
+func (u unsealed) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Scheme == "https" {
+		r = r.Clone(r.Context())
+		r.URL.Scheme = "http"
+	}
+	return u.Transport.RoundTrip(r)
 }
 
 // failure gives the error of one of the uses, with a client of its own.

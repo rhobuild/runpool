@@ -283,7 +283,7 @@ func TestAPanicIsAnError(t *testing.T) {
 		"in an answer":   {true, http.StatusOK, "E1B2:3F4A:5"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			client, err := NewClient(ClientConfig{ConfigURL: "http://example.com/acme/app",
+			client, err := NewClient(ClientConfig{ConfigURL: "https://example.com/acme/app",
 				Credential: credential.Secret{Token: secret.Hide("t0ken")}, Transport: breaking{tc.answers}})
 			if err != nil {
 				t.Fatal(err)

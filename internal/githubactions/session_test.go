@@ -119,14 +119,14 @@ func TestARefusedSessionIsAConflictByItsStatus(t *testing.T) {
 		http.StatusConflict:  true,
 		http.StatusForbidden: false,
 	} {
-		server := httptest.NewServer(authenticating(func(w http.ResponseWriter, _ *http.Request) {
+		server := httptest.NewTestServer(t, authenticating(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(status)
 			fmt.Fprint(w, `{"message":"words of the day"}`)
 		}))
-		defer server.Close()
 		client, err := NewClient(ClientConfig{
-			ConfigURL:  server.URL + "/acme/app",
+			ConfigURL:  "https://example.com/acme/app",
 			Credential: credential.Secret{Token: secret.Hide("t0ken")},
+			Transport:  server.Client().Transport,
 		})
 		if err != nil {
 			t.Fatal(err)

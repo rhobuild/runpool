@@ -31,7 +31,7 @@ func TestARunnerMayNotUpdateItself(t *testing.T) {
 					t.Error(err)
 				}
 			}
-			server := httptest.NewServer(authenticating(func(w http.ResponseWriter, r *http.Request) {
+			server := httptest.NewTestServer(t, authenticating(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				switch {
 				case strings.Contains(r.URL.Path, "runnergroups"):
@@ -50,8 +50,8 @@ func TestARunnerMayNotUpdateItself(t *testing.T) {
 					}
 				}
 			}))
-			defer server.Close()
-			client, err := NewClient(ClientConfig{ConfigURL: server.URL + "/acme/app", Credential: credential.Secret{Token: secret.Hide("t0ken")}})
+			client, err := NewClient(ClientConfig{ConfigURL: "https://example.com/acme/app",
+				Credential: credential.Secret{Token: secret.Hide("t0ken")}, Transport: server.Client().Transport})
 			if err != nil {
 				t.Fatal(err)
 			}

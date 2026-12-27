@@ -36,6 +36,8 @@ type GitHub struct {
 	changed chan struct{}
 	grants  map[string]grant
 	apps    map[string]App
+	places  map[string]*place
+	renamed []renaming // in their order
 	groups  map[string][]group
 	numbers map[string]*numbers
 	// sets is in the order in which they were made.
@@ -67,6 +69,7 @@ func New(behavior Behavior) *GitHub {
 		changed:  make(chan struct{}),
 		grants:   map[string]grant{},
 		apps:     map[string]App{},
+		places:   map[string]*place{},
 		groups:   map[string][]group{},
 		numbers:  map[string]*numbers{},
 		runs:     map[Run]*job{},
@@ -166,6 +169,7 @@ type answer struct {
 	body   []byte
 	form   form
 	wait   string // its Retry-After
+	to     string // its Location
 }
 
 // reply answers with a value, or with no body when it is nil.
