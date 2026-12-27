@@ -6,7 +6,7 @@ package live
 import (
 	"context"
 	"crypto/rand"
-	_ "embed" // for the workflow
+	_ "embed" // for what is installed
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +23,17 @@ const file = "jobs.yml"
 
 //go:embed jobs.yml
 var workflow []byte
+
+// action is the one in Docker that the workflow runs.
+//
+//go:embed action.yml
+var action []byte
+
+// installed is what each repository has to have, by its path there.
+var installed = []struct {
+	path string
+	text []byte
+}{{".github/workflows/" + file, workflow}, {".github/actions/look/action.yml", action}}
 
 // job is one of those that the workflow is given.
 type job struct {

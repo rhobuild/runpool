@@ -33,3 +33,8 @@ paths:
   .github/workflows/skeleton.yml:
     ignore:
       - 'label "ubuntu-26\.04(-arm)?" is unknown'
+
+  # Nor `$/`, by which a workflow takes an action of its own repository.
+  test/contract/githubactions/place/live/jobs.yml:
+    ignore:
+      - 'specifying action "\$/\.github/actions/look" in invalid format'

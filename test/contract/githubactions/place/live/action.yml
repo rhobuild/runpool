@@ -1,0 +1,10 @@
+# An action in Docker for the workflow beside it, installed in each repository of the
+# jobs as .github/actions/look/action.yml. It is one of the repository's own, so it runs
+# also where no other is allowed.
+name: Look at the page
+description: Ends well when an earlier step left the page
+runs:
+  using: docker
+  image: docker://docker.io/library/busybox:1.37.0@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+  entrypoint: /bin/sh
+  args: ["-c", "test -s page"]

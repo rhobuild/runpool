@@ -62,13 +62,16 @@ jobs:
           LASTS: ${{ matrix.job.lasts }}
         run: sleep "$LASTS"
 
-  # What a workflow asks of a runner: a job container, a service, an action in
-  # Docker, one that brings a tool, the cache, a file that is kept, and a build.
+  # What a workflow asks of a runner: a job container, a service, a checkout, an
+  # action in Docker, one that brings a tool, the cache, a file that is kept, and a
+  # build.
   whole:
     if: ${{ inputs.whole != '[]' }}
     name: ${{ matrix.job.name }}
     runs-on: ${{ matrix.job.labels }}
     timeout-minutes: 40
+    permissions:
+      contents: read # for the checkout, and for the action of this repository
     strategy:
       fail-fast: false
       matrix:
@@ -87,6 +90,10 @@ jobs:
         run: |
           date -u +%Y-%m-%dT%H:%M:%S.%NZ
           echo "FROM_AN_EARLIER_STEP=kept" >> "$GITHUB_ENV"
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Keep the environment from one step to the next
         run: test "$FROM_AN_EARLIER_STEP" = kept
       - name: Reach the service by its port
@@ -98,10 +105,7 @@ jobs:
         if: ${{ matrix.job.container }}
         run: curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 1 --output page http://web/
       - name: Run an action in Docker
-        uses: docker://docker.io/library/busybox:1.37.0@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
-        with:
-          entrypoint: /bin/sh
-          args: -c "test -s page"
+        uses: $/.github/actions/look
       - name: Build an image and run it with a limit
         if: ${{ !matrix.job.container }}
         run: |

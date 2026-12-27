@@ -58,23 +58,27 @@ func TestEachRepositoryIsKnownByItsLetter(t *testing.T) {
 	}
 }
 
-// Another workflow would queue other jobs than those that the program counts.
+// Another workflow would queue other jobs than those that the program counts, and with
+// another action, or none, those that work would end otherwise.
 func TestAnotherWorkflowIsRefused(t *testing.T) {
 	for name, at := range map[string]place.Address{"jobs-a": place.RepositoryA, "jobs-b": place.RepositoryB, "jobs-c": place.RepositoryC} {
-		t.Run(name, func(t *testing.T) {
-			bubble(t, func(g *github) {
-				g.answer(strings.Replace(aWorkflow, "{repository}", name, 1), func(http.ResponseWriter, *http.Request) any {
-					return map[string]any{"encoding": "base64", "content": []byte("name: Jobs\n")}
+		for route, file := range map[string]string{aWorkflow: "jobs.yml", anAction: "action.yml"} {
+			t.Run(name+"/"+file, func(t *testing.T) {
+				bubble(t, func(g *github) {
+					g.answer(strings.Replace(route, "{repository}", name, 1), func(http.ResponseWriter, *http.Request) any {
+						return map[string]any{"encoding": "base64", "content": []byte("name: Jobs\n")}
+					})
+					_, err := g.open(g.Context())
+					if err == nil {
+						g.Fatal("a file of two words is taken for the one of this package")
+					}
+					told := err.Error()
+					if !strings.Contains(told, string(at)) || !strings.Contains(told, file) || strings.Contains(told, "acme") || strings.Contains(told, name) {
+						g.Errorf("it says %q; want which repository and file, and no name", told)
+					}
 				})
-				_, err := g.open(g.Context())
-				if err == nil {
-					g.Fatal("a workflow of two words is taken for the one of this package")
-				}
-				if told := err.Error(); !strings.Contains(told, string(at)) || strings.Contains(told, "acme") || strings.Contains(told, name) {
-					g.Errorf("it says %q; want which repository, and no name", told)
-				}
 			})
-		})
+		}
 	}
 }
 
