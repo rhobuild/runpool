@@ -14,61 +14,62 @@ import (
 // Host is what is known of the machine. A time that is zero is of what has not
 // happened yet, and a failure stays beside what was known before it.
 type Host struct {
-	Disks      []Disk // of the last measure that succeeded, at DisksAt
-	DisksAt    time.Time
-	DisksError string // why the measures after it failed, the first at DisksSince
-	DisksSince time.Time
+	Disks           []Disk // of the last measure that succeeded, at DisksMeasuredAt
+	DisksMeasuredAt time.Time
+	DisksError      string // why the measures after it failed, the first at DisksErrorSince
+	DisksErrorSince time.Time
 
-	Networks   []netip.Prefix // of the machine, which no job may reach
-	NetworksAt time.Time      // when the policy of every job last had them all
+	HostCIDRs          []netip.Prefix // the machine's own networks, which no job may reach
+	HostCIDRsAppliedAt time.Time      // when the policy of every job last had them all
 
-	Engine Engine // with no name, and with sizes of 0, until it was first seen
+	Engine Engine // with no name, and with a capacity of 0, until it was first seen
 
-	ProofAt     time.Time // of the last proof of the machine, passed or not
-	ProofFailed []string  // what failed in it; none has passed since ProofSince
-	ProofSince  time.Time
+	IsolationCheckedAt    time.Time // the last check of the machine, passed or not
+	IsolationFailures     []string  // what failed in it; none has passed since IsolationFailingSince
+	IsolationFailingSince time.Time
 
-	Admission Admission
-	Entries   []Entry
+	Admission       Admission
+	UnservedTargets []UnservedTarget
 }
 
 // Disk is one file system and what lives on it.
 type Disk struct {
-	Holds []string `json:"holds"`
-	Free  int64    `json:"free"` // bytes
+	Holds     []string `json:"holds"`
+	FreeBytes int64    `json:"freeBytes"`
 }
 
 // Engine is what runs the containers, as it says of itself.
 type Engine struct {
-	Name               string `json:"name"`
-	Version            string `json:"version"`
-	JobsOutliveRestart bool   `json:"jobsOutliveRestart"` // when the engine itself starts again
-	Size               Size   `json:"size"`
+	Name        string    `json:"name"`
+	Version     string    `json:"version"`
+	LiveRestore bool      `json:"liveRestore"` // the jobs go on when the engine itself starts again
+	Capacity    Resources `json:"capacity"`
 }
 
-// Size is what a machine has, or what is taken of it. A processor is counted in
-// billionths, as Docker does, and the rest in bytes.
-type Size struct {
-	CPU    int64 `json:"cpu"`
-	Memory int64 `json:"memory"`
-	Swap   int64 `json:"swap"`
+// Resources is what a machine has, or what is taken of it. A processor is counted
+// in billionths, as Docker does, and the rest in bytes.
+type Resources struct {
+	NanoCPUs    int64 `json:"nanoCPUs"`
+	MemoryBytes int64 `json:"memoryBytes"`
+	SwapBytes   int64 `json:"swapBytes"`
 }
 
-// Admission says whether a new job may start. When it is open its trouble has
-// no code, and Since is when it opened. When it is closed, Since is of its code
-// alone, so it is not when the last job could start if another code went before.
-// It is closed until it is first judged.
+// Admission says whether a new job may start. When it is open it has no code, and
+// ChangedAt is when it opened. When it is closed, ChangedAt is of its code alone, so
+// it is not when the last job could start if another code went before. It is closed
+// until it is first judged.
 type Admission struct {
-	Open bool
-	Trouble
+	Open          bool
+	Code, Message string // why it is closed
+	ChangedAt     time.Time
 }
 
-// Entry is one of the configuration that is closed before it has a scale set,
-// so that nothing else in the store knows of it.
-type Entry struct {
-	URL   string `json:"url"`
-	Group string `json:"group"` // the runner group, or none
-	Trouble
+// UnservedTarget is an address of the configuration, with a runner group, for which
+// there is no scale set, and why. Nothing else in the store knows of it.
+type UnservedTarget struct {
+	URL         string `json:"url"`
+	RunnerGroup string `json:"runnerGroup"` // its name, or none
+	ErrorInfo
 }
 
 // Host gives what is known of the machine.
@@ -78,20 +79,20 @@ func (v *View) Host() (Host, error) {
 		return Host{}, err
 	}
 	h := Host{
-		DisksAt:    moment(row.DisksAt),
-		DisksError: row.DisksError,
-		DisksSince: moment(row.DisksSince),
-		NetworksAt: moment(row.NetworksAt),
-		ProofAt:    moment(row.ProofAt),
-		ProofSince: moment(row.ProofSince),
-		Admission:  admission(row),
+		DisksMeasuredAt:       moment(row.DisksMeasuredAt),
+		DisksError:            row.DisksError,
+		DisksErrorSince:       moment(row.DisksErrorSince),
+		HostCIDRsAppliedAt:    moment(row.HostCIDRsAppliedAt),
+		IsolationCheckedAt:    moment(row.IsolationCheckedAt),
+		IsolationFailingSince: moment(row.IsolationFailingSince),
+		Admission:             admission(row),
 	}
 	if err := errors.Join(
 		decode("disks_json", row.DisksJSON, &h.Disks),
-		decode("networks_json", row.NetworksJSON, &h.Networks),
+		decode("host_cidrs_json", row.HostCIDRsJSON, &h.HostCIDRs),
 		decode("engine_json", row.EngineJSON, &h.Engine),
-		decode("proof_failed_json", row.ProofFailedJSON, &h.ProofFailed),
-		decode("entries_json", row.EntriesJSON, &h.Entries),
+		decode("isolation_failures_json", row.IsolationFailuresJSON, &h.IsolationFailures),
+		decode("unserved_targets_json", row.UnservedTargetsJSON, &h.UnservedTargets),
 	); err != nil {
 		return Host{}, err
 	}
@@ -100,23 +101,23 @@ func (v *View) Host() (Host, error) {
 
 func admission(row sqlitedb.Host) Admission {
 	return Admission{
-		Open:    row.AdmissionCode == "" && row.AdmissionSince != 0,
-		Trouble: Trouble{Code: row.AdmissionCode, Text: row.AdmissionText, Since: moment(row.AdmissionSince)},
+		Open: row.AdmissionCode == "" && row.AdmissionChangedAt != 0,
+		Code: row.AdmissionCode, Message: row.AdmissionMessage, ChangedAt: moment(row.AdmissionChangedAt),
 	}
 }
 
-// DisksMeasured keeps a whole measure, and ends the failure of the ones before.
-func (tx *Tx) DisksMeasured(disks []Disk) error {
+// RecordDisks keeps a whole measure, and ends the failure of the ones before.
+func (tx *Tx) RecordDisks(disks []Disk) error {
 	text, err := encode(disks)
 	if err != nil {
 		return err
 	}
-	return tx.q.SetDisks(tx.ctx, sqlitedb.SetDisksParams{DisksJSON: text, DisksAt: stamp(tx.now)})
+	return tx.q.SetDisks(tx.ctx, sqlitedb.SetDisksParams{DisksJSON: text, DisksMeasuredAt: stamp(tx.now)})
 }
 
-// DisksUnmeasured says why a measure failed. The last one that succeeded stays
+// RecordDisksError says why a measure failed. The last one that succeeded stays
 // with its moment, by which its reader knows how old it is.
-func (tx *Tx) DisksUnmeasured(why string) error {
+func (tx *Tx) RecordDisksError(why string) error {
 	if why == "" {
 		return errors.New("a measure that failed gives no reason, so nobody could tell it from a good one")
 	}
@@ -125,22 +126,22 @@ func (tx *Tx) DisksUnmeasured(why string) error {
 		return err
 	}
 	return tx.q.SetDisks(tx.ctx, sqlitedb.SetDisksParams{
-		DisksJSON: row.DisksJSON, DisksAt: row.DisksAt,
-		DisksError: cut(why), DisksSince: tx.since(row.DisksSince)})
+		DisksJSON: row.DisksJSON, DisksMeasuredAt: row.DisksMeasuredAt,
+		DisksError: cut(why), DisksErrorSince: tx.since(row.DisksErrorSince)})
 }
 
-// NetworksProven keeps the networks of the machine, once the policy of every job
+// RecordHostCIDRs keeps the machine's own networks, once the policy of every job
 // has them all.
-func (tx *Tx) NetworksProven(networks []netip.Prefix) error {
-	text, err := encode(networks)
+func (tx *Tx) RecordHostCIDRs(cidrs []netip.Prefix) error {
+	text, err := encode(cidrs)
 	if err != nil {
 		return err
 	}
-	return tx.q.SetNetworks(tx.ctx, sqlitedb.SetNetworksParams{NetworksJSON: text, NetworksAt: stamp(tx.now)})
+	return tx.q.SetHostCIDRs(tx.ctx, sqlitedb.SetHostCIDRsParams{HostCIDRsJSON: text, HostCIDRsAppliedAt: stamp(tx.now)})
 }
 
-// EngineSeen keeps what the engine says of itself.
-func (tx *Tx) EngineSeen(engine Engine) error {
+// RecordEngine keeps what the engine says of itself.
+func (tx *Tx) RecordEngine(engine Engine) error {
 	text, err := encode(engine)
 	if err != nil {
 		return err
@@ -148,22 +149,22 @@ func (tx *Tx) EngineSeen(engine Engine) error {
 	return tx.q.SetEngine(tx.ctx, text)
 }
 
-// Proved keeps the end of a proof of the machine: what failed in it, or nothing
-// when it passed.
-func (tx *Tx) Proved(failed []string) error {
-	text, err := encode(failed)
+// RecordIsolationCheck keeps how a check of the machine ended: what failed in it, or
+// nothing when it passed.
+func (tx *Tx) RecordIsolationCheck(failures []string) error {
+	text, err := encode(failures)
 	if err != nil {
 		return err
 	}
-	proof := sqlitedb.SetProofParams{ProofAt: stamp(tx.now), ProofFailedJSON: text}
-	if len(failed) > 0 {
+	check := sqlitedb.SetIsolationCheckParams{IsolationCheckedAt: stamp(tx.now), IsolationFailuresJSON: text}
+	if len(failures) > 0 {
 		row, err := tx.q.Host(tx.ctx)
 		if err != nil {
 			return err
 		}
-		proof.ProofSince = tx.since(row.ProofSince)
+		check.IsolationFailingSince = tx.since(row.IsolationFailingSince)
 	}
-	return tx.q.SetProof(tx.ctx, proof)
+	return tx.q.SetIsolationCheck(tx.ctx, check)
 }
 
 // since gives a failure its moment: that of the first one, if it goes on.
@@ -183,50 +184,52 @@ func (tx *Tx) OpenAdmission() error {
 	if admission(row).Open {
 		return nil // since the moment that it has
 	}
-	return tx.q.SetAdmission(tx.ctx, sqlitedb.SetAdmissionParams{AdmissionSince: stamp(tx.now)})
+	return tx.q.SetAdmission(tx.ctx, sqlitedb.SetAdmissionParams{AdmissionChangedAt: stamp(tx.now)})
 }
 
 // CloseAdmission lets no new job start, and says why.
-func (tx *Tx) CloseAdmission(code, text string) error {
+func (tx *Tx) CloseAdmission(code, message string) error {
 	row, err := tx.q.Host(tx.ctx)
 	if err != nil {
 		return err
 	}
-	t, err := Trouble{Code: code, Text: text}.after(admission(row).Trouble, tx.now)
+	before := ErrorInfo{Code: row.AdmissionCode, Message: row.AdmissionMessage, Since: moment(row.AdmissionChangedAt)}
+	info, err := ErrorInfo{Code: code, Message: message}.after(before, tx.now)
 	if err != nil {
 		return err
 	}
 	return tx.q.SetAdmission(tx.ctx, sqlitedb.SetAdmissionParams{
-		AdmissionCode: t.Code, AdmissionText: t.Text, AdmissionSince: stamp(t.Since)})
+		AdmissionCode: info.Code, AdmissionMessage: info.Message, AdmissionChangedAt: stamp(info.Since)})
 }
 
-// EntriesClosed keeps the whole list of them, in the place of the one before, so
-// an entry that is not in it has opened or has a scale set by now.
-func (tx *Tx) EntriesClosed(entries []Entry) error {
+// RecordUnservedTargets keeps the whole list of them, in the place of the one before,
+// so one that is not in it is served by now, has a scale set whose row says why it is
+// not, or is out of the configuration.
+func (tx *Tx) RecordUnservedTargets(targets []UnservedTarget) error {
 	row, err := tx.q.Host(tx.ctx)
 	if err != nil {
 		return err
 	}
-	var before []Entry
-	if err := decode("entries_json", row.EntriesJSON, &before); err != nil {
+	var before []UnservedTarget
+	if err := decode("unserved_targets_json", row.UnservedTargetsJSON, &before); err != nil {
 		return err
 	}
-	kept := make([]Entry, len(entries))
-	for i, e := range entries {
-		var former Trouble
+	kept := make([]UnservedTarget, len(targets))
+	for i, t := range targets {
+		var former ErrorInfo
 		for _, b := range before {
-			if b.URL == e.URL && b.Group == e.Group {
-				former = b.Trouble
+			if b.URL == t.URL && b.RunnerGroup == t.RunnerGroup {
+				former = b.ErrorInfo
 			}
 		}
-		if e.Trouble, err = e.after(former, tx.now); err != nil {
+		if t.ErrorInfo, err = t.after(former, tx.now); err != nil {
 			return err
 		}
-		kept[i] = e
+		kept[i] = t
 	}
 	text, err := encode(kept)
 	if err != nil {
 		return err
 	}
-	return tx.q.SetEntries(tx.ctx, text)
+	return tx.q.SetUnservedTargets(tx.ctx, text)
 }

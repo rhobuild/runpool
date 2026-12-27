@@ -22,7 +22,7 @@ func (q *Queries) AddHost(ctx context.Context, instance string) error {
 }
 
 const host = `-- name: Host :one
-SELECT id, instance, disks_json, disks_at, disks_error, disks_since, networks_json, networks_at, engine_json, proof_at, proof_failed_json, proof_since, admission_code, admission_text, admission_since, entries_json, sets_made, runners_made FROM host WHERE id = 1
+SELECT id, instance, disks_json, disks_measured_at, disks_error, disks_error_since, host_cidrs_json, host_cidrs_applied_at, engine_json, isolation_checked_at, isolation_failures_json, isolation_failing_since, admission_code, admission_message, admission_changed_at, unserved_targets_json, highest_scale_set_id, highest_runner_id FROM host WHERE id = 1
 `
 
 func (q *Queries) Host(ctx context.Context) (Host, error) {
@@ -32,21 +32,21 @@ func (q *Queries) Host(ctx context.Context) (Host, error) {
 		&i.ID,
 		&i.Instance,
 		&i.DisksJSON,
-		&i.DisksAt,
+		&i.DisksMeasuredAt,
 		&i.DisksError,
-		&i.DisksSince,
-		&i.NetworksJSON,
-		&i.NetworksAt,
+		&i.DisksErrorSince,
+		&i.HostCIDRsJSON,
+		&i.HostCIDRsAppliedAt,
 		&i.EngineJSON,
-		&i.ProofAt,
-		&i.ProofFailedJSON,
-		&i.ProofSince,
+		&i.IsolationCheckedAt,
+		&i.IsolationFailuresJSON,
+		&i.IsolationFailingSince,
 		&i.AdmissionCode,
-		&i.AdmissionText,
-		&i.AdmissionSince,
-		&i.EntriesJSON,
-		&i.SetsMade,
-		&i.RunnersMade,
+		&i.AdmissionMessage,
+		&i.AdmissionChangedAt,
+		&i.UnservedTargetsJSON,
+		&i.HighestScaleSetID,
+		&i.HighestRunnerID,
 	)
 	return i, err
 }
@@ -63,39 +63,41 @@ func (q *Queries) Instance(ctx context.Context) (string, error) {
 }
 
 const setAdmission = `-- name: SetAdmission :exec
-UPDATE host SET admission_code = ?1, admission_text = ?2, admission_since = ?3
+UPDATE host SET admission_code = ?1, admission_message = ?2,
+    admission_changed_at = ?3
 WHERE id = 1
 `
 
 type SetAdmissionParams struct {
-	AdmissionCode  string
-	AdmissionText  string
-	AdmissionSince int64
+	AdmissionCode      string
+	AdmissionMessage   string
+	AdmissionChangedAt int64
 }
 
 func (q *Queries) SetAdmission(ctx context.Context, arg SetAdmissionParams) error {
-	_, err := q.db.ExecContext(ctx, setAdmission, arg.AdmissionCode, arg.AdmissionText, arg.AdmissionSince)
+	_, err := q.db.ExecContext(ctx, setAdmission, arg.AdmissionCode, arg.AdmissionMessage, arg.AdmissionChangedAt)
 	return err
 }
 
 const setDisks = `-- name: SetDisks :exec
-UPDATE host SET disks_json = ?1, disks_at = ?2, disks_error = ?3, disks_since = ?4
+UPDATE host SET disks_json = ?1, disks_measured_at = ?2,
+    disks_error = ?3, disks_error_since = ?4
 WHERE id = 1
 `
 
 type SetDisksParams struct {
-	DisksJSON  string
-	DisksAt    int64
-	DisksError string
-	DisksSince int64
+	DisksJSON       string
+	DisksMeasuredAt int64
+	DisksError      string
+	DisksErrorSince int64
 }
 
 func (q *Queries) SetDisks(ctx context.Context, arg SetDisksParams) error {
 	_, err := q.db.ExecContext(ctx, setDisks,
 		arg.DisksJSON,
-		arg.DisksAt,
+		arg.DisksMeasuredAt,
 		arg.DisksError,
-		arg.DisksSince,
+		arg.DisksErrorSince,
 	)
 	return err
 }
@@ -109,40 +111,42 @@ func (q *Queries) SetEngine(ctx context.Context, engineJson string) error {
 	return err
 }
 
-const setEntries = `-- name: SetEntries :exec
-UPDATE host SET entries_json = ?1 WHERE id = 1
+const setHostCIDRs = `-- name: SetHostCIDRs :exec
+UPDATE host SET host_cidrs_json = ?1, host_cidrs_applied_at = ?2 WHERE id = 1
 `
 
-func (q *Queries) SetEntries(ctx context.Context, entriesJson string) error {
-	_, err := q.db.ExecContext(ctx, setEntries, entriesJson)
+type SetHostCIDRsParams struct {
+	HostCIDRsJSON      string
+	HostCIDRsAppliedAt int64
+}
+
+func (q *Queries) SetHostCIDRs(ctx context.Context, arg SetHostCIDRsParams) error {
+	_, err := q.db.ExecContext(ctx, setHostCIDRs, arg.HostCIDRsJSON, arg.HostCIDRsAppliedAt)
 	return err
 }
 
-const setNetworks = `-- name: SetNetworks :exec
-UPDATE host SET networks_json = ?1, networks_at = ?2 WHERE id = 1
+const setIsolationCheck = `-- name: SetIsolationCheck :exec
+UPDATE host SET isolation_checked_at = ?1, isolation_failures_json = ?2,
+    isolation_failing_since = ?3
+WHERE id = 1
 `
 
-type SetNetworksParams struct {
-	NetworksJSON string
-	NetworksAt   int64
+type SetIsolationCheckParams struct {
+	IsolationCheckedAt    int64
+	IsolationFailuresJSON string
+	IsolationFailingSince int64
 }
 
-func (q *Queries) SetNetworks(ctx context.Context, arg SetNetworksParams) error {
-	_, err := q.db.ExecContext(ctx, setNetworks, arg.NetworksJSON, arg.NetworksAt)
+func (q *Queries) SetIsolationCheck(ctx context.Context, arg SetIsolationCheckParams) error {
+	_, err := q.db.ExecContext(ctx, setIsolationCheck, arg.IsolationCheckedAt, arg.IsolationFailuresJSON, arg.IsolationFailingSince)
 	return err
 }
 
-const setProof = `-- name: SetProof :exec
-UPDATE host SET proof_at = ?1, proof_failed_json = ?2, proof_since = ?3 WHERE id = 1
+const setUnservedTargets = `-- name: SetUnservedTargets :exec
+UPDATE host SET unserved_targets_json = ?1 WHERE id = 1
 `
 
-type SetProofParams struct {
-	ProofAt         int64
-	ProofFailedJSON string
-	ProofSince      int64
-}
-
-func (q *Queries) SetProof(ctx context.Context, arg SetProofParams) error {
-	_, err := q.db.ExecContext(ctx, setProof, arg.ProofAt, arg.ProofFailedJSON, arg.ProofSince)
+func (q *Queries) SetUnservedTargets(ctx context.Context, unservedTargetsJson string) error {
+	_, err := q.db.ExecContext(ctx, setUnservedTargets, unservedTargetsJson)
 	return err
 }

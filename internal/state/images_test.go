@@ -57,33 +57,33 @@ func proposes(digest string) func(*Tx) error {
 	return func(tx *Tx) error { return tx.ProposeImage(java, digest, "", time.Time{}) }
 }
 
-func proves(digest string) func(*Tx) error {
-	return func(tx *Tx) error { return tx.ImageProved(java, digest, "2.339.1") }
+func passes(digest string) func(*Tx) error {
+	return func(tx *Tx) error { return tx.RecordImageCheckPassed(java, digest, "2.339.1") }
 }
 
-func refuses(digest, code string) func(*Tx) error {
-	return func(tx *Tx) error { return tx.ImageRefused(java, digest, code, "it has no Docker") }
+func failsImage(digest, code string) func(*Tx) error {
+	return func(tx *Tx) error { return tx.FailImage(java, digest, code, "it has no Docker") }
 }
 
-func putsInForce(digest string) func(*Tx) error {
-	return func(tx *Tx) error { return tx.PutInForce(java, digest) }
+func makesCurrent(digest string) func(*Tx) error {
+	return func(tx *Tx) error { return tx.MakeImageCurrent(java, digest) }
 }
 
-func finishes(digest string) func(*Tx) error {
-	return func(tx *Tx) error { return tx.ImageFinished(java, digest) }
+func finishesJob(digest string) func(*Tx) error {
+	return func(tx *Tx) error { return tx.RecordImageJobFinished(java, digest) }
 }
 
 func goesBack(digest string) func(*Tx) error {
-	return func(tx *Tx) error { return tx.BackToPrevious(java, digest, "start_failing", "3 starts failed") }
+	return func(tx *Tx) error { return tx.ReturnToPreviousImage(java, digest, "start_failing", "3 starts failed") }
 }
 
 func forgets(digest string) func(*Tx) error {
 	return func(tx *Tx) error { return tx.ForgetImage(java, digest) }
 }
 
-// serves brings a digest from nothing to be the one in force.
+// serves brings a digest from nothing to be the current one.
 func serves(digest string) func(*Tx) error {
-	return inOrder(proposes(digest), proves(digest), putsInForce(digest))
+	return inOrder(proposes(digest), passes(digest), makesCurrent(digest))
 }
 
 // inOrder makes one change of several steps, and stops at the first that fails.
@@ -104,44 +104,44 @@ func TestWhatIsKnownOfAnImageIsGivenBack(t *testing.T) {
 		s := enter(t.T, Open, dir)
 		same(t.T, "a new store", all(t.T, s), map[string]Image{})
 		began := now()
-		published, ends := began.Add(-10*24*time.Hour), began.Add(30*24*time.Hour)
+		published, eol := began.Add(-10*24*time.Hour), began.Add(30*24*time.Hour)
 		update(t.T, s, func(tx *Tx) error { return tx.ProposeImage(github, "sha256:1", "2.339.1", published) })
 		update(t.T, s, proposes("sha256:1")) // the same digest by another name is another image
 		t.pass(time.Minute)
-		proved := now()
-		update(t.T, s, func(tx *Tx) error { return tx.ImageProved(github, "sha256:1", "2.339.2") })
+		checked := now()
+		update(t.T, s, func(tx *Tx) error { return tx.RecordImageCheckPassed(github, "sha256:1", "2.339.2") })
 		t.pass(time.Minute)
 		serving := now()
-		update(t.T, s, func(tx *Tx) error { return tx.PutInForce(github, "sha256:1") })
+		update(t.T, s, func(tx *Tx) error { return tx.MakeImageCurrent(github, "sha256:1") })
 		t.pass(time.Minute)
 		update(t.T, s, func(tx *Tx) error {
-			if n, err := tx.ImageFailed(github, "sha256:1"); n != 1 || err != nil {
+			if n, err := tx.RecordImageStartFailure(github, "sha256:1"); n != 1 || err != nil {
 				t.Errorf("the first start that failed is number %d, %v", n, err)
 			}
-			return tx.ImageEnds(github, "sha256:1", ends, EndCounted)
+			return tx.RecordRunnerEOL(github, "sha256:1", eol, EOLFromRunpool)
 		})
 		closed(t.T, s)
 		same(t.T, "the images", all(t.T, enter(t.T, OpenReadOnly, dir)), map[string]Image{
 			github + "@sha256:1": {
-				Reference: github, Digest: "sha256:1", Version: "2.339.2", PublishedAt: published,
-				State: ImageInForce, StateAt: serving,
-				ProvedAt: proved, Failures: 1, EndsAt: ends, EndsSource: EndCounted,
+				Reference: github, Digest: "sha256:1", RunnerVersion: "2.339.2", RunnerPublishedAt: published,
+				State: ImageCurrent, StateAt: serving,
+				CheckPassedAt: checked, ConsecutiveStartFailures: 1, RunnerEOLAt: eol, RunnerEOLSource: EOLFromRunpool,
 			},
 			java + "@sha256:1": {Reference: java, Digest: "sha256:1", State: ImageCandidate, StateAt: began},
 		})
 	})
 }
 
-// TestAnImageWithNoNewerVersionHasNoEnd: GitHub said it, which is something else
-// than nobody having asked.
-func TestAnImageWithNoNewerVersionHasNoEnd(t *testing.T) {
+// TestAnImageWithNoNewerVersionHasNoEndOfLife: GitHub said it, which is something
+// else than nobody having asked.
+func TestAnImageWithNoNewerVersionHasNoEndOfLife(t *testing.T) {
 	inBubble(t, func(t bubble) {
 		s := enter(t.T, Open, t.TempDir())
 		update(t.T, s, inOrder(proposes("1"),
-			func(tx *Tx) error { return tx.ImageEnds(java, "1", now().Add(time.Hour), EndCounted) },
-			func(tx *Tx) error { return tx.ImageEnds(java, "1", time.Time{}, EndByGitHub) }))
-		if i := all(t.T, s)[java+"@1"]; !i.EndsAt.IsZero() || i.EndsSource != EndByGitHub {
-			t.Errorf("it ends at %s by %q", i.EndsAt, i.EndsSource)
+			func(tx *Tx) error { return tx.RecordRunnerEOL(java, "1", now().Add(time.Hour), EOLFromRunpool) },
+			func(tx *Tx) error { return tx.RecordRunnerEOL(java, "1", time.Time{}, EOLFromGitHub) }))
+		if i := all(t.T, s)[java+"@1"]; !i.RunnerEOLAt.IsZero() || i.RunnerEOLSource != EOLFromGitHub {
+			t.Errorf("its runner has its end of life at %s, by %q", i.RunnerEOLAt, i.RunnerEOLSource)
 		}
 	})
 }
@@ -151,17 +151,17 @@ func TestAnImageWithNoNewerVersionHasNoEnd(t *testing.T) {
 func TestTheWordsOfAnImageAreOfTheForm(t *testing.T) {
 	s := enter(t, Open, t.TempDir())
 	update(t, s, proposes("1"))
-	for source, want := range map[EndSource]string{EndByGitHub: "candidate github", EndCounted: "candidate counted"} {
-		update(t, s, func(tx *Tx) error { return tx.ImageEnds(java, "1", time.Time{}, source) })
+	for source, want := range map[EOLSource]string{EOLFromGitHub: "candidate github", EOLFromRunpool: "candidate runpool"} {
+		update(t, s, func(tx *Tx) error { return tx.RecordRunnerEOL(java, "1", time.Time{}, source) })
 		var got string
-		if err := s.db.QueryRow("SELECT state || ' ' || ends_source FROM runner_images").Scan(&got); err != nil {
+		if err := s.db.QueryRow("SELECT state || ' ' || runner_eol_source FROM runner_images").Scan(&got); err != nil {
 			t.Fatal(err)
 		}
 		same(t, "the words", got, want)
 	}
 }
 
-// TestOnlyWhatTheNameHasNowWaits, whichever place the digest had before.
+// TestOnlyWhatTheNameHasNowWaits, whichever state the digest had before.
 func TestOnlyWhatTheNameHasNowWaits(t *testing.T) {
 	inBubble(t, func(t bubble) {
 		for _, test := range []struct {
@@ -172,20 +172,20 @@ func TestOnlyWhatTheNameHasNowWaits(t *testing.T) {
 		}{
 			{"a new one", nil, "9", map[string]ImageState{"9": ImageCandidate}},
 			{"one after a candidate", []func(*Tx) error{proposes("1")}, "9",
-				map[string]ImageState{"1": ImageLeaving, "9": ImageCandidate}},
-			{"one after a refused one", []func(*Tx) error{proposes("1"), refuses("1", "image_refused")}, "9",
-				map[string]ImageState{"1": ImageLeaving, "9": ImageCandidate}},
+				map[string]ImageState{"1": ImageRetiring, "9": ImageCandidate}},
+			{"one after a failed one", []func(*Tx) error{proposes("1"), failsImage("1", "image_refused")}, "9",
+				map[string]ImageState{"1": ImageRetiring, "9": ImageCandidate}},
 			{"one after both", []func(*Tx) error{serves("1"), serves("2"), proposes("3"), goesBack("2")}, "9",
-				map[string]ImageState{"1": ImageInForce, "2": ImageLeaving, "3": ImageLeaving, "9": ImageCandidate}},
+				map[string]ImageState{"1": ImageCurrent, "2": ImageRetiring, "3": ImageRetiring, "9": ImageCandidate}},
 			{"the candidate again", []func(*Tx) error{proposes("1")}, "1", map[string]ImageState{"1": ImageCandidate}},
-			{"the refused one again", []func(*Tx) error{proposes("1"), refuses("1", "image_refused")}, "1",
-				map[string]ImageState{"1": ImageRefused}},
-			{"the one in force again, after another", []func(*Tx) error{serves("1"), proposes("2")}, "1",
-				map[string]ImageState{"1": ImageInForce, "2": ImageLeaving}},
+			{"the failed one again", []func(*Tx) error{proposes("1"), failsImage("1", "image_refused")}, "1",
+				map[string]ImageState{"1": ImageFailed}},
+			{"the current one again, after another", []func(*Tx) error{serves("1"), proposes("2")}, "1",
+				map[string]ImageState{"1": ImageCurrent, "2": ImageRetiring}},
 			{"the previous one again, after another", []func(*Tx) error{serves("1"), serves("2"), proposes("3")}, "1",
-				map[string]ImageState{"1": ImagePrevious, "2": ImageInForce, "3": ImageLeaving}},
-			{"one that was leaving", []func(*Tx) error{proposes("1"), proposes("2")}, "1",
-				map[string]ImageState{"1": ImageCandidate, "2": ImageLeaving}},
+				map[string]ImageState{"1": ImagePrevious, "2": ImageCurrent, "3": ImageRetiring}},
+			{"one that was retiring", []func(*Tx) error{proposes("1"), proposes("2")}, "1",
+				map[string]ImageState{"1": ImageCandidate, "2": ImageRetiring}},
 		} {
 			s := enter(t.T, Open, t.TempDir())
 			update(t.T, s, inOrder(inOrder(test.before...), proposes(test.digest)))
@@ -195,177 +195,177 @@ func TestOnlyWhatTheNameHasNowWaits(t *testing.T) {
 }
 
 // TestAnImageThatComesBackBeginsAgain: what was known of it was of another turn,
-// so it needs its proof again.
+// so it needs its check again.
 func TestAnImageThatComesBackBeginsAgain(t *testing.T) {
 	inBubble(t, func(t bubble) {
 		s := enter(t.T, Open, t.TempDir())
-		update(t.T, s, inOrder(serves("1"), finishes("1"), serves("2"), finishes("2")))
-		stand(t.T, s, "before", map[string]ImageState{"1": ImageLeaving, "2": ImageInForce})
+		update(t.T, s, inOrder(serves("1"), finishesJob("1"), serves("2"), finishesJob("2")))
+		stand(t.T, s, "before", map[string]ImageState{"1": ImageRetiring, "2": ImageCurrent})
 		t.pass(time.Minute)
 		update(t.T, s, proposes("1"))
 		same(t.T, "the image", all(t.T, s)[java+"@1"],
 			Image{Reference: java, Digest: "1", State: ImageCandidate, StateAt: now()})
-		// One that is in its place already keeps all that is known of it.
+		// One that has its state already keeps all that is known of it.
 		update(t.T, s, serves("3"))
 		before := all(t.T, s)
 		t.pass(time.Minute)
 		update(t.T, s, inOrder(proposes("2"), proposes("3")))
-		same(t.T, "the previous one and the one in force", all(t.T, s), before)
+		same(t.T, "the previous one and the current one", all(t.T, s), before)
 	})
 }
 
-func TestARefusedImageSaysSinceWhenAndItsLastTrial(t *testing.T) {
+func TestAFailedImageSaysSinceWhenAndItsLastTrial(t *testing.T) {
 	inBubble(t, func(t bubble) {
 		s := enter(t.T, Open, t.TempDir())
 		first := now()
-		update(t.T, s, inOrder(serves("1"), proposes("2"), proves("2"), refuses("2", "image_refused")))
+		update(t.T, s, inOrder(serves("1"), proposes("2"), passes("2"), failsImage("2", "image_refused")))
 		t.pass(24 * time.Hour)
-		update(t.T, s, refuses("2", "image_refused"))
+		update(t.T, s, failsImage("2", "image_refused"))
 		i := all(t.T, s)[java+"@2"]
-		same(t.T, "why", i.Trouble, Trouble{"image_refused", "it has no Docker", first})
+		same(t.T, "why", i.ErrorInfo, ErrorInfo{"image_refused", "it has no Docker", first})
 		same(t.T, "its last trial", i.StateAt, now())
-		if !i.ProvedAt.IsZero() {
-			t.Errorf("it was refused, and a proof stays from %s", i.ProvedAt)
+		if !i.CheckPassedAt.IsZero() {
+			t.Errorf("it failed, and a check that passed stays from %s", i.CheckPassedAt)
 		}
 
 		t.pass(24 * time.Hour)
-		update(t.T, s, inOrder(proves("2"), putsInForce("2")))
-		if i := all(t.T, s)[java+"@2"]; i.State != ImageInForce || i.Trouble != (Trouble{}) {
-			t.Errorf("then it passes, and is %s with %+v", i.State, i.Trouble)
+		update(t.T, s, inOrder(passes("2"), makesCurrent("2")))
+		if i := all(t.T, s)[java+"@2"]; i.State != ImageCurrent || i.ErrorInfo != (ErrorInfo{}) {
+			t.Errorf("then it passes, and is %s with %+v", i.State, i.ErrorInfo)
 		}
 	})
 }
 
-func TestATroubleOfAnImageLeavesItInItsPlace(t *testing.T) {
+func TestAnErrorOfAnImageLeavesItsState(t *testing.T) {
 	inBubble(t, func(t bubble) {
 		s := enter(t.T, Open, t.TempDir())
 		missing := func(text string) func(*Tx) error {
-			return func(tx *Tx) error { return tx.ImageTrouble(java, "1", "image_missing", text) }
+			return func(tx *Tx) error { return tx.SetImageError(java, "1", "image_missing", text) }
 		}
 		first := now()
 		update(t.T, s, inOrder(serves("1"), missing("the registry answers 401")))
 		t.pass(time.Minute)
 		update(t.T, s, missing("the registry answers 503"))
 		i := all(t.T, s)[java+"@1"]
-		same(t.T, "what is wrong", i.Trouble, Trouble{"image_missing", "the registry answers 503", first})
-		same(t.T, "its state", i.State, ImageInForce)
+		same(t.T, "what is wrong", i.ErrorInfo, ErrorInfo{"image_missing", "the registry answers 503", first})
+		same(t.T, "its state", i.State, ImageCurrent)
 		same(t.T, "since when it has it", i.StateAt, first)
-		update(t.T, s, func(tx *Tx) error { return tx.ImageMended(java, "1") })
-		same(t.T, "once it is mended", all(t.T, s)[java+"@1"].Trouble, Trouble{})
+		update(t.T, s, func(tx *Tx) error { return tx.ClearImageError(java, "1") })
+		same(t.T, "once it is cleared", all(t.T, s)[java+"@1"].ErrorInfo, ErrorInfo{})
 	})
 }
 
-// besides puts two images of another name in force, one after the other.
+// besides makes two images of another name current, one after the other.
 func besides(tx *Tx) error {
 	for _, digest := range []string{"1", "2"} {
 		if err := errors.Join(tx.ProposeImage(github, digest, "", time.Time{}),
-			tx.ImageProved(github, digest, "2.339.1"), tx.PutInForce(github, digest)); err != nil {
+			tx.RecordImageCheckPassed(github, digest, "2.339.1"), tx.MakeImageCurrent(github, digest)); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// TestTheWayBackIsAnImageThatFinishedAJob: one that only passed its proof may
+// TestTheWayBackIsAnImageThatFinishedAJob: one that only passed its check may
 // fail with every job, and then the way back from the next would lead to it.
-// Those of another name stay in their places, also with the same digests.
+// Those of another name keep their states, also with the same digests.
 func TestTheWayBackIsAnImageThatFinishedAJob(t *testing.T) {
 	for _, test := range []struct {
 		name  string
 		steps []func(*Tx) error
 		want  map[string]ImageState
 	}{
-		{"the first has none", []func(*Tx) error{serves("1")}, map[string]ImageState{"1": ImageInForce}},
-		{"it is the one before", []func(*Tx) error{serves("1"), finishes("1"), serves("2")},
-			map[string]ImageState{"1": ImagePrevious, "2": ImageInForce}},
+		{"the first has none", []func(*Tx) error{serves("1")}, map[string]ImageState{"1": ImageCurrent}},
+		{"it is the one before", []func(*Tx) error{serves("1"), finishesJob("1"), serves("2")},
+			map[string]ImageState{"1": ImagePrevious, "2": ImageCurrent}},
 		{"it is the one before, with no job, for want of another", []func(*Tx) error{serves("1"), serves("2")},
-			map[string]ImageState{"1": ImagePrevious, "2": ImageInForce}},
+			map[string]ImageState{"1": ImagePrevious, "2": ImageCurrent}},
 		{"it is an older one, when the one before had no job",
-			[]func(*Tx) error{serves("1"), finishes("1"), serves("2"), serves("3")},
-			map[string]ImageState{"1": ImagePrevious, "2": ImageLeaving, "3": ImageInForce}},
-		{"it leaves after a job of the one in force", []func(*Tx) error{serves("1"), serves("2"), finishes("2")},
-			map[string]ImageState{"1": ImageLeaving, "2": ImageInForce}},
-		{"it stays after a late job of its own", []func(*Tx) error{serves("1"), serves("2"), finishes("1")},
-			map[string]ImageState{"1": ImagePrevious, "2": ImageInForce}},
+			[]func(*Tx) error{serves("1"), finishesJob("1"), serves("2"), serves("3")},
+			map[string]ImageState{"1": ImagePrevious, "2": ImageRetiring, "3": ImageCurrent}},
+		{"it goes after a job of the current one", []func(*Tx) error{serves("1"), serves("2"), finishesJob("2")},
+			map[string]ImageState{"1": ImageRetiring, "2": ImageCurrent}},
+		{"it stays after a late job of its own", []func(*Tx) error{serves("1"), serves("2"), finishesJob("1")},
+			map[string]ImageState{"1": ImagePrevious, "2": ImageCurrent}},
 		{"it stays after a late job of another",
-			[]func(*Tx) error{serves("1"), finishes("1"), serves("2"), serves("3"), finishes("2")},
-			map[string]ImageState{"1": ImagePrevious, "2": ImageLeaving, "3": ImageInForce}},
+			[]func(*Tx) error{serves("1"), finishesJob("1"), serves("2"), serves("3"), finishesJob("2")},
+			map[string]ImageState{"1": ImagePrevious, "2": ImageRetiring, "3": ImageCurrent}},
 		{"a job of a former turn does not count for the next",
-			[]func(*Tx) error{serves("1"), finishes("1"), serves("2"), goesBack("2"), finishes("2"), serves("2"), serves("3")},
-			map[string]ImageState{"1": ImagePrevious, "2": ImageLeaving, "3": ImageInForce}},
-		{"it is there still when its name has it again, and the one in force fails",
-			[]func(*Tx) error{serves("1"), finishes("1"), serves("2"), proposes("1"), goesBack("2")},
-			map[string]ImageState{"1": ImageInForce, "2": ImageRefused}},
-		{"it is put in force when its name has it again, with no other proof",
-			[]func(*Tx) error{serves("1"), finishes("1"), serves("2"), proposes("1"), putsInForce("1")},
-			map[string]ImageState{"1": ImageInForce, "2": ImageLeaving}},
+			[]func(*Tx) error{serves("1"), finishesJob("1"), serves("2"), goesBack("2"), finishesJob("2"), serves("2"), serves("3")},
+			map[string]ImageState{"1": ImagePrevious, "2": ImageRetiring, "3": ImageCurrent}},
+		{"it is there still when its name has it again, and the current one fails",
+			[]func(*Tx) error{serves("1"), finishesJob("1"), serves("2"), proposes("1"), goesBack("2")},
+			map[string]ImageState{"1": ImageCurrent, "2": ImageFailed}},
+		{"it becomes current when its name has it again, with no other check",
+			[]func(*Tx) error{serves("1"), finishesJob("1"), serves("2"), proposes("1"), makesCurrent("1")},
+			map[string]ImageState{"1": ImageCurrent, "2": ImageRetiring}},
 	} {
 		s := enter(t, Open, t.TempDir())
 		update(t, s, besides)
 		update(t, s, inOrder(test.steps...))
 		stand(t, s, test.name, test.want)
-		former, present := all(t, s)[github+"@1"].State, all(t, s)[github+"@2"].State
-		if former != ImagePrevious || present != ImageInForce {
-			t.Errorf("%s: the images of another name are %s and %s", test.name, former, present)
+		previous, current := all(t, s)[github+"@1"].State, all(t, s)[github+"@2"].State
+		if previous != ImagePrevious || current != ImageCurrent {
+			t.Errorf("%s: the images of another name are %s and %s", test.name, previous, current)
 		}
 	}
 }
 
-func TestTheFormerImageComesBack(t *testing.T) {
+func TestThePreviousImageComesBack(t *testing.T) {
 	inBubble(t, func(t bubble) {
 		s := enter(t.T, Open, t.TempDir())
-		proved := now()
-		update(t.T, s, inOrder(serves("1"), finishes("1"), serves("2")))
+		checked := now()
+		update(t.T, s, inOrder(serves("1"), finishesJob("1"), serves("2")))
 		fails := func(digest string, want int) {
 			t.Helper()
 			update(t.T, s, func(tx *Tx) error {
-				n, err := tx.ImageFailed(java, digest)
+				n, err := tx.RecordImageStartFailure(java, digest)
 				if n != want {
 					t.Errorf("%d starts in %s failed in a row; want %d", n, digest, want)
 				}
 				return err
 			})
 		}
-		fails("1", 1) // it began before the other was put in force
+		fails("1", 1) // it began before the other was current
 		fails("2", 1)
 		fails("2", 2)
-		update(t.T, s, func(tx *Tx) error { return tx.ImageWorked(java, "2") })
+		update(t.T, s, func(tx *Tx) error { return tx.RecordImageStart(java, "2") })
 		fails("2", 1)
 		fails("2", 2)
 		fails("2", 3)
 		t.pass(time.Minute)
 		update(t.T, s, goesBack("2"))
 		images := all(t.T, s)
-		same(t.T, "why the other failed", images[java+"@2"].Trouble, Trouble{"start_failing", "3 starts failed", now()})
-		if i := images[java+"@2"]; i.State != ImageRefused || !i.ProvedAt.IsZero() {
-			t.Errorf("the other is %s, and its proof is of %s", i.State, i.ProvedAt)
+		same(t.T, "why the other failed", images[java+"@2"].ErrorInfo, ErrorInfo{"start_failing", "3 starts failed", now()})
+		if i := images[java+"@2"]; i.State != ImageFailed || !i.CheckPassedAt.IsZero() {
+			t.Errorf("the other is %s, and its check passed at %s", i.State, i.CheckPassedAt)
 		}
-		same(t.T, "the former one", images[java+"@1"], Image{Reference: java, Digest: "1", Version: "2.339.1",
-			State: ImageInForce, StateAt: now(), ProvedAt: proved})
+		same(t.T, "the previous one", images[java+"@1"], Image{Reference: java, Digest: "1", RunnerVersion: "2.339.1",
+			State: ImageCurrent, StateAt: now(), CheckPassedAt: checked})
 
-		update(t.T, s, inOrder(proves("2"), putsInForce("2")))
+		update(t.T, s, inOrder(passes("2"), makesCurrent("2")))
 		fails("2", 1) // those of its last turn are not counted
 	})
 }
 
-// TestARefusedImageGivesItsPlaceToTheNext: a name tells one refusal, the last.
-func TestARefusedImageGivesItsPlaceToTheNext(t *testing.T) {
-	waits := inOrder(serves("1"), serves("2"), proposes("3"), proves("3"))
+// TestAFailedImageGivesWayToTheNext: a name tells one that failed, the last.
+func TestAFailedImageGivesWayToTheNext(t *testing.T) {
+	waits := inOrder(serves("1"), serves("2"), proposes("3"), passes("3"))
 	for _, test := range []struct {
 		name  string
 		steps func(*Tx) error
 		want  map[string]ImageState
 	}{
 		{"one waits while another fails", goesBack("2"),
-			map[string]ImageState{"1": ImageInForce, "2": ImageRefused, "3": ImageCandidate}},
-		{"and is refused too", inOrder(goesBack("2"), refuses("3", "image_refused")),
-			map[string]ImageState{"1": ImageInForce, "2": ImageLeaving, "3": ImageRefused}},
-		{"and is put in force", inOrder(goesBack("2"), putsInForce("3")),
-			map[string]ImageState{"1": ImagePrevious, "2": ImageLeaving, "3": ImageInForce}},
-		{"and the refused one passes before it", inOrder(goesBack("2"), proves("2"), putsInForce("2")),
-			map[string]ImageState{"1": ImagePrevious, "2": ImageInForce, "3": ImageCandidate}},
-		{"one was refused, and then another fails", inOrder(refuses("3", "image_refused"), goesBack("2")),
-			map[string]ImageState{"1": ImageInForce, "2": ImageRefused, "3": ImageLeaving}},
+			map[string]ImageState{"1": ImageCurrent, "2": ImageFailed, "3": ImageCandidate}},
+		{"and fails too", inOrder(goesBack("2"), failsImage("3", "image_refused")),
+			map[string]ImageState{"1": ImageCurrent, "2": ImageRetiring, "3": ImageFailed}},
+		{"and becomes current", inOrder(goesBack("2"), makesCurrent("3")),
+			map[string]ImageState{"1": ImagePrevious, "2": ImageRetiring, "3": ImageCurrent}},
+		{"and the failed one passes before it", inOrder(goesBack("2"), passes("2"), makesCurrent("2")),
+			map[string]ImageState{"1": ImagePrevious, "2": ImageCurrent, "3": ImageCandidate}},
+		{"one failed, and then another does", inOrder(failsImage("3", "image_refused"), goesBack("2")),
+			map[string]ImageState{"1": ImageCurrent, "2": ImageFailed, "3": ImageRetiring}},
 	} {
 		s := enter(t, Open, t.TempDir())
 		update(t, s, inOrder(waits, test.steps))

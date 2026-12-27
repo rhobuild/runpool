@@ -12,6 +12,6 @@ var (
 	// ErrWrongState is of a step that does not begin where the thing stands.
 	ErrWrongState = errors.New("it is not in a state for this")
 	// ErrNoRoom is of a runner whose size does not fit beside those that are not
-	// gone.
+	// removed.
 	ErrNoRoom = errors.New("the machine has no room for it")
 )

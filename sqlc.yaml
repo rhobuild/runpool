@@ -74,3 +74,14 @@ sql:
         emit_json_tags: false
         emit_prepared_queries: false
         initialisms: *initialisms
+        # The names with GitHub, CPUs, CIDRs or EOL, whose capitals no initialism gives.
+        rename:
+          github_id: "GitHubID"
+          target_github_id: "TargetGitHubID"
+          runner_group_github_id: "RunnerGroupGitHubID"
+          absent_at_github_since: "AbsentAtGitHubSince"
+          nano_cpus: "NanoCPUs"
+          host_cidrs_json: "HostCIDRsJSON"
+          host_cidrs_applied_at: "HostCIDRsAppliedAt"
+          runner_eol_at: "RunnerEOLAt"
+          runner_eol_source: "RunnerEOLSource"

@@ -14,7 +14,7 @@ import (
 // seconds, and 0 is never.
 func step(t *testing.T, s *Seats, now, free int, askers []Asker, announce map[int64]int, start []int64, again int) {
 	t.Helper()
-	room := Size{CPU: int64(free) * 1e9, Memory: 1 << 50}
+	room := Resources{NanoCPUs: int64(free) * 1e9, MemoryBytes: 1 << 50}
 	got := s.Next(at(now), room, askers)
 	if !maps.Equal(got.Announce, announce) {
 		t.Errorf("at %d s with %d free the sets announce %v, and %v was expected", now, free, got.Announce, announce)
@@ -32,7 +32,7 @@ func step(t *testing.T, s *Seats, now, free int, askers []Asker, announce map[in
 }
 
 // idle is a set of one core with a session and nothing to do.
-func idle(set int64) Asker { return Asker{Set: set, Size: cores(1), Open: true} }
+func idle(set int64) Asker { return Asker{ScaleSetID: set, Size: cores(1), Open: true} }
 
 // busy is one that has so many runners.
 func busy(set int64, live int) Asker {
@@ -165,11 +165,32 @@ func TestASeatThatDoesNotFitIsNotAsked(t *testing.T) {
 // The quiet ones are asked together, and take the least that one of them takes.
 func TestTheQuietOnesLeaveRoomForOthers(t *testing.T) {
 	quick, wide, third := idle(1), idle(2), busy(3, 1)
-	quick.Size, wide.Size, third.Size = Size{3e9, gib, 0}, Size{1e9, 3 * gib, 0}, Size{2e9, 2 * gib, 0}
+	quick.Size, wide.Size, third.Size = Resources{3e9, gib, 0}, Resources{1e9, 3 * gib, 0}, Resources{2e9, 2 * gib, 0}
 	s := Seats{order: []int64{quiet, 3}}
-	turn := s.Next(at(0), Size{CPU: 4e9, Memory: 4 * gib}, []Asker{quick, wide, third})
+	turn := s.Next(at(0), Resources{NanoCPUs: 4e9, MemoryBytes: 4 * gib}, []Asker{quick, wide, third})
 	if want := map[int64]int{1: 1, 2: 1, 3: 2}; !maps.Equal(turn.Announce, want) {
 		t.Errorf("the sets announce %v, and %v was expected", turn.Announce, want)
+	}
+}
+
+// TestTheQuietOnesTakeTheLeastOfEachResource, of whichever of them it is: the next seat has what is
+// left of it, and with one unit less it has no room. A map gives them in any order, and a wrong
+// least may be right when one of them comes first, so each is asked many times.
+func TestTheQuietOnesTakeTheLeastOfEachResource(t *testing.T) {
+	quick, wide, third := idle(1), idle(2), busy(3, 1)
+	quick.Size, wide.Size, third.Size = Resources{3e9, gib, 6 * gib}, Resources{1e9, 3 * gib, 5 * gib}, Resources{2e9, 2 * gib, gib}
+	for free, want := range map[Resources]int{
+		{3e9, 3 * gib, 6 * gib}:     2,
+		{3e9 - 1, 3 * gib, 6 * gib}: 0,
+		{3e9, 3*gib - 1, 6 * gib}:   0,
+		{3e9, 3 * gib, 6*gib - 1}:   0,
+	} {
+		for range 50 {
+			s := Seats{order: []int64{quiet, 3}}
+			if turn := s.Next(at(0), free, []Asker{quick, wide, third}); turn.Announce[3] != want {
+				t.Fatalf("with %+v free the third announces %d, and %d was expected", free, turn.Announce[3], want)
+			}
+		}
 	}
 }
 
@@ -283,27 +304,27 @@ func TestTheJobThatLosesTheTurnGoesBackOnce(t *testing.T) {
 }
 
 // After a start nothing is known but what GitHub said, so the jobs that are here
-// go by that, and two that came together by the number of their sets.
+// go by that, and two that came together by the id of their sets.
 func TestTheFirstOrderIsThatOfTheJobs(t *testing.T) {
 	var s Seats
 	step(t, &s, 9, 2, []Asker{waits(1, 0, 1, 8), waits(2, 0, 1, 7), waits(3, 0, 1, 7)},
 		map[int64]int{1: 0, 2: 0, 3: 0}, []int64{2, 3}, 8+240)
 }
 
-// A runner whose job GitHub closed has its place while it goes on. The next job of its set
+// A runner whose job GitHub completed has its place while it goes on. The next job of its set
 // starts at once beside it, and waits when there is no other place.
-func TestAClosedJobHoldsItsPlaceAlone(t *testing.T) {
+func TestACompletedJobHoldsItsPlaceAlone(t *testing.T) {
 	r := working(1, 0)
-	r.Settled, r.Size = at(100), cores(1)
-	c := Count(at(101), Number{Assigned: 1, At: at(100)}, []Runner{r})
+	r.AbsentFromAssignedJobsSince, r.Size = at(100), cores(1)
+	c := Count(at(101), Number{AssignedJobs: 1, CountedAt: at(100)}, []Runner{r})
 	next := waits(1, c.Live, c.Needed, 100)
 	for places, want := range map[int64]struct {
 		start []int64
 		again int
 	}{1: {nil, 100 + 240}, 2: {[]int64{1}, 0}} {
 		var s Seats
-		free := Free(Size{CPU: places * 1e9, Memory: 1 << 50}, Size{}, []Runner{r})
-		step(t, &s, 101, int(free.CPU/1e9), []Asker{next}, map[int64]int{1: 0}, want.start, want.again)
+		free := Free(Resources{NanoCPUs: places * 1e9, MemoryBytes: 1 << 50}, Resources{}, []Runner{r})
+		step(t, &s, 101, int(free.NanoCPUs/1e9), []Asker{next}, map[int64]int{1: 0}, want.start, want.again)
 	}
 }
 

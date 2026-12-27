@@ -14,8 +14,8 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/address"
 )
 
-// target is one address with one credential, and the entries that have both.
-type target struct {
+// pair is one address with one credential, and the entries that have both.
+type pair struct {
 	address    address.Address
 	credential string
 	entries    []Entry
@@ -25,78 +25,79 @@ type target struct {
 	next       time.Time // when it is asked again
 }
 
-// visit has GitHub hold what is wanted of a target. What fails for one set stops no other, unless
+// visit has GitHub hold what is wanted of a pair. What fails for one set stops no other, unless
 // the others would meet the same.
-func (k *Keeper) visit(ctx context.Context, t *target) error {
-	g, err := k.read(ctx, t)
-	k.hears(t.address.Host, t.credential, err)
+func (k *Keeper) visit(ctx context.Context, p *pair) error {
+	g, err := k.read(ctx, p)
+	k.hears(p.address.Host, p.credential, err)
 	failed := []error{err}
-	rows, err := k.Book.Sets(ctx)
+	rows, err := k.Book.ScaleSets(ctx)
 	if err != nil {
 		return errors.Join(append(failed, fmt.Errorf("read the scale sets: %w", err))...)
 	}
-	plan := Compare(t.wanted, rows)
+	plan := Compare(p.wanted, rows)
 	for _, r := range plan.Same {
 		plan.Make = append(plan.Make, r.Wanted)
 	}
 	for _, w := range plan.Make {
 		err := k.ensure(ctx, g, w, rows)
 		failed = append(failed, err)
-		if !k.hears(t.address.Host, t.credential, err) {
+		if !k.hears(p.address.Host, p.credential, err) {
 			break
 		}
 	}
 	return errors.Join(failed...)
 }
 
-// read asks for the numbers of a target, once for all its entries, and gives who was asked.
-func (k *Keeper) read(ctx context.Context, t *target) (GitHub, error) {
-	place := placeOf(t.address)
-	var groups []Group
-	g, err := k.ask(t.credential, t.address.URL)
-	if err == nil && place.Number == "" {
-		if place.Number, err = g.Number(ctx); err == nil && place.Number == "" {
-			err = errors.New("GitHub gave the address no number")
+// read asks for the ids of a target and of its groups, once for all the entries of a pair, and
+// gives who was asked.
+func (k *Keeper) read(ctx context.Context, p *pair) (GitHub, error) {
+	target := targetOf(p.address)
+	var groups []RunnerGroup
+	g, err := k.ask(p.credential, p.address.URL)
+	if err == nil && target.GitHubID == "" {
+		if target.GitHubID, err = g.TargetGitHubID(ctx); err == nil && target.GitHubID == "" {
+			err = errors.New("GitHub gave the address no id")
 		}
 	}
 	if err == nil {
 		groups, err = g.Groups(ctx)
 	}
 	failed := []error{err}
-	t.wanted = nil
-	for _, e := range t.entries {
-		group, unread := Group{Name: e.Group}, troubleOf(err, githubFailing)
+	p.wanted = nil
+	for _, e := range p.entries {
+		group, unread := RunnerGroup{Name: e.RunnerGroup}, errorInfoOf(err, githubFailing)
 		if i := slices.IndexFunc(groups, e.names); i >= 0 {
 			group = groups[i]
 		} else if err == nil {
-			unread = Trouble{Code: groupMissing, Text: fmt.Sprintf("there is no runner group %q", e.Group)}
-			failed = append(failed, errors.New(unread.Text))
+			unread = ErrorInfo{Code: groupMissing, Message: fmt.Sprintf("there is no runner group %q", e.RunnerGroup)}
+			failed = append(failed, errors.New(unread.Message))
 		}
-		t.wanted = append(t.wanted, k.wants(e, place, group, unread)...)
+		p.wanted = append(p.wanted, k.wants(e, target, group, unread)...)
 	}
 	return g, errors.Join(failed...)
 }
 
-// placeOf is the place of an address, with no number but for an enterprise, which has its name.
-func placeOf(a address.Address) Place {
-	p := Place{Server: a.Host, Scope: a.Scope, URL: a.URL}
+// targetOf is the target of an address, with no id but for an enterprise, which has its name.
+func targetOf(a address.Address) Target {
+	t := Target{Server: a.Host, Scope: a.Scope, URL: a.URL}
 	if a.Scope == address.Enterprise {
-		p.Number = a.Owner
+		t.GitHubID = a.Owner
 	}
-	return p
+	return t
 }
 
 // names says whether a runner group is that of an entry.
-func (e Entry) names(g Group) bool {
-	if e.Group == "" {
+func (e Entry) names(g RunnerGroup) bool {
+	if e.RunnerGroup == "" {
 		return g.Default
 	}
-	return strings.EqualFold(g.Name, e.Group)
+	return strings.EqualFold(g.Name, e.RunnerGroup)
 }
 
-func (k *Keeper) wants(e Entry, place Place, group Group, unread Trouble) (all []Wanted) {
+func (k *Keeper) wants(e Entry, target Target, group RunnerGroup, unread ErrorInfo) (all []Wanted) {
 	for _, p := range e.Profiles {
-		all = append(all, Wanted{Place: place, Group: group, Profile: p.Name, Architecture: k.Architecture,
+		all = append(all, Wanted{Target: target, RunnerGroup: group, Profile: p.Name, Architecture: k.Architecture,
 			Labels: append([]string{p.Name}, p.Labels...), Credential: e.Credential, Unread: unread})
 	}
 	return all

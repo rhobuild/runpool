@@ -11,22 +11,26 @@ import (
 )
 
 // The steps of the runner of a row.
-func readies(id int64) func(*Tx) error { return func(tx *Tx) error { return tx.RunnerReady(id) } }
-func says(id int64) func(*Tx) error    { return func(tx *Tx) error { return tx.RunnerBusy(id) } }
-func goes(id int64) func(*Tx) error    { return func(tx *Tx) error { return tx.RunnerGone(id) } }
-func leaves(id int64) func(*Tx) error  { return func(tx *Tx) error { return tx.RunnerLeft(id) } }
-
-func orders(id int64) func(*Tx) error {
-	return func(tx *Tx) error { return tx.RunnerOrdered(id, id+100, tx.now.Add(8*time.Hour)) }
+func provisions(id int64) func(*Tx) error {
+	return func(tx *Tx) error { return tx.MarkRunnerProvisioned(id) }
+}
+func says(id int64) func(*Tx) error    { return func(tx *Tx) error { return tx.RecordRunnerBusy(id) } }
+func removes(id int64) func(*Tx) error { return func(tx *Tx) error { return tx.MarkRunnerRemoved(id) } }
+func isAbsent(id int64) func(*Tx) error {
+	return func(tx *Tx) error { return tx.RecordRunnerAbsent(id) }
 }
 
-func ends(id int64, end End) func(*Tx) error {
-	return func(tx *Tx) error { return tx.RunnerEnded(id, end) }
+func registers(id int64) func(*Tx) error {
+	return func(tx *Tx) error { return tx.MarkRunnerRegistered(id, id+100, tx.now.Add(8*time.Hour)) }
 }
 
-// works brings a new runner to have its order.
+func finishes(id int64, end End) func(*Tx) error {
+	return func(tx *Tx) error { return tx.MarkRunnerFinished(id, end) }
+}
+
+// works brings a new runner to be registered.
 func works(name string, id int64) func(*Tx) error {
-	return inOrder(starts(forJob(name)), readies(id), orders(id))
+	return inOrder(starts(forJob(name)), provisions(id), registers(id))
 }
 
 // TestALifeHasNoOtherSteps: each step from each state, in a change that goes on
@@ -34,8 +38,8 @@ func works(name string, id int64) func(*Tx) error {
 func TestALifeHasNoOtherSteps(t *testing.T) {
 	inBubble(t, func(t bubble) {
 		const none, refused RunnerState = "not there", ""
-		life := []RunnerState{none, RunnerCreating, RunnerReady, RunnerOrdered, RunnerEnded, RunnerGone}
-		steps := []func(*Tx) error{starts(forJob("a runner")), readies(1), orders(1), ends(1, End{}), goes(1)}
+		life := []RunnerState{none, RunnerCreating, RunnerProvisioned, RunnerRegistered, RunnerFinished, RunnerRemoved}
+		steps := []func(*Tx) error{starts(forJob("a runner")), provisions(1), registers(1), finishes(1, End{}), removes(1)}
 		stores := make([]*Store, len(life))
 		for i := range life {
 			stores[i] = serving(t.T)
@@ -43,23 +47,23 @@ func TestALifeHasNoOtherSteps(t *testing.T) {
 		}
 		t.pass(time.Minute) // a step that writes is seen by its moment
 		undone := errors.New("the step was good")
-		living := [5]RunnerState{RunnerCreating, RunnerReady, RunnerOrdered, refused, refused}
+		living := [5]RunnerState{RunnerCreating, RunnerProvisioned, RunnerRegistered, refused, refused}
 		every := [5]RunnerState(life[1:])
 		for name, step := range map[string]struct {
 			do   func(*Tx) error
 			then [5]RunnerState // from each state in their order, where refused is no step
 			same RunnerState    // where it is already, so nothing changes
 		}{
-			"ready":          {readies(1), [5]RunnerState{RunnerReady, RunnerReady, refused, refused, refused}, RunnerReady},
-			"ordered":        {orders(1), [5]RunnerState{refused, RunnerOrdered, refused, refused, refused}, none},
-			"ended":          {ends(1, End{}), [5]RunnerState{RunnerEnded, RunnerEnded, RunnerEnded, RunnerEnded, refused}, RunnerEnded},
-			"gone":           {goes(1), [5]RunnerState{refused, refused, refused, RunnerGone, RunnerGone}, RunnerGone},
-			"busy":           {says(1), [5]RunnerState{refused, refused, RunnerOrdered, refused, refused}, none},
-			"left":           {leaves(1), [5]RunnerState{refused, refused, RunnerOrdered, RunnerEnded, RunnerGone}, none},
-			"gateway failed": {func(tx *Tx) error { return tx.GatewayFailed(1, "no answer") }, living, none},
-			"gateway mended": {func(tx *Tx) error { return tx.GatewayMended(1) }, living, none},
-			"job started":    {func(tx *Tx) error { return tx.JobStarted("a runner", Job{Run: 1}) }, every, none},
-			"job completed":  {completes("a runner", Job{Run: 1}), every, none},
+			"provisioned":     {provisions(1), [5]RunnerState{RunnerProvisioned, RunnerProvisioned, refused, refused, refused}, RunnerProvisioned},
+			"registered":      {registers(1), [5]RunnerState{refused, RunnerRegistered, refused, refused, refused}, none},
+			"finished":        {finishes(1, End{}), [5]RunnerState{RunnerFinished, RunnerFinished, RunnerFinished, RunnerFinished, refused}, RunnerFinished},
+			"removed":         {removes(1), [5]RunnerState{refused, refused, refused, RunnerRemoved, RunnerRemoved}, RunnerRemoved},
+			"busy":            {says(1), [5]RunnerState{refused, refused, RunnerRegistered, refused, refused}, none},
+			"absent":          {isAbsent(1), [5]RunnerState{refused, refused, RunnerRegistered, RunnerFinished, RunnerRemoved}, none},
+			"gateway error":   {func(tx *Tx) error { return tx.SetGatewayError(1, "no answer") }, living, none},
+			"gateway cleared": {func(tx *Tx) error { return tx.ClearGatewayError(1) }, living, none},
+			"job started":     {func(tx *Tx) error { return tx.RecordJobStarted("a runner", Job{RunID: 1}) }, every, none},
+			"job completed":   {completes("a runner", Job{RunID: 1}), every, none},
 		} {
 			for i, state := range life {
 				before, want, then := runners(t.T, stores[i]), ErrNotFound, none
@@ -102,11 +106,11 @@ func TestWhatIsSeenAgainKeepsItsMoment(t *testing.T) {
 		s, code := serving(t.T), 0
 		update(t.T, s, starts(forJob("a runner")))
 		for i, step := range [][2]func(*Tx) error{
-			{readies(1), readies(1)},
-			{inOrder(orders(1), says(1)), says(1)},
-			{leaves(1), leaves(1)},
-			{ends(1, End{Exit: &code, Outcome: "job_timeout"}), ends(1, End{NoJob: true})},
-			{goes(1), goes(1)},
+			{provisions(1), provisions(1)},
+			{inOrder(registers(1), says(1)), says(1)},
+			{isAbsent(1), isAbsent(1)},
+			{finishes(1, End{ExitCode: &code, StopReason: "job_timeout"}), finishes(1, End{NoJob: true})},
+			{removes(1), removes(1)},
 		} {
 			t.pass(time.Minute)
 			update(t.T, s, step[0])
@@ -118,50 +122,54 @@ func TestWhatIsSeenAgainKeepsItsMoment(t *testing.T) {
 	})
 }
 
-// TestOnlyAnOrderSettlesLater: GitHub names no runner that had no order, so what
-// waited for its word would count it for a minute, and keep its row for ever.
-func TestOnlyAnOrderSettlesLater(t *testing.T) {
+// TestOnlyARegisteredRunnerMayStillBeCounted: GitHub names the job of no other
+// runner, so what waited for its word would count it for a minute, and keep its row
+// for ever.
+func TestOnlyARegisteredRunnerMayStillBeCounted(t *testing.T) {
 	for name, one := range map[string]struct {
-		runner        NewRunner
-		steps         []func(*Tx) error
-		end           End
-		settles, left bool
+		runner    NewRunner
+		steps     []func(*Tx) error
+		end       End
+		uncounted bool
+		absent    bool
 	}{
-		"a proof that was being made": {runner: forProof("a runner"), settles: true, left: true},
-		"a proof that was ready":      {runner: forProof("a runner"), steps: []func(*Tx) error{readies(1)}, settles: true, left: true},
-		"one that was being made":     {runner: forJob("a runner"), settles: true, left: true},
-		// The answer that had its number may have been lost.
-		"one that was ready":                {runner: forJob("a runner"), steps: []func(*Tx) error{readies(1)}, settles: true},
-		"one with an order":                 {runner: forJob("a runner"), steps: []func(*Tx) error{readies(1), orders(1)}},
-		"one that was heard to have no job": {runner: forJob("a runner"), steps: []func(*Tx) error{readies(1), orders(1)}, end: End{NoJob: true}, settles: true},
-		"one that said that it has a job":   {runner: forJob("a runner"), steps: []func(*Tx) error{readies(1), orders(1), says(1)}, end: End{NoJob: true}},
+		"a probe that was being made":  {runner: forProbe("a runner"), uncounted: true, absent: true},
+		"a probe that was provisioned": {runner: forProbe("a runner"), steps: []func(*Tx) error{provisions(1)}, uncounted: true, absent: true},
+		"one that was being made":      {runner: forJob("a runner"), uncounted: true, absent: true},
+		// The answer that had its id may have been lost.
+		"one that was provisioned":          {runner: forJob("a runner"), steps: []func(*Tx) error{provisions(1)}, uncounted: true},
+		"one that is registered":            {runner: forJob("a runner"), steps: []func(*Tx) error{provisions(1), registers(1)}},
+		"one that was heard to have no job": {runner: forJob("a runner"), steps: []func(*Tx) error{provisions(1), registers(1)}, end: End{NoJob: true}, uncounted: true},
+		"one that said that it has a job":   {runner: forJob("a runner"), steps: []func(*Tx) error{provisions(1), registers(1), says(1)}, end: End{NoJob: true}},
 		"one that GitHub said that has a job": {runner: forJob("a runner"), end: End{NoJob: true},
-			steps: []func(*Tx) error{readies(1), orders(1), func(tx *Tx) error { return tx.JobStarted("a runner", Job{Name: "short"}) }}},
+			steps: []func(*Tx) error{provisions(1), registers(1), func(tx *Tx) error { return tx.RecordJobStarted("a runner", Job{Name: "short"}) }}},
 	} {
 		s := serving(t)
 		update(t, s, inOrder(append([]func(*Tx) error{starts(one.runner)}, one.steps...)...))
-		update(t, s, ends(1, one.end))
+		update(t, s, finishes(1, one.end))
 		have := keptRunner(t, s, 1)
-		if have.Settled.IsZero() == one.settles || have.Left.IsZero() == one.left {
-			t.Errorf("%s: it settled at %s and left at %s", name, have.Settled, have.Left)
+		uncounted, absent := have.AbsentFromAssignedJobsSince, have.AbsentAtGitHubSince
+		if uncounted.IsZero() == one.uncounted || absent.IsZero() == one.absent {
+			t.Errorf("%s: its job is counted no more since %s, and it is absent at GitHub since %s", name, uncounted, absent)
 		}
-		if one.settles && have.Settled != have.Ended || one.left && have.Left != have.Ended {
-			t.Errorf("%s: it ended at %s, settled at %s and left at %s", name, have.Ended, have.Settled, have.Left)
+		if one.uncounted && uncounted != have.FinishedAt || one.absent && absent != have.FinishedAt {
+			t.Errorf("%s: it finished at %s, its job is counted no more since %s, and it is absent at GitHub since %s",
+				name, have.FinishedAt, uncounted, absent)
 		}
 	}
 }
 
-// TestAnOrderLeavesOnce, for a runner that GitHub has, and with an end: nothing
-// but its deadline ends a job that never does.
-func TestAnOrderLeavesOnce(t *testing.T) {
+// TestARunnerIsRegisteredOnce, when GitHub has it, and with a moment at which it is
+// stopped: nothing else ends a job that never does.
+func TestARunnerIsRegisteredOnce(t *testing.T) {
 	inBubble(t, func(t bubble) {
 		s := serving(t.T)
-		update(t.T, s, inOrder(starts(forJob("a runner")), readies(1), starts(forProof("a proof")), readies(2)))
-		refuses := func(why string, id, number int64, deadline time.Time) {
+		update(t.T, s, inOrder(starts(forJob("a runner")), provisions(1), starts(forProbe("a probe")), provisions(2)))
+		refuses := func(why string, id, githubID int64, stopDue time.Time) {
 			t.Helper()
 			before := runners(t.T, s)
 			update(t.T, s, func(tx *Tx) error { // the change goes on
-				if tx.RunnerOrdered(id, number, deadline) == nil {
+				if tx.MarkRunnerRegistered(id, githubID, stopDue) == nil {
 					t.Errorf("%s: it was kept", why)
 				}
 				return nil
@@ -169,13 +177,13 @@ func TestAnOrderLeavesOnce(t *testing.T) {
 			same(t.T, why, runners(t.T, s), before)
 		}
 		later := now().Add(time.Hour)
-		refuses("no number", 1, 0, later)
+		refuses("no id", 1, 0, later)
 		refuses("less than none", 1, -1, later)
-		refuses("no deadline", 1, 9, time.Time{})
-		refuses("a deadline that is now", 1, 9, now())
-		refuses("a proof", 2, 9, later)
-		update(t.T, s, orders(1))
-		refuses("a second order", 1, 9, later)
+		refuses("no stop", 1, 9, time.Time{})
+		refuses("a stop that is due now", 1, 9, now())
+		refuses("a probe", 2, 9, later)
+		update(t.T, s, registers(1))
+		refuses("a second time", 1, 9, later)
 	})
 }
 
@@ -188,20 +196,20 @@ func TestAGatewayThatFailsSaysSinceWhen(t *testing.T) {
 		other := runners(t.T, s)[1]
 		fails := func(why string, since time.Time) {
 			t.Helper()
-			update(t.T, s, func(tx *Tx) error { return tx.GatewayFailed(1, why) })
-			if have := runners(t.T, s)[0]; have.GatewayError != why || have.GatewaySince != since {
-				t.Errorf("it says %q since %s; want %q since %s", have.GatewayError, have.GatewaySince, why, since)
+			update(t.T, s, func(tx *Tx) error { return tx.SetGatewayError(1, why) })
+			if have := runners(t.T, s)[0]; have.GatewayError != why || have.GatewayErrorSince != since {
+				t.Errorf("it says %q since %s; want %q since %s", have.GatewayError, have.GatewayErrorSince, why, since)
 			}
 			t.pass(time.Minute)
 		}
 		before, began := runners(t.T, s)[0], now()
 		fails("no answer", began)
 		fails("another error", began)
-		update(t.T, s, func(tx *Tx) error { return tx.GatewayMended(1) })
-		same(t.T, "once it is mended", runners(t.T, s)[0], before)
+		update(t.T, s, func(tx *Tx) error { return tx.ClearGatewayError(1) })
+		same(t.T, "once it is cleared", runners(t.T, s)[0], before)
 		fails("no answer", now())
 		same(t.T, "the other runner", runners(t.T, s)[1], other)
-		if err := s.Update(t.Context(), func(tx *Tx) error { return tx.GatewayFailed(1, "") }); err == nil {
+		if err := s.Update(t.Context(), func(tx *Tx) error { return tx.SetGatewayError(1, "") }); err == nil {
 			t.Error("a failure with no reason was kept")
 		}
 	})

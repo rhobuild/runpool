@@ -17,8 +17,8 @@ import (
 
 var small, big = Profile{Name: "small"}, Profile{Name: "big", Labels: []string{"linux", "java"}}
 
-// TestARenameLosesNoSet: after each change that leaves the same places, groups and labels, the
-// same sets of GitHub serve.
+// TestARenameLosesNoSet: after each change that leaves the same targets, groups and labels,
+// the same sets of GitHub serve.
 func TestARenameLosesNoSet(t *testing.T) {
 	const renamed = "https://github.com/octo-org/renamed"
 	for name, tc := range map[string]struct {
@@ -27,14 +27,14 @@ func TestARenameLosesNoSet(t *testing.T) {
 	}{
 		"nothing": {func(*world) {}, 0, 5},
 		"the repository, at GitHub": {func(w *world) {
-			w.places[renamed] = w.places[one]
+			w.targets[renamed] = w.targets[one]
 		}, 0, 5},
 		"the repository, also in the file": {func(w *world) {
-			w.places[renamed] = w.places[one]
+			w.targets[renamed] = w.targets[one]
 			w.entries[0] = entry(renamed, "", small)
 		}, 0, 5},
 		"the group, at GitHub and in the file": {func(w *world) {
-			w.places[org].groups[1].Name = "builds"
+			w.targets[org].groups[1].Name = "builds"
 			w.entries[1] = entry(org, "builds", small, big)
 		}, 0, 5},
 		"the credential": {func(w *world) {
@@ -63,8 +63,8 @@ func TestARenameLosesNoSet(t *testing.T) {
 					t.Errorf("%d sets are made and there are %d; want %d and %d", w.count("make"), len(w.sets), tc.made, tc.serves)
 				}
 				same := 0
-				for number := range w.sets {
-					if before[number] != nil {
+				for id := range w.sets {
+					if before[id] != nil {
 						same++
 					}
 				}
@@ -87,7 +87,7 @@ func TestNoLabelIsEverWithoutASet(t *testing.T) {
 	for name, change := range map[string]func(w *world){
 		"a label more":  func(w *world) { w.entries[0].Profiles = []Profile{{"big", []string{"linux", "java", "go"}}, small} },
 		"a label less":  func(w *world) { w.entries[0].Profiles = []Profile{{Name: "big"}, small} },
-		"another group": func(w *world) { w.entries[0].Group = "release" },
+		"another group": func(w *world) { w.entries[0].RunnerGroup = "release" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -107,7 +107,7 @@ func TestNoLabelIsEverWithoutASet(t *testing.T) {
 				}
 				w.run(time.Hour)
 				if !served || orders == 0 || len(w.sets) != 2 {
-					t.Errorf("the labels were served: %t, %d sets left and there are %d", served, orders, len(w.sets))
+					t.Errorf("the labels were served: %t, %d sets were retired and there are %d", served, orders, len(w.sets))
 				}
 			})
 		})
@@ -180,15 +180,15 @@ func TestWhatCannotBeReadChangesNothing(t *testing.T) {
 		err  error
 		code string
 	}{
-		"nobody answers":         {"number", silence(), githubFailing},
-		"an error of its own":    {"number", status(500), githubFailing},
-		"it asks to wait":        {"number", limited, githubFailing},
-		"no groups":              {"groups", status(502), githubFailing},
-		"a refused credential":   {"number", status(401), credentialRefused},
-		"an address not found":   {"number", status(404), credentialRefused},
-		"a set not told":         {"by number", status(503), githubFailing},
-		"a set refused":          {"by number", status(403), credentialRefused},
-		"an unusable credential": {"credential", errors.New("the key has no form"), credentialRefused},
+		"nobody answers":         {"target id", silence(), "github_failing"},
+		"an error of its own":    {"target id", status(500), "github_failing"},
+		"it asks to wait":        {"target id", limited, "github_failing"},
+		"no groups":              {"groups", status(502), "github_failing"},
+		"a refused credential":   {"target id", status(401), "credential_refused"},
+		"an address not found":   {"target id", status(404), "credential_refused"},
+		"a set not told":         {"by id", status(503), "github_failing"},
+		"a set refused":          {"by id", status(403), "credential_refused"},
+		"an unusable credential": {"credential", errors.New("the key has no form"), "credential_refused"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -207,15 +207,15 @@ func TestWhatCannotBeReadChangesNothing(t *testing.T) {
 					t.Errorf("the sets were %v and are %v", before, w.sets)
 				}
 				for _, r := range w.book.rows {
-					if r.State != Serving || !w.pool.isOpen(r) || r.Trouble.Code != tc.code {
-						t.Errorf("%s is %s with %+v, and open: %t", r.Name, r.State, r.Trouble, w.pool.isOpen(r))
+					if r.State != Serving || !w.pool.isOpen(r) || r.ErrorInfo.Code != tc.code {
+						t.Errorf("%s is %s with %+v, and open: %t", r.Name, r.State, r.ErrorInfo, w.pool.isOpen(r))
 					}
 				}
-				if len(w.book.closed) != 0 {
-					t.Errorf("what their rows say is told again of the entries: %+v", w.book.closed)
+				if len(w.book.unserved) != 0 {
+					t.Errorf("what their rows say is told again of the targets: %+v", w.book.unserved)
 				}
 				w.run(time.Hour)
-				if wrong := w.troubles(); !maps.Equal(w.sets, before) || len(wrong) > 0 {
+				if wrong := w.codes(); !maps.Equal(w.sets, before) || len(wrong) > 0 {
 					t.Errorf("after GitHub is back there are %v, with %v", w.sets, wrong)
 				}
 			})
@@ -240,12 +240,12 @@ func TestOneRefusedEntryStopsNoOther(t *testing.T) {
 		refuse   func(w *world)
 		at, code string
 	}{
-		"the credential": {refuses("number", status(401)), one + "/", credentialRefused},
-		"its form":       {refuses("credential", errors.New("no form")), one + "/", credentialRefused},
-		"no answer":      {refuses("number", silence()), one + "/", githubFailing},
-		"no number":      {func(w *world) { w.places[one].number = "" }, one + "/", githubFailing},
-		"the set":        {refuses("make", status(422)), "R_1/Default/small", setRefused},
-		"the group":      {func(w *world) { w.entries[0] = entry(org, "gone", small) }, org + "/gone", groupMissing},
+		"the credential": {refuses("target id", status(401)), one + "/", "credential_refused"},
+		"its form":       {refuses("credential", errors.New("no form")), one + "/", "credential_refused"},
+		"no answer":      {refuses("target id", silence()), one + "/", "github_failing"},
+		"no id":          {func(w *world) { w.targets[one].githubID = "" }, one + "/", "github_failing"},
+		"the set":        {refuses("make", status(422)), "R_1/Default/small", "scale_set_refused"},
+		"the group":      {func(w *world) { w.entries[0] = entry(org, "gone", small) }, org + "/gone", "runner_group_missing"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -255,17 +255,17 @@ func TestOneRefusedEntryStopsNoOther(t *testing.T) {
 				w.is(other, "1: small")
 				w.is(org, "2: big java linux", "2: small")
 				w.is(one)
-				if got, want := w.troubles(), map[string]string{tc.at: tc.code}; !maps.Equal(got, want) {
+				if got, want := w.codes(), map[string]string{tc.at: tc.code}; !maps.Equal(got, want) {
 					t.Errorf("the state says %v; want %v", got, want)
 				}
 				if n := strings.Count(w.log.String(), "\n"); n != 1 {
 					t.Errorf("the log says it %d times:\n%s", n, w.log.String())
 				}
 				w.fails = func(call) error { return nil }
-				w.places[one].number = "R_1"
-				w.places[org].groups = append(w.places[org].groups, Group{Number: 4, Name: "gone"})
+				w.targets[one].githubID = "R_1"
+				w.targets[org].groups = append(w.targets[org].groups, RunnerGroup{GitHubID: 4, Name: "gone"})
 				w.run(time.Hour)
-				if wrong := w.troubles(); len(wrong) > 0 || len(w.sets) != 4 {
+				if wrong := w.codes(); len(wrong) > 0 || len(w.sets) != 4 {
 					t.Errorf("once GitHub takes it there are %d sets, with %v", len(w.sets), wrong)
 				}
 			})
@@ -288,18 +288,18 @@ func TestOneRefusedSetStopsNoOther(t *testing.T) {
 	})
 }
 
-// TestAClosedEntryIsToldWhole also by the next controller, which says nothing of the entries
+// TestAnUnservedTargetIsToldWhole also by the next controller, which says nothing of the targets
 // before it asked about all of them: the book would begin their time again.
-func TestAClosedEntryIsToldWhole(t *testing.T) {
+func TestAnUnservedTargetIsToldWhole(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newWorld(t, entry(other, "", small), entry(one, "", small))
-		delete(w.places, one)
+		delete(w.targets, one)
 		told := 0
 		w.after = func(c call) {
-			if c.what == "closed" {
+			if c.what == "unserved" {
 				told++
-				if len(w.book.closed) != 1 || w.book.closed[0].Code != credentialRefused {
-					t.Errorf("the entries that are closed are %+v", w.book.closed)
+				if len(w.book.unserved) != 1 || w.book.unserved[0].Code != "credential_refused" {
+					t.Errorf("the targets that no set serves are %+v", w.book.unserved)
 				}
 			}
 		}
@@ -317,8 +317,8 @@ func TestAGroupIsAskedOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newWorld(t, entry(org, "ci", small, big), entry(org, "release", small, big), entry(org, "", small))
 		w.run(50 * time.Minute)
-		if w.count("number") != 1 || w.count("groups") != 1 || len(w.sets) != 5 {
-			t.Errorf("the number is asked %d times and the groups %d, for %d sets", w.count("number"), w.count("groups"), len(w.sets))
+		if w.count("target id") != 1 || w.count("groups") != 1 || len(w.sets) != 5 {
+			t.Errorf("the id of the target is asked %d times and the groups %d, for %d sets", w.count("target id"), w.count("groups"), len(w.sets))
 		}
 		w.calls = nil
 		w.run(50 * time.Minute)
@@ -326,7 +326,7 @@ func TestAGroupIsAskedOnce(t *testing.T) {
 		for _, c := range w.calls {
 			asked = append(asked, c.what)
 		}
-		want := []string{"add", "add", "add", "add", "add", "by number", "by number", "by number", "by number", "by number", "closed", "groups", "number"}
+		want := []string{"by id", "by id", "by id", "by id", "by id", "ensure", "ensure", "ensure", "ensure", "ensure", "groups", "target id", "unserved"}
 		if slices.Sort(asked); !slices.Equal(asked, want) || w.log.String() != "" {
 			t.Errorf("it asks for %q and logs %q", asked, w.log.String())
 		}
@@ -339,7 +339,7 @@ func TestASilentServerHoldsUpNoOther(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const mine = "https://ghes.example.com/octo-org"
 		w := newWorld(t, entry(one, "", small), entry(other, "", small), entry(org, "ci", small), entry(mine, "ci", small))
-		w.places[mine] = &place{number: "O_1", groups: w.places[org].groups}
+		w.targets[mine] = &target{githubID: "O_1", groups: w.targets[org].groups}
 		start := time.Now()
 		w.fails = func(c call) error {
 			if c.url == mine || c.url == "" {
@@ -378,7 +378,7 @@ func TestACredentialRests(t *testing.T) {
 		if w.is(org, "2: big java linux", "2: small"); w.count("make") != 3 || w.count("by name") != 3 {
 			t.Errorf("after GitHub asked to wait it is asked %+v", w.calls)
 		}
-		if got := w.troubles(); got["R_1/Default/small"] != githubFailing {
+		if got := w.codes(); got["R_1/Default/small"] != "github_failing" {
 			t.Errorf("the state says %v", got)
 		}
 		w.run(time.Hour)

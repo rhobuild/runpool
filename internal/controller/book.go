@@ -19,36 +19,36 @@ import (
 // Book is the store, for internal/runners. Each call is a change of its own.
 type Book struct{ Store *state.Store }
 
-func (b Book) Ready(ctx context.Context, id int64) error {
-	return b.keep(ctx, func(tx *state.Tx) error { return tx.RunnerReady(id) })
+func (b Book) MarkRunnerProvisioned(ctx context.Context, id int64) error {
+	return b.keep(ctx, func(tx *state.Tx) error { return tx.MarkRunnerProvisioned(id) })
 }
 
-func (b Book) Ordered(ctx context.Context, id, number int64, deadline time.Time) error {
-	return b.keep(ctx, func(tx *state.Tx) error { return tx.RunnerOrdered(id, number, deadline) })
+func (b Book) MarkRunnerRegistered(ctx context.Context, id, githubID int64, stopDueAt time.Time) error {
+	return b.keep(ctx, func(tx *state.Tx) error { return tx.MarkRunnerRegistered(id, githubID, stopDueAt) })
 }
 
-func (b Book) Busy(ctx context.Context, id int64) error {
-	return b.keep(ctx, func(tx *state.Tx) error { return tx.RunnerBusy(id) })
+func (b Book) RecordRunnerBusy(ctx context.Context, id int64) error {
+	return b.keep(ctx, func(tx *state.Tx) error { return tx.RecordRunnerBusy(id) })
 }
 
-func (b Book) Ended(ctx context.Context, id int64, end runners.End) error {
-	return b.keep(ctx, func(tx *state.Tx) error { return tx.RunnerEnded(id, state.End(end)) })
+func (b Book) MarkRunnerFinished(ctx context.Context, id int64, end runners.End) error {
+	return b.keep(ctx, func(tx *state.Tx) error { return tx.MarkRunnerFinished(id, state.End(end)) })
 }
 
-func (b Book) Gone(ctx context.Context, id int64) error {
-	return b.keep(ctx, func(tx *state.Tx) error { return tx.RunnerGone(id) })
+func (b Book) MarkRunnerRemoved(ctx context.Context, id int64) error {
+	return b.keep(ctx, func(tx *state.Tx) error { return tx.MarkRunnerRemoved(id) })
 }
 
-func (b Book) Left(ctx context.Context, id int64) error {
-	return b.keep(ctx, func(tx *state.Tx) error { return tx.RunnerLeft(id) })
+func (b Book) RecordRunnerAbsent(ctx context.Context, id int64) error {
+	return b.keep(ctx, func(tx *state.Tx) error { return tx.RecordRunnerAbsent(id) })
 }
 
-func (b Book) StartFailed(ctx context.Context, set int64, wait time.Duration) error {
-	return b.keep(ctx, func(tx *state.Tx) error { _, err := tx.StartFailed(set, wait); return err })
+func (b Book) RecordStartFailure(ctx context.Context, scaleSetID int64, wait time.Duration) error {
+	return b.keep(ctx, func(tx *state.Tx) error { _, err := tx.RecordStartFailure(scaleSetID, wait); return err })
 }
 
-func (b Book) StartWorked(ctx context.Context, set int64) error {
-	return b.keep(ctx, func(tx *state.Tx) error { return tx.StartWorked(set) })
+func (b Book) RecordStart(ctx context.Context, scaleSetID int64) error {
+	return b.keep(ctx, func(tx *state.Tx) error { return tx.RecordStart(scaleSetID) })
 }
 
 func (b Book) Runners(ctx context.Context) (all []runners.Runner, err error) {
@@ -63,9 +63,12 @@ func (b Book) Runners(ctx context.Context) (all []runners.Runner, err error) {
 }
 
 func runnerOf(r state.Runner) runners.Runner {
-	return runners.Runner{ID: r.ID, Name: r.Name, Set: r.Set, Profile: r.Profile, Size: runners.Size(r.Size), Purpose: runners.Purpose(r.Purpose),
-		State: runners.State(r.State), Number: r.Number, Ordered: r.Ordered, Busy: r.Busy, Ended: r.Ended, Deadline: r.Deadline,
-		Left: r.Left, Settled: r.Settled}
+	return runners.Runner{
+		ID: r.ID, Name: r.Name, ScaleSetID: r.ScaleSetID, Profile: r.Profile, Size: runners.Resources(r.Size),
+		Purpose: runners.Purpose(r.Purpose), State: runners.State(r.State), GitHubID: r.GitHubID,
+		RegisteredAt: r.RegisteredAt, FirstBusyAt: r.FirstBusyAt, FinishedAt: r.FinishedAt, StopDueAt: r.StopDueAt,
+		AbsentAtGitHubSince: r.AbsentAtGitHubSince, AbsentFromAssignedJobsSince: r.AbsentFromAssignedJobsSince,
+	}
 }
 
 // keep makes a change, and says which refusal would come each time.

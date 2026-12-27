@@ -27,9 +27,9 @@ type life struct {
 	// and misled how many of them were in a number that the count takes for new.
 	behind []behind
 	misled int
-	// leaves has the runners whose job is over at GitHub, and when they end.
-	leaves map[int64]time.Time
-	// boots are the runners on their way to their order.
+	// finishes has the runners whose job is over at GitHub, and when they finish.
+	finishes map[int64]time.Time
+	// boots are the runners that will be registered, and when.
 	boots map[int64]time.Time
 	// started counts the runners, and idle those that went with no job.
 	started, idle int
@@ -41,7 +41,7 @@ type behind struct {
 }
 
 func newLife(t *testing.T) *life {
-	return &life{T: t, now: at(0), boots: map[int64]time.Time{}, leaves: map[int64]time.Time{}}
+	return &life{T: t, now: at(0), boots: map[int64]time.Time{}, finishes: map[int64]time.Time{}}
 }
 
 // assigned is what GitHub would say now.
@@ -58,13 +58,13 @@ func (l *life) assigned() int {
 
 // works reports whether a runner has a job that goes on.
 func (l *life) works(r Runner) bool {
-	_, leaves := l.leaves[r.ID]
-	return r.State == Ordered && !r.Busy.IsZero() && !leaves
+	_, finishes := l.finishes[r.ID]
+	return r.State == Registered && !r.FirstBusyAt.IsZero() && !finishes
 }
 
-// message brings GitHub's number.
+// message brings the number of the assigned jobs.
 func (l *life) message() {
-	l.said = Number{Assigned: l.assigned(), At: l.now}
+	l.said = Number{AssignedJobs: l.assigned(), CountedAt: l.now}
 	for i := range l.behind {
 		if b := &l.behind[i]; !b.told {
 			b.told = true
@@ -73,11 +73,11 @@ func (l *life) message() {
 	}
 }
 
-// over ends the job of a runner, which stays in GitHub's number for a time. The
-// runner is seen to end after another.
+// over ends the job of a runner, which GitHub still counts for a time. The
+// runner is seen to finish after another.
 func (l *life) over(i int, counted, seen time.Duration) {
-	l.leaves[l.set[i].ID] = l.now.Add(seen)
-	b := behind{until: l.now.Add(counted), told: l.now.Add(seen).Sub(l.said.At) < ahead}
+	l.finishes[l.set[i].ID] = l.now.Add(seen)
+	b := behind{until: l.now.Add(counted), told: l.now.Add(seen).Sub(l.said.CountedAt) < ahead}
 	if b.told {
 		l.misled++
 	}
@@ -87,10 +87,10 @@ func (l *life) over(i int, counted, seen time.Duration) {
 // end ends a runner.
 func (l *life) end(i int) {
 	r := &l.set[i]
-	delete(l.leaves, r.ID)
-	r.State, r.Ended = Gone, l.now
-	if r.Busy.IsZero() {
-		r.Settled = l.now
+	delete(l.finishes, r.ID)
+	r.State, r.FinishedAt = Removed, l.now
+	if r.FirstBusyAt.IsZero() {
+		r.AbsentFromAssignedJobsSince = l.now
 		l.idle++
 	}
 }
@@ -106,15 +106,15 @@ func (l *life) settle() time.Time {
 	for range 20 {
 		for i := range l.set {
 			r := &l.set[i]
-			if seen, ok := l.leaves[r.ID]; ok && !seen.After(l.now) {
+			if seen, ok := l.finishes[r.ID]; ok && !seen.After(l.now) {
 				l.end(i)
 			}
 			if ready, ok := l.boots[r.ID]; ok && !ready.After(l.now) {
 				delete(l.boots, r.ID)
-				r.State, r.Ordered = Ordered, l.now
+				r.State, r.RegisteredAt = Registered, l.now
 			}
-			if len(l.waits) > 0 && r.State == Ordered && r.Busy.IsZero() {
-				r.Busy = l.now
+			if len(l.waits) > 0 && r.State == Registered && r.FirstBusyAt.IsZero() {
+				r.FirstBusyAt = l.now
 				l.longest = max(l.longest, l.now.Sub(l.waits[0]))
 				l.waits = l.waits[1:]
 			}
@@ -122,19 +122,19 @@ func (l *life) settle() time.Time {
 		c := Count(l.now, l.said, l.set)
 		l.judge(c)
 		for i := range l.set {
-			if r := &l.set[i]; r.State == Gone && r.Settled.IsZero() && r.Ended.Before(c.Settle) {
-				r.Settled = l.now
+			if r := &l.set[i]; r.State == Removed && r.AbsentFromAssignedJobsSince.IsZero() && r.FinishedAt.Before(c.UncountedBefore) {
+				r.AbsentFromAssignedJobsSince = l.now
 			}
 		}
-		if told := Count(l.now, l.said, l.set); told.Settling != c.Settling || told.Needed != c.Needed {
-			l.Fatalf("at %s the count is %+v, and %+v once the store settled whom it named", l.now, c, told)
+		if told := Count(l.now, l.said, l.set); told.StillCounted != c.StillCounted || told.Needed != c.Needed {
+			l.Fatalf("at %s the count is %+v, and %+v once the store wrote whom it named", l.now, c, told)
 		}
-		for _, id := range c.Back {
+		for _, id := range c.Excess {
 			r := l.set[l.at(id)]
 			delete(l.boots, id)
 			l.end(l.at(id))
-			if r.State == Ordered && l.now.Sub(r.Ordered) >= idleLimit {
-				l.said = l.said.Proved(c.Busy, l.now)
+			if r.State == Registered && l.now.Sub(r.RegisteredAt) >= idleLimit {
+				l.said = l.said.Shown(c.Busy, l.now)
 			}
 		}
 		for range c.Needed {
@@ -143,12 +143,12 @@ func (l *life) settle() time.Time {
 			l.set = append(l.set, Runner{ID: l.last, Purpose: Job, State: Creating})
 			l.boots[l.last] = l.now.Add(8 * time.Second)
 		}
-		if len(c.Back)+c.Needed == 0 {
+		if len(c.Excess)+c.Needed == 0 {
 			next := c.Again
 			for _, ready := range l.boots {
 				next = sooner(next, ready)
 			}
-			for _, seen := range l.leaves {
+			for _, seen := range l.finishes {
 				next = sooner(next, seen)
 			}
 			return next
@@ -161,12 +161,12 @@ func (l *life) settle() time.Time {
 // judge holds what is true of every count.
 func (l *life) judge(c Tally) {
 	l.Helper()
-	if c.Needed > 0 && c.Live+c.Settling+c.Needed != l.said.Assigned {
+	if c.Needed > 0 && c.Live+c.StillCounted+c.Needed != l.said.AssignedJobs {
 		l.Fatalf("at %s, with %+v: %+v starts more than the number", l.now, l.said, c)
 	}
-	for _, id := range c.Back {
-		if r := l.set[l.at(id)]; !r.Busy.IsZero() || r.State == Gone {
-			l.Fatalf("at %s, with %+v: %+v takes back %+v", l.now, l.said, c, r)
+	for _, id := range c.Excess {
+		if r := l.set[l.at(id)]; !r.FirstBusyAt.IsZero() || r.State == Removed {
+			l.Fatalf("at %s, with %+v: %+v scales down %+v", l.now, l.said, c, r)
 		}
 	}
 	if !c.Again.IsZero() && !c.Again.After(l.now) {
@@ -194,28 +194,28 @@ func (l *life) live() int { return Count(l.now, l.said, l.set).Live }
 func TestAStaleNumberStartsOneRunnerAndNotOneEachTwoMinutes(t *testing.T) {
 	t.Run("a set with nothing else", func(t *testing.T) {
 		l := newLife(t)
-		l.said = Number{Assigned: 1, At: l.now}
+		l.said = Number{AssignedJobs: 1, CountedAt: l.now}
 		l.rest(at(3600))
 		if l.started != 1 || l.live() != 0 {
-			t.Errorf("in an hour %d runners were started, and %d are there; want one, which is gone", l.started, l.live())
+			t.Errorf("in an hour %d runners were started, and %d are there; want one, which has finished", l.started, l.live())
 		}
 	})
 	t.Run("another job ends meanwhile", func(t *testing.T) {
 		l := newLife(t)
 		l.last, l.set = 1, []Runner{working(1, -10)}
-		l.said = Number{Assigned: 2, At: l.now}
+		l.said = Number{AssignedJobs: 2, CountedAt: l.now}
 		l.rest(at(90))
 		l.over(0, 0, 0)
 		l.rest(at(3600))
 		if l.started != 1 || l.live() != 0 {
-			t.Errorf("in an hour %d runners were started, and %d are there; want one, which is gone", l.started, l.live())
+			t.Errorf("in an hour %d runners were started, and %d are there; want one, which has finished", l.started, l.live())
 		}
 	})
 }
 
 // TestADrawnLifeServesEveryJob draws the lives of a set: jobs that come, end and
 // are cancelled, sometimes with nobody told, a number that is behind for up to a
-// minute, and runners that are seen to end up to 14 s after their jobs. When it
+// minute, and runners that are seen to finish up to 14 s after their jobs. When it
 // is quiet each job has had its runner, and nothing is left. A runner that found
 // no job is owed to a job that was cancelled, or to one that had ended and was
 // still in a number.
@@ -259,7 +259,7 @@ func TestADrawnLifeServesEveryJob(t *testing.T) {
 		if l.idle > cancelled+l.misled {
 			t.Fatalf("seed %d: %d runners found no job, of %d; %d jobs were cancelled, and %d that had ended were in the number", seed, l.idle, l.started, cancelled, l.misled)
 		}
-		if most := settles + 30*time.Second; l.longest > most {
+		if most := lags + 30*time.Second; l.longest > most {
 			t.Fatalf("seed %d: a job waited %s for its runner; want no more than %s", seed, l.longest, most)
 		}
 	}
@@ -268,22 +268,22 @@ func TestADrawnLifeServesEveryJob(t *testing.T) {
 // drawnSet is any state in which a set may be found, in whole seconds.
 func drawnSet(draw *rand.Rand, now int) (Number, []Runner) {
 	ago := func() time.Time { return at(now - draw.IntN(200)) }
-	said := Number{Assigned: draw.IntN(7), At: ago()}
+	said := Number{AssignedJobs: draw.IntN(7), CountedAt: ago()}
 	var set []Runner
 	for id := range int64(draw.IntN(8)) {
-		r := Runner{ID: id + 1, Purpose: Job, State: []State{Creating, Ready, Ordered, Ended, Gone}[draw.IntN(5)]}
+		r := Runner{ID: id + 1, Purpose: Job, State: []State{Creating, Provisioned, Registered, Finished, Removed}[draw.IntN(5)]}
 		if draw.IntN(8) == 0 {
-			r.Purpose = Proof
+			r.Purpose = Probe
 		}
 		switch r.State {
-		case Creating, Ready:
-		case Ordered:
-			if r.Ordered = ago(); draw.IntN(2) == 0 {
-				r.Busy = r.Ordered
+		case Creating, Provisioned:
+		case Registered:
+			if r.RegisteredAt = ago(); draw.IntN(2) == 0 {
+				r.FirstBusyAt = r.RegisteredAt
 			}
-		case Ended, Gone:
-			if r.Ended = ago(); draw.IntN(3) == 0 {
-				r.Settled = r.Ended
+		case Finished, Removed:
+			if r.FinishedAt = ago(); draw.IntN(3) == 0 {
+				r.AbsentFromAssignedJobsSince = r.FinishedAt
 			}
 		}
 		set = append(set, r)
@@ -298,7 +298,7 @@ func TestTheSameStateHasTheSameAnswer(t *testing.T) {
 	draw := rand.New(rand.NewPCG(0x72756e6e657273, 0x7374617465))
 	const now = 1000
 	same := func(a, b Tally) bool {
-		a.Settle, b.Settle = time.Time{}, time.Time{}
+		a.UncountedBefore, b.UncountedBefore = time.Time{}, time.Time{}
 		return reflect.DeepEqual(a, b)
 	}
 	for range 5000 {

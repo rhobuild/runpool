@@ -13,9 +13,9 @@ import (
 )
 
 var (
-	disks    = []Disk{{Holds: []string{"images", "volumes"}, Free: 90e9}, {Holds: []string{"state"}, Free: 1 << 30}}
-	networks = []netip.Prefix{netip.MustParsePrefix("172.17.0.0/16"), netip.MustParsePrefix("192.168.1.0/24")}
-	engine   = Engine{Name: "docker", Version: "29.10.2", JobsOutliveRestart: true, Size: Size{CPU: 8e9, Memory: 25e9, Swap: 1 << 30}}
+	disks     = []Disk{{Holds: []string{"images", "volumes"}, FreeBytes: 90e9}, {Holds: []string{"state"}, FreeBytes: 1 << 30}}
+	hostCIDRs = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/24"), netip.MustParsePrefix("192.168.1.0/24")}
+	engine    = Engine{Name: "docker", Version: "29.10.2", LiveRestore: true, Capacity: Resources{NanoCPUs: 8e9, MemoryBytes: 25e9, SwapBytes: 1 << 30}}
 )
 
 func update(t *testing.T, s *Store, do func(*Tx) error) {
@@ -50,17 +50,17 @@ func TestWhatIsKnownIsGivenBack(t *testing.T) {
 		dir := t.TempDir()
 		s := enter(t.T, Open, dir)
 		same(t.T, "a new store", machine(t.T, s),
-			Host{Disks: []Disk{}, Networks: []netip.Prefix{}, ProofFailed: []string{}, Entries: []Entry{}})
+			Host{Disks: []Disk{}, HostCIDRs: []netip.Prefix{}, IsolationFailures: []string{}, UnservedTargets: []UnservedTarget{}})
 		t.pass(time.Minute)
 		began := now()
 		update(t.T, s, func(tx *Tx) error {
 			for _, write := range []func() error{
-				func() error { return tx.DisksMeasured(disks) },
-				func() error { return tx.NetworksProven(networks) },
-				func() error { return tx.EngineSeen(engine) },
-				func() error { return tx.Proved(nil) },
+				func() error { return tx.RecordDisks(disks) },
+				func() error { return tx.RecordHostCIDRs(hostCIDRs) },
+				func() error { return tx.RecordEngine(engine) },
+				func() error { return tx.RecordIsolationCheck(nil) },
 				tx.OpenAdmission,
-				func() error { return tx.EntriesClosed(nil) },
+				func() error { return tx.RecordUnservedTargets(nil) },
 			} {
 				if err := write(); err != nil {
 					return err
@@ -71,12 +71,12 @@ func TestWhatIsKnownIsGivenBack(t *testing.T) {
 		})
 		closed(t.T, s)
 		same(t.T, "the store", machine(t.T, enter(t.T, OpenReadOnly, dir)), Host{
-			Disks: disks, DisksAt: began,
-			Networks: networks, NetworksAt: began,
-			Engine:  engine,
-			ProofAt: began, ProofFailed: []string{},
-			Admission: Admission{Open: true, Trouble: Trouble{Since: began}},
-			Entries:   []Entry{},
+			Disks: disks, DisksMeasuredAt: began,
+			HostCIDRs: hostCIDRs, HostCIDRsAppliedAt: began,
+			Engine:             engine,
+			IsolationCheckedAt: began, IsolationFailures: []string{},
+			Admission:       Admission{Open: true, ChangedAt: began},
+			UnservedTargets: []UnservedTarget{},
 		})
 	})
 }
@@ -85,46 +85,46 @@ func TestAFailedMeasureKeepsTheLastOne(t *testing.T) {
 	inBubble(t, func(t bubble) {
 		s := enter(t.T, Open, t.TempDir())
 		measured := now()
-		update(t.T, s, func(tx *Tx) error { return tx.DisksMeasured(disks) })
+		update(t.T, s, func(tx *Tx) error { return tx.RecordDisks(disks) })
 		t.pass(time.Minute)
 		failed := now()
-		update(t.T, s, func(tx *Tx) error { return tx.DisksUnmeasured("the disk does not answer") })
+		update(t.T, s, func(tx *Tx) error { return tx.RecordDisksError("the disk does not answer") })
 		t.pass(time.Minute)
-		update(t.T, s, func(tx *Tx) error { return tx.DisksUnmeasured("the disk left") })
+		update(t.T, s, func(tx *Tx) error { return tx.RecordDisksError("the disk left") })
 		h := machine(t.T, s)
 		same(t.T, "the last good measure", h.Disks, disks)
-		same(t.T, "its moment", h.DisksAt, measured)
+		same(t.T, "its moment", h.DisksMeasuredAt, measured)
 		same(t.T, "why the last one failed", h.DisksError, "the disk left")
-		same(t.T, "since when they fail", h.DisksSince, failed)
+		same(t.T, "since when they fail", h.DisksErrorSince, failed)
 
 		t.pass(time.Minute)
 		again := now()
-		update(t.T, s, func(tx *Tx) error { return tx.DisksMeasured(disks[:1]) })
+		update(t.T, s, func(tx *Tx) error { return tx.RecordDisks(disks[:1]) })
 		h = machine(t.T, s)
 		same(t.T, "the new measure", h.Disks, disks[:1])
-		same(t.T, "its moment", h.DisksAt, again)
-		if h.DisksError != "" || !h.DisksSince.IsZero() {
-			t.Errorf("a good measure leaves %q since %s", h.DisksError, h.DisksSince)
+		same(t.T, "its moment", h.DisksMeasuredAt, again)
+		if h.DisksError != "" || !h.DisksErrorSince.IsZero() {
+			t.Errorf("a good measure leaves %q since %s", h.DisksError, h.DisksErrorSince)
 		}
 	})
 }
 
-func TestAProofThatFailsSaysSinceWhen(t *testing.T) {
+func TestACheckThatFailsSaysSinceWhen(t *testing.T) {
 	inBubble(t, func(t bubble) {
 		s := enter(t.T, Open, t.TempDir())
 		failed := now()
-		update(t.T, s, func(tx *Tx) error { return tx.Proved([]string{"network", "memory"}) })
+		update(t.T, s, func(tx *Tx) error { return tx.RecordIsolationCheck([]string{"network", "memory"}) })
 		t.pass(time.Minute)
 		last := now()
-		update(t.T, s, func(tx *Tx) error { return tx.Proved([]string{"memory"}) })
+		update(t.T, s, func(tx *Tx) error { return tx.RecordIsolationCheck([]string{"memory"}) })
 		h := machine(t.T, s)
-		same(t.T, "what failed", h.ProofFailed, []string{"memory"})
-		same(t.T, "the last proof", h.ProofAt, last)
-		same(t.T, "since when it fails", h.ProofSince, failed)
+		same(t.T, "what failed", h.IsolationFailures, []string{"memory"})
+		same(t.T, "the last check", h.IsolationCheckedAt, last)
+		same(t.T, "since when it fails", h.IsolationFailingSince, failed)
 
-		update(t.T, s, func(tx *Tx) error { return tx.Proved(nil) })
-		if h := machine(t.T, s); len(h.ProofFailed) > 0 || !h.ProofSince.IsZero() {
-			t.Errorf("a proof that passed leaves %v since %s", h.ProofFailed, h.ProofSince)
+		update(t.T, s, func(tx *Tx) error { return tx.RecordIsolationCheck(nil) })
+		if h := machine(t.T, s); len(h.IsolationFailures) > 0 || !h.IsolationFailingSince.IsZero() {
+			t.Errorf("a check that passed leaves %v since %s", h.IsolationFailures, h.IsolationFailingSince)
 		}
 	})
 }
@@ -141,7 +141,7 @@ func TestAdmissionSaysSinceWhen(t *testing.T) {
 			since time.Duration // after the first step, each of which is a minute later
 		}{
 			{"it closes before it ever opened", closes("disk_unmeasured", "no measure yet"), false, "disk_unmeasured", 0},
-			{"the same with another text", closes("disk_unmeasured", "the disk left"), false, "disk_unmeasured", 0},
+			{"the same with another message", closes("disk_unmeasured", "the disk left"), false, "disk_unmeasured", 0},
 			{"another reason", closes("disk_low", "10 GiB are free"), false, "disk_low", 2 * time.Minute},
 			{"it opens", (*Tx).OpenAdmission, true, "", 3 * time.Minute},
 			{"it is still open", (*Tx).OpenAdmission, true, "", 3 * time.Minute},
@@ -149,54 +149,54 @@ func TestAdmissionSaysSinceWhen(t *testing.T) {
 		} {
 			update(t.T, s, step.do)
 			a := machine(t.T, s).Admission
-			if a.Open && a.Text != "" {
-				t.Errorf("%s: it is open, and the text is %q", step.name, a.Text)
+			if a.Open && a.Message != "" {
+				t.Errorf("%s: it is open, and the message is %q", step.name, a.Message)
 			}
-			if a.Open != step.open || a.Code != step.code || a.Since.Sub(start.Truncate(time.Millisecond)) != step.since {
+			if a.Open != step.open || a.Code != step.code || a.ChangedAt.Sub(start.Truncate(time.Millisecond)) != step.since {
 				t.Errorf("%s: open is %t and the code %q since %s; want %t, %q and %s", step.name,
-					a.Open, a.Code, a.Since.Sub(start), step.open, step.code, step.since)
+					a.Open, a.Code, a.ChangedAt.Sub(start), step.open, step.code, step.since)
 			}
 			t.pass(time.Minute)
 		}
-		same(t.T, "the text", machine(t.T, s).Admission.Text, "9 GiB are free")
+		same(t.T, "the message", machine(t.T, s).Admission.Message, "9 GiB are free")
 	})
 }
 
-func closes(code, text string) func(*Tx) error {
-	return func(tx *Tx) error { return tx.CloseAdmission(code, text) }
+func closes(code, message string) func(*Tx) error {
+	return func(tx *Tx) error { return tx.CloseAdmission(code, message) }
 }
 
-func TestAnEntryIsToldFromWhenItClosed(t *testing.T) {
+func TestAnUnservedTargetIsToldSinceWhen(t *testing.T) {
 	inBubble(t, func(t bubble) {
 		s := enter(t.T, Open, t.TempDir())
-		entry := func(url, group, code, text string, since time.Time) Entry {
-			return Entry{url, group, Trouble{code, text, since}}
+		unserved := func(url, runnerGroup, code, message string, since time.Time) UnservedTarget {
+			return UnservedTarget{url, runnerGroup, ErrorInfo{code, message, since}}
 		}
-		keeps := func(entries ...Entry) {
+		keeps := func(targets ...UnservedTarget) {
 			t.Helper()
-			update(t.T, s, func(tx *Tx) error { return tx.EntriesClosed(entries) })
-			same(t.T, "the entries", machine(t.T, s).Entries, append([]Entry{}, entries...))
+			update(t.T, s, func(tx *Tx) error { return tx.RecordUnservedTargets(targets) })
+			same(t.T, "the targets", machine(t.T, s).UnservedTargets, append([]UnservedTarget{}, targets...))
 		}
 		const app, site = "https://github.com/example/app", "https://github.com/example"
 		first := now()
-		keeps(entry(app, "", "credential_refused", "GitHub answered 401", first),
-			entry(site, "builders", "runner_group_missing", "there is none", first))
+		keeps(unserved(app, "", "credential_refused", "GitHub answered 401", first),
+			unserved(site, "builders", "runner_group_missing", "there is none", first))
 		t.pass(time.Minute + time.Microsecond) // a moment is in whole milliseconds here too
 		second := now()
-		keeps(entry(site, "builders", "credential_refused", "GitHub answered 401", second), // another trouble
-			entry(site, "testers", "runner_group_missing", "there is none", second), // another entry
-			entry(app, "", "credential_refused", "GitHub answered 403", first))      // the same goes on
+		keeps(unserved(site, "builders", "credential_refused", "GitHub answered 401", second), // another code
+			unserved(site, "testers", "runner_group_missing", "there is none", second), // another target
+			unserved(app, "", "credential_refused", "GitHub answered 403", first))      // the same goes on
 		t.pass(time.Minute)
-		keeps(entry(app, "", "credential_refused", "GitHub answered 403", first))
+		keeps(unserved(app, "", "credential_refused", "GitHub answered 403", first))
 		keeps()
 		t.pass(time.Minute)
-		keeps(entry(app, "", "credential_refused", "GitHub answered 403", now())) // it had opened
+		keeps(unserved(app, "", "credential_refused", "GitHub answered 403", now())) // it was served meanwhile
 
 		t.pass(time.Minute)
 		update(t.T, s, func(tx *Tx) error {
-			return tx.EntriesClosed([]Entry{entry(site, "", "credential_refused", "", first)})
+			return tx.RecordUnservedTargets([]UnservedTarget{unserved(site, "", "credential_refused", "", first)})
 		})
-		same(t.T, "the moment, which its writer does not give", machine(t.T, s).Entries[0].Since, now())
+		same(t.T, "the moment, which its writer does not give", machine(t.T, s).UnservedTargets[0].Since, now())
 	})
 }
 
@@ -209,14 +209,14 @@ func TestATextIsCut(t *testing.T) {
 		"long, inside a character": {"a" + strings.Repeat("é", textLimit), "a" + strings.Repeat("é", textLimit/2-1)},
 		"with a broken character":  {"a\xffb", "a\uFFFDb"},
 	} {
-		update(t, s, func(tx *Tx) error { return tx.DisksUnmeasured(test.text) })
+		update(t, s, func(tx *Tx) error { return tx.RecordDisksError(test.text) })
 		update(t, s, closes("code", test.text))
 		update(t, s, func(tx *Tx) error {
-			return tx.EntriesClosed([]Entry{{Trouble: Trouble{Code: "code", Text: test.text}}})
+			return tx.RecordUnservedTargets([]UnservedTarget{{ErrorInfo: ErrorInfo{Code: "code", Message: test.text}}})
 		})
 		h := machine(t, s)
 		for where, got := range map[string]string{
-			"disks": h.DisksError, "admission": h.Admission.Text, "entries": h.Entries[0].Text} {
+			"disks": h.DisksError, "admission": h.Admission.Message, "targets": h.UnservedTargets[0].Message} {
 			if got != test.want {
 				t.Errorf("%s, %s: %d bytes, valid: %t; want %d", name, where, len(got), utf8.ValidString(got), len(test.want))
 			}
@@ -231,11 +231,12 @@ func TestTheNamesInsideAColumnAreOfTheForm(t *testing.T) {
 		s := enter(t.T, Open, t.TempDir())
 		live(t.T, s)
 		for column, want := range map[string]string{
-			"disks_json":        `[{"holds":["images","volumes"],"free":90000000000},{"holds":["state"],"free":1073741824}]`,
-			"networks_json":     `["172.17.0.0/16","192.168.1.0/24"]`,
-			"engine_json":       `{"name":"docker","version":"29.10.2","jobsOutliveRestart":true,"size":{"cpu":8000000000,"memory":25000000000,"swap":1073741824}}`,
-			"proof_failed_json": `["memory"]`,
-			"entries_json":      `[{"url":"https://github.com/example","group":"","code":"credential_refused","text":"","since":"2000-01-01T00:00:00Z"}]`,
+			"disks_json":      `[{"holds":["images","volumes"],"freeBytes":90000000000},{"holds":["state"],"freeBytes":1073741824}]`,
+			"host_cidrs_json": `["10.0.0.0/24","192.168.1.0/24"]`,
+			"engine_json": `{"name":"docker","version":"29.10.2","liveRestore":true,` +
+				`"capacity":{"nanoCPUs":8000000000,"memoryBytes":25000000000,"swapBytes":1073741824}}`,
+			"isolation_failures_json": `["memory"]`,
+			"unserved_targets_json":   `[{"url":"https://github.com/example","runnerGroup":"","code":"credential_refused","message":"","since":"2000-01-01T00:00:00Z"}]`,
 		} {
 			var got string
 			if err := s.db.QueryRow("SELECT " + column + " FROM host").Scan(&got); err != nil {
@@ -257,9 +258,11 @@ func TestWhatNeverWasIsZeroInARow(t *testing.T) {
 func TestAFailureWithNoReasonIsRefused(t *testing.T) {
 	s := enter(t, Open, t.TempDir())
 	for name, do := range map[string]func(*Tx) error{
-		"disks":     func(tx *Tx) error { return tx.DisksUnmeasured("") },
-		"admission": closes("", "a text"),
-		"entries":   func(tx *Tx) error { return tx.EntriesClosed([]Entry{{URL: "https://github.com/example"}}) },
+		"disks":     func(tx *Tx) error { return tx.RecordDisksError("") },
+		"admission": closes("", "a message"),
+		"targets": func(tx *Tx) error {
+			return tx.RecordUnservedTargets([]UnservedTarget{{URL: "https://github.com/example"}})
+		},
 	} {
 		if err := s.Update(t.Context(), do); err == nil {
 			t.Errorf("%s: it was kept", name)
@@ -289,14 +292,14 @@ func TestAnUnknownFieldIsRefused(t *testing.T) {
 	}
 }
 
-// TestWhatCannotBeReadIsNotReplaced: the moments of the entries before would go
+// TestWhatCannotBeReadIsNotReplaced: the moments of the targets before would go
 // with it, and nobody would know.
 func TestWhatCannotBeReadIsNotReplaced(t *testing.T) {
 	dir := t.TempDir()
 	closed(t, enter(t, Open, dir))
-	byHand(t, dir, `UPDATE host SET entries_json = '[{"url": "https://github.com/example", "team": "a"}]'`)
+	byHand(t, dir, `UPDATE host SET unserved_targets_json = '[{"url": "https://github.com/example", "team": "a"}]'`)
 	s := enter(t, Open, dir)
-	if err := s.Update(t.Context(), func(tx *Tx) error { return tx.EntriesClosed(nil) }); err == nil {
+	if err := s.Update(t.Context(), func(tx *Tx) error { return tx.RecordUnservedTargets(nil) }); err == nil {
 		t.Error("a list with a field that nobody knows was replaced")
 	}
 }

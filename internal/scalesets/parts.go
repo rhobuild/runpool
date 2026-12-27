@@ -14,10 +14,10 @@ import (
 
 // Entry is one address of the configuration, and who may ask there for which profiles.
 type Entry struct {
-	Address    address.Address
-	Group      string // the runner group by its name, or empty at a repository
-	Credential string // the name of the one by which GitHub is asked
-	Profiles   []Profile
+	Address     address.Address
+	RunnerGroup string // the runner group by its name, or empty at a repository
+	Credential  string // the name of the one by which GitHub is asked
+	Profiles    []Profile
 }
 
 // Profile is what of a profile makes a scale set.
@@ -43,61 +43,63 @@ type Parts struct {
 // Book is where the sets are written down. Each call is one change, which may have been made
 // when it gives an error, so the rows are read again before anything is told twice.
 type Book interface {
-	// Sets gives every set, the oldest first.
-	Sets(ctx context.Context) ([]Row, error)
-	// Add gives the set that is wanted, with its URL and the name of its group as they are now.
-	// When there is none it makes one, whose name no other set of this store ever has.
-	Add(ctx context.Context, w Wanted) (Row, error)
-	// Made keeps the number of a set that GitHub has, which serves from then on.
-	Made(ctx context.Context, id int64, number int) error
-	// Refuse closes a set here, and says why.
-	Refuse(ctx context.Context, id int64, code, text string) error
-	// Otherwise closes one that GitHub has and that is not as it was asked for. It keeps its
-	// number too, in the same change.
-	Otherwise(ctx context.Context, id int64, number int, code, text string) error
-	// Trouble says what is wrong with a set that is not refused, and Mended ends it.
-	Trouble(ctx context.Context, id int64, code, text string) error
-	Mended(ctx context.Context, id int64) error
-	// Retire is of a set that nobody wants any more.
-	Retire(ctx context.Context, id int64) error
-	// Delete ends the row of a set that leaves, once each of its runners is gone and has left.
-	Delete(ctx context.Context, id int64) error
-	// Closed keeps the whole list of the entries that are closed and have no set to say why.
-	Closed(ctx context.Context, entries []Closed) error
+	// ScaleSets gives every set, the oldest first.
+	ScaleSets(ctx context.Context) ([]Row, error)
+	// EnsureScaleSet gives the set that is wanted, with its URL and the name of its group as they
+	// are now. When there is none it makes one, whose name no other set of this store ever has.
+	EnsureScaleSet(ctx context.Context, w Wanted) (Row, error)
+	// MarkScaleSetServing keeps the id of a set that GitHub has, which serves from then on.
+	MarkScaleSetServing(ctx context.Context, id int64, githubID int) error
+	// FailScaleSet has a set fail, and keeps why.
+	FailScaleSet(ctx context.Context, id int64, code, message string) error
+	// FailScaleSetMadeOtherwise has a set fail that GitHub has and that is not as it was asked
+	// for. It keeps its id too, in the same change.
+	FailScaleSetMadeOtherwise(ctx context.Context, id int64, githubID int, code, message string) error
+	// SetScaleSetError says what is wrong with a set that has not failed, and
+	// ClearScaleSetError ends it.
+	SetScaleSetError(ctx context.Context, id int64, code, message string) error
+	ClearScaleSetError(ctx context.Context, id int64) error
+	// RetireScaleSet is of a set that nobody wants any more.
+	RetireScaleSet(ctx context.Context, id int64) error
+	// ForgetScaleSet ends the row of a set that is retiring, once neither the machine nor GitHub
+	// has a runner of it.
+	ForgetScaleSet(ctx context.Context, id int64) error
+	// RecordUnservedTargets keeps the whole list of those that have no set to say why.
+	RecordUnservedTargets(ctx context.Context, targets []UnservedTarget) error
 
 	// Runners are those that are not over: the machine or GitHub may still have each.
 	Runners(ctx context.Context) ([]Runner, error)
-	// Left says that GitHub has a runner no more.
-	Left(ctx context.Context, runner int64) error
+	// RecordRunnerAbsent says that GitHub has no such runner.
+	RecordRunnerAbsent(ctx context.Context, runnerID int64) error
 }
 
-// Closed is an entry that serves nobody, and why.
-type Closed struct {
-	URL, Group string // as the configuration has them
-	Trouble
+// UnservedTarget is an address with a runner group that no set serves, and why.
+type UnservedTarget struct {
+	URL, RunnerGroup string // as the configuration has them
+	ErrorInfo
 }
 
 // Runner is what a set waits for before it is deleted.
 type Runner struct {
-	ID, Set int64     // the rows of the two
-	Gone    time.Time // since when the machine has nothing of it, or zero
-	Left    time.Time // since when GitHub has it no more, or zero
+	ID, ScaleSetID      int64     // the rows of the two
+	RemovedAt           time.Time // since when the machine has nothing of it, or zero
+	AbsentAtGitHubSince time.Time // since when GitHub has no such runner, or zero
 }
 
 // GitHub is asked about one address by one credential. Each call ends by itself, and its error
 // has a Failure in it. One by which GitHub asks to wait has a runners.Limited too.
 type GitHub interface {
-	// Number is GitHub's own of the address, which another name does not change. It is not
-	// asked of an enterprise, which has none.
-	Number(ctx context.Context) (string, error)
+	// TargetGitHubID is the id of what the address names, which another name does not change. It
+	// is not asked of an enterprise, which has none.
+	TargetGitHubID(ctx context.Context) (string, error)
 	// Groups gives every runner group of the address. A repository has one, the default.
-	Groups(ctx context.Context) ([]Group, error)
+	Groups(ctx context.Context) ([]RunnerGroup, error)
 	// MakeSet is sent once. A set that comes with an error is there and is not the one that was
 	// asked for. With any other error there may be one all the same.
-	MakeSet(ctx context.Context, group int, name string, labels []string) (Set, error)
-	SetNamed(ctx context.Context, group int, name string) (set Set, found bool, err error)
-	SetByID(ctx context.Context, number int) (set Set, found bool, err error)
-	DeleteSet(ctx context.Context, number int) error
+	MakeSet(ctx context.Context, runnerGroupGitHubID int, name string, labels []string) (Set, error)
+	SetNamed(ctx context.Context, runnerGroupGitHubID int, name string) (set Set, found bool, err error)
+	SetByID(ctx context.Context, githubID int) (set Set, found bool, err error)
+	DeleteSet(ctx context.Context, githubID int) error
 }
 
 // Failure is a call to GitHub that failed.
@@ -111,10 +113,10 @@ func (f *Failure) Unwrap() error { return f.Err }
 
 // Set is a scale set as GitHub tells of it.
 type Set struct {
-	Number, Group int
-	Name          string
-	Labels        []string
-	Updates       bool // its runners may update themselves, and stay no more those of the image
+	GitHubID, RunnerGroupGitHubID int
+	Name                          string
+	Labels                        []string
+	Updates                       bool // its runners may update themselves, and stay no more those of the image
 }
 
 // Pool serves the sets. Neither call waits. Each is told again while it holds, with the set as

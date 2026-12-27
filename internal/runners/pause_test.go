@@ -36,7 +36,7 @@ func TestARowHoldsASetNoLongerThanItsFailures(t *testing.T) {
 // back while the program runs would make the set wait for the difference. A time of Go
 // has its part of the program's own clock until Round takes it away.
 func TestAWaitThatARowGaveIsOfTheProgram(t *testing.T) {
-	row := Standing{Failures: 1, NotBefore: time.Now().Round(0).Add(20 * time.Second)}
+	row := Standing{Failures: 1, StartRetryAt: time.Now().Round(0).Add(20 * time.Second)}
 	if _, at := New(Parts{Hold: new(Hold)}, row).Next(); at == at.Round(0) {
 		t.Error("the next start goes by the clock of the machine")
 	}

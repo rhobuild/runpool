@@ -13,101 +13,100 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/state/internal/sqlitedb"
 )
 
-// End is how a runner ended.
+// End is how a runner finished.
 type End struct {
-	Exit    *int   // the code, or nil when nobody saw it
-	Outcome string // why, when it did not end by itself
+	ExitCode   *int   // nil when nobody saw it
+	StopReason string // why Runpool stopped it, when it did
 	// NoJob is of one that was listened to all its life and never said that it
-	// has a job. Any other may have had one, which GitHub's number still has.
+	// has a job. Any other may have had one, which GitHub may still count.
 	NoJob bool
 }
 
-// RunnerReady is of a runner whose containers are there. GitHub is asked for it
-// after, by its name.
-func (tx *Tx) RunnerReady(id int64) error {
-	return tx.moveRunner(id, RunnerReady, func(row *sqlitedb.Runner) { row.ReadyAt = stamp(tx.now) }, RunnerCreating)
+// MarkRunnerProvisioned is of a runner whose containers are there. GitHub is asked
+// for it after, by its name.
+func (tx *Tx) MarkRunnerProvisioned(id int64) error {
+	return tx.moveRunner(id, RunnerProvisioned, func(row *sqlitedb.Runner) { row.ProvisionedAt = stamp(tx.now) }, RunnerCreating)
 }
 
-// RunnerOrdered comes before the order leaves, with the number that GitHub gave
-// the runner and the moment that ends it. An order leaves once, so a second call
-// is refused.
-func (tx *Tx) RunnerOrdered(id, number int64, deadline time.Time) error {
-	if number < 1 {
-		return errors.New("a runner has no number, so nothing says that GitHub has it")
+// MarkRunnerRegistered comes before the credential of a runner leaves, with the id
+// that GitHub gave the runner and the moment at which it is stopped. A credential
+// leaves once, so a second call is refused.
+func (tx *Tx) MarkRunnerRegistered(id, githubID int64, stopDueAt time.Time) error {
+	if githubID < 1 {
+		return errors.New("a runner has no id of GitHub, so nothing says that it is there")
 	}
-	if !deadline.After(tx.now) {
-		return fmt.Errorf("an order that ends at %s is over before it leaves", deadline)
+	if !stopDueAt.After(tx.now) {
+		return fmt.Errorf("a runner that is to be stopped at %s is over before its credential leaves", stopDueAt)
 	}
-	row, err := tx.runnerIn(id, RunnerReady)
+	row, err := tx.runnerIn(id, RunnerProvisioned)
 	if err != nil {
 		return err
 	}
-	if Purpose(row.Purpose) == ForProof {
-		return fmt.Errorf("%w: the runner %s is a proof, which gets no order", ErrWrongState, row.Name)
+	if Purpose(row.Purpose) == ForProbe {
+		return fmt.Errorf("%w: the runner %s is a probe, which is never registered", ErrWrongState, row.Name)
 	}
-	row.State, row.OrderedAt, row.DeadlineAt, row.RunnerNumber = string(RunnerOrdered), stamp(tx.now), stamp(deadline), number
+	row.State, row.RegisteredAt, row.StopDueAt, row.GitHubID = string(RunnerRegistered), stamp(tx.now), stamp(stopDueAt), githubID
 	return tx.saveRunner(row)
 }
 
-// RunnerBusy keeps when a runner first said that it has a job. Before its order
-// it can have none.
-func (tx *Tx) RunnerBusy(id int64) error {
-	return tx.changeRunner(id, func(row *sqlitedb.Runner) { row.BusyAt = tx.since(row.BusyAt) }, RunnerOrdered)
+// RecordRunnerBusy keeps when a runner first said that it has a job. Before it is
+// registered it can have none.
+func (tx *Tx) RecordRunnerBusy(id int64) error {
+	return tx.changeRunner(id, func(row *sqlitedb.Runner) { row.FirstBusyAt = tx.since(row.FirstBusyAt) }, RunnerRegistered)
 }
 
-// RunnerEnded keeps how a runner ended. One that cannot have had a job is in no
-// number of GitHub, and one that GitHub was never asked for is not there, so
+// MarkRunnerFinished keeps how a runner finished. One that cannot have had a job is
+// in no count of GitHub, and one that GitHub was never asked for is not there, so
 // nothing more is waited for.
-func (tx *Tx) RunnerEnded(id int64, end End) error {
-	return tx.moveRunner(id, RunnerEnded, func(row *sqlitedb.Runner) {
-		if RunnerState(row.State) == RunnerCreating || Purpose(row.Purpose) == ForProof {
-			row.LeftAt = stamp(tx.now)
+func (tx *Tx) MarkRunnerFinished(id int64, end End) error {
+	return tx.moveRunner(id, RunnerFinished, func(row *sqlitedb.Runner) {
+		if RunnerState(row.State) == RunnerCreating || Purpose(row.Purpose) == ForProbe {
+			row.AbsentAtGitHubSince = stamp(tx.now)
 		}
-		if row.OrderedAt == 0 || end.NoJob && !hadJob(*row) {
-			row.SettledAt = stamp(tx.now)
+		if row.RegisteredAt == 0 || end.NoJob && !hadJob(*row) {
+			row.AbsentFromAssignedJobsSince = stamp(tx.now)
 		}
-		row.EndedAt, row.Outcome = stamp(tx.now), cut(end.Outcome)
-		if end.Exit != nil {
-			row.ExitCode = sql.NullInt64{Int64: int64(*end.Exit), Valid: true}
+		row.FinishedAt, row.StopReason = stamp(tx.now), cut(end.StopReason)
+		if end.ExitCode != nil {
+			row.ExitCode = sql.NullInt64{Int64: int64(*end.ExitCode), Valid: true}
 		}
-	}, RunnerCreating, RunnerReady, RunnerOrdered)
+	}, RunnerCreating, RunnerProvisioned, RunnerRegistered)
 }
 
 // hadJob says whether a runner or GitHub ever said that it has a job.
-func hadJob(row sqlitedb.Runner) bool { return row.BusyAt != 0 || row.JobJSON != "{}" }
+func hadJob(row sqlitedb.Runner) bool { return row.FirstBusyAt != 0 || row.JobJSON != "{}" }
 
-// RunnerGone frees the place of a runner and its cache volume, once its containers
-// are no more.
-func (tx *Tx) RunnerGone(id int64) error {
-	if err := tx.moveRunner(id, RunnerGone, func(row *sqlitedb.Runner) { row.GoneAt = stamp(tx.now) }, RunnerEnded); err != nil {
+// MarkRunnerRemoved frees the place of a runner and its cache volume, once its
+// containers are no more.
+func (tx *Tx) MarkRunnerRemoved(id int64) error {
+	if err := tx.moveRunner(id, RunnerRemoved, func(row *sqlitedb.Runner) { row.RemovedAt = stamp(tx.now) }, RunnerFinished); err != nil {
 		return err
 	}
-	return tx.q.ReturnVolume(tx.ctx, sqlitedb.ReturnVolumeParams{UsedAt: stamp(tx.now), Runner: id})
+	return tx.q.ReturnVolume(tx.ctx, sqlitedb.ReturnVolumeParams{LastUsedAt: stamp(tx.now), RunnerID: id})
 }
 
-// RunnerLeft keeps that GitHub has no such runner any more. No step of a runner
-// waits for it, or a GitHub that does not answer would hold the place of a job
-// that ended.
-func (tx *Tx) RunnerLeft(id int64) error {
-	return tx.changeRunner(id, func(row *sqlitedb.Runner) { row.LeftAt = tx.since(row.LeftAt) },
-		RunnerOrdered, RunnerEnded, RunnerGone)
+// RecordRunnerAbsent keeps that GitHub has no such runner. No step of a runner waits
+// for it, or a GitHub that does not answer would hold the place of a job that ended.
+func (tx *Tx) RecordRunnerAbsent(id int64) error {
+	return tx.changeRunner(id, func(row *sqlitedb.Runner) { row.AbsentAtGitHubSince = tx.since(row.AbsentAtGitHubSince) },
+		RunnerRegistered, RunnerFinished, RunnerRemoved)
 }
 
-// GatewayFailed says why the gateway of a runner could not be brought up to
+// SetGatewayError says why the gateway of a runner could not be brought up to
 // date. The moment of the first failure stays, also after a restart.
-func (tx *Tx) GatewayFailed(id int64, why string) error {
+func (tx *Tx) SetGatewayError(id int64, why string) error {
 	if why == "" {
 		return errors.New("a gateway that failed gives no reason, so nobody could tell it from a good one")
 	}
 	return tx.changeRunner(id, func(row *sqlitedb.Runner) {
-		row.GatewayError, row.GatewaySince = cut(why), tx.since(row.GatewaySince)
-	}, RunnerCreating, RunnerReady, RunnerOrdered)
+		row.GatewayError, row.GatewayErrorSince = cut(why), tx.since(row.GatewayErrorSince)
+	}, RunnerCreating, RunnerProvisioned, RunnerRegistered)
 }
 
-// GatewayMended ends what GatewayFailed said.
-func (tx *Tx) GatewayMended(id int64) error {
-	return tx.changeRunner(id, func(row *sqlitedb.Runner) { row.GatewayError, row.GatewaySince = "", 0 },
-		RunnerCreating, RunnerReady, RunnerOrdered)
+// ClearGatewayError ends what SetGatewayError said.
+func (tx *Tx) ClearGatewayError(id int64) error {
+	return tx.changeRunner(id, func(row *sqlitedb.Runner) { row.GatewayError, row.GatewayErrorSince = "", 0 },
+		RunnerCreating, RunnerProvisioned, RunnerRegistered)
 }
 
 // moveRunner takes a runner to a state from one of others. One that is there

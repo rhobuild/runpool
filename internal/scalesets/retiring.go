@@ -16,14 +16,14 @@ import (
 )
 
 // lapses ends what GitHub alone could end, when there is nobody left to ask. It takes away by
-// itself a runner that has not connected for 14 days, so one that is gone from the machine for
-// longer than that has left.
+// itself a runner that has not connected for 14 days, so one that was removed from the machine
+// for longer than that is absent there.
 const lapses = 15 * 24 * time.Hour
 
-// errUnreached is of a place about which no question can be asked.
-var errUnreached = errors.New("the place cannot be reached")
+// errUnreached is of a target about which no question can be asked.
+var errUnreached = errors.New("the target cannot be reached")
 
-// way is how GitHub is asked about a set that leaves.
+// way is how GitHub is asked about a set that is retiring.
 type way struct {
 	credential, url string // both empty while nothing reaches it
 	failures        int    // in a row
@@ -39,21 +39,21 @@ func (k *Keeper) stay(ctx context.Context) (map[int64]bool, error) {
 	stay := map[int64]bool{}
 	for _, r := range all {
 		switch {
-		case r.Gone.IsZero():
-			stay[r.Set] = true
-		case !r.Left.IsZero():
-		case time.Since(r.Gone) < lapses:
-			stay[r.Set] = true
+		case r.RemovedAt.IsZero():
+			stay[r.ScaleSetID] = true
+		case !r.AbsentAtGitHubSince.IsZero():
+		case time.Since(r.RemovedAt) < lapses:
+			stay[r.ScaleSetID] = true
 		default:
-			if err := k.Book.Left(ctx, r.ID); err != nil {
-				return nil, fmt.Errorf("write down that a runner left GitHub: %w", err)
+			if err := k.Book.RecordRunnerAbsent(ctx, r.ID); err != nil {
+				return nil, fmt.Errorf("write down that GitHub has no such runner: %w", err)
 			}
 		}
 	}
 	return stay, nil
 }
 
-// end takes a set that leaves one step on. It waits until none of its runners is left and its
+// end takes a set that is retiring one step on. It waits until none of its runners is left and its
 // session is closed, then has GitHub delete it, and last ends its row, by which alone somebody
 // knows whose it is. Its error is of the book alone.
 func (k *Keeper) end(ctx context.Context, r Row, stays bool, wanted []Wanted) error {
@@ -64,35 +64,35 @@ func (k *Keeper) end(ctx context.Context, r Row, stays bool, wanted []Wanted) er
 	}
 	r.Credential = w.credential
 	if w.credential != "" {
-		r.Place.URL = w.url
+		r.Target.URL = w.url
 	}
 	over := k.Pool.Close(r) && !stays
-	if w.credential != "" && !over || time.Now().Before(w.next) || k.silent[r.Place.Server] {
+	if w.credential != "" && !over || time.Now().Before(w.next) || k.silent[r.Target.Server] {
 		return nil
 	}
 	there := false
 	g, r, err := k.reach(ctx, r, wanted)
 	if err == nil {
-		w.credential, w.url = r.Credential, r.Place.URL
+		w.credential, w.url = r.Credential, r.Target.URL
 		// Only now could the pool announce the zero of a set that it never served.
 		if over = k.Pool.Close(r) && !stays; !over {
 			w.failures = 0
-			return k.note(ctx, r, Trouble{})
+			return k.note(ctx, r, ErrorInfo{})
 		}
 		there, err = k.remove(ctx, g, r)
-		k.hears(r.Place.Server, r.Credential, err)
+		k.hears(r.Target.Server, r.Credential, err)
 	}
 	if ctx.Err() != nil {
 		return nil
 	}
 	// One that GitHub only fails to tell of may still be there.
-	untold := errors.Is(err, errUnreached) || troubleOf(err, githubFailing).Code == credentialRefused
-	if untold && !there && over && r.Trouble.Code == setLeft && time.Since(r.Trouble.Since) >= lapses {
-		k.Log.Warn("a scale set is forgotten, and GitHub may still have it", "address", r.Place.URL, "name", r.Name, "error", err)
+	untold := errors.Is(err, errUnreached) || errorInfoOf(err, githubFailing).Code == credentialRefused
+	if untold && !there && over && r.ErrorInfo.Code == setOrphaned && time.Since(r.ErrorInfo.Since) >= lapses {
+		k.Log.Warn("a scale set is forgotten, and GitHub may still have it", "address", r.Target.URL, "name", r.Name, "error", err)
 		err = nil
 	}
 	if err == nil {
-		if err := k.Book.Delete(ctx, r.ID); err != nil {
+		if err := k.Book.ForgetScaleSet(ctx, r.ID); err != nil {
 			return fmt.Errorf("end the row of the scale set %s: %w", r.Name, err)
 		}
 		delete(k.ways, r.ID)
@@ -102,57 +102,57 @@ func (k *Keeper) end(ctx context.Context, r Row, stays bool, wanted []Wanted) er
 	w.failures++
 	w.next = time.Now().Add(runners.Wait(w.failures))
 	k.tell(r.Name, err)
-	// The time runs for as long as nobody reaches the place. It ends when GitHub says that it has
-	// the set, and an answer that says nothing of the place neither begins nor ends it.
-	t := troubleOf(err, githubFailing)
-	if !there && (untold || r.Trouble.Code == setLeft) {
-		t.Code = setLeft
+	// The time runs for as long as nobody reaches the target. It ends when GitHub says that it has
+	// the set, and an answer that says nothing of the target neither begins nor ends it.
+	info := errorInfoOf(err, githubFailing)
+	if !there && (untold || r.ErrorInfo.Code == setOrphaned) {
+		info.Code = setOrphaned
 	}
-	return k.note(ctx, r, t)
+	return k.note(ctx, r, info)
 }
 
-// reach gives who asks GitHub about the place of a set that leaves, and the row with the
-// credential and the address by which he does. The entries of that place come first. When none
+// reach gives who asks GitHub about the target of a set that is retiring, and the row with the
+// credential and the address by which he does. The entries of that target come first. When none
 // is left it is asked for at its last address, by each credential that is of its server: none
-// ever goes to another one. The number says whether it is still that place.
+// ever goes to another one. The id says whether it is still that target.
 func (k *Keeper) reach(ctx context.Context, r Row, wanted []Wanted) (GitHub, Row, error) {
 	var ways []way
 	for _, w := range wanted {
-		if w.known() && w.at(r.Place) {
-			ways = append(ways, way{credential: w.Credential, url: w.Place.URL})
+		if w.known() && w.at(r.Target) {
+			ways = append(ways, way{credential: w.Credential, url: w.Target.URL})
 		}
 	}
 	for _, w := range wanted {
-		if w.Place.Server == r.Place.Server {
-			ways = append(ways, way{credential: w.Credential, url: r.Place.URL})
+		if w.Target.Server == r.Target.Server {
+			ways = append(ways, way{credential: w.Credential, url: r.Target.URL})
 		}
 	}
 	err := fmt.Errorf("%w: the configuration has no credential for its server", errUnreached)
 	for i, w := range ways {
-		if slices.Contains(ways[:i], w) || k.silent[r.Place.Server] {
+		if slices.Contains(ways[:i], w) || k.silent[r.Target.Server] {
 			continue
 		}
 		var g GitHub
 		if g, err = k.ask(w.credential, w.url); err == nil {
-			err = isAt(ctx, g, r.Place)
-			k.hears(r.Place.Server, w.credential, err)
+			err = isAt(ctx, g, r.Target)
+			k.hears(r.Target.Server, w.credential, err)
 		}
 		if err == nil {
-			r.Credential, r.Place.URL = w.credential, w.url
+			r.Credential, r.Target.URL = w.credential, w.url
 			return g, r, nil
 		}
 	}
 	return nil, r, err
 }
 
-// isAt gives an error unless GitHub says that a place is still the one that it was.
-func isAt(ctx context.Context, g GitHub, p Place) error {
-	if p.Scope == address.Enterprise { // It has no number, and whoever may read its groups reaches it.
+// isAt gives an error unless GitHub says that a target is still the one that it was.
+func isAt(ctx context.Context, g GitHub, t Target) error {
+	if t.Scope == address.Enterprise { // It has no id, and whoever may read its groups reaches it.
 		_, err := g.Groups(ctx)
 		return err
 	}
-	number, err := g.Number(ctx)
-	if err == nil && !strings.EqualFold(number, p.Number) {
+	githubID, err := g.TargetGitHubID(ctx)
+	if err == nil && !strings.EqualFold(githubID, t.GitHubID) {
 		err = fmt.Errorf("%w: its address is of another one now", errUnreached)
 	}
 	return err
@@ -165,10 +165,10 @@ func (k *Keeper) remove(ctx context.Context, g GitHub, r Row) (there bool, err e
 	if err != nil || !found {
 		return false, err
 	}
-	if other := differs(set, r); other != nil && set.Number != r.Number && !madeFor(set, r) {
+	if other := differs(set, r); other != nil && set.GitHubID != r.GitHubID && !madeFor(set, r) {
 		k.unknown(r, other)
 		return false, nil
 	}
-	err = g.DeleteSet(ctx, set.Number)
+	err = g.DeleteSet(ctx, set.GitHubID)
 	return err != nil, err
 }

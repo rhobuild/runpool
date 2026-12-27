@@ -15,16 +15,16 @@ import (
 // wrote before it was refused would stay.
 func TestAStepOfASetOutOfItsPlaceChangesNothing(t *testing.T) {
 	inBubble(t, func(t bubble) {
-		const none SetState = "not there"
-		wantedStill := []SetState{SetWanted, SetServing, SetRefused}
-		known := append([]SetState{SetLeaving}, wantedStill...)
-		stores := map[SetState]*Store{}
-		for state, steps := range map[SetState]func(*Tx) error{
-			none:       inOrder(adds(wanted), retires, deletes),
-			SetWanted:  adds(wanted),
-			SetServing: inOrder(adds(wanted), made(7)),
-			SetRefused: inOrder(adds(wanted), refusesSet("scale_set_refused", "another has its labels")),
-			SetLeaving: inOrder(adds(wanted), made(7), retires),
+		const none ScaleSetState = "not there"
+		wantedStill := []ScaleSetState{ScaleSetCreating, ScaleSetServing, ScaleSetFailed}
+		known := append([]ScaleSetState{ScaleSetRetiring}, wantedStill...)
+		stores := map[ScaleSetState]*Store{}
+		for state, steps := range map[ScaleSetState]func(*Tx) error{
+			none:             inOrder(adds(wanted), retires, deletes),
+			ScaleSetCreating: adds(wanted),
+			ScaleSetServing:  inOrder(adds(wanted), made(7)),
+			ScaleSetFailed:   inOrder(adds(wanted), failsSet("scale_set_refused", "another has its labels")),
+			ScaleSetRetiring: inOrder(adds(wanted), made(7), retires),
 		} {
 			stores[state] = enter(t.T, Open, t.TempDir())
 			update(t.T, stores[state], steps)
@@ -36,20 +36,20 @@ func TestAStepOfASetOutOfItsPlaceChangesNothing(t *testing.T) {
 		undone := errors.New("the step was good")
 		for name, step := range map[string]struct {
 			do     func(*Tx) error
-			states []SetState
+			states []ScaleSetState
 		}{
-			"made":           {made(8), wantedStill},
-			"refused":        {refusesSet("scale_set_refused", ""), wantedStill},
-			"made otherwise": {madeOtherwise(8, "scale_set_refused", ""), wantedStill},
-			"troubled":       {troubles("credential_refused", ""), []SetState{SetWanted, SetServing, SetLeaving}},
-			"mended":         {mends, []SetState{SetWanted, SetServing, SetLeaving}},
-			"retired":        {retires, wantedStill},
-			"deleted":        {deletes, []SetState{SetLeaving}},
-			"heard":          {func(tx *Tx) error { return tx.SetHeard(1) }, known},
-			"counted":        {func(tx *Tx) error { return tx.SetCounted(1, 2) }, known},
-			"asked":          {func(tx *Tx) error { return tx.WordsAsked(1, []string{"gpu"}) }, known},
-			"failed":         {func(tx *Tx) error { _, err := tx.StartFailed(1, time.Hour); return err }, known},
-			"worked":         {func(tx *Tx) error { return tx.StartWorked(1) }, known},
+			"serving":          {made(8), wantedStill},
+			"failed":           {failsSet("scale_set_refused", ""), wantedStill},
+			"made otherwise":   {failsMadeOtherwise(8, "scale_set_refused", ""), wantedStill},
+			"error":            {errs("credential_refused", ""), []ScaleSetState{ScaleSetCreating, ScaleSetServing, ScaleSetRetiring}},
+			"error cleared":    {clears, []ScaleSetState{ScaleSetCreating, ScaleSetServing, ScaleSetRetiring}},
+			"retiring":         {retires, wantedStill},
+			"forgotten":        {deletes, []ScaleSetState{ScaleSetRetiring}},
+			"contact":          {func(tx *Tx) error { return tx.RecordContact(1) }, known},
+			"assigned jobs":    {func(tx *Tx) error { return tx.RecordAssignedJobs(1, 2) }, known},
+			"requested labels": {func(tx *Tx) error { return tx.RecordRequestedLabels(1, []string{"gpu"}) }, known},
+			"start failed":     {func(tx *Tx) error { _, err := tx.RecordStartFailure(1, time.Hour); return err }, known},
+			"started":          {func(tx *Tx) error { return tx.RecordStart(1) }, known},
 		} {
 			for state, s := range stores {
 				before, want := sets(t.T, s), error(nil)
@@ -74,95 +74,95 @@ func TestAStepOfASetOutOfItsPlaceChangesNothing(t *testing.T) {
 	})
 }
 
-// TestARefusedSetServesAgain once nothing refuses it, and tells its reason no
+// TestAFailedSetServesAgain once nothing is in its way, and tells its reason no
 // more.
-func TestARefusedSetServesAgain(t *testing.T) {
+func TestAFailedSetServesAgain(t *testing.T) {
 	s := enter(t, Open, t.TempDir())
-	update(t, s, inOrder(adds(wanted), made(7), refusesSet("scale_set_refused", "another has its labels")))
+	update(t, s, inOrder(adds(wanted), made(7), failsSet("scale_set_refused", "another has its labels")))
 	have := sets(t, s)[0]
-	if have.State != SetRefused || have.Code != "scale_set_refused" || have.Text != "another has its labels" || have.Number != 7 {
-		t.Fatalf("it is %+v; want one that is refused, and why", have)
+	if have.State != ScaleSetFailed || have.Code != "scale_set_refused" || have.Message != "another has its labels" || have.GitHubID != 7 {
+		t.Fatalf("it is %+v; want one that failed, and why", have)
 	}
-	same(t, "one that is still wanted", asks(t, s, wanted), have)
+	same(t, "one that is still wanted", ensures(t, s, wanted), have)
 	update(t, s, made(9))
-	have.State, have.Number, have.Trouble = SetServing, 9, Trouble{}
+	have.State, have.GitHubID, have.ErrorInfo = ScaleSetServing, 9, ErrorInfo{}
 	same(t, "once GitHub has it", sets(t, s)[0], have)
 }
 
-// TestATroubleMovesNoSet: one that serves goes on serving what it can.
-func TestATroubleMovesNoSet(t *testing.T) {
+// TestAnErrorMovesNoSet: one that serves goes on serving what it can.
+func TestAnErrorMovesNoSet(t *testing.T) {
 	s := enter(t, Open, t.TempDir())
 	update(t, s, adds(wanted))
-	for _, state := range []SetState{SetWanted, SetServing, SetLeaving} {
+	for _, state := range []ScaleSetState{ScaleSetCreating, ScaleSetServing, ScaleSetRetiring} {
 		switch state {
-		case SetServing:
+		case ScaleSetServing:
 			update(t, s, made(7))
-		case SetLeaving:
+		case ScaleSetRetiring:
 			update(t, s, retires)
-		case SetWanted, SetRefused:
+		case ScaleSetCreating, ScaleSetFailed:
 		}
 		before := sets(t, s)[0]
-		update(t, s, troubles("credential_refused", "GitHub answers 401"))
+		update(t, s, errs("credential_refused", "GitHub answers 401"))
 		if have := sets(t, s)[0]; have.State != state || have.Code != "credential_refused" {
-			t.Errorf("one that is %s is then %s, with %+v", state, have.State, have.Trouble)
+			t.Errorf("one that is %s is then %s, with %+v", state, have.State, have.ErrorInfo)
 		}
-		update(t, s, mends)
-		same(t, fmt.Sprintf("one that is %s, once it is mended", state), sets(t, s)[0], before)
+		update(t, s, clears)
+		same(t, fmt.Sprintf("one that is %s, once it is cleared", state), sets(t, s)[0], before)
 	}
 }
 
-// TestATroubleOfASetKeepsItsBeginning while it is told again, also when what it
-// says changes, or when it comes to refuse the set.
-func TestATroubleOfASetKeepsItsBeginning(t *testing.T) {
+// TestAnErrorOfASetKeepsItsBeginning while it is told again, also when what it says
+// changes, or when the set comes to fail for it.
+func TestAnErrorOfASetKeepsItsBeginning(t *testing.T) {
 	inBubble(t, func(t bubble) {
 		s := enter(t.T, Open, t.TempDir())
 		update(t.T, s, inOrder(adds(wanted), made(7)))
 		began := now()
-		tells := func(do func(*Tx) error, want Trouble) {
+		tells := func(do func(*Tx) error, want ErrorInfo) {
 			t.Helper()
 			update(t.T, s, do)
-			same(t.T, "what is told", sets(t.T, s)[0].Trouble, want)
+			same(t.T, "what is told", sets(t.T, s)[0].ErrorInfo, want)
 			t.pass(time.Minute)
 		}
-		tells(troubles("unreachable", "no answer"), Trouble{"unreachable", "no answer", began})
-		tells(troubles("unreachable", "it answers 502"), Trouble{"unreachable", "it answers 502", began})
-		tells(made(8), Trouble{"unreachable", "it answers 502", began}) // GitHub had lost it
-		tells(refusesSet("unreachable", "for an hour"), Trouble{"unreachable", "for an hour", began})
+		tells(errs("unreachable", "no answer"), ErrorInfo{"unreachable", "no answer", began})
+		tells(errs("unreachable", "it answers 502"), ErrorInfo{"unreachable", "it answers 502", began})
+		tells(made(8), ErrorInfo{"unreachable", "it answers 502", began}) // GitHub had lost it
+		tells(failsSet("unreachable", "for an hour"), ErrorInfo{"unreachable", "for an hour", began})
 		second := now()
-		tells(refusesSet("scale_set_refused", ""), Trouble{Code: "scale_set_refused", Since: second})
-		tells(madeOtherwise(9, "scale_set_refused", "one label"), Trouble{"scale_set_refused", "one label", second})
-		if have := sets(t.T, s)[0]; have.State != SetRefused || have.Number != 9 {
+		tells(failsSet("scale_set_refused", ""), ErrorInfo{Code: "scale_set_refused", Since: second})
+		tells(failsMadeOtherwise(9, "scale_set_refused", "one label"), ErrorInfo{"scale_set_refused", "one label", second})
+		if have := sets(t.T, s)[0]; have.State != ScaleSetFailed || have.GitHubID != 9 {
 			t.Errorf("one that was made otherwise is %+v", have)
 		}
-		if err := s.Update(t.Context(), madeOtherwise(0, "scale_set_refused", "")); err == nil {
-			t.Error("a set with no number was made")
+		if err := s.Update(t.Context(), failsMadeOtherwise(0, "scale_set_refused", "")); err == nil {
+			t.Error("a set with no id was made")
 		}
-		tells(retires, Trouble{})
-		tells(troubles("scale_set_refused", ""), Trouble{Code: "scale_set_refused", Since: now()})
+		tells(retires, ErrorInfo{})
+		tells(errs("scale_set_refused", ""), ErrorInfo{Code: "scale_set_refused", Since: now()})
 	})
 }
 
-// TestASetWithNoNumberDoesNotServe: an answer that gives none does not say that
+// TestASetWithNoIDDoesNotServe: an answer that gives none does not say that
 // GitHub has the set, and the name finds it again.
-func TestASetWithNoNumberDoesNotServe(t *testing.T) {
+func TestASetWithNoIDDoesNotServe(t *testing.T) {
 	s := enter(t, Open, t.TempDir())
 	update(t, s, adds(wanted))
 	before := sets(t, s)
 	update(t, s, func(tx *Tx) error {
 		if made(0)(tx) == nil {
-			t.Error("it serves with no number")
+			t.Error("it serves with no id")
 		}
 		return nil
 	})
 	same(t, "the sets", sets(t, s), before)
 }
 
-// TestASetIsNotRefusedOrTroubledWithNoCode, or nothing would say why.
-func TestASetIsNotRefusedOrTroubledWithNoCode(t *testing.T) {
+// TestASetHasNoFailureOrErrorWithNoCode, or nothing would say why.
+func TestASetHasNoFailureOrErrorWithNoCode(t *testing.T) {
 	s := enter(t, Open, t.TempDir())
 	update(t, s, inOrder(adds(wanted), made(7)))
 	before := sets(t, s)
-	for name, do := range map[string]func(*Tx) error{"refused": refusesSet("", "a text"), "troubled": troubles("", "a text")} {
+	for name, do := range map[string]func(*Tx) error{"failed": failsSet("", "a text"), "error": errs("", "a text")} {
 		update(t, s, func(tx *Tx) error {
 			if do(tx) == nil {
 				t.Errorf("%s: it was kept with no code", name)

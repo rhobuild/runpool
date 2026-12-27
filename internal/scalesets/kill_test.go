@@ -15,7 +15,7 @@ import (
 
 // TestKilledAtEachStep ends a controller before and after each of its calls, and another one
 // goes on. In the end GitHub has the sets that the configuration asks for and no other, and the
-// store knows each of them. On the way the world refuses a set that leaves too soon.
+// store knows each of them. On the way the world refuses a deletion that comes too soon.
 func TestKilledAtEachStep(t *testing.T) {
 	type sets map[string][]string
 	lose := func(c call) error {
@@ -27,9 +27,9 @@ func TestKilledAtEachStep(t *testing.T) {
 	fewer := func(s *Set) { s.Labels = s.Labels[:1] }
 	named := func(s *Set) { s.Labels = []string{s.Name} }
 	for name, tc := range map[string]struct {
-		change  func(w *world)
-		want    sets
-		refused int // the rows of sets that GitHub does not make as asked
+		change func(w *world)
+		want   sets
+		failed int // the rows of sets that GitHub does not make as asked
 	}{
 		"the first start": {func(w *world) {
 			w.sets, w.book.rows, w.last = map[int]*set{}, nil, 0
@@ -76,11 +76,11 @@ func TestKilledAtEachStep(t *testing.T) {
 					for url, want := range tc.want {
 						w.is(url, want...)
 					}
-					rows := tc.refused
+					rows := tc.failed
 					for _, want := range tc.want {
 						rows += len(want)
 					}
-					if wrong := w.troubles(); len(w.book.rows) != rows || len(wrong) != tc.refused {
+					if wrong := w.codes(); len(w.book.rows) != rows || len(wrong) != tc.failed {
 						t.Errorf("the store has %d sets, with %v", len(w.book.rows), wrong)
 					}
 					if t.Failed() {
@@ -181,12 +181,12 @@ func TestWhatFailsIsDoneLater(t *testing.T) {
 				w.is(org, "2: big java linux", "2: small")
 				clear(failed)
 				r := w.book.rows[0]
-				w.book.runners = []Runner{{ID: 1, Set: r.ID, Gone: time.Now().Add(-lapses)}}
+				w.book.runners = []Runner{{ID: 1, ScaleSetID: r.ID, RemovedAt: time.Now().Add(-lapses)}}
 				w.entries = []Entry{entry(org, "ci", Profile{Name: "big"}, small)}
 				w.run(3 * time.Hour)
 				w.is(one)
 				w.is(org, "2: big", "2: small")
-				if wrong := w.troubles(); len(wrong) > 0 || !strings.Contains(w.log.String(), "the disk is full") {
+				if wrong := w.codes(); len(wrong) > 0 || !strings.Contains(w.log.String(), "the disk is full") {
 					t.Errorf("there is %v, and the log says\n%s", wrong, w.log.String())
 				}
 			})

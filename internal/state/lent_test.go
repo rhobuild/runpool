@@ -26,14 +26,14 @@ func TestALentStoreFailsInTheMiddleOfARead(t *testing.T) {
 			s := statetest.New(t)
 			s.Break(statetest.Rows, statetest.Times(1, errDisk).After(1))
 			if err := s.Update(t.Context(), func(tx *state.Tx) error {
-				if err := tx.DisksUnmeasured("before"); err != nil {
+				if err := tx.RecordDisksError("before"); err != nil {
 					t.Error(err)
 				}
 				if read, err := tx.Numbers(4); len(read) != 2 || !errors.Is(err, errDisk) {
 					t.Errorf("it read %v, and then %v", read, err)
 				}
 				if goesOn {
-					if err := tx.DisksUnmeasured("after"); !errors.Is(err, sql.ErrTxDone) {
+					if err := tx.RecordDisksError("after"); !errors.Is(err, sql.ErrTxDone) {
 						t.Errorf("the next statement gives %v", err)
 					}
 				}
@@ -77,7 +77,7 @@ func TestAListThatIsCutEndsItsChange(t *testing.T) {
 		list func(*state.View) (int, error)
 		has  int
 	}{
-		"sets":    {func(v *state.View) (int, error) { all, err := v.Sets(); return len(all), err }, 3},
+		"sets":    {func(v *state.View) (int, error) { all, err := v.ScaleSets(); return len(all), err }, 3},
 		"runners": {func(v *state.View) (int, error) { all, err := v.Runners(); return len(all), err }, 3},
 		"volumes": {func(v *state.View) (int, error) { all, err := v.Volumes(); return len(all), err }, 3},
 		"loops":   {func(v *state.View) (int, error) { all, err := v.Loops(); return len(all), err }, 5},
@@ -86,13 +86,14 @@ func TestAListThatIsCutEndsItsChange(t *testing.T) {
 			s := statetest.New(t)
 			if err := s.Update(t.Context(), func(tx *state.Tx) error {
 				for _, profile := range []string{"small", "standard", "large"} {
-					set, err := tx.AddSet(state.NewSet{Place: state.Place{Scope: address.Repository, Number: "71"}, Profile: profile, Architecture: "x64"})
+					set, err := tx.EnsureScaleSet(state.NewScaleSet{
+						Target: state.Target{Scope: address.Repository, GitHubID: "71"}, Profile: profile, Architecture: "x64"})
 					if err != nil {
 						return err
 					}
-					size := state.Size{CPU: 1, Memory: 1}
-					r, err := tx.AddRunner(state.NewRunner{Name: profile, Purpose: state.ForJob, Set: set.ID, Profile: profile, Image: "sha256:1", Size: size},
-						state.Size{CPU: 3, Memory: 3})
+					size := state.Resources{NanoCPUs: 1, MemoryBytes: 1}
+					r, err := tx.AddRunner(state.NewRunner{Name: profile, Purpose: state.ForJob, ScaleSetID: set.ID, Profile: profile,
+						ImageDigest: "sha256:1", Size: size}, state.Resources{NanoCPUs: 3, MemoryBytes: 3})
 					if err != nil {
 						return err
 					}
@@ -100,13 +101,13 @@ func TestAListThatIsCutEndsItsChange(t *testing.T) {
 						return err
 					}
 				}
-				return errors.Join(tx.Beat(state.LoopSessions, ""), tx.Beat(state.LoopCount, ""))
+				return errors.Join(tx.RecordHeartbeat(state.LoopSessions, ""), tx.RecordHeartbeat(state.LoopCount, ""))
 			}); err != nil {
 				t.Fatal(err)
 			}
 			s.Break(statetest.Rows, statetest.Times(1, errDisk).After(1))
 			if err := s.Update(t.Context(), func(tx *state.Tx) error {
-				if err := tx.DisksUnmeasured("before"); err != nil {
+				if err := tx.RecordDisksError("before"); err != nil {
 					t.Error(err)
 				}
 				if has, err := one.list(&tx.View); has != 0 || !errors.Is(err, errDisk) {

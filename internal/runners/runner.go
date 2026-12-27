@@ -19,14 +19,14 @@ type State string
 const (
 	// Creating is a runner whose containers are being made.
 	Creating State = "creating"
-	// Ready is one that waits for the order that lets it take a job.
-	Ready State = "ready"
-	// Ordered is one that may take a job at any moment, or has it.
-	Ordered State = "ordered"
-	// Ended is one that runs no more and whose containers are still there.
-	Ended State = "ended"
-	// Gone is one of which the machine has nothing left.
-	Gone State = "gone"
+	// Provisioned is one that waits for the credential that lets it take a job.
+	Provisioned State = "provisioned"
+	// Registered is one that may take a job at any moment, or has it.
+	Registered State = "registered"
+	// Finished is one that runs no more and whose containers are still there.
+	Finished State = "finished"
+	// Removed is one of which the machine has nothing left.
+	Removed State = "removed"
 )
 
 // Purpose is what a runner was started for.
@@ -35,33 +35,34 @@ type Purpose string
 const (
 	// Job is a runner that takes one job of its scale set.
 	Job Purpose = "job"
-	// Proof is one that only shows whether a runner starts. It gets no order.
-	Proof Purpose = "proof"
+	// Probe is one that only shows whether a runner starts. It is never registered.
+	Probe Purpose = "probe"
 )
 
 // Runner is one runner of a scale set, as it was last written down.
 type Runner struct {
-	// ID is the number of its row. Among those that are there, the newest has
-	// the highest.
+	// ID is that of its row. Among those that are there, the newest has the
+	// highest.
 	ID int64
 	// Name is the one that it has at GitHub and on the machine. No other has it.
-	Name    string
-	Set     int64 // the row of its scale set, or zero when it is of none
-	Profile string
-	Size    Size
-	Purpose Purpose
-	State   State
-	// Number is GitHub's own of it, and zero until its order.
-	Number int64
-	// Ordered, Busy and Ended are when it got its order, when it said that it
-	// has a job and when it ended. Each is zero until then.
-	Ordered, Busy, Ended time.Time
-	// Deadline is when its order ends, whatever its job does.
-	Deadline time.Time
-	// Left is when GitHub was known to have it no more.
-	Left time.Time
-	// Settled is when it was known that GitHub's number has its job no more.
-	// One that cannot have had a job settles as it ends. One that has not ended goes
-	// on though GitHub closed its job.
-	Settled time.Time
+	Name       string
+	ScaleSetID int64 // the row of its scale set, or zero when it is of none
+	Profile    string
+	Size       Resources
+	Purpose    Purpose
+	State      State
+	// GitHubID is zero until GitHub gave one.
+	GitHubID int64
+	// RegisteredAt, FirstBusyAt and FinishedAt are when it was registered, when it
+	// first said that it has a job and when it finished. Each is zero until then.
+	RegisteredAt, FirstBusyAt, FinishedAt time.Time
+	// StopDueAt is when it is stopped, whatever its job does.
+	StopDueAt time.Time
+	// AbsentAtGitHubSince is since when GitHub is known to have no such runner.
+	AbsentAtGitHubSince time.Time
+	// AbsentFromAssignedJobsSince is since when the assigned jobs of its set, which
+	// GitHub counts, are known to have none of it. For one that cannot have had a job
+	// that is its finish. One that has not finished goes on though GitHub completed its
+	// job.
+	AbsentFromAssignedJobsSince time.Time
 }

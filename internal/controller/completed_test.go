@@ -15,14 +15,14 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/state"
 )
 
-// completes keeps that GitHub closed the job of a runner, as whoever reads its messages does.
+// completes keeps that GitHub completed the job of a runner, as whoever reads its messages does.
 func (s *stand) completes(runner string) error {
 	return s.store.Update(s.Context(), func(tx *state.Tx) error {
-		return tx.JobCompleted(runner, state.Job{Name: "test", Result: simulator.Failed})
+		return tx.RecordJobCompleted(runner, state.Job{Name: "test", Result: simulator.Failed})
 	})
 }
 
-// outlived starts a runner of a controller that looks for whom nobody leads, and closes its
+// outlived starts a runner of a controller that looks for whom nobody leads, and completes its
 // job, which the runner outlives by some time.
 func (s *stand) outlived(by, lasts time.Duration) (c *controlled, r state.Runner) {
 	s.Helper()
@@ -47,7 +47,7 @@ func (c *controlled) restarts(after time.Duration) *controlled {
 	return next
 }
 
-// TestARunnerThatOutlivesItsJobIsStopped ten minutes after GitHub closed the job, whatever
+// TestARunnerThatOutlivesItsJobIsStopped ten minutes after GitHub completed the job, whatever
 // happens meanwhile, and nobody else is.
 func TestARunnerThatOutlivesItsJobIsStopped(t *testing.T) {
 	for name, tc := range map[string]struct {
@@ -66,7 +66,7 @@ func TestARunnerThatOutlivesItsJobIsStopped(t *testing.T) {
 		}},
 		"it never said that it had a job": {day, func(s *stand, c *controlled, r state.Runner) {
 			s.pass(2 * time.Minute)
-			c.TakeBack(r.ID)
+			c.ScaleDown(r.ID)
 			s.pass(7*time.Minute + 30*time.Second)
 		}},
 	} {
@@ -79,14 +79,14 @@ func TestARunnerThatOutlivesItsJobIsStopped(t *testing.T) {
 				other := c.start(runners.Job)
 				tc.meanwhile(s, c, r)
 				s.pass(20 * time.Second)
-				if r := s.rows()[r.ID]; r.State != state.RunnerOrdered {
+				if r := s.rows()[r.ID]; r.State != state.RunnerRegistered {
 					s.Errorf("ten seconds before its time it is %s", r.State)
 				}
 				s.pass(20 * time.Second)
-				if end := s.end(r.ID); end.Exit == nil || *end.Exit != stopped || end.Outcome != "job_closed" || end.NoJob {
-					s.Errorf("ten seconds after its time it ended with %+v", end)
+				if end := s.end(r.ID); end.ExitCode == nil || *end.ExitCode != stopped || end.StopReason != "job_completed" || end.NoJob {
+					s.Errorf("ten seconds after its time it finished with %+v", end)
 				}
-				if r := s.rows()[other]; r.State != state.RunnerOrdered {
+				if r := s.rows()[other]; r.State != state.RunnerRegistered {
 					s.Errorf("the other runner is %s", r.State)
 				}
 				s.pass(2 * time.Hour)
@@ -98,27 +98,27 @@ func TestARunnerThatOutlivesItsJobIsStopped(t *testing.T) {
 	}
 }
 
-// TestAClosedJobWaitsForTheEngine: its runner is stopped as soon as Docker does it, however
+// TestACompletedJobWaitsForTheEngine: its runner is stopped as soon as Docker does it, however
 // often the row is read until then.
-func TestAClosedJobWaitsForTheEngine(t *testing.T) {
+func TestACompletedJobWaitsForTheEngine(t *testing.T) {
 	play(t, nil, func(s *stand) {
 		_, r := s.outlived(day, day)
 		mend := s.engine.Break(enginetest.Stop, enginetest.Always(engine.ErrUnavailable))
 		s.pass(20 * time.Minute)
-		if r := s.rows()[r.ID]; r.State != state.RunnerOrdered {
+		if r := s.rows()[r.ID]; r.State != state.RunnerRegistered {
 			s.Errorf("while Docker stops nobody it is %s", r.State)
 		}
 		mend()
 		s.pass(10 * time.Second)
-		if end := s.end(r.ID); end.Outcome != "job_closed" {
-			s.Errorf("it ended with %+v", end)
+		if end := s.end(r.ID); end.StopReason != "job_completed" {
+			s.Errorf("it finished with %+v", end)
 		}
 		s.quiet()
 	})
 }
 
-// TestAClosedJobOfASetThatNobodyLeads is left as it is, and keeps nobody else waiting.
-func TestAClosedJobOfASetThatNobodyLeads(t *testing.T) {
+// TestACompletedJobOfASetThatNobodyLeads is left as it is, and keeps nobody else waiting.
+func TestACompletedJobOfASetThatNobodyLeads(t *testing.T) {
 	play(t, nil, func(s *stand) {
 		s.room = 2
 		c, r := s.outlived(day, day)
@@ -128,8 +128,8 @@ func TestAClosedJobOfASetThatNobodyLeads(t *testing.T) {
 		s.must(err)
 		other.keep()
 		s.pass(time.Hour)
-		if r := s.rows()[r.ID]; r.State != state.RunnerOrdered {
-			s.Errorf("the closed one is %s", r.State)
+		if r := s.rows()[r.ID]; r.State != state.RunnerRegistered {
+			s.Errorf("the one whose job is completed is %s", r.State)
 		}
 		if _, there := s.rows()[row.ID]; there {
 			s.Error("the row that nobody started is still open")
@@ -137,17 +137,17 @@ func TestAClosedJobOfASetThatNobodyLeads(t *testing.T) {
 	})
 }
 
-// TestTheFirstOfTwoTimesEndsARunner: that of its order, and ten minutes after GitHub closed its
-// job. The one that came first says why, also when the stop lasts until the other.
+// TestTheFirstOfTwoTimesEndsARunner: that of its limit, and ten minutes after GitHub completed
+// its job. The one that came first says why, also when the stop lasts until the other.
 func TestTheFirstOfTwoTimesEndsARunner(t *testing.T) {
 	for name, tc := range map[string]struct {
-		lasts   time.Duration
-		outcome string
-		after   time.Duration
+		lasts  time.Duration
+		reason string
+		after  time.Duration
 	}{
-		"its order ends":                {16 * time.Minute, "job_timeout", 5 * time.Minute},
-		"its job was closed":            {21*time.Minute + 5*time.Second, "job_closed", 10 * time.Minute},
-		"its order ends, a while later": {20*time.Minute + 55*time.Second, "job_timeout", 10*time.Minute - 5*time.Second},
+		"its limit":                {16 * time.Minute, "job_timeout", 5 * time.Minute},
+		"its job was completed":    {21*time.Minute + 5*time.Second, "job_completed", 10 * time.Minute},
+		"its limit, a while later": {20*time.Minute + 55*time.Second, "job_timeout", 10*time.Minute - 5*time.Second},
 	} {
 		t.Run(name, func(t *testing.T) {
 			play(t, nil, func(s *stand) {
@@ -158,17 +158,17 @@ func TestTheFirstOfTwoTimesEndsARunner(t *testing.T) {
 					s.Errorf("it was stopped %d times before its time", n)
 				}
 				s.pass(15 * time.Second)
-				if end := s.end(r.ID); end.Outcome != tc.outcome {
-					s.Errorf("it ended with %+v; want %s", end, tc.outcome)
+				if end := s.end(r.ID); end.StopReason != tc.reason {
+					s.Errorf("it finished with %+v; want %s", end, tc.reason)
 				}
 			})
 		})
 	}
 }
 
-// TestARunnerThatEndsAfterItsJobWasClosed ended by itself, also when nobody saw it and its time
+// TestARunnerThatEndsAfterItsJobWasCompleted ended by itself, also when nobody saw it and its time
 // is over by now. A message that comes once more changes nothing.
-func TestARunnerThatEndsAfterItsJobWasClosed(t *testing.T) {
+func TestARunnerThatEndsAfterItsJobWasCompleted(t *testing.T) {
 	for name, away := range map[string]time.Duration{"with its controller": 0, "with none": 30 * time.Minute} {
 		t.Run(name, func(t *testing.T) {
 			play(t, nil, func(s *stand) {
@@ -179,8 +179,8 @@ func TestARunnerThatEndsAfterItsJobWasClosed(t *testing.T) {
 				s.pass(6 * time.Minute)
 				s.must(s.completes(r.Name))
 				s.pass(time.Hour)
-				if end := s.end(r.ID); end.Exit == nil || *end.Exit != 0 || end.Outcome != "" || end.NoJob {
-					s.Errorf("it ended with %+v", end)
+				if end := s.end(r.ID); end.ExitCode == nil || *end.ExitCode != 0 || end.StopReason != "" || end.NoJob {
+					s.Errorf("it finished with %+v", end)
 				}
 				if n := s.engine.Calls(enginetest.Stop); away == 0 && n != 0 {
 					s.Errorf("it was stopped %d times", n)
@@ -191,9 +191,9 @@ func TestARunnerThatEndsAfterItsJobWasClosed(t *testing.T) {
 	}
 }
 
-// TestARunnerThatIsTakenBackAsItsJobCloses says so, also when GitHub's message comes while it
+// TestARunnerThatIsScaledDownAsItsJobCompletes says so, also when GitHub's message comes while it
 // is being stopped.
-func TestARunnerThatIsTakenBackAsItsJobCloses(t *testing.T) {
+func TestARunnerThatIsScaledDownAsItsJobCompletes(t *testing.T) {
 	play(t, nil, func(s *stand) {
 		s.lag, s.stays = day, day
 		of := s.set("linux")
@@ -203,22 +203,22 @@ func TestARunnerThatIsTakenBackAsItsJobCloses(t *testing.T) {
 		id := c.start(runners.Job)
 		s.pass(11 * time.Minute)
 		mend := s.engine.Break(enginetest.Stop, enginetest.Always(engine.ErrUnavailable))
-		c.TakeBack(id)
+		c.ScaleDown(id)
 		s.pass(10 * time.Second)
 		s.must(s.completes("runner-1"))
 		s.pass(2 * time.Minute)
 		mend()
 		s.pass(10 * time.Second)
-		if end := s.end(id); end.Exit == nil || *end.Exit != stopped || end.Outcome != "taken_back" || end.NoJob {
-			s.Errorf("it ended with %+v", end)
+		if end := s.end(id); end.ExitCode == nil || *end.ExitCode != stopped || end.StopReason != "scaled_down" || end.NoJob {
+			s.Errorf("it finished with %+v", end)
 		}
 		s.quiet()
 	})
 }
 
-// TestTheNextJobWaitsForNoClosedOne: it begins at once in another place, and the one of the
-// runner that goes on is free when that one is gone.
-func TestTheNextJobWaitsForNoClosedOne(t *testing.T) {
+// TestTheNextJobWaitsForNoCompletedOne: it begins at once in another place, and the one of the
+// runner that goes on is free when that one is removed.
+func TestTheNextJobWaitsForNoCompletedOne(t *testing.T) {
 	play(t, nil, func(s *stand) {
 		s.room = 2
 		c, first := s.outlived(day, day)
@@ -228,20 +228,20 @@ func TestTheNextJobWaitsForNoClosedOne(t *testing.T) {
 		for _, r := range s.rows() {
 			all = append(all, runnerOf(r))
 		}
-		if tally := runners.Count(time.Now(), runners.Number{Assigned: 1, At: time.Now()}, all); tally.Needed != 1 {
+		if tally := runners.Count(time.Now(), runners.Number{AssignedJobs: 1, CountedAt: time.Now()}, all); tally.Needed != 1 {
 			s.Fatalf("the count is %+v", tally)
 		}
 		c.start(runners.Job)
 		s.pass(time.Minute)
-		if got := s.github.Job(run); got.Runner != "runner-2" || s.rows()[first.ID].State != state.RunnerOrdered {
+		if got := s.github.Job(run); got.Runner != "runner-2" || s.rows()[first.ID].State != state.RunnerRegistered {
 			s.Errorf("the job is %+v, and the first runner is %s", got, s.rows()[first.ID].State)
 		}
-		if _, err := s.write("runner-3", runners.Proof, c.of); !errors.Is(err, state.ErrNoRoom) {
+		if _, err := s.write("runner-3", runners.Probe, c.of); !errors.Is(err, state.ErrNoRoom) {
 			s.Errorf("with both places taken the store says %v", err)
 		}
 		s.pass(10 * time.Minute)
-		if _, err := s.write("runner-3", runners.Proof, c.of); err != nil {
-			s.Errorf("once the first is gone the store says %v", err)
+		if _, err := s.write("runner-3", runners.Probe, c.of); err != nil {
+			s.Errorf("once the first is removed the store says %v", err)
 		}
 	})
 }

@@ -50,7 +50,7 @@ func (c *controlled) isRefused(waits time.Duration) {
 }
 
 // TestAStartThatFailsWaitsLonger each time, also in another controller, and from the third
-// on the next one is a proof, which gets no credential. A good one ends the wait.
+// on the next one is a probe, which gets no credential. A good one ends the wait.
 func TestAStartThatFailsWaitsLonger(t *testing.T) {
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
@@ -61,9 +61,9 @@ func TestAStartThatFailsWaitsLonger(t *testing.T) {
 		s.store = s.store.Restart()
 		c = s.control(of, new(runners.Hold), day)
 		all = append(all, c.tries(began, time.Hour)...)
-		job, proof, m := runners.Job, runners.Proof, time.Minute
-		want := []try{{0, job}, {m / 2, job}, {3 * m / 2, job}, {7 * m / 2, proof}, {17 * m / 2, proof}, {37 * m / 2, proof},
-			{57 * m / 2, proof}, {77 * m / 2, proof}, {97 * m / 2, proof}, {117 * m / 2, proof}}
+		job, probe, m := runners.Job, runners.Probe, time.Minute
+		want := []try{{0, job}, {m / 2, job}, {3 * m / 2, job}, {7 * m / 2, probe}, {17 * m / 2, probe}, {37 * m / 2, probe},
+			{57 * m / 2, probe}, {77 * m / 2, probe}, {97 * m / 2, probe}, {117 * m / 2, probe}}
 		if !slices.Equal(all, want) {
 			s.Errorf("it was tried %v; want %v", all, want)
 		}
@@ -71,14 +71,14 @@ func TestAStartThatFailsWaitsLonger(t *testing.T) {
 			s.Errorf("GitHub was asked for %d runners", n)
 		}
 		mend()
-		if purpose, _ := c.Next(); purpose != proof {
+		if purpose, _ := c.Next(); purpose != probe {
 			s.Errorf("the next one is for a %s", purpose)
 		}
-		c.start(proof)
+		c.start(probe)
 		s.pass(time.Second)
 		for _, one := range []*controlled{c, s.control(of, new(runners.Hold), day)} {
 			if purpose, at := one.Next(); purpose != job || time.Until(at) > 0 || s.calls(simulator.JIT) != 0 {
-				s.Errorf("after a good proof the next one is for a %s, at %s, and GitHub was asked for %d", purpose, at, s.calls(simulator.JIT))
+				s.Errorf("after a good probe the next one is for a %s, at %s, and GitHub was asked for %d", purpose, at, s.calls(simulator.JIT))
 			}
 		}
 		s.quiet()
@@ -124,9 +124,9 @@ func TestALimitOfGitHubHoldsItsCredential(t *testing.T) {
 	}
 }
 
-// TestARefusedRunnerAsksForNoProof, which would pass and say nothing of GitHub. The set
+// TestARefusedRunnerAsksForNoProbe, which would pass and say nothing of GitHub. The set
 // waits longer each time, and what the machine started is removed.
-func TestARefusedRunnerAsksForNoProof(t *testing.T) {
+func TestARefusedRunnerAsksForNoProbe(t *testing.T) {
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		c := s.control(of, new(runners.Hold), day)

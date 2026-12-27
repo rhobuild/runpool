@@ -26,7 +26,7 @@ type memory struct {
 	rows  map[int64]*Runner
 	said  map[int64]Number   // of each set
 	stood map[int64]Standing // of each set
-	// ends counts how the runners ended, and fails is the error of each call that it names.
+	// ends counts how the runners finished, and fails is the error of each call that it names.
 	ends  map[string]int
 	fails map[string]error
 	// after has what is done once a call was written, and before it gives its answer.
@@ -38,7 +38,7 @@ func stamp() time.Time { return time.Now().Truncate(tick) }
 
 var errDisk = errors.New("the disk is full")
 
-// change does something to a row, or to all when its number is 0.
+// change does something to a row, or to all when its id is 0.
 func (m *memory) change(call string, id int64, do func(r *Runner)) error {
 	m.mu.Lock()
 	err, after := m.fails[call], m.after[call]
@@ -58,7 +58,7 @@ func (m *memory) all(id int64, do func(r *Runner)) {
 		if id == 0 || r.ID == id {
 			do(r)
 		}
-		if r.State == Gone && !r.Left.IsZero() && !r.Settled.IsZero() {
+		if r.State == Removed && !r.AbsentAtGitHubSince.IsZero() && !r.AbsentFromAssignedJobsSince.IsZero() {
 			delete(m.rows, r.ID)
 		}
 	}
@@ -71,40 +71,42 @@ func (m *memory) breaks(call string, err error) {
 	m.fails[call] = err
 }
 
-func (m *memory) Ready(_ context.Context, id int64) error {
-	return m.change("ready", id, func(r *Runner) { r.State = Ready })
+func (m *memory) MarkRunnerProvisioned(_ context.Context, id int64) error {
+	return m.change("provisioned", id, func(r *Runner) { r.State = Provisioned })
 }
 
-func (m *memory) Ordered(_ context.Context, id, number int64, deadline time.Time) error {
-	return m.change("ordered", id, func(r *Runner) { r.State, r.Number, r.Ordered, r.Deadline = Ordered, number, stamp(), deadline })
-}
-
-func (m *memory) Busy(_ context.Context, id int64) error {
-	return m.change("busy", id, func(r *Runner) { r.Busy = stamp() })
-}
-
-func (m *memory) Ended(_ context.Context, id int64, end End) error {
-	return m.change("ended", id, func(r *Runner) {
-		r.State, r.Ended = Ended, stamp()
-		if end.NoJob {
-			r.Settled = r.Ended
-		}
-		m.ends[end.Outcome]++
+func (m *memory) MarkRunnerRegistered(_ context.Context, id, githubID int64, stopDueAt time.Time) error {
+	return m.change("registered", id, func(r *Runner) {
+		r.State, r.GitHubID, r.RegisteredAt, r.StopDueAt = Registered, githubID, stamp(), stopDueAt
 	})
 }
 
-func (m *memory) Gone(_ context.Context, id int64) error {
-	return m.change("gone", id, func(r *Runner) { r.State = Gone })
+func (m *memory) RecordRunnerBusy(_ context.Context, id int64) error {
+	return m.change("busy", id, func(r *Runner) { r.FirstBusyAt = stamp() })
 }
 
-func (m *memory) Left(_ context.Context, id int64) error {
-	return m.change("left", id, func(r *Runner) { r.Left = stamp() })
+func (m *memory) MarkRunnerFinished(_ context.Context, id int64, end End) error {
+	return m.change("finished", id, func(r *Runner) {
+		r.State, r.FinishedAt = Finished, stamp()
+		if end.NoJob {
+			r.AbsentFromAssignedJobsSince = r.FinishedAt
+		}
+		m.ends[end.StopReason]++
+	})
 }
 
-func (m *memory) Settle(_ context.Context, set int64, before time.Time) error {
-	return m.change("settle", 0, func(r *Runner) {
-		if r.Set == set && r.Settled.IsZero() && (r.State == Ended || r.State == Gone) && r.Ended.Before(before) {
-			r.Settled = stamp()
+func (m *memory) MarkRunnerRemoved(_ context.Context, id int64) error {
+	return m.change("removed", id, func(r *Runner) { r.State = Removed })
+}
+
+func (m *memory) RecordRunnerAbsent(_ context.Context, id int64) error {
+	return m.change("absent", id, func(r *Runner) { r.AbsentAtGitHubSince = stamp() })
+}
+
+func (m *memory) RecordJobsUncounted(_ context.Context, scaleSetID int64, finishedBefore time.Time) error {
+	return m.change("uncounted", 0, func(r *Runner) {
+		if r.ScaleSetID == scaleSetID && r.AbsentFromAssignedJobsSince.IsZero() && (r.State == Finished || r.State == Removed) && r.FinishedAt.Before(finishedBefore) {
+			r.AbsentFromAssignedJobsSince = stamp()
 		}
 	})
 }
@@ -113,30 +115,30 @@ func (m *memory) Settle(_ context.Context, set int64, before time.Time) error {
 func (m *memory) heard(set int64, assigned int, completed []string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.said[set] = Number{Assigned: assigned, At: stamp()}
+	m.said[set] = Number{AssignedJobs: assigned, CountedAt: stamp()}
 	m.all(0, func(r *Runner) {
-		if slices.Contains(completed, r.Name) && r.Settled.IsZero() {
-			r.Settled = stamp()
+		if slices.Contains(completed, r.Name) && r.AbsentFromAssignedJobsSince.IsZero() {
+			r.AbsentFromAssignedJobsSince = stamp()
 		}
 	})
 }
 
-func (m *memory) Counted(_ context.Context, set int64, assigned int) error {
-	m.heard(set, assigned, nil)
-	return m.change("counted", -1, nil) // Of no row, for whoever waits for the call.
+func (m *memory) RecordAssignedJobs(_ context.Context, scaleSetID int64, assigned int) error {
+	m.heard(scaleSetID, assigned, nil)
+	return m.change("assigned", -1, nil) // Of no row, for whoever waits for the call.
 }
 
-func (m *memory) StartFailed(_ context.Context, set int64, wait time.Duration) error {
+func (m *memory) RecordStartFailure(_ context.Context, scaleSetID int64, wait time.Duration) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.stood[set] = Standing{m.stood[set].Failures + 1, stamp().Add(wait)}
+	m.stood[scaleSetID] = Standing{m.stood[scaleSetID].Failures + 1, stamp().Add(wait)}
 	return nil
 }
 
-func (m *memory) StartWorked(_ context.Context, set int64) error {
+func (m *memory) RecordStart(_ context.Context, scaleSetID int64) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	delete(m.stood, set)
+	delete(m.stood, scaleSetID)
 	return nil
 }
 
@@ -152,7 +154,7 @@ func (m *memory) Runners(context.Context) (all []Runner, err error) {
 	return all, err
 }
 
-func (m *memory) Add(_ context.Context, r Runner, room Size) (Runner, error) {
+func (m *memory) AddRunner(_ context.Context, r Runner, room Resources) (Runner, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.fails["add"]; err != nil {
@@ -163,13 +165,13 @@ func (m *memory) Add(_ context.Context, r Runner, room Size) (Runner, error) {
 	}
 	var all []Runner
 	m.all(0, func(r *Runner) { all = append(all, *r) })
-	if r.Size.Fit(Free(room, Size{}, all)) == 0 {
+	if r.Size.Fit(Free(room, Resources{}, all)) == 0 {
 		return Runner{}, fmt.Errorf("there is no room for %s", r.Name)
 	}
 	m.last++
 	r.ID = m.last
 	m.rows[r.ID] = &r
-	m.added(r.Set)
+	m.added(r.ScaleSetID)
 	return r, nil
 }
 
@@ -177,7 +179,7 @@ func (m *memory) Add(_ context.Context, r Runner, room Size) (Runner, error) {
 type engine struct {
 	*hub
 	ctx    context.Context // of the test
-	boots  time.Duration   // how long a runner takes to be ready, or to fail
+	boots  time.Duration   // how long a runner takes to be provisioned, or to fail
 	broken int64           // the set whose runners fail
 	stuck  string          // the runner that is not removed
 	clears time.Duration   // how long it takes to remove one
@@ -216,7 +218,7 @@ func (e *engine) Run(ctx context.Context, r Runner, ask func(context.Context) (s
 	c := &container{busy: newEvent(), over: newEvent(), stop: newEvent()}
 	e.mu.Lock()
 	e.there[r.Name] = c
-	boots, broken := e.boots, e.broken == r.Set
+	boots, broken := e.boots, e.broken == r.ScaleSetID
 	e.mu.Unlock()
 	if err := rest(ctx, boots); err != nil {
 		return Exit{}, err

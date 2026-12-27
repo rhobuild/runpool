@@ -25,9 +25,9 @@ import (
 type world struct {
 	*testing.T
 	entries []Entry
-	places  map[string]*place // of GitHub, by each address that leads to it
+	targets map[string]*target // of GitHub, by each address that leads to it
 	sets    map[int]*set
-	last    int // the last number that GitHub gave
+	last    int // the last id that GitHub gave to a set
 
 	book book
 	pool *pool // of the controller that runs
@@ -43,15 +43,15 @@ type world struct {
 	alters func(s *Set)
 }
 
-type place struct {
-	number string
-	groups []Group
+type target struct {
+	githubID string
+	groups   []RunnerGroup
 }
 
 type set struct {
 	Set
-	place *place
-	made  time.Time
+	target *target
+	made   time.Time
 }
 
 // call is one question to GitHub, or one change of the book.
@@ -67,10 +67,11 @@ const (
 func newWorld(t *testing.T, entries ...Entry) *world {
 	return &world{
 		T: t, entries: entries, sets: map[int]*set{},
-		places: map[string]*place{
-			one:   {number: "R_1", groups: []Group{{Number: 1, Name: "Default", Default: true}}},
-			other: {number: "R_2", groups: []Group{{Number: 1, Name: "Default", Default: true}}},
-			org:   {number: "O_1", groups: []Group{{Number: 1, Name: "Default", Default: true}, {Number: 2, Name: "ci"}, {Number: 3, Name: "release"}}},
+		targets: map[string]*target{
+			one:   {githubID: "R_1", groups: []RunnerGroup{{GitHubID: 1, Name: "Default", Default: true}}},
+			other: {githubID: "R_2", groups: []RunnerGroup{{GitHubID: 1, Name: "Default", Default: true}}},
+			org: {githubID: "O_1", groups: []RunnerGroup{
+				{GitHubID: 1, Name: "Default", Default: true}, {GitHubID: 2, Name: "ci"}, {GitHubID: 3, Name: "release"}}},
 		},
 		fails: func(call) error { return nil }, loses: func(call) error { return nil },
 		killed: func(int) (bool, bool) { return false, false }, after: func(call) {}, alters: func(*Set) {},
@@ -82,7 +83,7 @@ func entry(url, group string, profiles ...Profile) Entry {
 	if err != nil {
 		panic(err)
 	}
-	return Entry{Address: a, Group: group, Credential: "app", Profiles: profiles}
+	return Entry{Address: a, RunnerGroup: group, Credential: "app", Profiles: profiles}
 }
 
 // run has a new controller keep the sets for a time, and says whether it was killed.
@@ -152,8 +153,8 @@ func (w *world) count(what string) (n int) {
 func (w *world) atGitHub(url string) []string {
 	var all []string
 	for _, s := range w.sets {
-		if s.place == w.places[url] {
-			all = append(all, fmt.Sprintf("%d: %s", s.Group, strings.Join(slices.Sorted(slices.Values(s.Labels)), " ")))
+		if s.target == w.targets[url] {
+			all = append(all, fmt.Sprintf("%d: %s", s.RunnerGroupGitHubID, strings.Join(slices.Sorted(slices.Values(s.Labels)), " ")))
 		}
 	}
 	slices.Sort(all)
@@ -163,7 +164,7 @@ func (w *world) atGitHub(url string) []string {
 // serves says whether a set with a label is at GitHub with an open session.
 func (w *world) serves(label string) bool {
 	return slices.ContainsFunc(w.book.rows, func(r Row) bool {
-		return w.pool.isOpen(r) && slices.Contains(w.sets[r.Number].Labels, label)
+		return w.pool.isOpen(r) && slices.Contains(w.sets[r.GitHubID].Labels, label)
 	})
 }
 
@@ -174,8 +175,8 @@ func (w *world) is(url string, want ...string) {
 		w.Errorf("GitHub has %q at %s; want %q", got, url, want)
 	}
 	for _, r := range w.book.rows {
-		if r.State == Serving && w.sets[r.Number] == nil || r.State == Leaving {
-			w.Errorf("the store still has %s, which is %s with %+v", r.Name, r.State, r.Trouble)
+		if r.State == Serving && w.sets[r.GitHubID] == nil || r.State == Retiring {
+			w.Errorf("the store still has %s, which is %s with %+v", r.Name, r.State, r.ErrorInfo)
 		}
 	}
 }
@@ -192,36 +193,36 @@ type client struct {
 	credential, url string
 }
 
-func (c client) does(what, of string, do func(p *place) error) error {
+func (c client) does(what, of string, do func(at *target) error) error {
 	return c.w.does(call{what, c.credential, c.url, of}, func() error {
-		if p := c.w.places[c.url]; p != nil {
-			return do(p)
+		if at := c.w.targets[c.url]; at != nil {
+			return do(at)
 		}
 		return status(404)
 	})
 }
 
-func (c client) Number(context.Context) (number string, err error) {
-	err = c.does("number", "", func(p *place) error { number = p.number; return nil })
-	return number, err
+func (c client) TargetGitHubID(context.Context) (githubID string, err error) {
+	err = c.does("target id", "", func(at *target) error { githubID = at.githubID; return nil })
+	return githubID, err
 }
 
-func (c client) Groups(context.Context) (groups []Group, err error) {
-	err = c.does("groups", "", func(p *place) error { groups = p.groups; return nil })
+func (c client) Groups(context.Context) (groups []RunnerGroup, err error) {
+	err = c.does("groups", "", func(at *target) error { groups = at.groups; return nil })
 	return groups, err
 }
 
-func (c client) MakeSet(_ context.Context, group int, name string, words []string) (made Set, err error) {
-	err = c.does("make", name, func(p *place) error {
+func (c client) MakeSet(_ context.Context, runnerGroupGitHubID int, name string, words []string) (made Set, err error) {
+	err = c.does("make", name, func(at *target) error {
 		for _, s := range c.w.sets {
-			if s.place == p && s.Group == group && s.Name == name {
+			if s.target == at && s.RunnerGroupGitHubID == runnerGroupGitHubID && s.Name == name {
 				return status(409)
 			}
 		}
 		c.w.last++
-		made = Set{Number: c.w.last, Group: group, Name: name, Labels: slices.Clone(words)}
+		made = Set{GitHubID: c.w.last, RunnerGroupGitHubID: runnerGroupGitHubID, Name: name, Labels: slices.Clone(words)}
 		c.w.alters(&made)
-		c.w.sets[made.Number] = &set{made, p, time.Now()}
+		c.w.sets[made.GitHubID] = &set{made, at, time.Now()}
 		return nil
 	})
 	switch {
@@ -234,9 +235,9 @@ func (c client) MakeSet(_ context.Context, group int, name string, words []strin
 }
 
 func (c client) find(what, of string, is func(*set) bool) (got Set, found bool, err error) {
-	err = c.does(what, of, func(p *place) error {
+	err = c.does(what, of, func(at *target) error {
 		for _, s := range c.w.sets {
-			if s.place == p && is(s) {
+			if s.target == at && is(s) {
 				got, found = s.Set, true
 			}
 		}
@@ -245,26 +246,26 @@ func (c client) find(what, of string, is func(*set) bool) (got Set, found bool, 
 	return got, found && err == nil, err
 }
 
-func (c client) SetNamed(_ context.Context, group int, name string) (Set, bool, error) {
-	return c.find("by name", name, func(s *set) bool { return s.Group == group && s.Name == name })
+func (c client) SetNamed(_ context.Context, runnerGroupGitHubID int, name string) (Set, bool, error) {
+	return c.find("by name", name, func(s *set) bool { return s.RunnerGroupGitHubID == runnerGroupGitHubID && s.Name == name })
 }
 
-func (c client) SetByID(_ context.Context, number int) (Set, bool, error) {
-	return c.find("by number", fmt.Sprint(number), func(s *set) bool { return s.Number == number })
+func (c client) SetByID(_ context.Context, githubID int) (Set, bool, error) {
+	return c.find("by id", fmt.Sprint(githubID), func(s *set) bool { return s.GitHubID == githubID })
 }
 
-func (c client) DeleteSet(_ context.Context, number int) error {
-	return c.does("delete", fmt.Sprint(number), func(*place) error {
+func (c client) DeleteSet(_ context.Context, githubID int) error {
+	return c.does("delete", fmt.Sprint(githubID), func(*target) error {
 		w := c.w
 		for _, r := range w.book.rows {
-			if r.Number != number || r.State != Leaving {
+			if r.GitHubID != githubID || r.State != Retiring {
 				continue
 			}
-			if !w.pool.zero[r.ID] || slices.ContainsFunc(w.book.runners, func(b Runner) bool { return b.Set == r.ID && b.Left.IsZero() }) {
-				w.Errorf("%s is deleted before it announced zero and its runners left", r.Name)
+			if !w.pool.zero[r.ID] || slices.ContainsFunc(w.book.runners, func(b Runner) bool { return b.ScaleSetID == r.ID && b.AbsentAtGitHubSince.IsZero() }) {
+				w.Errorf("%s is deleted before it announced zero and GitHub had none of its runners", r.Name)
 			}
 		}
-		delete(w.sets, number)
+		delete(w.sets, githubID)
 		return nil
 	})
 }
@@ -279,7 +280,7 @@ type pool struct {
 
 func (p *pool) isOpen(r Row) bool {
 	since, told := p.open[r.ID]
-	s := p.w.sets[r.Number]
+	s := p.w.sets[r.GitHubID]
 	return told && s != nil && time.Since(since) >= 30*time.Second && time.Since(s.made) >= 150*time.Second
 }
 
@@ -294,12 +295,12 @@ func (p *pool) Serve(r Row) bool {
 }
 
 func (p *pool) Close(r Row) bool {
-	if r.State == Serving && r.Number != 0 {
+	if r.State == Serving && r.GitHubID != 0 {
 		replaced := func(o Row) bool {
 			return o.ID != r.ID && labels.Fold(o.Profile) == labels.Fold(r.Profile) && p.isOpen(o)
 		}
 		if p.isOpen(r) && p.w.wants(r.Profile) && !slices.ContainsFunc(p.w.book.rows, replaced) {
-			p.w.Errorf("%s leaves, and nothing serves in its place", r.Name)
+			p.w.Errorf("%s is closed, and nothing serves in its place", r.Name)
 		}
 	}
 	delete(p.open, r.ID)
@@ -315,13 +316,14 @@ func (w *world) wants(profile string) bool {
 	})
 }
 
-func (w *world) troubles() map[string]string {
+// codes gives the code of what is wrong, by each set and each target that no set serves.
+func (w *world) codes() map[string]string {
 	all := map[string]string{}
 	for _, r := range w.book.rows {
-		all[r.Place.Number+"/"+r.Group.Name+"/"+r.Profile] = r.Trouble.Code
+		all[r.Target.GitHubID+"/"+r.RunnerGroup.Name+"/"+r.Profile] = r.ErrorInfo.Code
 	}
-	for _, c := range w.book.closed {
-		all[c.URL+"/"+c.Group] = c.Code
+	for _, t := range w.book.unserved {
+		all[t.URL+"/"+t.RunnerGroup] = t.Code
 	}
 	maps.DeleteFunc(all, func(_, code string) bool { return code == "" })
 	return all

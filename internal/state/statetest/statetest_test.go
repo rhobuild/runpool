@@ -29,7 +29,7 @@ const limit = 5 * time.Second
 
 // says is a change that a test can tell from another.
 func says(what string) func(*state.Tx) error {
-	return func(tx *state.Tx) error { return tx.DisksUnmeasured(what) }
+	return func(tx *state.Tx) error { return tx.RecordDisksError(what) }
 }
 
 func update(t *testing.T, s *Store, what string) {

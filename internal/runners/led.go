@@ -12,66 +12,66 @@ import (
 // led is one runner while a Life leads it.
 type led struct {
 	Runner
-	starts      bool // this controller makes it
-	ready, busy *event
-	until       chan time.Time // when its order ends, once it has one, and its time after a closed job
-	take        chan struct{}  // it is to be taken back
+	starts            bool // this controller makes it
+	provisioned, busy *event
+	until             chan time.Time // when its stop is due, told once it is registered, and the end of its time after GitHub completed its job
+	excess            chan struct{}  // it is one too many
 
 	// Each of these has one writer, and is read once that one is over.
-	asked bool      // GitHub was asked for it
-	left  bool      // GitHub said that it has it no more
-	taken bool      // it was taken back, unless it turns out to have a job
-	freed time.Time // when GitHub was last asked to let it go
+	asked      bool      // GitHub was asked for it
+	absent     bool      // GitHub said that it has no such runner
+	scaledDown bool      // it was, unless it turns out to have a job
+	freed      time.Time // when GitHub was last asked to let it go
 
-	mu      sync.Mutex
-	ordered bool      // it may have its credential
-	dropped bool      // it gets none any more
-	closed  time.Time // since when GitHub has its job no more
+	mu          sync.Mutex
+	registered  bool      // it may have its credential
+	dropped     bool      // it gets none any more
+	completedAt time.Time // since when GitHub has its job no more
 }
 
-// outlives is how long a runner may go on after GitHub closed its job.
+// outlives is how long a runner may go on after GitHub completed its job.
 const outlives = 10 * time.Minute
 
 func lead(r Runner) *led {
-	one := &led{Runner: r, ready: newEvent(), busy: newEvent(), until: make(chan time.Time, 2), take: make(chan struct{})}
-	one.asked, one.left = r.State != Creating && r.Purpose == Job, !r.Left.IsZero()
-	if r.State != Ordered {
+	one := &led{Runner: r, provisioned: newEvent(), busy: newEvent(), until: make(chan time.Time, 2), excess: make(chan struct{})}
+	one.asked, one.absent = r.State != Creating && r.Purpose == Job, !r.AbsentAtGitHubSince.IsZero()
+	if r.State != Registered {
 		return one
 	}
-	one.ordered = true
-	one.until <- r.Deadline
-	if !r.Settled.IsZero() {
-		one.close(r.Settled)
+	one.registered = true
+	one.until <- r.StopDueAt
+	if !r.AbsentFromAssignedJobsSince.IsZero() {
+		one.complete(r.AbsentFromAssignedJobsSince)
 	}
-	if !r.Busy.IsZero() {
+	if !r.FirstBusyAt.IsZero() {
 		one.busy.come()
 	}
 	return one
 }
 
-// give lets a runner have its order, unless it was dropped.
-func (one *led) give(number int64) bool {
+// give lets a runner have its credential, unless it was dropped.
+func (one *led) give(githubID int64) bool {
 	one.mu.Lock()
 	defer one.mu.Unlock()
-	one.Number = number
-	one.ordered = !one.dropped
-	return one.ordered
+	one.GitHubID = githubID
+	one.registered = !one.dropped
+	return one.registered
 }
 
-// withhold is of an order that was not written down, so it did not leave.
+// withhold is of a credential that did not leave, since that was not written down.
 func (one *led) withhold() {
 	one.mu.Lock()
 	defer one.mu.Unlock()
-	one.ordered = false
+	one.registered = false
 }
 
-// drop takes back a runner with no order, which gets none any more. Of one that has it,
-// it gives GitHub's number.
-func (one *led) drop() (number int64, dropped bool) {
+// drop ends a runner that has no credential yet, and gets none any more. Of one that
+// has it, it gives GitHub's id.
+func (one *led) drop() (githubID int64, dropped bool) {
 	one.mu.Lock()
 	defer one.mu.Unlock()
-	one.dropped = !one.ordered
-	return one.Number, one.dropped
+	one.dropped = !one.registered
+	return one.GitHubID, one.dropped
 }
 
 func (one *led) isDropped() bool {
@@ -80,55 +80,55 @@ func (one *led) isDropped() bool {
 	return one.dropped
 }
 
-func (one *led) hasOrder() bool {
+func (one *led) isRegistered() bool {
 	one.mu.Lock()
 	defer one.mu.Unlock()
-	return one.ordered
+	return one.registered
 }
 
-// close is of a job that GitHub closed. It may be told again, and the first time counts.
-func (one *led) close(at time.Time) {
+// complete is of a job that GitHub completed. It may be told again, and the first time counts.
+func (one *led) complete(at time.Time) {
 	one.mu.Lock()
 	defer one.mu.Unlock()
-	if one.closed.IsZero() {
-		one.closed = at
+	if one.completedAt.IsZero() {
+		one.completedAt = at
 		one.until <- at.Add(outlives)
 	}
 }
 
-// hadJob is of a runner that said so, or whose job GitHub closed.
+// hadJob is of a runner that said so, or whose job GitHub completed.
 func (one *led) hadJob() bool {
 	one.mu.Lock()
 	defer one.mu.Unlock()
-	return one.busy.came() || !one.closed.IsZero()
+	return one.busy.came() || !one.completedAt.IsZero()
 }
 
 // stops says when a runner is stopped, and why.
-func (one *led) stops() (at time.Time, outcome string) {
+func (one *led) stops() (at time.Time, reason string) {
 	one.mu.Lock()
 	defer one.mu.Unlock()
-	if at = one.closed.Add(outlives); !one.closed.IsZero() && at.Before(one.Deadline) {
-		return at, JobClosed
+	if at = one.completedAt.Add(outlives); !one.completedAt.IsZero() && at.Before(one.StopDueAt) {
+		return at, JobCompleted
 	}
-	return one.Deadline, TimedOut
+	return one.StopDueAt, JobTimeout
 }
 
-// end is how a runner ended. One that this controller did not hear from its start on may
+// end is how a runner finished. One that this controller did not hear from its start on may
 // have had a job. The machine says when it ended, since its time may be over by now though
-// it ended before. One that was taken back goes on when it says that it has a job, and not
-// when GitHub says that its job is closed.
+// it ended before. One that was scaled down goes on when it says that it has a job, and not
+// when GitHub says that its job is completed.
 func (one *led) end(exit Exit, err error) End {
-	worked, ordered := one.hadJob(), one.hasOrder()
-	at, why := one.stops()
-	e := End{NoJob: !ordered || one.starts && err == nil && !worked}
+	worked, registered := one.hadJob(), one.isRegistered()
+	at, reason := one.stops()
+	e := End{NoJob: !registered || one.starts && err == nil && !worked}
 	if err == nil {
-		e.Exit = &exit.Code
+		e.ExitCode = &exit.Code
 	}
 	switch {
-	case ordered && err == nil && !exit.At.Before(at):
-		e.Outcome = why
-	case one.taken && !one.busy.came():
-		e.Outcome = TakenBack
+	case registered && err == nil && !exit.At.Before(at):
+		e.StopReason = reason
+	case one.scaledDown && !one.busy.came():
+		e.StopReason = ScaledDown
 	}
 	return e
 }

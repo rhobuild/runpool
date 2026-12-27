@@ -50,13 +50,13 @@ func (s *stand) has(instance, runner string) (things int) {
 	return things
 }
 
-// gone gives a runner the row of one that only GitHub may still have.
-func (s *stand) gone(name string, of set) runners.Runner {
+// removed gives a runner the row of one that only GitHub may still have.
+func (s *stand) removed(name string, of set) runners.Runner {
 	s.Helper()
 	r, err := s.write(name, runners.Job, of)
 	s.must(err)
 	s.must(s.store.Update(s.Context(), func(tx *state.Tx) error {
-		return errors.Join(tx.RunnerReady(r.ID), tx.RunnerEnded(r.ID, state.End{}), tx.RunnerGone(r.ID))
+		return errors.Join(tx.MarkRunnerProvisioned(r.ID), tx.MarkRunnerFinished(r.ID, state.End{}), tx.MarkRunnerRemoved(r.ID))
 	}))
 	return r
 }
@@ -135,7 +135,7 @@ func TestWhatHappensWithNoController(t *testing.T) {
 				c.next(func() {})
 				s.pass(time.Second)
 				r := s.rows()[id]
-				if (r.Exit == nil) != (code == nil) || code != nil && *r.Exit != *code || r.Outcome != "" || r.State != state.RunnerGone {
+				if (r.ExitCode == nil) != (code == nil) || code != nil && *r.ExitCode != *code || r.StopReason != "" || r.State != state.RunnerRemoved {
 					s.Errorf("the store has %+v", r)
 				}
 				s.pass(time.Hour)
@@ -195,12 +195,12 @@ func TestWhatNoRowKnowsIsRemoved(t *testing.T) {
 	})
 }
 
-// TestWhatComesOfOneThatLeftIsRemoved: a runner that only GitHub still had is over once it
-// left, and whoever took it out leads it no more.
-func TestWhatComesOfOneThatLeftIsRemoved(t *testing.T) {
+// TestWhatComesOfAnAbsentRunnerIsRemoved: a runner that only GitHub still had is over once it is
+// absent there, and whoever took it out leads it no more.
+func TestWhatComesOfAnAbsentRunnerIsRemoved(t *testing.T) {
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
-		r := s.gone("runner-1", of)
+		r := s.removed("runner-1", of)
 		s.control(of, new(runners.Hold), day).keep()
 		s.pass(time.Second)
 		if rows := s.rows(); len(rows) != 0 {
@@ -214,7 +214,7 @@ func TestWhatComesOfOneThatLeftIsRemoved(t *testing.T) {
 	})
 }
 
-// TestGitHubAndTheMachineWaitForNoOther: a runner that is gone leaves GitHub while the machine
+// TestGitHubAndTheMachineWaitForNoOther: a removed runner is taken out of GitHub while the machine
 // removes nothing, and what comes late of one that GitHub keeps is removed all the same.
 func TestGitHubAndTheMachineWaitForNoOther(t *testing.T) {
 	play(t, nil, func(s *stand) {
@@ -225,7 +225,7 @@ func TestGitHubAndTheMachineWaitForNoOther(t *testing.T) {
 		s.pass(5 * time.Minute)
 		mend := s.github.Break(simulator.Everything, simulator.Always(http.StatusServiceUnavailable))
 		s.pass(6 * time.Minute)
-		if r := s.rows()[id]; r.State != state.RunnerGone || !r.Left.IsZero() {
+		if r := s.rows()[id]; r.State != state.RunnerRemoved || !r.AbsentAtGitHubSince.IsZero() {
 			s.Fatalf("the store has %+v", r)
 		}
 		c = c.next(func() {})
@@ -239,7 +239,7 @@ func TestGitHubAndTheMachineWaitForNoOther(t *testing.T) {
 		c.next(mend)
 		s.engine.Break(enginetest.Remove, enginetest.Never())
 		s.pass(time.Second)
-		if r, there := s.rows()[id]; there && r.Left.IsZero() {
+		if r, there := s.rows()[id]; there && r.AbsentAtGitHubSince.IsZero() {
 			s.Error("GitHub was not asked while the machine removes nothing")
 		}
 	})
@@ -264,23 +264,34 @@ func TestEachRunnerIsLedByItsSet(t *testing.T) {
 		after[0].keep(after[1])
 		s.pass(2 * time.Minute)
 		for i, c := range after {
-			c.TakeBack(ids[i])
+			c.ScaleDown(ids[i])
 		}
 		s.pass(time.Minute)
-		if a, b := s.end(ids[0]).Outcome, s.end(ids[1]).Outcome; a != runners.TakenBack || b != runners.TakenBack {
-			s.Errorf("they ended as %q and %q", a, b)
+		if a, b := s.end(ids[0]).StopReason, s.end(ids[1]).StopReason; a != runners.ScaledDown || b != runners.ScaledDown {
+			s.Errorf("they finished as %q and %q", a, b)
 		}
-		if r := s.rows()[ids[2]]; r.State != state.RunnerOrdered || strings.Count(s.logged(), r.Name) != 1 {
+		if r := s.rows()[ids[2]]; r.State != state.RunnerRegistered || strings.Count(s.logged(), r.Name) != 1 {
 			s.Errorf("the third is %s, and the log has %q", r.State, s.logged())
 		}
 	})
 }
 
-// TestARowIsReadWhole: the count and whoever leads a runner know of it what its row says.
+// TestARowIsReadWhole: the count and whoever leads a runner know of it what its row says. Each
+// moment is another one, so that none is read for another.
 func TestARowIsReadWhole(t *testing.T) {
-	now := time.Now()
-	r := reflect.ValueOf(runnerOf(state.Runner{ID: 1, Name: "runner-1", Purpose: state.ForJob, Set: 2, Profile: "linux", Size: state.Size{CPU: 1}, State: state.RunnerGone,
-		Ordered: now, Deadline: now, Busy: now, Ended: now, Number: 3, Settled: now, Left: now}))
+	at := func(second int64) time.Time { return time.Unix(second, 0) }
+	got := runnerOf(state.Runner{ID: 1, Name: "runner-1", Purpose: state.ForJob, ScaleSetID: 2, Profile: "linux",
+		Size: state.Resources{NanoCPUs: 4, MemoryBytes: 5, SwapBytes: 6}, State: state.RunnerRemoved, GitHubID: 3,
+		CreatedAt: at(1), ProvisionedAt: at(2), RegisteredAt: at(3), FirstBusyAt: at(4), FinishedAt: at(5), RemovedAt: at(6),
+		StopDueAt: at(7), AbsentFromAssignedJobsSince: at(8), AbsentAtGitHubSince: at(9)})
+	want := runners.Runner{ID: 1, Name: "runner-1", Purpose: runners.Job, ScaleSetID: 2, Profile: "linux",
+		Size: runners.Resources{NanoCPUs: 4, MemoryBytes: 5, SwapBytes: 6}, State: runners.Removed, GitHubID: 3,
+		RegisteredAt: at(3), FirstBusyAt: at(4), FinishedAt: at(5),
+		StopDueAt: at(7), AbsentFromAssignedJobsSince: at(8), AbsentAtGitHubSince: at(9)}
+	if got != want {
+		t.Errorf("the row is read as %+v; want %+v", got, want)
+	}
+	r := reflect.ValueOf(got) // A new field is not in what is wanted here.
 	for i := range r.NumField() {
 		if r.Field(i).IsZero() {
 			t.Errorf("it has no %s", r.Type().Field(i).Name)

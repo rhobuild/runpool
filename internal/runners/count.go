@@ -10,16 +10,16 @@ import (
 )
 
 const (
-	// settles is how long what GitHub says is taken to be behind what happened
+	// lags is how long what GitHub says is taken to be behind what happened
 	// here: a job that ended may still be in its number, and one that is in its
 	// number may not have reached the runner that waits for it. How long it is
 	// has not been measured.
-	settles = 60 * time.Second
-	// ahead is how long before its runner is seen to end GitHub may know that a
+	lags = 60 * time.Second
+	// ahead is how long before its runner is seen to finish GitHub may know that a
 	// job is over: the runner says so first, and then its containers stop. The
 	// job that comes next may be in a number of that time.
 	ahead = 15 * time.Second
-	// idleLimit is how long a runner waits for a job after its order.
+	// idleLimit is how long a runner waits for a job once it is registered.
 	idleLimit = 2 * time.Minute
 	// tick is the shortest time between two moments that the store tells apart.
 	tick = time.Millisecond
@@ -28,28 +28,28 @@ const (
 // Number is how many jobs GitHub said that a scale set has, those that run
 // among them, and when it said so. A message brings a new one, whatever it is.
 type Number struct {
-	Assigned int
-	At       time.Time
+	AssignedJobs int
+	CountedAt    time.Time
 }
 
 // Opened takes the number that the opening of a session says, but for none:
 // GitHub may say there that a set with jobs has none. A lower one is taken, or
 // the jobs that it says would be as old as the number before it.
 func (n Number) Opened(assigned int, at time.Time) Number {
-	if assigned == 0 && n.Assigned > 0 {
+	if assigned == 0 && n.AssignedJobs > 0 {
 		return n
 	}
-	return Number{Assigned: assigned, At: at}
+	return Number{AssignedJobs: assigned, CountedAt: at}
 }
 
-// Proved takes what a runner showed that was idle until its limit: GitHub gives
+// Shown takes what a runner showed that was idle until its limit: GitHub gives
 // a job that waits to any idle runner, so there are no more jobs than busy
 // runners. It says nothing of a number that has just come.
-func (n Number) Proved(busy int, at time.Time) Number {
-	if n.Assigned <= busy || at.Sub(n.At) < settles {
+func (n Number) Shown(busy int, at time.Time) Number {
+	if n.AssignedJobs <= busy || at.Sub(n.CountedAt) < lags {
 		return n
 	}
-	return Number{Assigned: busy, At: at}
+	return Number{AssignedJobs: busy, CountedAt: at}
 }
 
 // Tally is what the runners of a scale set are, beside its number.
@@ -57,86 +57,86 @@ type Tally struct {
 	// Live are the runners that have a job or may take one, and Busy those of
 	// them that have it.
 	Live, Busy int
-	// Settling are those that ended and whose job may still be in the number.
-	Settling int
+	// StillCounted are those that finished and whose job may still be in the number.
+	StillCounted int
 	// Needed is how many to start. Due is when time alone makes it more, and zero
 	// if it never does: until then a job may be here that this count hides.
 	Needed int
 	Due    time.Time
-	// Settle is a moment: who ended before it counts no more, and the store is
-	// told so.
-	Settle time.Time
-	// Back are the runners to take back, in this order. GitHub is asked first,
+	// UncountedBefore is a moment: who finished before it counts no more, and the
+	// store is told so.
+	UncountedBefore time.Time
+	// Excess are the runners that are too many, in this order. GitHub is asked first,
 	// since each of them may have just taken a job.
-	Back []int64
+	Excess []int64
 	// Again is when time alone changes this answer, and zero if it never does.
 	Again time.Time
 }
 
 // Count holds the runners of one scale set against its number.
 //
-// A runner that ended is subtracted until a minute has passed, and for longer
+// A runner that finished is subtracted until a minute has passed, and for longer
 // while the number is older than its end. With the minute alone, that number
 // would start a runner for a job that is over. With the number alone, the job
 // that it brought would wait for another message, and none has to come. A number
 // of the last moments before the end is not older: GitHub may have known the end
 // already, and given the next job.
 //
-// One that has settled counts for nothing, also while it goes on: GitHub closed its
-// job, and gives it no other.
+// One whose job GitHub counts no more counts for nothing, also while it goes on:
+// GitHub completed its job, and gives it no other.
 func Count(now time.Time, said Number, set []Runner) Tally {
-	t := Tally{Settle: now.Add(-settles)}
-	heard := said.At.Add(ahead)
-	if heard.Before(t.Settle) {
-		t.Settle = heard
+	t := Tally{UncountedBefore: now.Add(-lags)}
+	heard := said.CountedAt.Add(ahead)
+	if heard.Before(t.UncountedBefore) {
+		t.UncountedBefore = heard
 	}
 	var idle []Runner
-	var ended []time.Time
+	var finished []time.Time
 	for _, r := range set {
-		if r.Purpose != Job || !r.Settled.IsZero() {
+		if r.Purpose != Job || !r.AbsentFromAssignedJobsSince.IsZero() {
 			continue
 		}
 		switch r.State {
-		case Creating, Ready, Ordered:
+		case Creating, Provisioned, Registered:
 			t.Live++
-			if r.Busy.IsZero() {
+			if r.FirstBusyAt.IsZero() {
 				idle = append(idle, r)
 			} else {
 				t.Busy++
 			}
-		case Ended, Gone:
+		case Finished, Removed:
 			// An end that is to come is of a clock that was put back. It would hide
 			// a job until that time comes again.
-			if r.Ended.Before(t.Settle) || r.Ended.After(now.Add(settles)) {
+			if r.FinishedAt.Before(t.UncountedBefore) || r.FinishedAt.After(now.Add(lags)) {
 				continue
 			}
-			t.Settling++
-			if r.Ended.Before(heard) {
-				ended = append(ended, r.Ended.Add(settles+tick))
-				t.Again = sooner(t.Again, r.Ended.Add(settles+tick))
+			t.StillCounted++
+			if r.FinishedAt.Before(heard) {
+				finished = append(finished, r.FinishedAt.Add(lags+tick))
+				t.Again = sooner(t.Again, r.FinishedAt.Add(lags+tick))
 			}
 		}
 	}
-	t.Needed = max(0, said.Assigned-t.Live-t.Settling)
-	slices.SortFunc(ended, time.Time.Compare)
-	if hides := max(0, t.Live+t.Settling-said.Assigned); hides < len(ended) {
-		t.Due = ended[hides]
+	t.Needed = max(0, said.AssignedJobs-t.Live-t.StillCounted)
+	slices.SortFunc(finished, time.Time.Compare)
+	if hides := max(0, t.Live+t.StillCounted-said.AssignedJobs); hides < len(finished) {
+		t.Due = finished[hides]
 	}
-	t.back(now, said, idle)
+	t.excess(now, said, idle)
 	return t
 }
 
-// back chooses the idle runners that are too many: each one that waited until
-// its limit, and as many as there are over the number. Those that are settling
-// are not held against the live ones, since the job that keeps the number up
-// may be waiting for one of these.
-func (t *Tally) back(now time.Time, said Number, idle []Runner) {
-	// One with no order has no job to lose, and an older one is nearer to its.
+// excess chooses the idle runners that are too many: each one that waited until
+// its limit, and as many as there are over the number. Those that finished and are
+// still counted are not held against the live ones, since the job that keeps the
+// number up may be waiting for one of these.
+func (t *Tally) excess(now time.Time, said Number, idle []Runner) {
+	// One that is not registered has no job to lose, and an older one is registered sooner.
 	slices.SortFunc(idle, func(a, b Runner) int {
-		return cmp.Or(cmp.Compare(ordered(a), ordered(b)), cmp.Compare(b.ID, a.ID))
+		return cmp.Or(cmp.Compare(registered(a), registered(b)), cmp.Compare(b.ID, a.ID))
 	})
-	waited := func(r Runner) bool { return r.State == Ordered && now.Sub(r.Ordered) >= idleLimit }
-	over := t.Live - said.Assigned
+	waited := func(r Runner) bool { return r.State == Registered && now.Sub(r.RegisteredAt) >= idleLimit }
+	over := t.Live - said.AssignedJobs
 	for _, r := range idle {
 		if waited(r) {
 			over--
@@ -145,19 +145,19 @@ func (t *Tally) back(now time.Time, said Number, idle []Runner) {
 	for _, r := range idle {
 		switch {
 		case waited(r):
-			t.Back = append(t.Back, r.ID)
+			t.Excess = append(t.Excess, r.ID)
 		case over > 0:
 			over--
-			t.Back = append(t.Back, r.ID)
-		case r.State == Ordered:
-			t.Again = sooner(t.Again, r.Ordered.Add(idleLimit))
+			t.Excess = append(t.Excess, r.ID)
+		case r.State == Registered:
+			t.Again = sooner(t.Again, r.RegisteredAt.Add(idleLimit))
 		}
 	}
 }
 
-// ordered is 1 for a runner that may have a job, and 0 for one that cannot.
-func ordered(r Runner) int {
-	if r.State == Ordered {
+// registered is 1 for a runner that may have a job, and 0 for one that cannot.
+func registered(r Runner) int {
+	if r.State == Registered {
 		return 1
 	}
 	return 0

@@ -13,7 +13,7 @@ import (
 const (
 	aDay    = 24 * time.Hour
 	kept    = 90 * aDay // the age at which the history ends here
-	nowhere = 15 * aDay // after which GitHub has no runner of a place that is gone
+	nowhere = 15 * aDay // after which GitHub has no runner of a target that is gone
 	apart   = 4 * aDay  // from one day of work to the next, so a year has 93 of them
 	late    = 92
 	early   = late - 8*7 // past the age, so the history ends as fast as it grows
@@ -23,8 +23,8 @@ const (
 // again and again: all that is made in it is new, and as much as in the one before.
 type year struct {
 	s      *Store
-	day    int // of work
-	serves Set // since the last Monday, by the label of that week
+	day    int      // of work
+	serves ScaleSet // since the last Monday, by the label of that week
 	made   uint32
 }
 
@@ -37,12 +37,12 @@ func TestAYearKeepsItsSize(t *testing.T) {
 		y := &year{s: enter(t.T, Open, t.TempDir())}
 		// The size is judged, and not what a power cut leaves. The names of the scale
 		// sets have their number, which begins here with all its digits.
-		if _, err := y.s.db.Exec("PRAGMA synchronous = OFF; UPDATE host SET sets_made = 100"); err != nil {
+		if _, err := y.s.db.Exec("PRAGMA synchronous = OFF; UPDATE host SET highest_scale_set_id = 100"); err != nil {
 			t.Fatal(err)
 		}
 		var before map[string]int
 		for y.day = range late + 1 {
-			update(t.T, y.s, inOrder(y.machine, y.sets, y.runners, y.place, y.images, y.cleans, goesBy(kept)))
+			update(t.T, y.s, inOrder(y.machine, y.sets, y.runners, y.target, y.images, y.cleans, goesBy(kept)))
 			if y.day == early {
 				before = weighs(t.T, y.s)
 			}
@@ -99,12 +99,13 @@ func (y *year) machine(tx *Tx) error {
 	if y.day%7 != 6 {
 		return nil
 	}
-	closed := []Entry{{URL: fmt.Sprintf("https://github.com/example/app-%03d", y.day), Trouble: Trouble{Code: "credential_refused", Text: "GitHub answers 401"}}}
-	return errors.Join(tx.DisksMeasured(disks), tx.DisksUnmeasured("the disk does not answer"),
-		tx.NetworksProven(networks), tx.EngineSeen(engine), tx.Proved(nil), tx.Proved([]string{"memory"}),
+	unserved := []UnservedTarget{{URL: fmt.Sprintf("https://github.com/example/app-%03d", y.day),
+		ErrorInfo: ErrorInfo{Code: "credential_refused", Message: "GitHub answers 401"}}}
+	return errors.Join(tx.RecordDisks(disks), tx.RecordDisksError("the disk does not answer"),
+		tx.RecordHostCIDRs(hostCIDRs), tx.RecordEngine(engine), tx.RecordIsolationCheck(nil), tx.RecordIsolationCheck([]string{"memory"}),
 		tx.OpenAdmission(), tx.CloseAdmission("disk_low", "10 GiB are free"),
-		tx.EntriesClosed(nil), tx.EntriesClosed(closed),
-		tx.Beat(LoopDisk, ""), tx.Beat(LoopDisk, "the disk does not answer"))
+		tx.RecordUnservedTargets(nil), tx.RecordUnservedTargets(unserved),
+		tx.RecordHeartbeat(LoopDisk, ""), tx.RecordHeartbeat(LoopDisk, "the disk does not answer"))
 }
 
 // sets has one that stays all the year, and beside it one whose labels change each
@@ -114,20 +115,20 @@ func (y *year) sets(tx *Tx) error {
 		return nil
 	}
 	if y.day > 0 {
-		if err := tx.RetireSet(y.serves.ID); err != nil {
+		if err := tx.RetireScaleSet(y.serves.ID); err != nil {
 			return err
 		}
 	}
 	word := fmt.Sprintf("week-%02d", y.day/7)
-	stays, err := tx.AddSet(wanted)
+	stays, err := tx.EnsureScaleSet(wanted)
 	if err != nil {
 		return err
 	}
-	if y.serves, err = tx.AddSet(but(func(n *NewSet) { n.Labels = []string{word} })); err != nil {
+	if y.serves, err = tx.EnsureScaleSet(but(func(n *NewScaleSet) { n.Labels = []string{word} })); err != nil {
 		return err
 	}
-	return errors.Join(tx.SetMade(stays.ID, 7), tx.SetMade(y.serves.ID, 100+y.day),
-		tx.WordsAsked(stays.ID, []string{"gpu", word}), tx.WordsAsked(y.serves.ID, []string{"gpu", word}))
+	return errors.Join(tx.MarkScaleSetServing(stays.ID, 7), tx.MarkScaleSetServing(y.serves.ID, 100+y.day),
+		tx.RecordRequestedLabels(stays.ID, []string{"gpu", word}), tx.RecordRequestedLabels(y.serves.ID, []string{"gpu", word}))
 }
 
 // name is of the next runner. They come in no order, as if they were drawn.
@@ -147,52 +148,55 @@ func lives(tx *Tx, n NewRunner, steps ...func(int64) func(*Tx) error) error {
 	return err
 }
 
-func endsBy(end End) func(int64) func(*Tx) error {
-	return func(id int64) func(*Tx) error { return ends(id, end) }
+func finishesWith(end End) func(int64) func(*Tx) error {
+	return func(id int64) func(*Tx) error { return finishes(id, end) }
 }
 
-// runners has one each day, and each way to end in a week.
+// runners has one each day, and each way to finish in a week.
 func (y *year) runners(tx *Tx) error {
 	n, code := forJob(y.name()), 1
-	n.Set = y.serves.ID
+	n.ScaleSetID = y.serves.ID
 	switch y.day % 7 {
 	case 0: // GitHub never says that its job is over, and a later number has it no more
-		return lives(tx, n, readies, orders, says, endsBy(End{}), goes, leaves)
+		return lives(tx, n, provisions, registers, says, finishesWith(End{}), removes, isAbsent)
 	case 1:
-		return errors.Join(tx.SetHeard(n.Set), tx.SetCounted(n.Set, 1), tx.Settle(n.Set, tx.now), lives(tx, n, endsBy(End{Outcome: "start_failed"}), goes))
+		return errors.Join(tx.RecordContact(n.ScaleSetID), tx.RecordAssignedJobs(n.ScaleSetID, 1), tx.RecordJobsUncounted(n.ScaleSetID, tx.now),
+			lives(tx, n, finishesWith(End{}), removes))
 	case 2:
-		return lives(tx, n, readies, orders, endsBy(End{NoJob: true}), goes, leaves)
+		return lives(tx, n, provisions, registers, finishesWith(End{NoJob: true}), removes, isAbsent)
 	case 3:
-		return lives(tx, forProof(n.Name), readies, endsBy(End{}), goes)
+		return lives(tx, forProbe(n.Name), provisions, finishesWith(End{}), removes)
 	}
-	job := Job{Repository: "example/app", Name: "test", Run: 12_345_678_000 + int64(y.day), Labels: []string{"gpu"}, Result: "failed"}
-	return lives(tx, n, readies, orders, says,
-		func(id int64) func(*Tx) error { return func(tx *Tx) error { return tx.GatewayFailed(id, "no answer") } },
-		func(int64) func(*Tx) error { return func(tx *Tx) error { return tx.JobStarted(n.Name, job) } },
+	job := Job{Repository: "example/app", Name: "test", RunID: 12_345_678_000 + int64(y.day), Labels: []string{"gpu"}, Result: "failed"}
+	return lives(tx, n, provisions, registers, says,
+		func(id int64) func(*Tx) error {
+			return func(tx *Tx) error { return tx.SetGatewayError(id, "no answer") }
+		},
+		func(int64) func(*Tx) error { return func(tx *Tx) error { return tx.RecordJobStarted(n.Name, job) } },
 		func(int64) func(*Tx) error { return completes(n.Name, job) },
-		endsBy(End{Exit: &code, Outcome: "job_timeout"}), goes, leaves)
+		finishesWith(End{ExitCode: &code, StopReason: "job_timeout"}), removes, isAbsent)
 }
 
-// place serves a repository each Monday, with a cache volume, which is deleted at
-// GitHub before its runner has left.
-func (y *year) place(tx *Tx) error {
+// target serves a repository each Monday, with a cache volume, which is deleted at
+// GitHub before its runner is.
+func (y *year) target(tx *Tx) error {
 	if y.day%7 != 0 {
 		return nil
 	}
-	set, err := tx.AddSet(ofRepository(fmt.Sprintf("9%03d", y.day)))
+	set, err := tx.EnsureScaleSet(ofRepository(fmt.Sprintf("9%03d", y.day)))
 	if err != nil {
 		return err
 	}
 	n := forJob(y.name())
-	n.Set = set.ID
+	n.ScaleSetID = set.ID
 	caches := func(id int64) func(*Tx) error {
 		return func(tx *Tx) error {
 			volume, err := tx.TakeVolume(id)
-			return errors.Join(err, tx.VolumeMeasured(volume, 5e9))
+			return errors.Join(err, tx.RecordVolumeSize(volume, 5e9))
 		}
 	}
-	return errors.Join(tx.SetMade(set.ID, 7), lives(tx, n, caches, readies, orders, endsBy(End{}), goes),
-		tx.RetireSet(set.ID), tx.SetTrouble(set.ID, "scale_set_left", "GitHub does not know the place"))
+	return errors.Join(tx.MarkScaleSetServing(set.ID, 7), lives(tx, n, caches, provisions, registers, finishesWith(End{}), removes),
+		tx.RetireScaleSet(set.ID), tx.SetScaleSetError(set.ID, "scale_set_orphaned", "GitHub does not know the target"))
 }
 
 // images has a tag that moves each day, on Tuesdays to an image that is bad. On
@@ -201,41 +205,41 @@ func (y *year) images(tx *Tx) error {
 	digest, other := fmt.Sprintf("sha256:%064x", y.day), fmt.Sprintf("ghcr.io/example/other:%03d", y.day)
 	switch y.day % 7 {
 	case 1:
-		return inOrder(proposes(digest), refuses(digest, "proof_failed"))(tx)
+		return inOrder(proposes(digest), failsImage(digest, "isolation_check_failed"))(tx)
 	case 4:
 		if err := errors.Join(tx.ProposeImage(other, digest, "", tx.now), tx.RetireImages(other)); err != nil {
 			return err
 		}
 	}
-	return inOrder(serves(digest), finishes(digest), func(tx *Tx) error { return tx.ImageEnds(java, digest, tx.now, EndCounted) })(tx)
+	return inOrder(serves(digest), finishesJob(digest), func(tx *Tx) error { return tx.RecordRunnerEOL(java, digest, tx.now, EOLFromRunpool) })(tx)
 }
 
-// cleans ends what leaves, and what nobody uses any more. Where GitHub answers, the
-// runners of a set have left. Where its place is gone nobody says so, and only time
-// tells.
+// cleans ends what is retiring, and what nobody uses any more. Where GitHub answers,
+// it is known by then to have no runner of a set. Where the target of the set is gone
+// nobody says so, and only time tells.
 func (y *year) cleans(tx *Tx) error {
 	long := tx.now.Add(-nowhere)
 	open, err := tx.Runners()
 	for _, r := range open {
-		if r.State == RunnerGone && r.Left.IsZero() && !r.Gone.After(long) {
-			err = errors.Join(err, tx.RunnerLeft(r.ID))
+		if r.State == RunnerRemoved && r.AbsentAtGitHubSince.IsZero() && !r.RemovedAt.After(long) {
+			err = errors.Join(err, tx.RecordRunnerAbsent(r.ID))
 		}
 	}
-	all, failed := tx.Sets()
+	all, failed := tx.ScaleSets()
 	for _, set := range all {
-		if set.State == SetLeaving && (set.Code == "" || !set.Since.After(long)) {
-			failed = errors.Join(failed, tx.DeleteSet(set.ID))
+		if set.State == ScaleSetRetiring && (set.Code == "" || !set.Since.After(long)) {
+			failed = errors.Join(failed, tx.ForgetScaleSet(set.ID))
 		}
 	}
 	was, lost := tx.Images()
 	for _, i := range was {
-		if i.State == ImageLeaving {
+		if i.State == ImageRetiring {
 			lost = errors.Join(lost, tx.ForgetImage(i.Reference, i.Digest))
 		}
 	}
 	have, missed := tx.Volumes()
 	for _, v := range have {
-		if v.Runner == 0 && !v.Used.After(long) {
+		if v.RunnerID == 0 && !v.LastUsedAt.After(long) {
 			missed = errors.Join(missed, tx.RetireVolume(v.Name), tx.ForgetVolume(v.Name))
 		}
 	}

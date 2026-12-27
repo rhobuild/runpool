@@ -11,21 +11,25 @@ SELECT instance FROM host WHERE id = 1;
 SELECT * FROM host WHERE id = 1;
 
 -- name: SetDisks :exec
-UPDATE host SET disks_json = @disks_json, disks_at = @disks_at, disks_error = @disks_error, disks_since = @disks_since
+UPDATE host SET disks_json = @disks_json, disks_measured_at = @disks_measured_at,
+    disks_error = @disks_error, disks_error_since = @disks_error_since
 WHERE id = 1;
 
--- name: SetNetworks :exec
-UPDATE host SET networks_json = @networks_json, networks_at = @networks_at WHERE id = 1;
+-- name: SetHostCIDRs :exec
+UPDATE host SET host_cidrs_json = @host_cidrs_json, host_cidrs_applied_at = @host_cidrs_applied_at WHERE id = 1;
 
 -- name: SetEngine :exec
 UPDATE host SET engine_json = @engine_json WHERE id = 1;
 
--- name: SetProof :exec
-UPDATE host SET proof_at = @proof_at, proof_failed_json = @proof_failed_json, proof_since = @proof_since WHERE id = 1;
-
--- name: SetAdmission :exec
-UPDATE host SET admission_code = @admission_code, admission_text = @admission_text, admission_since = @admission_since
+-- name: SetIsolationCheck :exec
+UPDATE host SET isolation_checked_at = @isolation_checked_at, isolation_failures_json = @isolation_failures_json,
+    isolation_failing_since = @isolation_failing_since
 WHERE id = 1;
 
--- name: SetEntries :exec
-UPDATE host SET entries_json = @entries_json WHERE id = 1;
+-- name: SetAdmission :exec
+UPDATE host SET admission_code = @admission_code, admission_message = @admission_message,
+    admission_changed_at = @admission_changed_at
+WHERE id = 1;
+
+-- name: SetUnservedTargets :exec
+UPDATE host SET unserved_targets_json = @unserved_targets_json WHERE id = 1;

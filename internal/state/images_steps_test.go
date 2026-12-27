@@ -20,16 +20,16 @@ import (
 func TestAStepOutOfItsPlaceChangesNothing(t *testing.T) {
 	inBubble(t, func(t bubble) {
 		const none ImageState = "not there"
-		waiting := []ImageState{ImageCandidate, ImageInForce, ImagePrevious}
-		known := append([]ImageState{ImageRefused, ImageLeaving}, waiting...)
+		waiting := []ImageState{ImageCandidate, ImageCurrent, ImagePrevious}
+		known := append([]ImageState{ImageFailed, ImageRetiring}, waiting...)
 		stores := map[ImageState]*Store{}
 		for state, steps := range map[ImageState]func(*Tx) error{
 			none:           serves("0"),
-			ImageCandidate: inOrder(serves("0"), proposes("1"), proves("1")),
-			ImageInForce:   inOrder(serves("0"), serves("1")),
+			ImageCandidate: inOrder(serves("0"), proposes("1"), passes("1")),
+			ImageCurrent:   inOrder(serves("0"), serves("1")),
 			ImagePrevious:  inOrder(serves("1"), serves("2")),
-			ImageRefused:   inOrder(serves("0"), proposes("1"), refuses("1", "image_refused")),
-			ImageLeaving:   inOrder(serves("0"), proposes("1"), proposes("2")),
+			ImageFailed:    inOrder(serves("0"), proposes("1"), failsImage("1", "image_refused")),
+			ImageRetiring:  inOrder(serves("0"), proposes("1"), proposes("2")),
 		} {
 			stores[state] = enter(t.T, Open, t.TempDir())
 			update(t.T, stores[state], steps)
@@ -43,17 +43,17 @@ func TestAStepOutOfItsPlaceChangesNothing(t *testing.T) {
 			do     func(*Tx) error
 			states []ImageState
 		}{
-			"proved":    {proves("1"), known},
-			"refused":   {refuses("1", "image_refused"), []ImageState{ImageCandidate, ImageRefused}},
-			"in force":  {putsInForce("1"), []ImageState{ImageCandidate, ImagePrevious}}, // the refused one has no proof
-			"back":      {goesBack("1"), []ImageState{ImageInForce}},
-			"failed":    {func(tx *Tx) error { _, err := tx.ImageFailed(java, "1"); return err }, known},
-			"worked":    {func(tx *Tx) error { return tx.ImageWorked(java, "1") }, known},
-			"finished":  {finishes("1"), known},
-			"ends":      {func(tx *Tx) error { return tx.ImageEnds(java, "1", now(), EndByGitHub) }, known},
-			"troubled":  {func(tx *Tx) error { return tx.ImageTrouble(java, "1", "image_missing", "") }, waiting},
-			"mended":    {func(tx *Tx) error { return tx.ImageMended(java, "1") }, waiting},
-			"forgotten": {forgets("1"), []ImageState{ImageLeaving}},
+			"passed":        {passes("1"), known},
+			"failed":        {failsImage("1", "image_refused"), []ImageState{ImageCandidate, ImageFailed}},
+			"current":       {makesCurrent("1"), []ImageState{ImageCandidate, ImagePrevious}}, // the failed one has no check that passed
+			"back":          {goesBack("1"), []ImageState{ImageCurrent}},
+			"start failed":  {func(tx *Tx) error { _, err := tx.RecordImageStartFailure(java, "1"); return err }, known},
+			"started":       {func(tx *Tx) error { return tx.RecordImageStart(java, "1") }, known},
+			"job finished":  {finishesJob("1"), known},
+			"end of life":   {func(tx *Tx) error { return tx.RecordRunnerEOL(java, "1", now(), EOLFromGitHub) }, known},
+			"error":         {func(tx *Tx) error { return tx.SetImageError(java, "1", "image_missing", "") }, waiting},
+			"error cleared": {func(tx *Tx) error { return tx.ClearImageError(java, "1") }, waiting},
+			"forgotten":     {forgets("1"), []ImageState{ImageRetiring}},
 		} {
 			for state, s := range stores {
 				before, want := all(t.T, s), error(nil)
@@ -78,15 +78,15 @@ func TestAStepOutOfItsPlaceChangesNothing(t *testing.T) {
 	})
 }
 
-// TestARefusalOrATroubleSaysWhy, or nothing of it is kept.
-func TestARefusalOrATroubleSaysWhy(t *testing.T) {
+// TestAFailureOrAnErrorSaysWhy, or nothing of it is kept.
+func TestAFailureOrAnErrorSaysWhy(t *testing.T) {
 	s := enter(t, Open, t.TempDir())
 	update(t, s, inOrder(serves("1"), serves("2"), proposes("3")))
 	before := all(t, s)
 	for name, do := range map[string]func(*Tx) error{
-		"refused":  func(tx *Tx) error { return tx.ImageRefused(java, "3", "", "a text") },
-		"back":     func(tx *Tx) error { return tx.BackToPrevious(java, "2", "", "a text") },
-		"troubled": func(tx *Tx) error { return tx.ImageTrouble(java, "2", "", "a text") },
+		"failed": func(tx *Tx) error { return tx.FailImage(java, "3", "", "a text") },
+		"back":   func(tx *Tx) error { return tx.ReturnToPreviousImage(java, "2", "", "a text") },
+		"error":  func(tx *Tx) error { return tx.SetImageError(java, "2", "", "a text") },
 	} {
 		update(t, s, func(tx *Tx) error {
 			if do(tx) == nil {
@@ -102,41 +102,42 @@ func TestWithNoWayBackTheImageStays(t *testing.T) {
 	s := enter(t, Open, t.TempDir())
 	update(t, s, serves("1"))
 	update(t, s, func(tx *Tx) error { wants(t, goesBack("1")(tx), ErrNotFound); return nil })
-	stand(t, s, "then", map[string]ImageState{"1": ImageInForce})
+	stand(t, s, "then", map[string]ImageState{"1": ImageCurrent})
 }
 
-// TestANameHasOneImageInEachState, whoever writes it, and any number that leave.
+// TestANameHasOneImageInEachState, whoever writes it, and any number that are
+// retiring.
 func TestANameHasOneImageInEachState(t *testing.T) {
 	s := enter(t, Open, t.TempDir())
-	for _, state := range []ImageState{ImageCandidate, ImageInForce, ImagePrevious, ImageRefused, ImageLeaving} {
+	for _, state := range []ImageState{ImageCandidate, ImageCurrent, ImagePrevious, ImageFailed, ImageRetiring} {
 		err := s.Update(t.Context(), func(tx *Tx) error {
 			for _, digest := range []string{"1", "2"} {
-				if err := tx.placeImage(sqlitedb.RunnerImage{Reference: java, Digest: digest}, state); err != nil {
+				if err := tx.setImageState(sqlitedb.RunnerImage{Reference: java, Digest: digest}, state); err != nil {
 					return err
 				}
 			}
 			return nil
 		})
-		if state == ImageLeaving && err != nil || state != ImageLeaving && code(err) != sqlite3.SQLITE_CONSTRAINT_UNIQUE {
+		if state == ImageRetiring && err != nil || state != ImageRetiring && code(err) != sqlite3.SQLITE_CONSTRAINT_UNIQUE {
 			t.Errorf("a second image that is %s gives %v", state, err)
 		}
 	}
 }
 
-// TestAnImageThatLeavesIsStillKnown: nothing else says that Runpool pulled it.
-func TestAnImageThatLeavesIsStillKnown(t *testing.T) {
+// TestAnImageThatRetiresIsStillKnown: nothing else says that Runpool pulled it.
+func TestAnImageThatRetiresIsStillKnown(t *testing.T) {
 	inBubble(t, func(t bubble) {
 		s := enter(t.T, Open, t.TempDir())
-		update(t.T, s, inOrder(serves("1"), func(tx *Tx) error { return tx.ImageTrouble(java, "1", "image_missing", "") }))
+		update(t.T, s, inOrder(serves("1"), func(tx *Tx) error { return tx.SetImageError(java, "1", "image_missing", "") }))
 		update(t.T, s, serves("2"))
 		t.pass(time.Minute)
-		update(t.T, s, finishes("2"))
+		update(t.T, s, finishesJob("2"))
 		i := all(t.T, s)[java+"@1"]
-		if i.State != ImageLeaving || i.StateAt != now() || i.Trouble != (Trouble{}) {
-			t.Errorf("it is %s since %s, with %+v", i.State, i.StateAt, i.Trouble)
+		if i.State != ImageRetiring || i.StateAt != now() || i.ErrorInfo != (ErrorInfo{}) {
+			t.Errorf("it is %s since %s, with %+v", i.State, i.StateAt, i.ErrorInfo)
 		}
 		update(t.T, s, forgets("1"))
-		stand(t.T, s, "once it is out of the engine", map[string]ImageState{"2": ImageInForce})
+		stand(t.T, s, "once it is out of the engine", map[string]ImageState{"2": ImageCurrent})
 	})
 }
 
@@ -144,11 +145,11 @@ func TestAnImageThatNobodyNamesGoes(t *testing.T) {
 	s := enter(t, Open, t.TempDir())
 	retires := func(tx *Tx) error { return tx.RetireImages(java) }
 	update(t, s, func(tx *Tx) error { return tx.ProposeImage(github, "1", "", time.Time{}) })
-	update(t, s, inOrder(serves("1"), serves("2"), proposes("3"), refuses("3", "image_refused"), retires))
-	stand(t, s, "all of its states but one", map[string]ImageState{"1": ImageLeaving, "2": ImageLeaving, "3": ImageLeaving})
+	update(t, s, inOrder(serves("1"), serves("2"), proposes("3"), failsImage("3", "image_refused"), retires))
+	stand(t, s, "all of its states but one", map[string]ImageState{"1": ImageRetiring, "2": ImageRetiring, "3": ImageRetiring})
 	update(t, s, inOrder(proposes("4"), retires))
 	stand(t, s, "and the last one",
-		map[string]ImageState{"1": ImageLeaving, "2": ImageLeaving, "3": ImageLeaving, "4": ImageLeaving})
+		map[string]ImageState{"1": ImageRetiring, "2": ImageRetiring, "3": ImageRetiring, "4": ImageRetiring})
 	if state := all(t, s)[github+"@1"].State; state != ImageCandidate {
 		t.Errorf("the image of another name is %s", state)
 	}
@@ -156,16 +157,16 @@ func TestAnImageThatNobodyNamesGoes(t *testing.T) {
 }
 
 // TestATagThatMovesEachDayKeepsFewRows: each kind of day comes after each other,
-// and what leaves is out of the engine by the next one.
+// and what retires is out of the engine by the next one.
 func TestATagThatMovesEachDayKeepsFewRows(t *testing.T) {
 	inBubble(t, func(t bubble) {
 		s := enter(t.T, Open, t.TempDir())
 		update(t.T, s, serves("first"))
 		kinds := []func(string) func(*Tx) error{
 			proposes,
-			func(d string) func(*Tx) error { return inOrder(proposes(d), refuses(d, "image_refused")) },
+			func(d string) func(*Tx) error { return inOrder(proposes(d), failsImage(d, "image_refused")) },
 			serves,
-			func(d string) func(*Tx) error { return inOrder(serves(d), finishes(d)) },
+			func(d string) func(*Tx) error { return inOrder(serves(d), finishesJob(d)) },
 			func(d string) func(*Tx) error { return inOrder(serves(d), goesBack(d)) },
 		}
 		day, most := 0, 0
@@ -177,7 +178,7 @@ func TestATagThatMovesEachDayKeepsFewRows(t *testing.T) {
 					update(t.T, s, kind(fmt.Sprint(day)))
 					staying := 0
 					for _, i := range all(t.T, s) {
-						if i.State == ImageLeaving {
+						if i.State == ImageRetiring {
 							update(t.T, s, forgets(i.Digest))
 						} else {
 							staying++

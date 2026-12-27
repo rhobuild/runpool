@@ -9,190 +9,140 @@ import (
 	"context"
 )
 
-const deleteSet = `-- name: DeleteSet :exec
+const deleteScaleSet = `-- name: DeleteScaleSet :exec
 DELETE FROM scale_sets WHERE id = ?1
 `
 
-func (q *Queries) DeleteSet(ctx context.Context, id int64) error {
-	_, err := q.db.ExecContext(ctx, deleteSet, id)
+func (q *Queries) DeleteScaleSet(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, deleteScaleSet, id)
 	return err
 }
 
-const nextSet = `-- name: NextSet :one
-UPDATE host SET sets_made = sets_made + 1 WHERE id = 1 RETURNING sets_made
+const nextScaleSetID = `-- name: NextScaleSetID :one
+UPDATE host SET highest_scale_set_id = highest_scale_set_id + 1 WHERE id = 1 RETURNING highest_scale_set_id
 `
 
-func (q *Queries) NextSet(ctx context.Context) (int64, error) {
-	row := q.db.QueryRowContext(ctx, nextSet)
-	var sets_made int64
-	err := row.Scan(&sets_made)
-	return sets_made, err
+func (q *Queries) NextScaleSetID(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, nextScaleSetID)
+	var highest_scale_set_id int64
+	err := row.Scan(&highest_scale_set_id)
+	return highest_scale_set_id, err
 }
 
-const saveSet = `-- name: SaveSet :exec
-INSERT INTO scale_sets (id, name, server, scope, address, url, runner_group, group_name,
-    profile, architecture, labels_json, asked_json, set_number, state,
-    trouble_code, trouble_text, trouble_since, assigned, assigned_at, contact_at, failures, not_before)
+const saveScaleSet = `-- name: SaveScaleSet :exec
+INSERT INTO scale_sets (id, name, server, scope, target_github_id, url, runner_group_github_id, runner_group_name,
+    profile, architecture, additional_labels_json, labels_last_requested_at_json, github_id, state,
+    error_code, error_message, error_since, assigned_jobs, assigned_jobs_counted_at, last_contact_at,
+    consecutive_start_failures, start_retry_at)
 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
     ?9, ?10, ?11, ?12, ?13, ?14,
-    ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)
-ON CONFLICT (id) DO UPDATE SET url = excluded.url, group_name = excluded.group_name, asked_json = excluded.asked_json,
-    set_number = excluded.set_number, state = excluded.state,
-    trouble_code = excluded.trouble_code, trouble_text = excluded.trouble_text, trouble_since = excluded.trouble_since,
-    assigned = excluded.assigned, assigned_at = excluded.assigned_at, contact_at = excluded.contact_at,
-    failures = excluded.failures, not_before = excluded.not_before
+    ?15, ?16, ?17, ?18, ?19, ?20,
+    ?21, ?22)
+ON CONFLICT (id) DO UPDATE SET url = excluded.url, runner_group_name = excluded.runner_group_name,
+    labels_last_requested_at_json = excluded.labels_last_requested_at_json,
+    github_id = excluded.github_id, state = excluded.state,
+    error_code = excluded.error_code, error_message = excluded.error_message, error_since = excluded.error_since,
+    assigned_jobs = excluded.assigned_jobs, assigned_jobs_counted_at = excluded.assigned_jobs_counted_at,
+    last_contact_at = excluded.last_contact_at, consecutive_start_failures = excluded.consecutive_start_failures,
+    start_retry_at = excluded.start_retry_at
 `
 
-type SaveSetParams struct {
-	ID           int64
-	Name         string
-	Server       string
-	Scope        string
-	Address      string
-	URL          string
-	RunnerGroup  int64
-	GroupName    string
-	Profile      string
-	Architecture string
-	LabelsJSON   string
-	AskedJSON    string
-	SetNumber    int64
-	State        string
-	TroubleCode  string
-	TroubleText  string
-	TroubleSince int64
-	Assigned     int64
-	AssignedAt   int64
-	ContactAt    int64
-	Failures     int64
-	NotBefore    int64
+type SaveScaleSetParams struct {
+	ID                        int64
+	Name                      string
+	Server                    string
+	Scope                     string
+	TargetGitHubID            string
+	URL                       string
+	RunnerGroupGitHubID       int64
+	RunnerGroupName           string
+	Profile                   string
+	Architecture              string
+	AdditionalLabelsJSON      string
+	LabelsLastRequestedAtJSON string
+	GitHubID                  int64
+	State                     string
+	ErrorCode                 string
+	ErrorMessage              string
+	ErrorSince                int64
+	AssignedJobs              int64
+	AssignedJobsCountedAt     int64
+	LastContactAt             int64
+	ConsecutiveStartFailures  int64
+	StartRetryAt              int64
 }
 
-func (q *Queries) SaveSet(ctx context.Context, arg SaveSetParams) error {
-	_, err := q.db.ExecContext(ctx, saveSet,
+func (q *Queries) SaveScaleSet(ctx context.Context, arg SaveScaleSetParams) error {
+	_, err := q.db.ExecContext(ctx, saveScaleSet,
 		arg.ID,
 		arg.Name,
 		arg.Server,
 		arg.Scope,
-		arg.Address,
+		arg.TargetGitHubID,
 		arg.URL,
-		arg.RunnerGroup,
-		arg.GroupName,
+		arg.RunnerGroupGitHubID,
+		arg.RunnerGroupName,
 		arg.Profile,
 		arg.Architecture,
-		arg.LabelsJSON,
-		arg.AskedJSON,
-		arg.SetNumber,
+		arg.AdditionalLabelsJSON,
+		arg.LabelsLastRequestedAtJSON,
+		arg.GitHubID,
 		arg.State,
-		arg.TroubleCode,
-		arg.TroubleText,
-		arg.TroubleSince,
-		arg.Assigned,
-		arg.AssignedAt,
-		arg.ContactAt,
-		arg.Failures,
-		arg.NotBefore,
+		arg.ErrorCode,
+		arg.ErrorMessage,
+		arg.ErrorSince,
+		arg.AssignedJobs,
+		arg.AssignedJobsCountedAt,
+		arg.LastContactAt,
+		arg.ConsecutiveStartFailures,
+		arg.StartRetryAt,
 	)
 	return err
 }
 
-const set = `-- name: Set :one
-SELECT id, name, server, scope, address, url, runner_group, group_name, profile, architecture, labels_json, asked_json, set_number, state, trouble_code, trouble_text, trouble_since, assigned, assigned_at, contact_at, failures, not_before FROM scale_sets WHERE id = ?1
+const scaleSet = `-- name: ScaleSet :one
+SELECT id, name, server, scope, target_github_id, url, runner_group_github_id, runner_group_name, profile, architecture, additional_labels_json, labels_last_requested_at_json, github_id, state, error_code, error_message, error_since, assigned_jobs, assigned_jobs_counted_at, last_contact_at, consecutive_start_failures, start_retry_at FROM scale_sets WHERE id = ?1
 `
 
-func (q *Queries) Set(ctx context.Context, id int64) (ScaleSet, error) {
-	row := q.db.QueryRowContext(ctx, set, id)
+func (q *Queries) ScaleSet(ctx context.Context, id int64) (ScaleSet, error) {
+	row := q.db.QueryRowContext(ctx, scaleSet, id)
 	var i ScaleSet
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
 		&i.Server,
 		&i.Scope,
-		&i.Address,
+		&i.TargetGitHubID,
 		&i.URL,
-		&i.RunnerGroup,
-		&i.GroupName,
+		&i.RunnerGroupGitHubID,
+		&i.RunnerGroupName,
 		&i.Profile,
 		&i.Architecture,
-		&i.LabelsJSON,
-		&i.AskedJSON,
-		&i.SetNumber,
+		&i.AdditionalLabelsJSON,
+		&i.LabelsLastRequestedAtJSON,
+		&i.GitHubID,
 		&i.State,
-		&i.TroubleCode,
-		&i.TroubleText,
-		&i.TroubleSince,
-		&i.Assigned,
-		&i.AssignedAt,
-		&i.ContactAt,
-		&i.Failures,
-		&i.NotBefore,
+		&i.ErrorCode,
+		&i.ErrorMessage,
+		&i.ErrorSince,
+		&i.AssignedJobs,
+		&i.AssignedJobsCountedAt,
+		&i.LastContactAt,
+		&i.ConsecutiveStartFailures,
+		&i.StartRetryAt,
 	)
 	return i, err
 }
 
-const setWanted = `-- name: SetWanted :one
-SELECT id, name, server, scope, address, url, runner_group, group_name, profile, architecture, labels_json, asked_json, set_number, state, trouble_code, trouble_text, trouble_since, assigned, assigned_at, contact_at, failures, not_before FROM scale_sets
-WHERE server = ?1 AND scope = ?2 AND address = ?3 AND runner_group = ?4
-    AND profile = ?5 AND architecture = ?6 AND labels_json = ?7 AND state <> 'leaving'
-`
+const scaleSets = `-- name: ScaleSets :many
 
-type SetWantedParams struct {
-	Server       string
-	Scope        string
-	Address      string
-	RunnerGroup  int64
-	Profile      string
-	Architecture string
-	LabelsJSON   string
-}
-
-func (q *Queries) SetWanted(ctx context.Context, arg SetWantedParams) (ScaleSet, error) {
-	row := q.db.QueryRowContext(ctx, setWanted,
-		arg.Server,
-		arg.Scope,
-		arg.Address,
-		arg.RunnerGroup,
-		arg.Profile,
-		arg.Architecture,
-		arg.LabelsJSON,
-	)
-	var i ScaleSet
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.Server,
-		&i.Scope,
-		&i.Address,
-		&i.URL,
-		&i.RunnerGroup,
-		&i.GroupName,
-		&i.Profile,
-		&i.Architecture,
-		&i.LabelsJSON,
-		&i.AskedJSON,
-		&i.SetNumber,
-		&i.State,
-		&i.TroubleCode,
-		&i.TroubleText,
-		&i.TroubleSince,
-		&i.Assigned,
-		&i.AssignedAt,
-		&i.ContactAt,
-		&i.Failures,
-		&i.NotBefore,
-	)
-	return i, err
-}
-
-const sets = `-- name: Sets :many
-
-SELECT id, name, server, scope, address, url, runner_group, group_name, profile, architecture, labels_json, asked_json, set_number, state, trouble_code, trouble_text, trouble_since, assigned, assigned_at, contact_at, failures, not_before FROM scale_sets ORDER BY id
+SELECT id, name, server, scope, target_github_id, url, runner_group_github_id, runner_group_name, profile, architecture, additional_labels_json, labels_last_requested_at_json, github_id, state, error_code, error_message, error_since, assigned_jobs, assigned_jobs_counted_at, last_contact_at, consecutive_start_failures, start_retry_at FROM scale_sets ORDER BY id
 `
 
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 Rhobuild
-func (q *Queries) Sets(ctx context.Context) ([]ScaleSet, error) {
-	rows, err := q.db.QueryContext(ctx, sets)
+func (q *Queries) ScaleSets(ctx context.Context) ([]ScaleSet, error) {
+	rows, err := q.db.QueryContext(ctx, scaleSets)
 	if err != nil {
 		return nil, err
 	}
@@ -205,24 +155,24 @@ func (q *Queries) Sets(ctx context.Context) ([]ScaleSet, error) {
 			&i.Name,
 			&i.Server,
 			&i.Scope,
-			&i.Address,
+			&i.TargetGitHubID,
 			&i.URL,
-			&i.RunnerGroup,
-			&i.GroupName,
+			&i.RunnerGroupGitHubID,
+			&i.RunnerGroupName,
 			&i.Profile,
 			&i.Architecture,
-			&i.LabelsJSON,
-			&i.AskedJSON,
-			&i.SetNumber,
+			&i.AdditionalLabelsJSON,
+			&i.LabelsLastRequestedAtJSON,
+			&i.GitHubID,
 			&i.State,
-			&i.TroubleCode,
-			&i.TroubleText,
-			&i.TroubleSince,
-			&i.Assigned,
-			&i.AssignedAt,
-			&i.ContactAt,
-			&i.Failures,
-			&i.NotBefore,
+			&i.ErrorCode,
+			&i.ErrorMessage,
+			&i.ErrorSince,
+			&i.AssignedJobs,
+			&i.AssignedJobsCountedAt,
+			&i.LastContactAt,
+			&i.ConsecutiveStartFailures,
+			&i.StartRetryAt,
 		); err != nil {
 			return nil, err
 		}
@@ -235,4 +185,59 @@ func (q *Queries) Sets(ctx context.Context) ([]ScaleSet, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const wantedScaleSet = `-- name: WantedScaleSet :one
+SELECT id, name, server, scope, target_github_id, url, runner_group_github_id, runner_group_name, profile, architecture, additional_labels_json, labels_last_requested_at_json, github_id, state, error_code, error_message, error_since, assigned_jobs, assigned_jobs_counted_at, last_contact_at, consecutive_start_failures, start_retry_at FROM scale_sets
+WHERE server = ?1 AND scope = ?2 AND target_github_id = ?3
+    AND runner_group_github_id = ?4 AND profile = ?5 AND architecture = ?6
+    AND additional_labels_json = ?7 AND state <> 'retiring'
+`
+
+type WantedScaleSetParams struct {
+	Server               string
+	Scope                string
+	TargetGitHubID       string
+	RunnerGroupGitHubID  int64
+	Profile              string
+	Architecture         string
+	AdditionalLabelsJSON string
+}
+
+func (q *Queries) WantedScaleSet(ctx context.Context, arg WantedScaleSetParams) (ScaleSet, error) {
+	row := q.db.QueryRowContext(ctx, wantedScaleSet,
+		arg.Server,
+		arg.Scope,
+		arg.TargetGitHubID,
+		arg.RunnerGroupGitHubID,
+		arg.Profile,
+		arg.Architecture,
+		arg.AdditionalLabelsJSON,
+	)
+	var i ScaleSet
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Server,
+		&i.Scope,
+		&i.TargetGitHubID,
+		&i.URL,
+		&i.RunnerGroupGitHubID,
+		&i.RunnerGroupName,
+		&i.Profile,
+		&i.Architecture,
+		&i.AdditionalLabelsJSON,
+		&i.LabelsLastRequestedAtJSON,
+		&i.GitHubID,
+		&i.State,
+		&i.ErrorCode,
+		&i.ErrorMessage,
+		&i.ErrorSince,
+		&i.AssignedJobs,
+		&i.AssignedJobsCountedAt,
+		&i.LastContactAt,
+		&i.ConsecutiveStartFailures,
+		&i.StartRetryAt,
+	)
+	return i, err
 }
