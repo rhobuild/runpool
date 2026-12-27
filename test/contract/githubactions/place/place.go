@@ -36,11 +36,11 @@ type Place interface {
 	// Group makes a group of runners of the organization, for these
 	// repositories alone.
 	Group(ctx context.Context, name string, repositories ...Address) (Group, error)
-	// Queue starts one run with these jobs. A run that may have been started
-	// all the same is told in the error, and is never asked for again.
+	// Queue starts one run with these jobs, and comes back once GitHub has made
+	// them. A run that may have been started all the same is told in the error,
+	// and is never asked for again.
 	Queue(ctx context.Context, in Address, jobs ...Job) (Batch, error)
-	// Jobs reads how the jobs of a run stand. GitHub may not have made them all
-	// yet.
+	// Jobs reads how the jobs of a run stand.
 	Jobs(ctx context.Context, of Batch) ([]Record, error)
 	// Cancel ends a run. It is no error that it had ended by itself.
 	Cancel(ctx context.Context, batch Batch) error

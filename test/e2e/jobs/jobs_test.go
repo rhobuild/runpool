@@ -30,6 +30,8 @@ const (
 	soon = 2 * time.Second
 	// whole is the time for all of it, and one that for a job from its order to its end.
 	whole, one = 40 * time.Minute, 12 * time.Minute
+	// first is how long GitHub has to give the first job, which waits already.
+	first = 5 * time.Minute
 )
 
 // inside is the image of a job that names a container: one with the certificates and the
@@ -136,8 +138,11 @@ func TestTheJobsOfGitHubEndWell(t *testing.T) {
 // listen takes each message of a session and tells of each job that it gives, until its
 // context ends.
 func listen(ctx context.Context, session *githubactions.Session, assigned chan<- struct{}) error {
-	told := 0
+	told, began, last := 0, time.Now(), "nothing"
 	for ctx.Err() == nil {
+		if told == 0 && time.Since(began) > first {
+			return fmt.Errorf("GitHub gave no job in %s, and told %s", first, last)
+		}
 		message, err := session.Receive(ctx)
 		if err != nil || message == nil {
 			if ctx.Err() == nil && err != nil {
@@ -147,6 +152,9 @@ func listen(ctx context.Context, session *githubactions.Session, assigned chan<-
 		}
 		if message.AcquireError != nil {
 			return message.AcquireError
+		}
+		if message.Statistics != nil {
+			last = fmt.Sprintf("%+v", *message.Statistics)
 		}
 		if err := session.Acknowledge(ctx, message.ID); err != nil && ctx.Err() == nil {
 			return err

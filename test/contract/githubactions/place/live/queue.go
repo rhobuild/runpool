@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/rhobuild/runpool/v2/test/contract/githubactions/place"
 	"github.com/rhobuild/runpool/v2/test/contract/githubactions/rest"
@@ -92,7 +93,38 @@ func (p *Place) Queue(ctx context.Context, in place.Address, jobs ...place.Job) 
 		}
 		return p.Cancel(ctx, batch)
 	})
-	return batch, nil
+	return batch, p.made(ctx, batch, len(jobs))
+}
+
+// makes is how long GitHub has to make the jobs of a run.
+const makes = 2 * time.Minute
+
+// made waits until GitHub has made every job of a run. A run that GitHub does not let
+// start ends with none, and whoever waits for its jobs would never know.
+func (p *Place) made(ctx context.Context, batch place.Batch, jobs int) error {
+	ctx, late := context.WithTimeoutCause(ctx, makes, fmt.Errorf("GitHub did not make the %d jobs of a run in %s", jobs, makes))
+	defer late()
+	var refused error // why GitHub told nothing the last time that it was asked
+	for {
+		var run rest.Run
+		records, err := p.Jobs(ctx, batch)
+		if err == nil && len(records) >= jobs {
+			return nil
+		}
+		if err == nil {
+			err = p.pace.ask(ctx, func() (err error) { run, err = p.github.Run(ctx, p.repository(batch.In), batch.Run); return err })
+		}
+		if err == nil && run.Status == "completed" {
+			// It may have made them and ended them since they were read.
+			if records, err = p.Jobs(ctx, batch); err == nil && len(records) < jobs {
+				return fmt.Errorf("GitHub ended a run as %q with %d of its %d jobs, and the page of the run says why", run.Conclusion, len(records), jobs)
+			}
+		}
+		if ctx.Err() != nil {
+			return errors.Join(context.Cause(ctx), refused)
+		}
+		refused = err
+	}
 }
 
 // ended says whether every job of a run was seen to end, or the run was cancelled.
@@ -126,7 +158,7 @@ func (p *Place) Jobs(ctx context.Context, of place.Batch) ([]place.Record, error
 	if !running {
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		if len(records) >= p.left[of.Run] { // GitHub may not have made them all yet
+		if len(records) >= p.left[of.Run] { // Queue reads them before GitHub has made them all
 			p.left[of.Run] = 0
 		}
 	}
