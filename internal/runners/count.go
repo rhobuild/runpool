@@ -81,6 +81,9 @@ type Tally struct {
 // that it brought would wait for another message, and none has to come. A number
 // of the last moments before the end is not older: GitHub may have known the end
 // already, and given the next job.
+//
+// One that has settled counts for nothing, also while it goes on: GitHub closed its
+// job, and gives it no other.
 func Count(now time.Time, said Number, set []Runner) Tally {
 	t := Tally{Settle: now.Add(-settles)}
 	heard := said.At.Add(ahead)
@@ -90,7 +93,7 @@ func Count(now time.Time, said Number, set []Runner) Tally {
 	var idle []Runner
 	var ended []time.Time
 	for _, r := range set {
-		if r.Purpose != Job {
+		if r.Purpose != Job || !r.Settled.IsZero() {
 			continue
 		}
 		switch r.State {
@@ -104,7 +107,7 @@ func Count(now time.Time, said Number, set []Runner) Tally {
 		case Ended, Gone:
 			// An end that is to come is of a clock that was put back. It would hide
 			// a job until that time comes again.
-			if !r.Settled.IsZero() || r.Ended.Before(t.Settle) || r.Ended.After(now.Add(settles)) {
+			if r.Ended.Before(t.Settle) || r.Ended.After(now.Add(settles)) {
 				continue
 			}
 			t.Settling++

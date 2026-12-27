@@ -90,10 +90,10 @@ func TestAPlaceIsFreeWhileGitHubIsAsked(t *testing.T) {
 // by itself in five seconds.
 func TestAnIdleRunnerIsTakenBack(t *testing.T) {
 	for name, want := range map[string]struct {
-		stays bool
+		stays time.Duration
 		code  int
 		after time.Duration
-	}{"it ends by itself": {false, 0, 0}, "it goes on": {true, stopped, 5 * time.Second}} {
+	}{"it ends by itself": {0, 0, 0}, "it goes on": {day, stopped, 5 * time.Second}} {
 		t.Run(name, func(t *testing.T) {
 			play(t, nil, func(s *stand) {
 				s.stays = want.stays
@@ -104,7 +104,7 @@ func TestAnIdleRunnerIsTakenBack(t *testing.T) {
 				s.pass(aged)
 				c.TakeBack(id)
 				s.pass(want.after - time.Second)
-				if r := s.rows()[id]; want.stays && r.State != state.RunnerOrdered {
+				if r := s.rows()[id]; want.stays > 0 && r.State != state.RunnerOrdered {
 					s.Errorf("a second before its time it is %s", r.State)
 				}
 				s.pass(2 * time.Second)

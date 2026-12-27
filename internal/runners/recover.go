@@ -64,7 +64,8 @@ func (c *Crew) names() map[string]bool {
 }
 
 // Keeper finds what nobody leads, on one machine: the runners of an earlier controller, and
-// what an engine made of a runner after that one was gone.
+// what an engine made of a runner after that one was gone. It also tells whoever leads a
+// runner that GitHub closed its job, which only the row says.
 type Keeper struct {
 	Book    Book
 	Machine Machine
@@ -113,6 +114,11 @@ func (k *Keeper) look(ctx context.Context, found *sync.WaitGroup) error {
 	rows, err := k.Book.Runners(ctx)
 	if err != nil {
 		return fmt.Errorf("read the runners: %w", err)
+	}
+	for _, r := range rows {
+		if life := k.Life(r.Set); life != nil && !r.Settled.IsZero() {
+			life.closed(r.ID, r.Settled)
+		}
 	}
 	lead, remove := join(rows, there, led)
 	var failed []error

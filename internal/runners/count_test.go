@@ -138,6 +138,20 @@ func TestARunnerThatHadNoJobSettlesAtOnce(t *testing.T) {
 	}
 }
 
+// TestAClosedJobHidesNoWaitingOne: its runner goes on, and takes no job any more. It is
+// not taken back either, also when it never said that it had one.
+func TestAClosedJobHidesNoWaitingOne(t *testing.T) {
+	for name, r := range map[string]Runner{"it said that it has a job": working(1, 0), "it never said so": waiting(1, 0)} {
+		r.Settled = at(200)
+		for assigned := range 2 {
+			c := Count(at(201), Number{Assigned: assigned, At: at(200)}, []Runner{r})
+			if c.Needed != assigned || c.Live+c.Busy+c.Settling+len(c.Back) != 0 || !c.Again.IsZero() {
+				t.Errorf("%s, with %d assigned: %+v; want as many needed and nothing of the runner", name, assigned, c)
+			}
+		}
+	}
+}
+
 // TestAProofIsNoRunnerOfTheCount: it gets no job, whatever its state.
 func TestAProofIsNoRunnerOfTheCount(t *testing.T) {
 	for _, state := range []State{Creating, Ready, Ended, Gone} {

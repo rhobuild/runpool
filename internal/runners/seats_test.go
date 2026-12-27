@@ -290,6 +290,23 @@ func TestTheFirstOrderIsThatOfTheJobs(t *testing.T) {
 		map[int64]int{1: 0, 2: 0, 3: 0}, []int64{2, 3}, 8+240)
 }
 
+// A runner whose job GitHub closed has its place while it goes on. The next job of its set
+// starts at once beside it, and waits when there is no other place.
+func TestAClosedJobHoldsItsPlaceAlone(t *testing.T) {
+	r := working(1, 0)
+	r.Settled, r.Size = at(100), cores(1)
+	c := Count(at(101), Number{Assigned: 1, At: at(100)}, []Runner{r})
+	next := waits(1, c.Live, c.Needed, 100)
+	for places, want := range map[int64]struct {
+		start []int64
+		again int
+	}{1: {nil, 100 + 240}, 2: {[]int64{1}, 0}} {
+		var s Seats
+		free := Free(Size{CPU: places * 1e9, Memory: 1 << 50}, Size{}, []Runner{r})
+		step(t, &s, 101, int(free.CPU/1e9), []Asker{next}, map[int64]int{1: 0}, want.start, want.again)
+	}
+}
+
 // Whom the seats cannot place starts nobody, and an empty machine has no answer
 // to wait for.
 func TestNobodyIsAskedWithNoRoom(t *testing.T) {
