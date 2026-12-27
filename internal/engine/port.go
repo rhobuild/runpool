@@ -29,7 +29,8 @@ type Engine interface {
 	Close() error
 
 	// Digest asks a registry which image a tag has now. With no login it asks as
-	// anybody does. The login has to be of the registry in that name.
+	// anybody does. The login has to be of the registry in that name. An error of
+	// Digest or of Pull says the image and shows neither the user nor the password.
 	Digest(ctx context.Context, tag string, login *Login) (string, error)
 	// Image reads an image that this machine has.
 	Image(ctx context.Context, name string) (Image, error)

@@ -26,6 +26,7 @@ const root = "../.."
 var revealed = map[string]string{
 	"internal/legacy/capsule/capsule.go Launcher.prepare spec.JITConfig":                        "the input of the capsule that runs the job",
 	"internal/capsule/capsule.go Maker.give credential":                                         "the input of the capsule that runs the job",
+	"internal/engine/docker/errors.go mute one":                                                 "nowhere: it is looked for in an error, to hide it there",
 	"internal/engine/docker/images.go loginFor login.Password":                                  "Docker, for the registry that it is of",
 	"internal/engine/docker/images.go loginFor login.User":                                      "Docker, for the registry that it is of",
 	"internal/githubactions/client.go NewClient app.PrivateKey":                                 "the client of GitHub, which signs with it",

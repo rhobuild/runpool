@@ -4,17 +4,22 @@
 package docker
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net"
+	"net/url"
+	"slices"
+	"strings"
 	"syscall"
 
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/client"
 
 	"github.com/rhobuild/runpool/v2/internal/engine"
+	"github.com/rhobuild/runpool/v2/internal/secret"
 )
 
 // classify names what an error of Docker means and keeps its text: the name is
@@ -50,12 +55,47 @@ func ofDocker(ctx context.Context, err error) error {
 }
 
 // ofRegistry is ofDocker for a question that Docker takes to a registry. There
-// "unavailable" is the answer of the registry, which Docker was there to give.
-func ofRegistry(ctx context.Context, err error) error {
-	if cerrdefs.IsUnavailable(err) && !lost(err) {
+// "unavailable" is the answer of the registry, which Docker was there to give. What it
+// says shows nothing of the login that it was asked with.
+func ofRegistry(ctx context.Context, err error, login *engine.Login) error {
+	if !cerrdefs.IsUnavailable(err) || lost(err) {
+		err = ofDocker(ctx, err)
+	}
+	return mute(err, login)
+}
+
+// muted is an error with another text, and what is under it answers for its kind.
+type muted struct {
+	error
+	text string
+}
+
+func (m muted) Error() string { return m.text }
+func (m muted) Unwrap() error { return m.error }
+
+// mute hides a user and a password in the text of an error, as they were given and as
+// an address has them: Docker may tell the one where it asked for a token, which names
+// the user. A short one is hidden inside other words too, since the text may be hard to
+// read and must not show it. So whoever calls says the name of the image before it.
+func mute(err error, login *engine.Login) error {
+	if login == nil {
 		return err
 	}
-	return ofDocker(ctx, err)
+	var forms []string
+	for _, one := range []secret.Text{login.User, login.Password} {
+		if one.IsZero() {
+			continue // it is between any two letters
+		}
+		text := one.Reveal()
+		forms = append(forms, text, url.QueryEscape(text), url.PathEscape(text), url.User(text).String())
+	}
+	// The longest goes first, or a password that begins with the user would show its end.
+	slices.SortFunc(forms, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
+	var pairs []string
+	for _, form := range forms {
+		pairs = append(pairs, form, secret.Text{}.String())
+	}
+	return muted{err, strings.NewReplacer(pairs...).Replace(err.Error())}
 }
 
 // ofObject is ofDocker for a call on what is there. There a conflict is how the

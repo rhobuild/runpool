@@ -34,7 +34,7 @@ func (e *Engine) Digest(ctx context.Context, tag string, login *engine.Login) (s
 	name := reference.TagNameOnly(named).String()
 	found, err := e.cli.DistributionInspect(ctx, name, client.DistributionInspectOptions{EncodedRegistryAuth: sent})
 	if err != nil {
-		return "", fmt.Errorf("ask the registry for %s: %w", name, ofRegistry(ctx, err))
+		return "", fmt.Errorf("ask the registry for %s: %w", name, ofRegistry(ctx, err, login))
 	}
 	return found.Descriptor.Digest.String(), nil
 }
@@ -112,7 +112,7 @@ func (e *Engine) Pull(ctx context.Context, name, architecture string, login *eng
 	pinned := reference.TrimNamed(named).String() + "@" + digested.Digest().String()
 	options := client.ImagePullOptions{RegistryAuth: sent, Platforms: []ocispec.Platform{{OS: "linux", Architecture: architecture}}}
 	if err := pullWithRetry(ctx, pinned, betweenPulls, pullOnce(e.cli, options)); err != nil {
-		return engine.Image{}, ofRegistry(ctx, err)
+		return engine.Image{}, fmt.Errorf("pull %s: %w", pinned, ofRegistry(ctx, err, login))
 	}
 	brought, err := e.Image(ctx, pinned)
 	if err != nil {

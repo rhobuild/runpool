@@ -6,7 +6,6 @@ package docker
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
@@ -34,11 +33,11 @@ func pullWithRetry(ctx context.Context, ref string, pause time.Duration,
 		// A select takes either of two that are ready, so a context that ended is
 		// asked for before the pause and not in it alone.
 		if err := ctx.Err(); err != nil {
-			return fmt.Errorf("pull %s: %w", ref, err)
+			return err
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("pull %s: %w", ref, ctx.Err())
+			return ctx.Err()
 		case <-time.After(pause):
 		}
 	}
@@ -50,20 +49,20 @@ func pullOnce(cli *client.Client, options client.ImagePullOptions) func(context.
 	return func(ctx context.Context, ref string) error {
 		news, err := cli.ImagePull(ctx, ref, options)
 		if err != nil {
-			return fmt.Errorf("pull %s: %w", ref, err)
+			return err
 		}
 		defer news.Close()
-		if err := news.Wait(ctx); err != nil {
-			return fmt.Errorf("pull %s: %w", ref, err)
-		}
-		return nil
+		return news.Wait(ctx)
 	}
 }
 
-// worthPullingAgain says whether another try may end in another way. It knows the
-// answers that stay: an image that is not there, a credential that is refused, a
-// name that is none. The rest is tried again, since a network that failed comes
-// from Docker as a text of no kind.
+// worthPullingAgain says whether another try may end in another way. It knows by
+// their kind the answers that stay: an image that is not there, a credential that is
+// refused, a name that is none. The rest is tried again, since a network that failed
+// comes from Docker as a text of no kind. A credential that is refused may come so
+// too: from the image store of containerd, and from the older one while Docker has the
+// manifest of an image that was removed. No text is compared to tell the two, so that
+// one costs two more tries and 4 s.
 func worthPullingAgain(err error) bool {
 	switch {
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
