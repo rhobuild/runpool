@@ -18,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
@@ -90,14 +89,6 @@ func insist(ctx context.Context, s *Store, who string, n int) error {
 			return err
 		}
 	}
-}
-
-func code(err error) int {
-	var failure *sqlite.Error
-	if errors.As(err, &failure) {
-		return failure.Code()
-	}
-	return 0
 }
 
 const theController = "the controller"
@@ -251,7 +242,8 @@ func TestWritersAtOnceLoseNothing(t *testing.T) {
 
 // TestALookThatStaysHoldsNobody writes more, during one look, than what SQLite
 // lets its log grow to. The log can only be emptied once the look has ended, and
-// then it has to be: it is on the disk that the jobs fill.
+// then it has to be, and to give its room back: it is on the disk that the jobs
+// fill.
 func TestALookThatStaysHoldsNobody(t *testing.T) {
 	inBubble(t, func(t bubble) {
 		dir := t.TempDir()
@@ -283,7 +275,7 @@ func TestALookThatStaysHoldsNobody(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			log = write(5)
+			log = write(10)
 			after, err := v.q.Instance(v.ctx)
 			if after != before {
 				t.Errorf("one look sees %q, and then %q", before, after)
@@ -292,11 +284,11 @@ func TestALookThatStaysHoldsNobody(t *testing.T) {
 		}); err != nil {
 			t.Error(err)
 		}
-		if got := named(t.T, reader); got != "5" {
+		if got := named(t.T, reader); got != "10" {
 			t.Errorf("the next look sees %q", got)
 		}
-		if grown := write(10); grown > 2*log {
-			t.Errorf("the log had %d bytes when the look ended, and has %d after ten changes more", log, grown)
+		if left := write(10); left > log/2 {
+			t.Errorf("the log had %d bytes when the look ended, and has %d after ten changes more", log, left)
 		}
 	})
 }

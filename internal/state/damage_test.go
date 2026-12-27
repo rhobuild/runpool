@@ -1,0 +1,332 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Rhobuild
+
+package state
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// pageSize is what SQLite gives to each page of a new file.
+const pageSize = 4096
+
+// written puts the bytes of a store in a folder of its own.
+func written(t *testing.T, text []byte) string {
+	t.Helper()
+	return folder(t, map[string]string{File: string(text)})
+}
+
+// broken gives the bytes of a store with one page overwritten, from 1.
+func broken(text string, page int) []byte {
+	changed := []byte(text)
+	copy(changed[(page-1)*pageSize:], slices.Repeat([]byte{0xff}, pageSize))
+	return changed
+}
+
+// rootOf gives the page where a table of a store begins.
+func rootOf(t *testing.T, dir, table string) (page int) {
+	t.Helper()
+	db, err := connect(filepath.Join(dir, File), reads)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.QueryRow("SELECT rootpage FROM sqlite_schema WHERE name = ?", table).Scan(&page); err != nil {
+		t.Fatal(err)
+	}
+	return page
+}
+
+// TestADamagedStoreIsNotServed breaks each page of a store in its turn, and cuts
+// its end. A command may open what is damaged elsewhere than it looks, and the
+// controller never does, and leaves it as it was. Whoever refuses it says what it
+// is, in one line. The store has no log, which whoever may write would give it.
+func TestADamagedStoreIsNotServed(t *testing.T) {
+	made := t.TempDir()
+	s := enter(t, Open, made)
+	live(t, s)
+	closed(t, s)
+	byHand(t, made, "PRAGMA journal_mode = DELETE")
+	sound := contents(t, made)[File]
+	pages := len(sound) / pageSize
+	damaged := map[string][]byte{"half of it": []byte(sound[:pages/2*pageSize])}
+	for page := 2; page <= pages; page++ {
+		damaged["page "+strconv.Itoa(page)] = broken(sound, page)
+	}
+	commands, named := 0, 0
+	for name, text := range damaged {
+		t.Run(name, func(t *testing.T) {
+			for door, by := range openers {
+				dir := written(t, text)
+				s, err := by(t.Context(), dir)
+				if err == nil {
+					closed(t, s)
+					if commands++; door == "open" {
+						t.Error("the controller serves it")
+					}
+					continue
+				}
+				wants(t, err, ErrDamaged)
+				if strings.Contains(err.Error(), "\n") {
+					t.Errorf("the refusal has several lines: %v", err)
+				}
+				if strings.Contains(err.Error(), " "+name+": ") {
+					named++
+				}
+				if door == "open" && contents(t, dir)[File] != string(text) {
+					t.Error("the controller changed it")
+				}
+			}
+		})
+	}
+	if commands == 0 {
+		t.Error("no command opens a store with any damage, so nothing is left to read or to remove")
+	}
+	if named == 0 {
+		t.Error("no refusal names the page that is damaged")
+	}
+}
+
+// TestAnIndexThatLacksRowsIsFound empties the page of each index that has only a part
+// of its table. Such a page is a sound one, and the store would answer without what is
+// open, or let in a second of what may be there once.
+func TestAnIndexThatLacksRowsIsFound(t *testing.T) {
+	made := t.TempDir()
+	s := enter(t, Open, made)
+	live(t, s)
+	closed(t, s)
+	sound := contents(t, made)[File]
+	db, err := connect(filepath.Join(made, File), reads)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	rows, err := db.Query("SELECT name, rootpage FROM sqlite_schema WHERE type = 'index' AND sql LIKE '% WHERE %'")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	tried := 0
+	for rows.Next() {
+		var name string
+		var page int
+		if err := rows.Scan(&name, &page); err != nil {
+			t.Fatal(err)
+		}
+		tried++
+		t.Run(name, func(t *testing.T) {
+			text := []byte(sound)
+			empty := text[(page-1)*pageSize : page*pageSize]
+			clear(empty)
+			empty[0], empty[5] = 0x0a, 0x10 // an index with no row, whose free room begins at the end
+			err := refused(t, Open, written(t, text))
+			wants(t, err, ErrDamaged)
+			if !strings.Contains(err.Error(), name) {
+				t.Errorf("the refusal does not name the index: %v", err)
+			}
+		})
+	}
+	if err := rows.Err(); err != nil || tried == 0 {
+		t.Errorf("%d indexes were tried, %v", tried, err)
+	}
+}
+
+// TestAStoreWithNoBeginningIsNotTouched: its first page says whose it is.
+func TestAStoreWithNoBeginningIsNotTouched(t *testing.T) {
+	text := broken(contents(t, lived(t, form1))[File], 1)
+	for _, by := range openers {
+		dir := written(t, text)
+		before := contents(t, dir)
+		wants(t, refused(t, by, dir), ErrNotOurs)
+		unchanged(t, dir, before)
+	}
+}
+
+// TestADamagedBeginningHasItsName changes each byte of the header of the file, which
+// is 100 bytes long. Some say nothing that matters, and nobody is given the bare
+// words of SQLite for the others. What a file with no log answers is not the same.
+func TestADamagedBeginningHasItsName(t *testing.T) {
+	dir := lived(t, form1)
+	for _, journal := range []string{"WAL", "DELETE"} {
+		byHand(t, dir, "PRAGMA journal_mode = "+journal)
+		sound := contents(t, dir)[File]
+		for at := range 100 {
+			text := []byte(sound)
+			text[at] ^= 0xff
+			for door, by := range map[string]opener{"open": Open, "read only": OpenReadOnly} {
+				s, err := by(t.Context(), written(t, text))
+				if err == nil {
+					if door == "open" {
+						if err := s.Update(t.Context(), func(tx *Tx) error { return rename(tx, "changed") }); err != nil {
+							t.Errorf("%s, byte %d: the controller serves it, and its first change gives %v", journal, at, err)
+						}
+					}
+					closed(t, s)
+					continue
+				}
+				if !errors.Is(err, ErrDamaged) && !errors.Is(err, ErrNotOurs) && !errors.Is(err, ErrNewer) {
+					t.Errorf("%s, byte %d, %s: %v", journal, at, door, err)
+				}
+			}
+		}
+	}
+}
+
+// TestAnIndexThatSQLiteCannotReadIsDamage: the store opens, and SQLite fails as it
+// compares with its table an index whose definition was damaged.
+func TestAnIndexThatSQLiteCannotReadIsDamage(t *testing.T) {
+	dir := t.TempDir()
+	byHand(t, dir, "PRAGMA journal_mode = DELETE;"+form1+"CREATE TABLE last (text TEXT) STRICT; CREATE INDEX last_text ON last (text COLLATE NOCASE);"+
+		"INSERT INTO host (instance) VALUES ('lived'); PRAGMA user_version = 1; PRAGMA application_id = 0x52554E50")
+	sound := contents(t, dir)[File]
+	closed(t, enter(t, controller(form1), written(t, []byte(sound))))
+	text := strings.Replace(sound, "last (text COLLATE NOCASE)", "last (text COLLATE NOCASF)", 1)
+	wants(t, refused(t, controller(form1), written(t, []byte(text))), ErrDamaged)
+}
+
+// TestAStoreOfNoInstanceIsDamaged, though SQLite finds each of its pages sound, as
+// in one that was written again from what was left of it.
+func TestAStoreOfNoInstanceIsDamaged(t *testing.T) {
+	ways := doors(form1)
+	ways["the next version"] = controller(form1, second)
+	for lost, by := range map[string]string{"its row": "DELETE FROM host", "its table": "DROP TABLE host"} {
+		made := lived(t, form1)
+		byHand(t, made, "PRAGMA journal_mode = DELETE; "+by)
+		for name, by := range ways {
+			t.Run(lost+"/"+name, func(t *testing.T) {
+				dir := t.TempDir()
+				copied(t, made, dir)
+				before := contents(t, dir)
+				err := refused(t, by, dir)
+				wants(t, err, ErrDamaged)
+				if !strings.Contains(err.Error(), "which instance") {
+					t.Errorf("the refusal does not say what is lost: %v", err)
+				}
+				if name == "open" || name == "the next version" {
+					unchanged(t, dir, before)
+				}
+			})
+		}
+	}
+}
+
+// losing makes a table with a row that lost its one value. Every page of it is read, and
+// the fault is what SQLite says of the row.
+const losing = "CREATE TABLE last (text TEXT) STRICT; INSERT INTO last VALUES (NULL); PRAGMA writable_schema = 1;" +
+	"UPDATE sqlite_schema SET sql = 'CREATE TABLE last (text TEXT NOT NULL) STRICT' WHERE name = 'last'"
+
+// TestADamagedStoreIsNotMoved: a move writes in the store, and its copy would have
+// the damage too.
+func TestADamagedStoreIsNotMoved(t *testing.T) {
+	dir := lived(t, form1)
+	byHand(t, dir, losing)
+	before := contents(t, dir)[File]
+	wants(t, refused(t, controller(form1, second), dir), ErrDamaged)
+	after := contents(t, dir)
+	if _, there := after["before-form-2.db"]; there || after[File] != before {
+		t.Errorf("a copy is there: %t; the file is the same: %t", there, after[File] == before)
+	}
+}
+
+// judged is a table that asks point for each of its rows as SQLite judges them.
+const judged = `
+CREATE TABLE judged (name TEXT NOT NULL, is_there INTEGER NOT NULL GENERATED ALWAYS AS (point(name)) VIRTUAL) STRICT;
+INSERT INTO judged VALUES ('a row is judged'), ('and another');`
+
+func TestALargeStoreHasTheTimeThatItsPagesNeed(t *testing.T) {
+	inBubble(t, func(t bubble) {
+		dir := lived(t.T, form1+judged)
+		asked := false
+		atPoint(t.T, func(string) error { asked = true; t.pass(2 * limit); return nil })
+		if enter(t.T, controller(form1+judged), dir); !asked {
+			t.Error("its rows were not judged")
+		}
+	})
+}
+
+// TestAStartThatIsStoppedFindsNoDamage: the pages of a large store take long, and
+// whoever stops the start meanwhile is not told to save what is sound.
+func TestAStartThatIsStoppedFindsNoDamage(t *testing.T) {
+	inBubble(t, func(t bubble) {
+		dir := lived(t.T, form1+judged)
+		ctx, stop := context.WithCancel(t.Context())
+		defer stop()
+		atPoint(t.T, func(string) error { stop(); t.pass(limit); return nil })
+		_, err := controller(form1+judged)(ctx, dir)
+		wants(t.T, err, context.Canceled)
+		if errors.Is(err, ErrDamaged) {
+			t.Errorf("the start that was stopped ends with %v", err)
+		}
+	})
+}
+
+// TestAStoreIsJudgedWithItsLog: a kill leaves in the log pages that are newer than
+// those of the file, which nobody reads any more.
+func TestAStoreIsJudgedWithItsLog(t *testing.T) {
+	dir := lived(t, form1)
+	update(t, enter(t, controller(form1), dir), func(tx *Tx) error { return rename(tx, "in the log") })
+	killed := contents(t, dir)
+	killed[File] = string(broken(killed[File], rootOf(t, dir, "host")))
+	if got := enter(t, controller(form1), folder(t, killed)).Instance(); got != "in the log" {
+		t.Errorf("the store has the instance %q", got)
+	}
+}
+
+// cutInAChange gives the files of a store that has no log, as the copy of a former
+// store has none yet when it takes its name. SQLite keeps there a journal beside it,
+// which stays when a change is cut.
+func cutInAChange(t *testing.T) (files map[string]string, loops int) {
+	t.Helper()
+	dir := lived(t, form1)
+	loops = rootOf(t, dir, "loops")
+	byHand(t, dir, `PRAGMA journal_mode = DELETE; CREATE TABLE long (text TEXT) STRICT;
+		INSERT INTO long WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100) SELECT hex(zeroblob(1000)) FROM n`)
+	db, err := sql.Open("sqlite", filepath.Join(dir, File))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	// With no room in memory the change is in the file before its end, where its pages
+	// do not fit together.
+	if _, err := db.Exec("PRAGMA cache_size = 1; BEGIN; UPDATE host SET instance = 'half'; UPDATE long SET text = text || text"); err != nil {
+		t.Fatal(err)
+	}
+	return contents(t, dir), loops
+}
+
+func TestAChangeThatWasCutIsUndoneBeforeTheStoreIsJudged(t *testing.T) {
+	files, loops := cutInAChange(t)
+	cut := folder(t, files)
+	if _, _, _, err := numbers(t.Context(), filepath.Join(cut, File), reads); err == nil {
+		t.Fatal("nothing was cut")
+	}
+	if got := enter(t, controller(form1), cut).Instance(); got != "lived" {
+		t.Errorf("the store has the instance %q", got)
+	}
+	files[File] = string(broken(files[File], loops))
+	wants(t, refused(t, controller(form1), folder(t, files)), ErrDamaged)
+}
+
+// TestADamagedStoreIsRemoved: whoever gives it up needs no repair first.
+func TestADamagedStoreIsRemoved(t *testing.T) {
+	dir := lived(t, form1+pointing)
+	byHand(t, dir, "PRAGMA journal_mode = DELETE")
+	sound := contents(t, dir)[File]
+	if err := os.WriteFile(filepath.Join(dir, File), broken(sound, len(sound)/pageSize), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wants(t, refused(t, controller(form1+pointing), dir), ErrDamaged)
+	if err := enter(t, doors(form1 + pointing)["existing"], dir).Remove(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	has(t, dir, LockFile)
+}

@@ -11,6 +11,7 @@
 package state
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -28,6 +29,7 @@ import (
 
 	"github.com/rhobuild/runpool/v2/internal/migration"
 	"github.com/rhobuild/runpool/v2/internal/state/internal/seam"
+	"github.com/rhobuild/runpool/v2/internal/state/internal/sqlitedb"
 )
 
 const (
@@ -39,10 +41,21 @@ const (
 )
 
 var (
-	// ErrNoState is of a folder where no store was ever finished.
+	// ErrNoState is of a folder with no store, and with nothing that one left.
 	ErrNoState = errors.New("there is no state of Runpool here: `runpool serve` makes it at its first start")
-	// ErrNotOurs is of a file that another program made.
-	ErrNotOurs = errors.New("this file is not the state of Runpool, and was not changed: give Runpool a folder of its own")
+	// ErrOnlyCopy is of a folder that has the copy of a former store, and no store.
+	ErrOnlyCopy = errors.New("there is no state here, but there is a copy of a former one")
+	// ErrOnlyLog is of a folder that has the log of a store, and no store.
+	ErrOnlyLog = errors.New("there is no state here, but there is the log of one")
+	// ErrNotOurs is of a file that another program made, or whose first page is
+	// damaged. That page is where a store says whose it is, so nothing tells the two
+	// apart.
+	ErrNotOurs = errors.New("this is not a state of Runpool, or its beginning is damaged, and it was not changed: " +
+		"if Runpool worked in this folder, copy it whole first; if not, give Runpool a folder of its own")
+	// ErrDamaged is of a store in which SQLite finds a fault, or that does not say
+	// which instance it is of. It promises no repair: one that opens again may have
+	// lost its instance and all that it knew.
+	ErrDamaged = errors.New("the state is damaged: stop Runpool and copy its whole folder before anything else")
 	// ErrOlder is of a store that this version has not moved forward yet.
 	ErrOlder = errors.New("an older version of Runpool wrote this state: `runpool serve` of this version moves it forward when it starts")
 	// ErrNewer is of a store that a newer version made or moved forward.
@@ -68,7 +81,8 @@ type door struct {
 }
 
 // Open is of the controller: it keeps every other one out of the folder, makes
-// the store at its first start, and moves forward the one of a former version.
+// the store at its first start, refuses one that has a damaged page or says no
+// instance, and moves forward the one of a former version.
 func Open(ctx context.Context, dir string) (*Store, error) {
 	return open(ctx, dir, door{mode: makes, locks: true}, forms())
 }
@@ -105,7 +119,7 @@ func open(ctx context.Context, dir string, by door, forms []string) (*Store, err
 	if by.mode != makes {
 		// The lock is a file, so a folder that is the wrong one is left before it.
 		if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
-			return nil, fmt.Errorf("%s: %w", dir, ErrNoState)
+			return nil, fmt.Errorf("%s: %w", dir, cmp.Or(nothingLeft(ctx, path), ErrNoState))
 		}
 	}
 	s := &Store{path: path}
@@ -130,13 +144,22 @@ func (s *Store) enter(ctx context.Context, mode string, between seam.Between, fo
 	switch {
 	case err != nil:
 		return err
-	case form == 0 && mode != makes:
-		return ErrNoState
+	case form == 0:
+		if err := nothingLeft(ctx, s.path); err != nil || mode != makes {
+			return cmp.Or(err, ErrNoState)
+		}
 	case former && mode != makes:
 		return fmt.Errorf("%w (it is of form %d, and this version needs %d)", ErrOlder, form, len(forms))
 	}
 	if mode != reads {
 		if err := writable(s.path); err != nil {
+			return err
+		}
+	}
+	if mode == makes && form > 0 {
+		// While a damaged store says which instance it is of, a command reads what it
+		// can of it, and an uninstall removes it.
+		if err := intact(ctx, s.path); err != nil {
 			return err
 		}
 	}
@@ -148,6 +171,16 @@ func (s *Store) enter(ctx context.Context, mode string, between seam.Between, fo
 	if s.db, err = connectTelling(s.path, mode, func() { s.undone.Store(true) }, between); err != nil {
 		return err
 	}
+	// The first read of a connection goes through the whole log that a kill left. It
+	// has the time that it needs, and the calls after it are held to their limit.
+	if _, err := s.db.ExecContext(ctx, "PRAGMA user_version"); err != nil {
+		return err
+	}
+	if mode == makes {
+		if err := takesChanges(ctx, s.db); err != nil {
+			return err
+		}
+	}
 	if form == 0 {
 		if err := s.create(ctx, forms); err != nil {
 			return err
@@ -155,7 +188,7 @@ func (s *Store) enter(ctx context.Context, mode string, between seam.Between, fo
 	}
 	s.form = len(forms)
 	if err := s.View(ctx, func(v *View) (err error) {
-		s.instance, err = v.q.Instance(v.ctx)
+		s.instance, err = instanceOf(v.ctx, v.q)
 		return err
 	}); err != nil || mode != makes {
 		return err
@@ -174,20 +207,21 @@ func look(ctx context.Context, path string, known int) (int, error) {
 	case !file.Mode().IsRegular():
 		// What a link leads to is in a folder that the lock does not hold.
 		return 0, fmt.Errorf("%w (it is a link, a folder or another thing that is no file)", ErrNotOurs)
+	case file.Size() == 0:
+		// SQLite deletes the log beside such a file, also when it may only read.
+		return 0, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, limit)
-	defer cancel()
 	id, form, tables, err := numbers(ctx, path, reads)
-	var failure *sqlite.Error
-	if errors.As(err, &failure) && failure.Code() == sqlite3.SQLITE_READONLY_ROLLBACK {
+	if code(err) == sqlite3.SQLITE_READONLY_ROLLBACK {
 		// SQLite makes a new file with a journal beside it, which stays when the
 		// start is cut there. Only who writes may undo it, and nobody writes before
 		// the file is judged, so it is judged as it is.
 		id, form, tables, err = numbers(ctx, path, alone)
 	}
 	switch {
-	case errors.As(err, &failure) && failure.Code() == sqlite3.SQLITE_NOTADB:
-		return 0, ErrNotOurs
+	case code(err) == sqlite3.SQLITE_NOTADB, code(err) == sqlite3.SQLITE_ERROR:
+		// The second is of a file whose first page asks for a later SQLite.
+		return 0, fmt.Errorf("%w (%w)", ErrNotOurs, err)
 	case err != nil:
 		return 0, err
 	case id == 0 && form == 0 && tables == 0:
@@ -214,13 +248,15 @@ func numbers(ctx context.Context, path, mode string) (id, form, tables int, err 
 }
 
 // create makes the store whole or not at all, so that a start that was cut
-// leaves a file that the next one takes for none.
+// leaves a file that the next one takes for none. Then it empties the log: until
+// SQLite does, the file alone does not say that it is a store, and whoever loses
+// its log would begin another instance.
 func (s *Store) create(ctx context.Context, forms []string) error {
 	id := make([]byte, 4)
 	if _, err := rand.Read(id); err != nil {
 		return err
 	}
-	return s.Update(ctx, func(tx *Tx) error {
+	if err := s.Update(ctx, func(tx *Tx) error {
 		if err := build(tx.ctx, tx.tx, 0, forms); err != nil {
 			return err
 		}
@@ -229,7 +265,22 @@ func (s *Store) create(ctx context.Context, forms []string) error {
 		}
 		_, err := tx.tx.ExecContext(tx.ctx, fmt.Sprintf("PRAGMA application_id = %d", mark))
 		return err
-	})
+	}); err != nil {
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)")
+	return err
+}
+
+// instanceOf reads which instance a store is of. It is written as the store is
+// made, so one that does not say it has lost its row, or the table, also when SQLite
+// finds nothing wrong in its pages.
+func instanceOf(ctx context.Context, q *sqlitedb.Queries) (string, error) {
+	instance, err := q.Instance(ctx)
+	if errors.Is(err, sql.ErrNoRows) || code(err) == sqlite3.SQLITE_ERROR {
+		return "", fmt.Errorf("%w (it does not say which instance it is of: %w)", ErrDamaged, err)
+	}
+	return instance, err
 }
 
 // Instance is the name of this store among all others, 8 hexadecimal digits

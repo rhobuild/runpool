@@ -4,10 +4,20 @@
 package state
 
 import (
+	"cmp"
 	"context"
+	"database/sql"
+	"database/sql/driver"
 	"errors"
+	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	sqlite3 "modernc.org/sqlite/lib"
+
+	"github.com/rhobuild/runpool/v2/internal/state/internal/seam"
 )
 
 func TestAChangeIsThereAfterwards(t *testing.T) {
@@ -82,6 +92,22 @@ func TestAStoreThatDoesNotAnswerIsLeft(t *testing.T) {
 	}
 }
 
+// TestAChangeInsideAnotherChangesNothing: the one that it is in has the connection, also
+// once its limit has ended it.
+func TestAChangeInsideAnotherChangesNothing(t *testing.T) {
+	inBubble(t, func(t bubble) {
+		s := enter(t.T, Open, t.TempDir())
+		wants(t.T, s.Update(t.Context(), func(*Tx) error {
+			t.pass(time.Second)
+			wants(t.T, s.Update(t.Context(), func(tx *Tx) error { return rename(tx, "inside") }), context.DeadlineExceeded)
+			return nil
+		}), context.DeadlineExceeded)
+		if got := named(t.T, s); got != s.Instance() {
+			t.Errorf("the store has %q", got)
+		}
+	})
+}
+
 // TestAWriterWaitsBeforeItReads: two that read the same and then both write
 // would end with one of them refused, after its work was done.
 func TestAWriterWaitsBeforeItReads(t *testing.T) {
@@ -109,6 +135,153 @@ func TestAWriterWaitsBeforeItReads(t *testing.T) {
 			t.Errorf("began: %t, with %v, when nobody writes", began, err)
 		}
 	})
+}
+
+// TestAChangeSaysWhoKeptItFromItsBeginning, since what a person does then is not
+// the same. One that its caller left sooner has waited too little to blame anybody.
+func TestAChangeSaysWhoKeptItFromItsBeginning(t *testing.T) {
+	const another, own = "another program has been writing in the state for ", "another call of this program has held the state for "
+	nothing := func(*Tx) error { return nil }
+	for name, test := range map[string]struct {
+		looks, writes, leaves time.Duration // of this program, of another one, and of the caller
+		says                  string
+	}{
+		"another program":                      {writes: time.Minute, says: another + "5s: "},
+		"a call of this one":                   {looks: time.Minute, says: own + "5s: "},
+		"a call of this one, and then":         {looks: 3010 * time.Millisecond, writes: time.Minute, says: another + "2s: "},
+		"another, for a caller who left":       {writes: time.Minute, leaves: time.Second},
+		"a call of this one, for one who left": {looks: time.Minute, leaves: time.Second},
+	} {
+		t.Run(name, func(t *testing.T) {
+			inBubble(t, func(t bubble) {
+				dir := t.TempDir()
+				s, other := enter(t.T, Open, dir), enter(t.T, OpenBeside, dir)
+				ctx, ends := context.WithTimeout(t.Context(), cmp.Or(test.leaves, time.Hour))
+				defer ends()
+				if test.writes > 0 {
+					tx, err := other.db.Begin()
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer tx.Rollback() //nolint:errcheck // it only holds the store
+				}
+				var looks sync.WaitGroup
+				defer looks.Wait()
+				if test.looks > 0 {
+					began := make(chan struct{})
+					looks.Go(func() {
+						s.View(t.Context(), func(*View) error { close(began); t.pass(test.looks); return nil }) //nolint:errcheck // it only holds the connection
+					})
+					<-began
+				}
+				err := s.Update(ctx, nothing)
+				if err == nil || !strings.Contains(err.Error(), test.says) {
+					t.Errorf("the error is %v; want one that says %q", err, test.says)
+				}
+				if test.says == own+"5s: " {
+					wants(t.T, err, context.DeadlineExceeded)
+				}
+				if test.says == "" && err != nil && (strings.Contains(err.Error(), another) || strings.Contains(err.Error(), own)) {
+					t.Errorf("a caller who left hears %v", err)
+				}
+			})
+		})
+	}
+}
+
+// TestAStartSaysThatAnotherProgramHoldsTheState at each step where it may be so.
+// Only a store that has no log yet is held from who connects, as the copy of a former
+// one when it has just taken its name.
+func TestAStartSaysThatAnotherProgramHoldsTheState(t *testing.T) {
+	for name, test := range map[string]struct {
+		journal, holds string
+		by             map[string]opener
+	}{
+		"it writes, before a move":        {"WAL", "BEGIN IMMEDIATE", map[string]opener{"open": controller(first, second)}},
+		"it writes, and there is no log":  {"DELETE", "BEGIN IMMEDIATE", doors(first)},
+		"it reads, and there is no log":   {"DELETE", "BEGIN; SELECT * FROM host", doors(first)},
+		"it lets nobody read, and no log": {"DELETE", "BEGIN EXCLUSIVE", doors(first)},
+	} {
+		for door, by := range test.by {
+			t.Run(name+"/"+door, func(t *testing.T) {
+				inBubble(t, func(t bubble) {
+					dir := lived(t.T, first)
+					byHand(t.T, dir, "PRAGMA journal_mode = "+test.journal)
+					other, err := sql.Open("sqlite", filepath.Join(dir, File))
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer other.Close()
+					other.SetMaxOpenConns(1)
+					if _, err := other.Exec(test.holds); err != nil {
+						t.Fatal(err)
+					}
+					if door == "read only" && test.holds != "BEGIN EXCLUSIVE" {
+						closed(t.T, enter(t.T, by, dir))
+						return
+					}
+					if err := refused(t.T, by, dir); !strings.Contains(err.Error(), "another program holds the state") {
+						t.Errorf("the start ends with %v", err)
+					}
+				})
+			})
+		}
+	}
+}
+
+// slow is SQLite where a connection takes long, as one that reads a large log does.
+type slow struct {
+	driver.Connector
+	wait func()
+}
+
+func (s slow) Connect(ctx context.Context) (driver.Conn, error) {
+	defer s.wait()
+	return s.Connector.Connect(ctx)
+}
+
+// TestALargeLogHasTheTimeThatItNeeds: SQLite reads all that a kill left in it, before
+// the first answer.
+func TestALargeLogHasTheTimeThatItNeeds(t *testing.T) {
+	for _, mode := range []string{makes, writes, reads} {
+		t.Run(mode, func(t *testing.T) {
+			inBubble(t, func(t bubble) {
+				large := seam.Put(func(sqlite driver.Connector) driver.Connector {
+					return slow{sqlite, func() { t.pass(2 * limit) }}
+				})
+				dir, began := lived(t.T, form1), time.Now()
+				if got := enter(t.T, knows(door{mode: mode, between: large}, form1), dir).Instance(); got != "lived" {
+					t.Errorf("the store has the instance %q", got)
+				}
+				if took := time.Since(began); took < 2*limit {
+					t.Errorf("the store took %s, so nothing was slow", took)
+				}
+			})
+		})
+	}
+}
+
+// TestAnotherProgramIsKnownByEachOfItsNumbers has SQLite refuse a change of what
+// another program changed since it was read, by another number than a plain wait.
+func TestAnotherProgramIsKnownByEachOfItsNumbers(t *testing.T) {
+	dir := t.TempDir()
+	s, other := enter(t, Open, dir), enter(t, OpenBeside, dir)
+	late, err := s.db.BeginTx(t.Context(), &sql.TxOptions{ReadOnly: true}) // so it does not wait before it reads
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer late.Rollback() //nolint:errcheck // nothing of it is to stay
+	if _, err := late.Exec("SELECT * FROM host"); err != nil {
+		t.Fatal(err)
+	}
+	update(t, other, func(tx *Tx) error { return rename(tx, "since then") })
+	_, err = late.Exec("UPDATE host SET instance = 'late'")
+	if code(err) == sqlite3.SQLITE_BUSY || !busy(err) {
+		t.Errorf("%v has the number %d, and is of another program: %t", err, code(err), busy(err))
+	}
+	if err := outwaited(t.Context(), time.Now(), err); !strings.Contains(err.Error(), "another program has been writing") {
+		t.Errorf("a change that ends with it says %v", err)
+	}
 }
 
 func TestAReaderWaitsForNobody(t *testing.T) {

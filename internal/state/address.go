@@ -30,6 +30,9 @@ const (
 //   - _txlock=immediate: a change waits before it reads and not after, when it
 //     would hold something that has changed since.
 //   - journal_mode(wal): who reads and who writes do not wait for each other.
+//   - journal_size_limit: the log grows while somebody reads, and gives back what
+//     is over this once it was emptied. SQLite empties it at 1,000 pages by itself,
+//     which are a little less.
 //   - synchronous(full): what was told as done is there after a power cut. On
 //     macOS, where no controller serves, the disk may still hold it in its cache.
 //   - foreign_keys: SQLite judges them only when it is asked, and moves does not.
@@ -53,7 +56,7 @@ func addressOf(path, mode string) (string, error) {
 			keys = "foreign_keys(0)"
 		}
 		ask.Set("_txlock", "immediate")
-		for _, pragma := range []string{"journal_mode(wal)", "synchronous(full)", keys} {
+		for _, pragma := range []string{"journal_mode(wal)", "journal_size_limit(4194304)", "synchronous(full)", keys} {
 			ask.Add("_pragma", pragma)
 		}
 	}

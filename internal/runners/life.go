@@ -48,7 +48,7 @@ type Life struct {
 
 // New begins to lead the runners of a set, whose last starts went as its row says.
 func New(p Parts, last Standing) *Life {
-	return &Life{Parts: p, began: time.Now(), pause: pause{machine: last}, led: map[int64]*led{}}
+	return &Life{Parts: p, began: time.Now(), pause: pause{machine: last.bound()}, led: map[int64]*led{}}
 }
 
 // Next says for what the set may start its next runner, and when. Until then, and while it

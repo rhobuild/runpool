@@ -30,6 +30,16 @@ type Standing struct {
 	NotBefore time.Time
 }
 
+// bound holds the wait that a row gives to that of its failures, by the clock of this
+// program. The row has a moment, and a clock that was put back since would make the set
+// wait for the difference too.
+func (s Standing) bound() Standing {
+	if left := time.Until(s.NotBefore); left > 0 {
+		s.NotBefore = time.Now().Add(min(left, Wait(s.Failures)))
+	}
+	return s
+}
+
 // Hold is until when GitHub asked to wait. Whatever asks with one credential has the
 // same one, since the limit is of the credential. It is in memory alone: after a restart
 // GitHub says it again.

@@ -35,6 +35,7 @@ type connection interface {
 	driver.SessionResetter
 	driver.Validator
 	Serialize() ([]byte, error)
+	IsReadOnly(schema string) (bool, error)
 }
 
 type conn struct {

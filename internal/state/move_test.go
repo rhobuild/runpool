@@ -8,6 +8,7 @@ import (
 	"database/sql/driver"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -50,16 +51,24 @@ func atPoint(t *testing.T, do func(point string) error) {
 	t.Cleanup(func() { at = nothing })
 }
 
+// copies says whether a move writes its copy now. SQLite asks the point of the index of
+// first also as it judges the store, before the move.
+func copies(dir string) bool {
+	half, err := filepath.Glob(filepath.Join(dir, "*"+unjudged))
+	return err == nil && len(half) > 0
+}
+
 // cutInItsMove is a controller that is killed at one point of its move.
 func cutInItsMove(ctx context.Context, dir string, args []string) error {
 	at = func(point string) error {
-		if point != args[0] {
+		if point != args[0] || point == "the copy is judged" && !copies(dir) {
 			return nil
 		}
-		if err := syscall.Kill(os.Getpid(), syscall.SIGKILL); err != nil {
-			return err
+		for { // The signal may come a moment later, and nobody may write meanwhile.
+			if err := syscall.Kill(os.Getpid(), syscall.SIGKILL); err != nil {
+				return err
+			}
 		}
-		select {}
 	}
 	_, err := controller(first, second, third)(ctx, dir)
 	return fmt.Errorf("it was not killed: %w", err)
@@ -263,7 +272,7 @@ func TestAMoveLosesNoChange(t *testing.T) {
 		update(t.T, beside, func(tx *Tx) error { return rename(tx, "in the log") })
 		tried := false
 		atPoint(t.T, func(point string) error {
-			if point != "the copy is judged" || tried {
+			if point != "the copy is judged" || tried || !copies(dir) {
 				return nil
 			}
 			tried = true
