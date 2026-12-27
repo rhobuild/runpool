@@ -97,7 +97,7 @@ type runnerSetting struct {
 	DisableUpdate bool `json:"disableUpdate"`
 }
 
-// setView is all that a set tells of itself.
+// setView is what every answer tells of a set.
 type setView struct {
 	ID        int           `json:"id"`
 	Name      string        `json:"name"`
@@ -181,8 +181,14 @@ func (g *GitHub) withSet(c *call, do func(*scaleSet) answer) answer {
 	return refuse(http.StatusNotFound, "RunnerScaleSetNotFoundException", "There is no runner scale set %s.", c.PathValue("set"))
 }
 
+// readSet tells what a set has too, whatever it announces.
 func (g *GitHub) readSet(c *call) answer {
-	return g.withSet(c, func(s *scaleSet) answer { return reply(http.StatusOK, g.view(s)) })
+	return g.withSet(c, func(s *scaleSet) answer {
+		return reply(http.StatusOK, struct {
+			setView
+			Statistics statistics `json:"statistics"`
+		}{g.view(s), g.statistics(s)})
+	})
 }
 
 // updateSet changes what the runners may do. Other labels are accepted and
