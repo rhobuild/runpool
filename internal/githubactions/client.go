@@ -68,7 +68,7 @@ func caller(program version.Info, subsystem string) scaleset.SystemInfo {
 }
 
 // NewClient asks GitHub nothing. It refuses an address that names no target, and then does not
-// show it, and a credential that is empty or incomplete, or whose private key is none.
+// show it, and a credential that Check refuses.
 func NewClient(cfg ClientConfig) (*Client, error) {
 	at, err := address.Parse(cfg.ConfigURL)
 	if err != nil {
@@ -88,19 +88,14 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 	if app := cfg.Credential.App; app != nil {
 		// The upstream client signs with the same key and gets a token of its own, which it
 		// renews before its end and shows nobody.
-		c.app, err = newInstallation(scaleset.GitHubAppAuth{
-			ClientID:       app.ClientID,
-			InstallationID: app.InstallationID,
-			PrivateKey:     app.PrivateKey.Reveal(),
-		})
-		if err == nil {
+		if c.app, err = newInstallation(app); err == nil {
 			c.c, err = scaleset.NewClientWithJWTProvider(scaleset.ClientWithJWTProviderConfig{
 				GitHubConfigURL: at.URL,
 				InstallationID:  app.InstallationID,
 				SystemInfo:      info,
 			}, c.app.signer, options...)
 		}
-	} else {
+	} else if err = sendable(cfg.Credential.Token); err == nil {
 		c.c, err = scaleset.NewClientWithPersonalAccessToken(scaleset.NewClientWithPersonalAccessTokenConfig{
 			GitHubConfigURL:     at.URL,
 			PersonalAccessToken: cfg.Credential.Token.Reveal(),

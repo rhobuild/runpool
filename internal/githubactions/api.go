@@ -21,6 +21,7 @@ import (
 	"github.com/actions/scaleset"
 
 	"github.com/rhobuild/runpool/v2/internal/address"
+	"github.com/rhobuild/runpool/v2/internal/credential"
 	"github.com/rhobuild/runpool/v2/internal/secret"
 )
 
@@ -43,7 +44,8 @@ type installation struct {
 	until time.Time
 }
 
-func newInstallation(auth scaleset.GitHubAppAuth) (*installation, error) {
+func newInstallation(app *credential.AppKey) (*installation, error) {
+	auth := scaleset.GitHubAppAuth{ClientID: app.ClientID, InstallationID: app.InstallationID, PrivateKey: app.PrivateKey.Reveal()}
 	if err := auth.Validate(); err != nil {
 		return nil, fmt.Errorf("invalid credentials: %w", err)
 	}
