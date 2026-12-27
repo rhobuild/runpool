@@ -47,6 +47,11 @@ type ClientConfig struct {
 type Client struct {
 	c    *scaleset.Client
 	http *http.Client
+	at   address.Address
+	// The REST calls of api.go go with one of the two, and say who calls by agent.
+	token secret.Text
+	app   *installation
+	agent string
 }
 
 // Close ends the connections that wait for a next request.
@@ -62,7 +67,13 @@ func caller(program version.Info, subsystem string) scaleset.SystemInfo {
 	}
 }
 
+// NewClient asks GitHub nothing. It refuses an address that names no target, and then does not
+// show it, and a credential that is empty or incomplete, or whose private key is none.
 func NewClient(cfg ClientConfig) (*Client, error) {
+	at, err := address.Parse(cfg.ConfigURL)
+	if err != nil {
+		return nil, &Error{Op: "make a client", Words: "the address of the target: " + err.Error(), kind: ErrFailed}
+	}
 	info := caller(version.Read(), cfg.Subsystem)
 	httpClient := scaleset.NewHTTPClient(scaleset.HTTPClientConfig{})
 	if cfg.Transport != nil {
@@ -72,45 +83,34 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 	// What fails is told by our errors alone, whatever a version of the client
 	// logs by default.
 	options := []scaleset.HTTPOption{scaleset.WithHTTPClient(httpClient), scaleset.WithLogger(slog.New(slog.DiscardHandler))}
-	var c *scaleset.Client
-	var err error
-	// Both constructors refuse a credential that is empty or incomplete,
-	// and a private key that is none, before any request is made.
+	c := &Client{http: httpClient, at: at, token: cfg.Credential.Token,
+		agent: fmt.Sprintf("%s/%s (%s; %s)", info.System, info.Version, info.CommitSHA, info.Subsystem)}
 	if app := cfg.Credential.App; app != nil {
-		// The installation token's whole lifecycle — the App JWT, the
-		// exchange, and the refresh before expiry — belongs to the
-		// upstream client. Reimplementing any of it here would be a
-		// second answer to a question that already has one.
-		c, err = scaleset.NewClientWithGitHubApp(scaleset.ClientWithGitHubAppConfig{
-			GitHubConfigURL: cfg.ConfigURL,
-			GitHubAppAuth: scaleset.GitHubAppAuth{
-				ClientID:       app.ClientID,
-				InstallationID: app.InstallationID,
-				PrivateKey:     app.PrivateKey.Reveal(),
-			},
-			SystemInfo: info,
-		}, options...)
+		// The upstream client signs with the same key and gets a token of its own, which it
+		// renews before its end and shows nobody.
+		c.app, err = newInstallation(scaleset.GitHubAppAuth{
+			ClientID:       app.ClientID,
+			InstallationID: app.InstallationID,
+			PrivateKey:     app.PrivateKey.Reveal(),
+		})
+		if err == nil {
+			c.c, err = scaleset.NewClientWithJWTProvider(scaleset.ClientWithJWTProviderConfig{
+				GitHubConfigURL: at.URL,
+				InstallationID:  app.InstallationID,
+				SystemInfo:      info,
+			}, c.app.signer, options...)
+		}
 	} else {
-		c, err = scaleset.NewClientWithPersonalAccessToken(scaleset.NewClientWithPersonalAccessTokenConfig{
-			GitHubConfigURL:     cfg.ConfigURL,
+		c.c, err = scaleset.NewClientWithPersonalAccessToken(scaleset.NewClientWithPersonalAccessTokenConfig{
+			GitHubConfigURL:     at.URL,
 			PersonalAccessToken: cfg.Credential.Token.Reveal(),
 			SystemInfo:          info,
 		}, options...)
 	}
 	if err != nil {
-		return nil, unmade(cfg.ConfigURL, err)
+		return nil, &Error{Op: "make a client for " + at.URL, Words: words(err.Error(), ""), kind: ErrRefused}
 	}
-	return &Client{c: c, http: httpClient}, nil
-}
-
-// unmade is the refusal of a constructor, which asks GitHub nothing. It is about
-// the address, and then does not show it, or else about the credential.
-func unmade(target string, err error) *Error {
-	a, unread := address.Parse(target)
-	if unread != nil {
-		return &Error{Op: "make a client", Words: "the address of the target: " + unread.Error(), kind: ErrFailed}
-	}
-	return &Error{Op: "make a client for " + a.URL, Words: words(err.Error(), ""), kind: ErrRefused}
+	return c, nil
 }
 
 // ScaleSet is one upstream scale set this instance created or adopted.
@@ -334,17 +334,22 @@ func (c *Client) runner(ctx context.Context, how way, scaleSetID int, name, work
 // RunnerNamed gives the number of a runner by its name, and says whether there is one.
 // It is how the runner is found whose registration had no answer.
 func (c *Client) RunnerNamed(ctx context.Context, name string) (id int, found bool, err error) {
-	runner, err := ask(ctx, fmt.Sprintf("find runner %q", name), repeating, func(ctx context.Context) (*scaleset.RunnerReference, error) {
+	runner, err := c.registered(ctx, name)
+	if err != nil || runner == nil {
+		return 0, false, err
+	}
+	return runner.ID, true, nil
+}
+
+// registered is the runner of a name as the Actions service has it, or nil when it has none.
+func (c *Client) registered(ctx context.Context, name string) (*scaleset.RunnerReference, error) {
+	return ask(ctx, fmt.Sprintf("find runner %q", name), repeating, func(ctx context.Context) (*scaleset.RunnerReference, error) {
 		runner, err := c.c.GetRunnerByName(ctx, name)
 		if err == nil && runner != nil && runner.ID == 0 {
 			return nil, lacking("id")
 		}
 		return runner, err
 	})
-	if err != nil || runner == nil {
-		return 0, false, err
-	}
-	return runner.ID, true, nil
 }
 
 // RemoveRunner deregisters a runner, including one that never started, which is

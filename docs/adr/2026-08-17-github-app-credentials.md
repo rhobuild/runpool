@@ -2,7 +2,8 @@
 
 **Status:** amended
 **Date:** 2026-08-17
-**Amended by:** [Credential file readability is deployment policy](2026-09-01-credential-file-readability-is-deployment-policy.md)
+**Amended by:** [Credential file readability is deployment policy](2026-09-01-credential-file-readability-is-deployment-policy.md),
+and [the REST API of GitHub is asked with a token of its own](2026-12-27-the-rest-api-is-asked-with-a-token-of-its-own.md)
 
 `credentials[].type` accepts `token` and nothing else, and the adapter
 constructs its client through the personal access token path alone.

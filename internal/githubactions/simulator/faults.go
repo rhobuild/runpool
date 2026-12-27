@@ -158,6 +158,9 @@ func (a answer) write(w http.ResponseWriter, r *http.Request) {
 		if a.wait != "" {
 			w.Header().Set("Retry-After", a.wait)
 		}
+		if a.to != "" {
+			w.Header().Set("Location", a.to)
+		}
 		w.WriteHeader(a.status)
 		w.Write(a.body) //nolint:errcheck // the client has left, and nobody else is told
 		return

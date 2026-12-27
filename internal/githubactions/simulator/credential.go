@@ -124,26 +124,14 @@ func decode(part string, v any) bool {
 }
 
 func (g *GitHub) registrationToken(c *call) answer {
-	k, installed := g.presented(c, "Bearer", forInstallation)
-	if !installed && c.Header.Get("Authorization") != "Bearer "+Token {
-		return badCredentials()
-	}
-	address := c.PathValue("owner")
-	if repository := c.PathValue("repository"); repository != "" {
-		address += "/" + repository
-	}
-	if enterprise := c.PathValue("enterprise"); enterprise != "" {
-		address = enterprises + enterprise
-	}
-	address = strings.ToLower(address)
-	if installed && address != k.address && !strings.HasPrefix(address, k.address+"/") {
-		return refuse(http.StatusForbidden, "", "Resource not accessible by integration")
-	}
-	return g.issued(grant{purpose: forRegistration, until: time.Now().Add(documentedLife), address: address})
+	return g.permitted(c, func(address string) answer {
+		return g.issued(grant{purpose: forRegistration, until: time.Now().Add(documentedLife), address: address})
+	})
 }
 
-// register gives the address and the token of the Actions service. The token
-// is a web token, because the client reads from it when it ends.
+// register gives the address and the token of the Actions service, also to a client that has
+// a former name of the address. The token is a web token, because the client reads from it when
+// it ends.
 func (g *GitHub) register(c *call) answer {
 	var in struct{ URL string }
 	k, ok := g.presented(c, "RemoteAuth", forRegistration)
@@ -151,7 +139,7 @@ func (g *GitHub) register(c *call) answer {
 		return refuse(http.StatusBadRequest, "", "%v", err)
 	}
 	asked, err := url.Parse(in.URL)
-	if !ok || err != nil || strings.ToLower(strings.Trim(asked.Path, "/")) != k.address {
+	if !ok || err != nil || g.now(strings.ToLower(strings.Trim(asked.Path, "/"))) != k.address {
 		return badCredentials()
 	}
 	until := time.Now().Add(g.behavior.TenantLife)

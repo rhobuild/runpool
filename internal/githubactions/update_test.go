@@ -258,7 +258,7 @@ func FuzzAMessageOfGitHub(f *testing.F) {
 		f.Add(seed)
 	}
 	github := &answering{}
-	client, err := NewClient(ClientConfig{ConfigURL: "http://example.com/acme/app",
+	client, err := NewClient(ClientConfig{ConfigURL: "https://example.com/acme/app",
 		Credential: credential.Secret{Token: secret.Hide("t0ken")}, Transport: github})
 	if err != nil {
 		f.Fatal(err)

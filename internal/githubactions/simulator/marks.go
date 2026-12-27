@@ -26,6 +26,11 @@ const (
 	sharedSets    = "github.com/vitalyiegorov/tart-runner-fleet/issues/144"
 	clientReadme  = "the README of github.com/actions/scaleset v0.5.0"
 	groupsPage    = "docs.github.com, Managing access to self-hosted runners using groups"
+	groupsCalls   = "docs.github.com, REST API endpoints for self-hosted runner groups"
+	runnersCalls  = "docs.github.com, REST API endpoints for self-hosted runners"
+	placesCalls   = "docs.github.com, REST API endpoints for repositories and for organizations"
+	namesPages    = "docs.github.com, Renaming a repository and Renaming an organization"
+	listsPage     = "docs.github.com, Using pagination in the REST API"
 	appsPage      = "docs.github.com, Generating a JSON Web Token for a GitHub App"
 	nobodyMeasure = "Nobody has measured it."
 )
@@ -46,6 +51,23 @@ var marks = []mark{
 		shown: "TestTheTokenOfTheServiceEnds", assumed: nobodyMeasure},
 	{does: "refuses with a 401 a token of the service that ended before its time",
 		shown: "TestATokenOfTheServiceMayEndBeforeItsTime", assumed: nobodyMeasure},
+
+	{does: "gives a repository and an organization a number that is no other's, and says whether a repository is public",
+		shown: "TestAnAddressHasItsNumber", assumed: placesCalls + "."},
+	{does: "keeps that number, and all that the address has, under a new name", shown: "TestARenameKeepsTheNumber",
+		assumed: namesPages + ", for the former names, and " + placesCalls + ", where a repository answers that it moved. That the sets, " +
+			"their runners and the secrets that were given go along, and that a client registers by a former name, is not measured."},
+	{does: "tells of an address to a person and to an App that is installed there", shown: "TestAnAddressIsReadByWhomItLetsIn",
+		assumed: "Here an App has every permission. Which ones each call takes is in " + groupsCalls + ", and nobody has measured it."},
+	{does: "tells of each group of an address whether it is open to all, and to public repositories, and lists those that were chosen",
+		shown: "TestAGroupTellsWhomItAdmits",
+		assumed: groupsCalls + ". That the number of a group is the one that the Actions service gives, and that the list of a group " +
+			"that is open to all is empty, is not measured."},
+	{does: "tells of each runner of an address whether it is online and whether it has a job", shown: "TestARunnerIsOnlineWhileItServes",
+		assumed: runnersCalls + ". When a runner that is silent goes offline is not measured, and neither is whether its number " +
+			"is the one that the Actions service gives: here it is another."},
+	{does: "gives a list in pages of 30, or of up to 100 when it is asked to, with how many things there are in all", shown: "TestAListComesInPages",
+		assumed: listsPage + ". The 30 and the count are in " + groupsCalls + ", and in those for self-hosted runners."},
 
 	{does: "numbers the sets of each address from the first", shown: "TestNumbersRepeatBetweenAddresses",
 		assumed: "The logs of the weekly contract show other numbers at each address. That a new repository begins at 1 is read in " + sharedSets + "."},
