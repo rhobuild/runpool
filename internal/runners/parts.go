@@ -28,6 +28,9 @@ type Book interface {
 	// told, and keeps for how long the next one waits. StartWorked ends both.
 	StartFailed(ctx context.Context, set int64, wait time.Duration) error
 	StartWorked(ctx context.Context, set int64) error
+	// Runners are those that are not over: each that is not gone, that GitHub may still
+	// have, or that has not settled.
+	Runners(ctx context.Context) ([]Runner, error)
 }
 
 // ErrOver is of a step that a runner has behind it, or that is of none: the book would
@@ -63,7 +66,10 @@ type Machine interface {
 	Stay(ctx context.Context, name string, tell Tell) (Exit, error)
 	// Stop gives a runner the time to cancel its job, and then ends it.
 	Stop(ctx context.Context, name string) error
+	// Remove asks what there is of a runner, and takes it away.
 	Remove(ctx context.Context, name string) error
+	// Owned names each runner of which there is something. With an error it may lack some.
+	Owned(ctx context.Context) (names []string, err error)
 }
 
 // ErrNotThere is of a runner that the machine does not have. No other error of Stay, or

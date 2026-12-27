@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/rhobuild/runpool/v2/internal/capsule"
 	"github.com/rhobuild/runpool/v2/internal/engine"
@@ -41,6 +43,16 @@ func (m Machine) Stop(ctx context.Context, name string) error {
 
 func (m Machine) Remove(ctx context.Context, name string) error {
 	return m.Maker.Remove(ctx, m.Instance, name)
+}
+
+func (m Machine) Owned(ctx context.Context) ([]string, error) {
+	all, err := m.Maker.Engine.Owned(ctx, m.Instance)
+	names := map[string]bool{}
+	for _, one := range all {
+		names[one.Owner.Runner] = true
+	}
+	delete(names, "") // What is of no runner is of the instance itself, as its uplink is.
+	return slices.Sorted(maps.Keys(names)), err
 }
 
 func ended(state engine.State, err error) (runners.Exit, error) {

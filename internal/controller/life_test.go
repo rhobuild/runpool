@@ -170,7 +170,8 @@ func TestNoFailureEndsAJob(t *testing.T) {
 		"github/endless": func(s *stand) func() { return s.github.Break(simulator.Everything, simulator.Endless()) },
 	} {
 		// It fails as the job begins, and in the middle, when a controller takes the job up.
-		for when, later := range map[string]bool{"from its start": false, "in another controller": true} {
+		for when, takes := range map[string]func(c *controlled, r state.Runner){"from its start": nil, "in another controller": (*controlled).lead,
+			"in one that looks for it": func(c *controlled, _ state.Runner) { c.keep() }} {
 			t.Run(name+"/"+when, func(t *testing.T) {
 				play(t, nil, func(s *stand) {
 					of := s.set("linux")
@@ -178,13 +179,13 @@ func TestNoFailureEndsAJob(t *testing.T) {
 					c := s.control(of, new(runners.Hold), day)
 					id := c.start(runners.Job)
 					s.pass(5 * time.Second) // GitHub gives it its job three seconds from now.
-					if later {
+					if takes != nil {
 						s.pass(5 * time.Minute)
 						c.stop()
 						r := s.rows()[id]
 						c = s.control(of, new(runners.Hold), day)
 						mend := fail(s)
-						c.lead(r)
+						takes(c, r)
 						s.pass(10 * time.Minute)
 						mend()
 					} else {

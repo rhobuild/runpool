@@ -51,6 +51,23 @@ func (b Book) StartWorked(ctx context.Context, set int64) error {
 	return b.keep(ctx, func(tx *state.Tx) error { return tx.StartWorked(set) })
 }
 
+func (b Book) Runners(ctx context.Context) (all []runners.Runner, err error) {
+	err = b.Store.View(ctx, func(v *state.View) error {
+		rows, err := v.Runners()
+		for _, r := range rows {
+			all = append(all, runnerOf(r))
+		}
+		return err
+	})
+	return all, err
+}
+
+func runnerOf(r state.Runner) runners.Runner {
+	return runners.Runner{ID: r.ID, Name: r.Name, Set: r.Set, Size: runners.Size(r.Size), Purpose: runners.Purpose(r.Purpose),
+		State: runners.State(r.State), Number: r.Number, Ordered: r.Ordered, Busy: r.Busy, Ended: r.Ended, Deadline: r.Deadline,
+		Left: r.Left, Settled: r.Settled}
+}
+
 // keep makes a change, and says which refusal would come each time.
 func (b Book) keep(ctx context.Context, change func(*state.Tx) error) error {
 	err := b.Store.Update(ctx, change)
