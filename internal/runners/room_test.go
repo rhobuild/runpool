@@ -22,6 +22,7 @@ func TestWhatIsNotGoneHoldsItsPlace(t *testing.T) {
 		{Size: one, Purpose: Job, State: Creating},
 		{Size: one, Purpose: Job, State: Ready},
 		{Size: one, Purpose: Job, State: Ordered},
+		{Size: one, Purpose: Job, State: Ordered, Settled: at(0)},
 		{Size: one, Purpose: Job, State: Ended, Settled: at(0)},
 		{Size: one, Purpose: Proof, State: Ready},
 	} {

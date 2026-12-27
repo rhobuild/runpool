@@ -48,6 +48,7 @@ type End struct {
 const (
 	TimedOut  = "job_timeout"
 	TakenBack = "taken_back"
+	JobClosed = "job_closed" // by GitHub, and it went on
 )
 
 // Exit is what the machine knows of the end of a runner.

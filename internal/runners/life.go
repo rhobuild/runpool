@@ -224,18 +224,33 @@ func (l *Life) works(ctx context.Context, one *led) {
 	l.write(ctx, one, "that it has a job", func(ctx context.Context) error { return l.Book.Busy(ctx, one.ID) })
 }
 
-// limit stops a runner when its order ends. That moment is written with the order, so no
-// restart moves it.
+// limit stops a runner when its order ends, or sooner when GitHub closed its job. Each of
+// the two is written down, so no restart moves it.
 func (l *Life) limit(ctx context.Context, one *led) {
-	select {
-	case <-ctx.Done():
-		return
-	case until := <-one.until:
-		if rest(ctx, time.Until(until)) != nil {
+	var first time.Time
+	var over <-chan time.Time
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case until := <-one.until:
+			first = sooner(first, until)
+			over = time.After(time.Until(first))
+		case <-over:
+			l.stop(ctx, one)
 			return
 		}
 	}
-	l.stop(ctx, one)
+}
+
+// closed is of a runner whose job GitHub closed. It does nothing for one that is not led.
+func (l *Life) closed(id int64, at time.Time) {
+	l.mu.Lock()
+	one := l.led[id]
+	l.mu.Unlock()
+	if one != nil {
+		one.close(at)
+	}
 }
 
 func (l *Life) stop(ctx context.Context, one *led) {

@@ -59,6 +59,7 @@ type Runner struct {
 	// Left is when GitHub was known to have it no more.
 	Left time.Time
 	// Settled is when it was known that GitHub's number has its job no more.
-	// One that cannot have had a job settles as it ends.
+	// One that cannot have had a job settles as it ends. One that has not ended goes
+	// on though GitHub closed its job.
 	Settled time.Time
 }

@@ -54,11 +54,11 @@ type stand struct {
 	job    capsule.Job
 	log    *slog.Logger
 
-	// lag is how late the helper says that its runner has a job, and stays has it go on
-	// when its runner ended. slow is how late it is ready, and broken says that it can start
+	// lag is how late the helper says that its runner has a job, and stays is how long it
+	// goes on when its runner ended. slow is how late it is ready, and broken says that it can start
 	// no runner. far is how long a request takes to GitHub.
-	lag, slow, far time.Duration
-	stays, broken  bool
+	lag, stays, slow, far time.Duration
+	broken                bool
 
 	mu     sync.Mutex
 	said   bytes.Buffer // the log
@@ -130,10 +130,8 @@ func (s *stand) helper(ctx context.Context, p enginetest.Process) int {
 	if err != nil || s.broken {
 		return protocol.NoRunner
 	}
-	busy, done, word := runner.Busy(), runner.Done(), (<-chan time.Time)(nil)
-	if s.stays {
-		done = nil
-	}
+	busy, done := runner.Busy(), runner.Done()
+	var word, over <-chan time.Time
 	for {
 		select {
 		case <-busy:
@@ -142,6 +140,11 @@ func (s *stand) helper(ctx context.Context, p enginetest.Process) int {
 			say(protocol.Word{Word: protocol.Busy})
 			word = time.After(time.Minute)
 		case <-done:
+			if s.stays == 0 {
+				return 0
+			}
+			done, over = nil, time.After(s.stays)
+		case <-over:
 			return 0
 		case <-p.Stop:
 			runner.Stop()

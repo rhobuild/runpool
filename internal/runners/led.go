@@ -14,7 +14,7 @@ type led struct {
 	Runner
 	starts      bool // this controller makes it
 	ready, busy *event
-	until       chan time.Time // when its order ends, once it has one
+	until       chan time.Time // when its order ends, once it has one, and its time after a closed job
 	take        chan struct{}  // it is to be taken back
 
 	// Each of these has one writer, and is read once that one is over.
@@ -23,18 +23,25 @@ type led struct {
 	taken bool // it was taken back, unless it turns out to have a job
 
 	mu      sync.Mutex
-	ordered bool // it may have its credential
-	dropped bool // it gets none any more
+	ordered bool      // it may have its credential
+	dropped bool      // it gets none any more
+	closed  time.Time // since when GitHub has its job no more
 }
 
+// outlives is how long a runner may go on after GitHub closed its job.
+const outlives = 10 * time.Minute
+
 func lead(r Runner) *led {
-	one := &led{Runner: r, ready: newEvent(), busy: newEvent(), until: make(chan time.Time, 1), take: make(chan struct{})}
+	one := &led{Runner: r, ready: newEvent(), busy: newEvent(), until: make(chan time.Time, 2), take: make(chan struct{})}
 	one.asked, one.left = r.State != Creating && r.Purpose == Job, !r.Left.IsZero()
 	if r.State != Ordered {
 		return one
 	}
 	one.ordered = true
 	one.until <- r.Deadline
+	if !r.Settled.IsZero() {
+		one.close(r.Settled)
+	}
 	if !r.Busy.IsZero() {
 		one.busy.come()
 	}
@@ -78,19 +85,48 @@ func (one *led) hasOrder() bool {
 	return one.ordered
 }
 
+// close is of a job that GitHub closed. It may be told again, and the first time counts.
+func (one *led) close(at time.Time) {
+	one.mu.Lock()
+	defer one.mu.Unlock()
+	if one.closed.IsZero() {
+		one.closed = at
+		one.until <- at.Add(outlives)
+	}
+}
+
+// hadJob is of a runner that said so, or whose job GitHub closed.
+func (one *led) hadJob() bool {
+	one.mu.Lock()
+	defer one.mu.Unlock()
+	return one.busy.came() || !one.closed.IsZero()
+}
+
+// stops says when a runner is stopped, and why.
+func (one *led) stops() (at time.Time, outcome string) {
+	one.mu.Lock()
+	defer one.mu.Unlock()
+	if at = one.closed.Add(outlives); !one.closed.IsZero() && at.Before(one.Deadline) {
+		return at, JobClosed
+	}
+	return one.Deadline, TimedOut
+}
+
 // end is how a runner ended. One that this controller did not hear from its start on may
 // have had a job. The machine says when it ended, since its time may be over by now though
-// it ended before.
+// it ended before. One that was taken back goes on when it says that it has a job, and not
+// when GitHub says that its job is closed.
 func (one *led) end(exit Exit, err error) End {
-	worked, ordered := one.busy.came(), one.hasOrder()
+	worked, ordered := one.hadJob(), one.hasOrder()
+	at, why := one.stops()
 	e := End{NoJob: !ordered || one.starts && err == nil && !worked}
 	if err == nil {
 		e.Exit = &exit.Code
 	}
 	switch {
-	case ordered && err == nil && !exit.At.Before(one.Deadline):
-		e.Outcome = TimedOut
-	case one.taken && !worked:
+	case ordered && err == nil && !exit.At.Before(at):
+		e.Outcome = why
+	case one.taken && !one.busy.came():
 		e.Outcome = TakenBack
 	}
 	return e

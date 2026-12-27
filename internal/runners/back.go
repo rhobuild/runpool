@@ -54,7 +54,7 @@ func (l *Life) takes(ctx context.Context, one *led) bool {
 	if dropped {
 		return true
 	}
-	if one.busy.came() || time.Since(l.began) < round || time.Until(l.Hold.Until()) > 0 {
+	if one.hadJob() || time.Since(l.began) < round || time.Until(l.Hold.Until()) > 0 {
 		return false
 	}
 	var left bool
