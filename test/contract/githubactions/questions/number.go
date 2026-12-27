@@ -62,7 +62,7 @@ func readAtZero(ctx context.Context, at place.Place) (_ reading, err error) {
 		return reading{}, err
 	}
 	defer func() { err = errors.Join(err, l.end(ctx)) }()
-	batch, err := l.queue(ctx, 2)
+	batch, err := l.queue(ctx, 2, 1)
 	if err != nil {
 		return reading{}, err
 	}
@@ -130,7 +130,7 @@ func raise(ctx context.Context, at place.Place, waits time.Duration) (_ time.Dur
 	if err := l.announce(ctx, 0, 5*time.Second, never); err != nil {
 		return 0, err
 	}
-	batch, err := l.queue(ctx, 1)
+	batch, err := l.queue(ctx, 1, 0)
 	if err != nil {
 		return 0, err
 	}
@@ -197,7 +197,7 @@ func keep(ctx context.Context, at place.Place) (most [3]int, err error) {
 		return most, err
 	}
 	defer func() { err = errors.Join(err, l.end(ctx)) }()
-	batch, err := l.queue(ctx, 10)
+	batch, err := l.queue(ctx, 10, few)
 	if err != nil {
 		return most, err
 	}

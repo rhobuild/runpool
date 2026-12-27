@@ -45,7 +45,8 @@ type github struct {
 	mux          *http.ServeMux
 	repositories map[string]int64 // of acme, by name
 	served       []int64          // the repositories of the group
-	jobs         string           // what a run tells of its jobs
+	jobs         string           // what a run tells of its jobs, when it is not those that were asked
+	run          string           // how a run stands
 
 	mu      sync.Mutex
 	asked   []request
@@ -54,6 +55,7 @@ type github struct {
 
 const (
 	aDispatch = "POST api.github.com/repos/acme/{repository}/actions/workflows/jobs.yml/dispatches"
+	aRun      = "GET api.github.com/repos/acme/{repository}/actions/runs/{run}"
 	aCancel   = "POST api.github.com/repos/acme/{repository}/actions/runs/{run}/cancel"
 	someJobs  = "GET api.github.com/repos/acme/{repository}/actions/runs/{run}/jobs"
 	anApp     = "GET api.github.com/app/installations"
@@ -71,7 +73,7 @@ func bubble(t *testing.T, body func(*github)) {
 			t.Fatal(err)
 		}
 		g := &github{T: t, GitHub: simulator.New(simulator.Measured()), mux: http.NewServeMux(), instead: map[string]http.HandlerFunc{},
-			repositories: map[string]int64{"jobs-a": 7, "jobs-b": 8, "jobs-c": 9}, jobs: `{"total_count":0,"jobs":[]}`}
+			repositories: map[string]int64{"jobs-a": 7, "jobs-b": 8, "jobs-c": 9}, run: `{"status":"queued"}`}
 		g.mux.Handle("/", g.GitHub)
 		g.answer(anApp, func(http.ResponseWriter, *http.Request) any {
 			return []any{map[string]any{"id": 5, "account": map[string]string{"login": "acme"}}}
@@ -91,7 +93,8 @@ func bubble(t *testing.T, body func(*github)) {
 			run++
 			return map[string]any{"workflow_run_id": run}
 		})
-		g.answer(someJobs, func(http.ResponseWriter, *http.Request) any { return json.RawMessage(g.jobs) })
+		g.answer(someJobs, func(http.ResponseWriter, *http.Request) any { return g.made() })
+		g.answer(aRun, func(http.ResponseWriter, *http.Request) any { return json.RawMessage(g.run) })
 		g.answer(aCancel, func(http.ResponseWriter, *http.Request) any { return nil })
 		g.answer("POST "+theGroups, func(http.ResponseWriter, *http.Request) any {
 			g.Group("acme", simulator.RunnerGroup{Name: "some"})
@@ -143,6 +146,27 @@ func (g *github) change(route string, other http.HandlerFunc) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.instead[route] = other
+}
+
+// made tells the jobs of a run: those that the last one was asked for, which wait.
+func (g *github) made() any {
+	if g.jobs != "" {
+		return json.RawMessage(g.jobs)
+	}
+	all := []any{}
+	for name, input := range g.dispatched() {
+		var asked []struct{ Name string }
+		if name == "correlation_id" {
+			continue
+		}
+		if err := json.Unmarshal([]byte(input), &asked); err != nil {
+			g.Error(err)
+		}
+		for _, one := range asked {
+			all = append(all, map[string]any{"name": one.Name, "status": "queued", "run_attempt": 1})
+		}
+	}
+	return map[string]any{"total_count": len(all), "jobs": all}
 }
 
 // refuse is an answer with a status and nothing else.

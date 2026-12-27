@@ -5,6 +5,7 @@ package live_test
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"slices"
 	"strings"
@@ -17,11 +18,103 @@ import (
 // dispatched reads what the workflow was given with the last run.
 func (g *github) dispatched() map[string]string {
 	g.Helper()
+	g.mu.Lock()
+	defer g.mu.Unlock()
 	var sent struct{ Inputs map[string]string }
-	if err := json.Unmarshal([]byte(g.last().body), &sent); err != nil {
-		g.Fatal(err)
+	for _, one := range slices.Backward(g.asked) {
+		if strings.HasSuffix(one.what, "/dispatches") {
+			if err := json.Unmarshal([]byte(one.body), &sent); err != nil {
+				g.Error(err)
+			}
+			break
+		}
 	}
 	return sent.Inputs
+}
+
+// Whoever waits for the jobs of such a run would wait for nothing.
+func TestARunWithoutItsJobsIsTold(t *testing.T) {
+	const one = `{"total_count":1,"jobs":[{"name":"first","status":"queued","run_attempt":1}]}`
+	for name, test := range map[string]struct{ jobs, run, says string }{
+		"GitHub does not let it start": {`{"total_count":0,"jobs":[]}`, `{"status":"completed","conclusion":"startup_failure"}`, `as "startup_failure" with 0 of its 2 jobs`},
+		"GitHub makes one alone":       {one, `{"status":"completed","conclusion":"failure"}`, `as "failure" with 1 of its 2 jobs`},
+		"GitHub takes too long":        {one, `{"status":"queued"}`, "did not make the 2 jobs of a run in 2m0s"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			bubble(t, func(g *github) {
+				p := g.place()
+				g.jobs, g.run = test.jobs, test.run
+				moment := time.Now()
+				_, err := p.Queue(g.Context(), place.RepositoryA, place.Job{Name: "first"}, place.Job{Name: "second"})
+				if err == nil || !strings.Contains(err.Error(), test.says) {
+					g.Errorf("it gave %v; want one that says %q", err, test.says)
+				}
+				if took := time.Since(moment); took > 2*time.Minute+time.Second {
+					g.Errorf("it took %s", took)
+				}
+				// It may go on, and nobody else ends it.
+				if err := g.clear(p); err != nil || !slices.Equal(g.removed(), []string{endsTheRun}) {
+					g.Errorf("to clear gave %v, and asked %q", err, g.removed())
+				}
+			})
+		})
+	}
+}
+
+// GitHub makes the jobs some seconds after it takes the run, and one of its answers may
+// fail meanwhile.
+func TestAQueueLastsUntilTheJobsAreMade(t *testing.T) {
+	bubble(t, func(g *github) {
+		p := g.place()
+		moment := time.Now()
+		g.change(someJobs, func(w http.ResponseWriter, _ *http.Request) {
+			told := `{"total_count":0,"jobs":[]}`
+			switch since := time.Since(moment); {
+			case since < 5*time.Second:
+				w.WriteHeader(http.StatusBadGateway)
+				return
+			case since >= 20*time.Second:
+				told = `{"total_count":1,"jobs":[{"name":"first","status":"queued","run_attempt":1}]}`
+			}
+			if _, err := io.WriteString(w, told); err != nil {
+				g.Error(err)
+			}
+		})
+		if _, err := p.Queue(g.Context(), place.RepositoryA, place.Job{Name: "first"}); err != nil {
+			g.Fatal(err)
+		}
+		if took := time.Since(moment); took < 20*time.Second || took > 30*time.Second {
+			g.Errorf("it took %s; want what GitHub took and no more than its next answers", took)
+		}
+	})
+}
+
+// That the jobs did not come is not what happened when GitHub refused to tell of them.
+func TestAQueueTellsWhatGitHubRefused(t *testing.T) {
+	bubble(t, func(g *github) {
+		p := g.place()
+		g.change(someJobs, refuse(http.StatusForbidden))
+		if _, err := p.Queue(g.Context(), place.RepositoryA, place.Job{Name: "first"}); err == nil || !strings.Contains(err.Error(), "403 Forbidden") {
+			g.Errorf("it gave %v; want the refusal", err)
+		}
+	})
+}
+
+// A run may make its jobs and end between the two times that GitHub is asked.
+func TestAQueueSeesTheJobsOfARunThatEnded(t *testing.T) {
+	bubble(t, func(g *github) {
+		p := g.place()
+		g.jobs = `{"total_count":0,"jobs":[]}`
+		g.change(aRun, func(w http.ResponseWriter, _ *http.Request) {
+			g.jobs = `{"total_count":1,"jobs":[{"name":"first","status":"completed","conclusion":"success","run_attempt":1}]}`
+			if _, err := io.WriteString(w, `{"status":"completed","conclusion":"success"}`); err != nil {
+				g.Error(err)
+			}
+		})
+		if _, err := p.Queue(g.Context(), place.RepositoryA, place.Job{Name: "first"}); err != nil {
+			g.Error(err)
+		}
+	})
 }
 
 func TestEachJobIsQueuedAsItWasAsked(t *testing.T) {

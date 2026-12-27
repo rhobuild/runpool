@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/actions/scaleset"
@@ -60,13 +61,27 @@ func listen(ctx context.Context, at place.Place) (*line, error) {
 // session by whoever made the place.
 func (l *line) end(ctx context.Context) error { return l.session.Close(ctx) }
 
-// queue starts a run whose jobs ask for this set.
-func (l *line) queue(ctx context.Context, jobs int) (place.Batch, error) {
+// queue starts a run whose jobs ask for this set, and goes on announcing a number until
+// GitHub has made them. A session that is silent for some 50 s may end, and the turns of
+// the rounds that go at once may take longer.
+func (l *line) queue(ctx context.Context, jobs, room int) (place.Batch, error) {
 	var all []place.Job
 	for number := range jobs {
 		all = append(all, place.Job{Name: fmt.Sprintf("job %d", number+1), RunsOn: place.RunsOn{Labels: []string{l.label}}})
 	}
-	return l.at.Queue(ctx, here, all...)
+	during, made := context.WithCancel(ctx)
+	defer made()
+	var lost error
+	var polls sync.WaitGroup
+	polls.Go(func() {
+		for during.Err() == nil && lost == nil {
+			lost = l.poll(during, ctx, room)
+		}
+	})
+	batch, err := l.at.Queue(ctx, here, all...)
+	made()
+	polls.Wait()
+	return batch, errors.Join(err, lost)
 }
 
 // announce polls with a number of runners until enough says that it has heard

@@ -234,6 +234,48 @@ func TestTheJobOfARaiseIsQueuedUnderZero(t *testing.T) {
 	}
 }
 
+// busy is a GitHub that takes a minute and a half to make the jobs of a run, and may refuse
+// every poll meanwhile.
+type busy struct {
+	*simulated.Place
+	*testing.T
+	refuses bool
+}
+
+func (b busy) Queue(ctx context.Context, in place.Address, jobs ...place.Job) (place.Batch, error) {
+	if b.refuses {
+		defer b.GitHub.Break(simulator.Poll, simulator.Always(http.StatusBadGateway))()
+	}
+	begun, polls := time.Now(), 0
+	synctest.Sleep(90 * time.Second)
+	for _, c := range b.GitHub.Calls() {
+		if c.Route == simulator.Poll && !c.At.Before(begun) {
+			polls++
+		}
+	}
+	if !b.refuses && polls < 2 { // GitHub holds each one for 50 s
+		b.Errorf("the set polled %d times while its jobs were made; want its session never silent", polls)
+	}
+	return b.Place.Queue(ctx, in, jobs...)
+}
+
+// TestASessionIsNotSilentWhileJobsAreMade: and a poll that is refused then loses its round
+// too.
+func TestASessionIsNotSilentWhileJobsAreMade(t *testing.T) {
+	for _, q := range questions.All {
+		for name, refuses := range map[string]bool{q.Name: false, q.Name + " with no poll": true} {
+			t.Run(name, func(t *testing.T) {
+				answer, err := ask(t, q.Name, 1, func(t *testing.T) place.Place {
+					return busy{simulated.New(t, simulator.Measured()), t, refuses}
+				})
+				if (err != nil) != refuses {
+					t.Errorf("it gave %+v and %v", answer, err)
+				}
+			})
+		}
+	}
+}
+
 // slow is a GitHub that queues only some of the jobs of a run, and those late.
 type slow struct {
 	*simulated.Place

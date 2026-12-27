@@ -4,6 +4,7 @@
 package live_test
 
 import (
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -46,8 +47,8 @@ func TestEachRepositoryIsKnownByItsLetter(t *testing.T) {
 					}
 				}
 				want := []string{}
-				for _, one := range []string{test.a, test.b, test.c} {
-					want = append(want, "POST "+one+"/actions/workflows/jobs.yml/dispatches")
+				for i, one := range []string{test.a, test.b, test.c} {
+					want = append(want, "POST "+one+"/actions/workflows/jobs.yml/dispatches", fmt.Sprintf("GET %s/actions/runs/%d/jobs", one, 41+i))
 				}
 				if got := g.since(moment); !slices.Equal(got, want) {
 					g.Errorf("it asked %q; want %q", got, want)
