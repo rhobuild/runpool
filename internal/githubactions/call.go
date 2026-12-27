@@ -51,6 +51,10 @@ type call struct {
 
 type callKey struct{}
 
+// lastOf gives the answer to the last request of a call, or nil when it made none. It
+// is for the function that is given to ask.
+func lastOf(ctx context.Context) *answer { return ctx.Value(callKey{}).(*call).last }
+
 // lacking is what an answer has to have and has not. It is told by the function
 // that is given to ask.
 type lacking string
@@ -189,7 +193,7 @@ func kindOf(c *call, limited bool, exception string) error {
 		// after does not get better.
 		last.status == http.StatusUnauthorized && last.place != exchange && c.renewed:
 		return ErrSessionLost
-	case last.good() && last.place == groups && last.empty():
+	case last.good() && last.place == groups && last.counts(0):
 		return ErrNoGroup
 	case last.status == http.StatusNotFound:
 		return ErrNotFound

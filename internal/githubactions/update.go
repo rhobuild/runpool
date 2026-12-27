@@ -82,19 +82,42 @@ func jobOf(b scaleset.JobMessageBase, runner, result string) Job {
 	}
 }
 
+// asTheClient reads what the client reads: names in any case, and the last of two.
+var asTheClient = json.JoinOptions(jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true), json.MatchCaseInsensitiveNames(true))
+
+// numbers are those of a scale set that serve here.
+type numbers struct {
+	Assigned *int `json:"totalAssignedJobs"`
+}
+
+// assigned gives how many jobs the set has, and whether that was said. The client gives
+// zero for a number that is not there.
+func (n numbers) assigned() (int, bool) {
+	if n.Assigned == nil || *n.Assigned < 0 {
+		return 0, false
+	}
+	return *n.Assigned, true
+}
+
+// assigned is that number in the answer of one scale set.
+func (a *answer) assigned() (int, bool) {
+	var set struct {
+		Statistics numbers `json:"statistics"`
+	}
+	a.read(&set) // what cannot be read, the client refused before
+	return set.Statistics.assigned()
+}
+
 // message gives what serves of a message whether the client could read it or not: its
 // id, how many jobs the scale set has, and its type. It takes each field alone, so one
 // that is bad costs no other, and what is too long has all that came before it was cut.
-// The client gives zero for a number that is not there, and here it is not Counted.
 func (a *answer) message() (m Update, kind string) {
 	if a.place != queue || !a.good() || !a.came() {
 		return Update{}, ""
 	}
-	// Names are read in any case, as the client does it, and the last of two counts.
-	as := json.JoinOptions(jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true), json.MatchCaseInsensitiveNames(true))
 	text := a.text()
 	end := int64(text.Len())
-	in := jsontext.NewDecoder(text, as)
+	in := jsontext.NewDecoder(text, asTheClient)
 	if begin, err := in.ReadToken(); err != nil || begin.Kind() != '{' {
 		return Update{}, ""
 	}
@@ -109,10 +132,7 @@ func (a *answer) message() (m Update, kind string) {
 			break // the text was cut, and a number at its end may be a part of one
 		}
 		into := func(v any) bool {
-			return json.Unmarshal(value, v, as) == nil //nolint:forbidigo // GitHub says more than what serves here
-		}
-		var numbers struct {
-			Assigned *int `json:"totalAssignedJobs"`
+			return json.Unmarshal(value, v, asTheClient) == nil //nolint:forbidigo // GitHub says more than what serves here
 		}
 		switch name {
 		case "messageid":
@@ -125,8 +145,9 @@ func (a *answer) message() (m Update, kind string) {
 			}
 		case "statistics":
 			m.Assigned, m.Counted = 0, false
-			if into(&numbers) && numbers.Assigned != nil && *numbers.Assigned >= 0 {
-				m.Assigned, m.Counted = *numbers.Assigned, true
+			var said numbers
+			if into(&said) {
+				m.Assigned, m.Counted = said.assigned()
 			}
 		}
 	}

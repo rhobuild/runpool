@@ -32,12 +32,16 @@ const (
 	elsewhere place = iota
 	exchange        // of a credential for the token of the service
 	groups          // the runner groups of the target
+	sets            // the scale sets of a group, or one of them
 	opening         // of a session
 	session         // one that is open: its renewal and its close
 	queue           // of the messages of a session: a poll
 )
 
-var sessions = regexp.MustCompile(`/_apis/runtime/runnerscalesets/\d+/sessions(/[^/]+)?$`)
+var (
+	scaleSets = regexp.MustCompile(`/_apis/runtime/runnerscalesets(/\d+)?$`)
+	sessions  = regexp.MustCompile(`/_apis/runtime/runnerscalesets/\d+/sessions(/[^/]+)?$`)
+)
 
 func placeOf(address string) place {
 	switch at := sessions.FindStringSubmatch(address); {
@@ -46,6 +50,8 @@ func placeOf(address string) place {
 		return exchange
 	case strings.Contains(address, "/_apis/runtime/runnergroups"):
 		return groups
+	case scaleSets.MatchString(address):
+		return sets
 	case at == nil:
 		return elsewhere
 	case at[1] == "":
@@ -60,7 +66,7 @@ type answer struct {
 	status  int // zero when none came
 	request string
 	pause   time.Duration
-	body    bytes.Buffer // of a refusal, of the runner groups and of a message
+	body    bytes.Buffer // of a refusal, of the runner groups, of the scale sets and of a message
 	broken  error        // what ended it before its end
 }
 
@@ -80,7 +86,7 @@ func (a *answer) text() *bytes.Buffer {
 }
 
 // read takes from the body the fields that v has. GitHub sends others too.
-func (a *answer) read(v any) bool { return json.UnmarshalRead(a.text(), v) == nil }
+func (a *answer) read(v any) bool { return json.UnmarshalRead(a.text(), v, asTheClient) == nil }
 
 // refusal gives the name that GitHub gives to it, without its space, and its
 // words. A page of another form is its own words.
@@ -99,12 +105,19 @@ func (a *answer) refusal() (exception, text string) {
 	return name[strings.LastIndex(name, ".")+1:], said.Message
 }
 
-// empty reports whether a list says that it has nothing.
-func (a *answer) empty() bool {
+// counts reports whether a list says that it has n things. The client takes one that
+// does not say how many for a list with nothing in it.
+func (a *answer) counts(n int) bool {
 	var list struct {
 		Count *int `json:"count"`
 	}
-	return a.read(&list) && list.Count != nil && *list.Count == 0
+	return a.read(&list) && list.Count != nil && *list.Count == n
+}
+
+// noSet reports whether a scale set that was asked for by its number is not there. A
+// 404 of the exchange says that the target is not, and nothing of the set.
+func (a *answer) noSet() bool {
+	return a != nil && a.place == sets && a.status == http.StatusNotFound
 }
 
 // observed is the transport of the client. It bounds each answer and writes what
@@ -154,7 +167,7 @@ type heard struct {
 
 func (h *heard) Read(p []byte) (int, error) {
 	n, err := h.ReadCloser.Read(p)
-	if !h.of.good() || h.of.place == groups || h.of.place == queue {
+	if !h.of.good() || h.of.place == groups || h.of.place == sets || h.of.place == queue {
 		h.of.body.Write(p[:n])
 	}
 	if err != nil && !errors.Is(err, io.EOF) {
