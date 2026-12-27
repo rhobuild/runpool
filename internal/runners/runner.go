@@ -7,7 +7,8 @@
 // since GitHub gives any job to any idle runner of the set.
 //
 // What decides reads no clock, no store and no engine: the same state has the same
-// answer. Life and Keeper have a clock, and ask the others by the interfaces of parts.go.
+// answer. Pool, Life and Keeper have a clock, and ask the others by the interfaces of
+// parts.go.
 package runners
 
 import "time"
@@ -46,6 +47,7 @@ type Runner struct {
 	// Name is the one that it has at GitHub and on the machine. No other has it.
 	Name    string
 	Set     int64 // the row of its scale set, or zero when it is of none
+	Profile string
 	Size    Size
 	Purpose Purpose
 	State   State

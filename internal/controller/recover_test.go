@@ -279,7 +279,7 @@ func TestEachRunnerIsLedByItsSet(t *testing.T) {
 // TestARowIsReadWhole: the count and whoever leads a runner know of it what its row says.
 func TestARowIsReadWhole(t *testing.T) {
 	now := time.Now()
-	r := reflect.ValueOf(runnerOf(state.Runner{ID: 1, Name: "runner-1", Purpose: state.ForJob, Set: 2, Size: state.Size{CPU: 1}, State: state.RunnerGone,
+	r := reflect.ValueOf(runnerOf(state.Runner{ID: 1, Name: "runner-1", Purpose: state.ForJob, Set: 2, Profile: "linux", Size: state.Size{CPU: 1}, State: state.RunnerGone,
 		Ordered: now, Deadline: now, Busy: now, Ended: now, Number: 3, Settled: now, Left: now}))
 	for i := range r.NumField() {
 		if r.Field(i).IsZero() {

@@ -52,6 +52,9 @@ func (m Machine) Owned(ctx context.Context) ([]string, error) {
 		names[one.Owner.Runner] = true
 	}
 	delete(names, "") // What is of no runner is of the instance itself, as its uplink is.
+	if errors.Is(err, engine.ErrUnavailable) {
+		err = fmt.Errorf("%w: %w", runners.ErrNoAnswer, err)
+	}
 	return slices.Sorted(maps.Keys(names)), err
 }
 

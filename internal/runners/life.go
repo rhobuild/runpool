@@ -42,6 +42,8 @@ type Life struct {
 
 	mu  sync.Mutex
 	led map[int64]*led
+	// idle is when GitHub last let a runner go that had waited for a job until its limit.
+	idle time.Time
 }
 
 // New begins to lead the runners of a set, whose last starts went as its row says.
@@ -166,7 +168,8 @@ func (l *Life) order(ctx context.Context, one *led) (none secret.Text, err error
 	if err != nil {
 		return none, l.refused(ctx, one, "ask GitHub for the runner", err)
 	}
-	deadline := time.Now().Add(l.Lasts)
+	one.Ordered = time.Now().Truncate(tick) // As the book has it, by which its wait is over.
+	deadline := one.Ordered.Add(l.Lasts)
 	if !one.give(number) {
 		return none, errTaken
 	}
@@ -204,11 +207,24 @@ func (l *Life) judge(ctx context.Context, one *led, end End, err error) {
 		l.trouble(one, "nobody saw how it ended", err)
 	case end.Outcome == TakenBack:
 		l.pause.mend(&l.pause.other)
+		if !one.hadJob() && one.freed.Sub(one.Ordered) >= idleLimit {
+			l.mu.Lock()
+			defer l.mu.Unlock()
+			l.idle = later(l.idle, one.freed)
+		}
 	case end.NoJob && end.Outcome == "":
 		// Its program does not work, and a proof would not show it, since it has no order.
 		l.pause.fail(&l.pause.other)
 		l.trouble(one, "it ended by itself and never had a job", fmt.Errorf("its code is %d", *end.Exit))
 	}
+}
+
+// noneWaited is a moment at which no job of the set waited, for Number.Proved: GitHub would have
+// given it to a runner that it let go then. It is told before the row of that runner ends.
+func (l *Life) noneWaited() time.Time {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.idle
 }
 
 // worked is of a runner that the machine started.
