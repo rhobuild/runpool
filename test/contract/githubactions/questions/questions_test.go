@@ -146,7 +146,6 @@ func tells(numbers map[string]int) func(*testing.T) place.Place {
 
 // TestTheRuleOfEachQuestion: what each one takes for a yes, and for a no.
 func TestTheRuleOfEachQuestion(t *testing.T) {
-	lowered := false
 	for _, test := range []struct {
 		name, question string
 		rounds         int
@@ -163,13 +162,12 @@ func TestTheRuleOfEachQuestion(t *testing.T) {
 		{"one job more than each number", "number-is-kept", 1, announces(func(number string) string {
 			return map[string]string{"2": "3", "5": "6"}[number]
 		}), false},
-		{"one job more once the number is lower", "number-is-kept", 1, announces(func(number string) string {
-			lowered = lowered || number == "5"
-			if lowered && number == "2" {
-				return "6"
-			}
-			return number
+		{"one job more with the first number alone", "number-is-kept", 1, announces(func(number string) string {
+			return map[string]string{"2": "3", "5": "5"}[number]
 		}), false},
+		{"one job more once the number is lower", "number-is-kept", 1, announces(onceLowered("6")), false},
+		{"one job fewer once the number is lower", "number-is-kept", 1, tells(map[string]int{"totalAssignedJobs": 4}), false},
+		{"one job more that only a reading tells", "number-is-kept", 1, tells(map[string]int{"totalAssignedJobs": 6}), false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if answer, err := ask(t, test.question, test.rounds, test.at); err != nil || answer.Holds != test.holds {
