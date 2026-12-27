@@ -16,140 +16,145 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/state/internal/sqlitedb"
 )
 
-// Place is what a scale set serves: a repository, an organization or an
+// Target is what a scale set serves: a repository, an organization or an
 // enterprise.
-type Place struct {
-	Server string
-	Scope  address.Scope
-	Number string // GitHub's own of it, or the name of an enterprise
-	URL    string // as it was last seen, since a repository may get another name
+type Target struct {
+	Server   string
+	Scope    address.Scope
+	GitHubID string // or the name of an enterprise
+	URL      string // as it was last seen, since a repository may get another name
 }
 
-// PlaceOf is the place of an address that was read, whose number GitHub gave.
-func PlaceOf(a address.Address, number string) Place {
-	return Place{Server: a.Host, Scope: a.Scope, Number: number, URL: a.URL}
+// TargetOf is the target of an address that was read, whose id GitHub gave.
+func TargetOf(a address.Address, githubID string) Target {
+	return Target{Server: a.Host, Scope: a.Scope, GitHubID: githubID, URL: a.URL}
 }
 
-// Group is a runner group, which says who may ask for the runners of a set.
-type Group struct {
-	Number int
-	Name   string // as it was last seen
+// RunnerGroup says who may ask for the runners of a set.
+type RunnerGroup struct {
+	GitHubID int
+	Name     string // as it was last seen
 }
 
-// NewSet is a scale set that somebody wants. Each of its fields makes it another
-// one, but for the URL and the name of the group.
-type NewSet struct {
-	Place        Place
-	Group        Group
+// NewScaleSet is a scale set that somebody wants. Each of its fields makes it
+// another one, but for the URL and the name of the runner group.
+type NewScaleSet struct {
+	Target       Target
+	RunnerGroup  RunnerGroup
 	Profile      string
 	Architecture string   // x64 or arm64, since another machine reads it in the name
 	Labels       []string // beside the name of the profile, in any order and case
 }
 
-// Set is a scale set of this instance, from before GitHub is asked for it until
-// it is deleted there.
-type Set struct {
+// ScaleSet is a scale set of this instance, from before GitHub is asked for it
+// until it is deleted there.
+type ScaleSet struct {
 	ID           int64 // which no other set ever has
 	Name         string
-	Place        Place
-	Group        Group
+	Target       Target
+	RunnerGroup  RunnerGroup
 	Profile      string
 	Architecture string
 	Labels       []Label // the name of the profile, and then the others in order
 
-	Number  int // GitHub's own of the set, or 0 until it gave one
-	State   SetState
-	Trouble // why it was refused, or what is wrong with one that was not
+	GitHubID  int // 0 until GitHub gave one
+	State     ScaleSetState
+	ErrorInfo // why it failed, or what is wrong with one that did not
 
-	Assigned   int // the jobs that it was last known to have
-	AssignedAt time.Time
-	ContactAt  time.Time // when GitHub last answered in its session
+	AssignedJobs          int // the jobs that it was last known to have
+	AssignedJobsCountedAt time.Time
+	LastContactAt         time.Time // when GitHub last answered in its session
 
-	Failures  int       // the last starts of its runners, as many as failed in a row
-	NotBefore time.Time // when the next one may be tried
+	ConsecutiveStartFailures int       // the last starts of its runners, as many as failed in a row
+	StartRetryAt             time.Time // the earliest moment at which the next one is tried
 }
 
-// SetState is how far a set is in its life.
-type SetState string
+// ScaleSetState is how far a set is in its life.
+type ScaleSetState string
 
 const (
-	SetWanted  SetState = "wanted"  // GitHub may have it already, by its name
-	SetServing SetState = "serving" // GitHub has it
-	SetRefused SetState = "refused" // it is wanted, and closed here
-	SetLeaving SetState = "leaving" // nobody wants it any more, and GitHub may still have it
+	ScaleSetCreating ScaleSetState = "creating" // GitHub may have it already, by its name
+	ScaleSetServing  ScaleSetState = "serving"  // GitHub has it
+	ScaleSetFailed   ScaleSetState = "failed"   // it is wanted and closed here, and it is tried again
+	ScaleSetRetiring ScaleSetState = "retiring" // nobody wants it any more, and GitHub may still have it
 )
 
-// Sets gives every set of this instance, the oldest first.
-func (v *View) Sets() ([]Set, error) {
-	rows, err := v.q.Sets(v.ctx)
+// ScaleSets gives every set of this instance, the oldest first.
+func (v *View) ScaleSets() ([]ScaleSet, error) {
+	rows, err := v.q.ScaleSets(v.ctx)
 	if err != nil {
 		return nil, err
 	}
-	sets := make([]Set, len(rows))
+	sets := make([]ScaleSet, len(rows))
 	for i, row := range rows {
-		if sets[i], err = setOf(row); err != nil {
+		if sets[i], err = scaleSetOf(row); err != nil {
 			return nil, err
 		}
 	}
 	return sets, nil
 }
 
-func setOf(row sqlitedb.ScaleSet) (Set, error) {
+func scaleSetOf(row sqlitedb.ScaleSet) (ScaleSet, error) {
 	var others []string
-	asked := map[string]time.Time{}
-	if err := errors.Join(decode("labels_json", row.LabelsJSON, &others), decode("asked_json", row.AskedJSON, &asked)); err != nil {
-		return Set{}, fmt.Errorf("the scale set %s: %w", row.Name, err)
+	requested := map[string]time.Time{}
+	if err := errors.Join(
+		decode("additional_labels_json", row.AdditionalLabelsJSON, &others),
+		decode("labels_last_requested_at_json", row.LabelsLastRequestedAtJSON, &requested),
+	); err != nil {
+		return ScaleSet{}, fmt.Errorf("the scale set %s: %w", row.Name, err)
 	}
-	s := Set{
+	s := ScaleSet{
 		ID: row.ID, Name: row.Name,
-		Place:   Place{Server: row.Server, Scope: address.Scope(row.Scope), Number: row.Address, URL: row.URL},
-		Group:   Group{Number: int(row.RunnerGroup), Name: row.GroupName},
-		Profile: row.Profile, Architecture: row.Architecture,
-		Number: int(row.SetNumber), State: SetState(row.State), Trouble: troubleOfSet(row),
-		Assigned: int(row.Assigned), AssignedAt: moment(row.AssignedAt), ContactAt: moment(row.ContactAt),
-		Failures: int(row.Failures), NotBefore: moment(row.NotBefore),
+		Target:      Target{Server: row.Server, Scope: address.Scope(row.Scope), GitHubID: row.TargetGitHubID, URL: row.URL},
+		RunnerGroup: RunnerGroup{GitHubID: int(row.RunnerGroupGitHubID), Name: row.RunnerGroupName},
+		Profile:     row.Profile, Architecture: row.Architecture,
+		GitHubID: int(row.GitHubID), State: ScaleSetState(row.State), ErrorInfo: errorInfoOfScaleSet(row),
+		AssignedJobs: int(row.AssignedJobs), AssignedJobsCountedAt: moment(row.AssignedJobsCountedAt),
+		LastContactAt:            moment(row.LastContactAt),
+		ConsecutiveStartFailures: int(row.ConsecutiveStartFailures), StartRetryAt: moment(row.StartRetryAt),
 	}
 	for _, name := range append([]string{row.Profile}, others...) {
-		s.Labels = append(s.Labels, Label{Name: name, AskedAt: asked[name]})
+		s.Labels = append(s.Labels, Label{Name: name, LastRequestedAt: requested[name]})
 	}
 	return s, nil
 }
 
-func troubleOfSet(row sqlitedb.ScaleSet) Trouble {
-	return Trouble{Code: row.TroubleCode, Text: row.TroubleText, Since: moment(row.TroubleSince)}
+func errorInfoOfScaleSet(row sqlitedb.ScaleSet) ErrorInfo {
+	return ErrorInfo{Code: row.ErrorCode, Message: row.ErrorMessage, Since: moment(row.ErrorSince)}
 }
 
-// AddSet gives the set that is wanted, with its URL and the name of its group as
-// they are now. When there is none it makes one, whose name nobody else uses. It
-// comes before GitHub is asked for the set, so that one whose answer was lost is
-// found again by its name.
-func (tx *Tx) AddSet(n NewSet) (Set, error) {
-	if n.Place.Number == "" {
-		return Set{}, errors.New("a place has no number, so its set could be of any other")
+// EnsureScaleSet gives the set that is wanted, with its URL and the name of its
+// runner group as they are now. When there is none it makes one, whose name nobody
+// else uses. It comes before GitHub is asked for the set, so that one whose answer
+// was lost is found again by its name.
+func (tx *Tx) EnsureScaleSet(n NewScaleSet) (ScaleSet, error) {
+	if n.Target.GitHubID == "" {
+		return ScaleSet{}, errors.New("a target has no id of GitHub, so its set could be of any other")
 	}
 	others, err := encode(canonical(n.Profile, n.Labels))
 	if err != nil {
-		return Set{}, err
+		return ScaleSet{}, err
 	}
-	row, err := tx.q.SetWanted(tx.ctx, sqlitedb.SetWantedParams{
-		Server: n.Place.Server, Scope: string(n.Place.Scope), Address: n.Place.Number, RunnerGroup: int64(n.Group.Number),
-		Profile: n.Profile, Architecture: n.Architecture, LabelsJSON: others})
+	row, err := tx.q.WantedScaleSet(tx.ctx, sqlitedb.WantedScaleSetParams{
+		Server: n.Target.Server, Scope: string(n.Target.Scope), TargetGitHubID: n.Target.GitHubID,
+		RunnerGroupGitHubID: int64(n.RunnerGroup.GitHubID), Profile: n.Profile, Architecture: n.Architecture,
+		AdditionalLabelsJSON: others})
 	if errors.Is(err, sql.ErrNoRows) {
-		row, err = tx.nextSet(n, others)
+		row, err = tx.nextScaleSet(n, others)
 	}
 	if err != nil {
-		return Set{}, err
+		return ScaleSet{}, err
 	}
-	row.URL, row.GroupName = n.Place.URL, n.Group.Name
-	if err := tx.saveSet(row); err != nil {
-		return Set{}, err
+	row.URL, row.RunnerGroupName = n.Target.URL, n.RunnerGroup.Name
+	if err := tx.saveScaleSet(row); err != nil {
+		return ScaleSet{}, err
 	}
-	return setOf(row)
+	return scaleSetOf(row)
 }
 
-// nextSet makes the row of a new set, which its caller writes. The number is the
-// one of the row and of the name, which another machine has to read.
-func (tx *Tx) nextSet(n NewSet, others string) (sqlitedb.ScaleSet, error) {
+// nextScaleSet makes the row of a new set, which its caller writes. Its id is also
+// the number in its name, which another machine has to read.
+func (tx *Tx) nextScaleSet(n NewScaleSet, others string) (sqlitedb.ScaleSet, error) {
 	instance, err := tx.q.Instance(tx.ctx)
 	if err != nil {
 		return sqlitedb.ScaleSet{}, err
@@ -158,89 +163,89 @@ func (tx *Tx) nextSet(n NewSet, others string) (sqlitedb.ScaleSet, error) {
 	if read, _ := labels.ParseName(name.String()); read != name {
 		return sqlitedb.ScaleSet{}, fmt.Errorf("no other machine could read the name of a scale set of %q on %q", n.Profile, n.Architecture)
 	}
-	if name.Number, err = tx.q.NextSet(tx.ctx); err != nil {
+	if name.Number, err = tx.q.NextScaleSetID(tx.ctx); err != nil {
 		return sqlitedb.ScaleSet{}, err
 	}
 	return sqlitedb.ScaleSet{
 		ID: name.Number, Name: name.String(),
-		Server: n.Place.Server, Scope: string(n.Place.Scope), Address: n.Place.Number, RunnerGroup: int64(n.Group.Number),
-		Profile: n.Profile, Architecture: n.Architecture, LabelsJSON: others, AskedJSON: "{}",
-		State: string(SetWanted),
+		Server: n.Target.Server, Scope: string(n.Target.Scope), TargetGitHubID: n.Target.GitHubID,
+		RunnerGroupGitHubID: int64(n.RunnerGroup.GitHubID), Profile: n.Profile, Architecture: n.Architecture,
+		AdditionalLabelsJSON: others, LabelsLastRequestedAtJSON: "{}", State: string(ScaleSetCreating),
 	}, nil
 }
 
-// SetMade keeps the number of a set that GitHub has, which begins to serve, and
-// nothing is wrong with it then. One that serves already may get another number,
+// MarkScaleSetServing keeps the id of a set that GitHub has, which begins to serve,
+// and nothing is wrong with it then. One that serves already may get another id,
 // when GitHub had lost it, and what is wrong with that one stays.
-func (tx *Tx) SetMade(id int64, number int) error {
-	if number < 1 {
-		return errors.New("a scale set has no number, so nothing says that GitHub has it")
+func (tx *Tx) MarkScaleSetServing(id int64, githubID int) error {
+	if githubID < 1 {
+		return errors.New("a scale set has no id of GitHub, so nothing says that it is there")
 	}
-	return tx.changeSet(id, func(row *sqlitedb.ScaleSet) error {
-		row.SetNumber = int64(number)
-		if SetState(row.State) != SetServing {
-			row.State = string(SetServing)
-			giveSetTrouble(row, Trouble{})
+	return tx.changeScaleSet(id, func(row *sqlitedb.ScaleSet) error {
+		row.GitHubID = int64(githubID)
+		if ScaleSetState(row.State) != ScaleSetServing {
+			row.State = string(ScaleSetServing)
+			putScaleSetError(row, ErrorInfo{})
 		}
 		return nil
-	}, SetWanted, SetServing, SetRefused)
+	}, ScaleSetCreating, ScaleSetServing, ScaleSetFailed)
 }
 
-// RefuseSet closes a set here, and keeps why.
-func (tx *Tx) RefuseSet(id int64, code, text string) error {
-	return tx.changeSet(id, func(row *sqlitedb.ScaleSet) error {
-		row.State = string(SetRefused)
-		return tx.troubleSet(row, code, text)
-	}, SetWanted, SetServing, SetRefused)
+// FailScaleSet has a set fail, and keeps why.
+func (tx *Tx) FailScaleSet(id int64, code, message string) error {
+	return tx.changeScaleSet(id, func(row *sqlitedb.ScaleSet) error {
+		row.State = string(ScaleSetFailed)
+		return tx.changeScaleSetError(row, code, message)
+	}, ScaleSetCreating, ScaleSetServing, ScaleSetFailed)
 }
 
-// SetMadeOtherwise closes a set that GitHub has and that is not as it was asked
-// for. It keeps why, and the number by which it is deleted there.
-func (tx *Tx) SetMadeOtherwise(id int64, number int, code, text string) error {
-	if number < 1 {
-		return errors.New("a scale set has no number, so nothing says that GitHub has it")
+// FailScaleSetMadeOtherwise has a set fail that GitHub has and that is not as it was
+// asked for. It keeps why, and the id by which it is deleted there.
+func (tx *Tx) FailScaleSetMadeOtherwise(id int64, githubID int, code, message string) error {
+	if githubID < 1 {
+		return errors.New("a scale set has no id of GitHub, so nothing says that it is there")
 	}
-	return tx.changeSet(id, func(row *sqlitedb.ScaleSet) error {
-		row.SetNumber, row.State = int64(number), string(SetRefused)
-		return tx.troubleSet(row, code, text)
-	}, SetWanted, SetServing, SetRefused)
+	return tx.changeScaleSet(id, func(row *sqlitedb.ScaleSet) error {
+		row.GitHubID, row.State = int64(githubID), string(ScaleSetFailed)
+		return tx.changeScaleSetError(row, code, message)
+	}, ScaleSetCreating, ScaleSetServing, ScaleSetFailed)
 }
 
-// SetTrouble says what is wrong with a set, which stays in its state, as when
-// GitHub refuses its credential. A refused one has its own reason, which
-// RefuseSet changes.
-func (tx *Tx) SetTrouble(id int64, code, text string) error {
-	return tx.changeSet(id, func(row *sqlitedb.ScaleSet) error {
-		return tx.troubleSet(row, code, text)
-	}, SetWanted, SetServing, SetLeaving)
+// SetScaleSetError says what is wrong with a set, which stays in its state, as when
+// GitHub refuses its credential. A failed one has its own reason, which FailScaleSet
+// changes.
+func (tx *Tx) SetScaleSetError(id int64, code, message string) error {
+	return tx.changeScaleSet(id, func(row *sqlitedb.ScaleSet) error {
+		return tx.changeScaleSetError(row, code, message)
+	}, ScaleSetCreating, ScaleSetServing, ScaleSetRetiring)
 }
 
-// SetMended ends what SetTrouble said.
-func (tx *Tx) SetMended(id int64) error {
-	return tx.changeSet(id, func(row *sqlitedb.ScaleSet) error {
-		giveSetTrouble(row, Trouble{})
+// ClearScaleSetError ends what SetScaleSetError said.
+func (tx *Tx) ClearScaleSetError(id int64) error {
+	return tx.changeScaleSet(id, func(row *sqlitedb.ScaleSet) error {
+		putScaleSetError(row, ErrorInfo{})
 		return nil
-	}, SetWanted, SetServing, SetLeaving)
+	}, ScaleSetCreating, ScaleSetServing, ScaleSetRetiring)
 }
 
-// RetireSet is of a set that nobody wants any more, so why it was refused, or
-// what was wrong with it, is told no more. When it is wanted again AddSet makes
+// RetireScaleSet is of a set that nobody wants any more, so why it failed, or what
+// was wrong with it, is told no more. When it is wanted again EnsureScaleSet makes
 // another one beside it.
-func (tx *Tx) RetireSet(id int64) error {
-	return tx.changeSet(id, func(row *sqlitedb.ScaleSet) error {
-		row.State = string(SetLeaving)
-		giveSetTrouble(row, Trouble{})
+func (tx *Tx) RetireScaleSet(id int64) error {
+	return tx.changeScaleSet(id, func(row *sqlitedb.ScaleSet) error {
+		row.State = string(ScaleSetRetiring)
+		putScaleSetError(row, ErrorInfo{})
 		return nil
-	}, SetWanted, SetServing, SetRefused)
+	}, ScaleSetCreating, ScaleSetServing, ScaleSetFailed)
 }
 
-// DeleteSet ends the record of a set that leaves. It comes after GitHub has
-// deleted it, or nobody would know there whose it is. It waits for each runner
-// of the set to be gone and to have left GitHub, where the set says how to ask
-// for it. Their jobs are settled, since no message of the set comes any more, and
-// their rows keep its id.
-func (tx *Tx) DeleteSet(id int64) error {
-	row, err := tx.set(id, SetLeaving)
+// ForgetScaleSet ends the record of a set that is retiring. It comes after GitHub
+// has deleted it, or nobody would know there whose it is. It waits for each runner
+// of the set to be removed and absent at GitHub, since the set says how to ask GitHub
+// for it. Their jobs are counted no more, since no message of the set comes any more,
+// and their rows keep its id.
+func (tx *Tx) ForgetScaleSet(id int64) error {
+	row, err := tx.scaleSet(id, ScaleSetRetiring)
 	if err != nil {
 		return err
 	}
@@ -249,86 +254,88 @@ func (tx *Tx) DeleteSet(id int64) error {
 		return err
 	}
 	if stay > 0 {
-		return fmt.Errorf("%w: the scale set %s has %d runners that are not gone, or that GitHub may have", ErrWrongState, row.Name, stay)
+		return fmt.Errorf("%w: the scale set %s has %d runners that are not removed, or that GitHub may have", ErrWrongState, row.Name, stay)
 	}
-	if err := tx.q.Settle(tx.ctx, sqlitedb.SettleParams{Now: stamp(tx.now), ScaleSet: id, EndedBefore: math.MaxInt64}); err != nil {
+	all := sqlitedb.RecordJobsUncountedParams{Now: stamp(tx.now), ScaleSetID: id, FinishedBefore: math.MaxInt64}
+	if err := tx.q.RecordJobsUncounted(tx.ctx, all); err != nil {
 		return err
 	}
-	return tx.q.DeleteSet(tx.ctx, id)
+	return tx.q.DeleteScaleSet(tx.ctx, id)
 }
 
-// SetHeard keeps that GitHub answered in the session of a set.
-func (tx *Tx) SetHeard(id int64) error {
-	return tx.changeSet(id, func(row *sqlitedb.ScaleSet) error {
-		row.ContactAt = stamp(tx.now)
+// RecordContact keeps that GitHub answered in the session of a set.
+func (tx *Tx) RecordContact(id int64) error {
+	return tx.changeScaleSet(id, func(row *sqlitedb.ScaleSet) error {
+		row.LastContactAt = stamp(tx.now)
 		return nil
 	})
 }
 
-// SetCounted keeps how many jobs a set has. It is no contact, since the number
-// may come from what its runners showed and not from a message.
-func (tx *Tx) SetCounted(id int64, assigned int) error {
-	return tx.changeSet(id, func(row *sqlitedb.ScaleSet) error {
-		row.Assigned, row.AssignedAt = int64(assigned), stamp(tx.now)
+// RecordAssignedJobs keeps how many jobs a set has. It is no contact, since the
+// number may come from what its runners showed and not from a message.
+func (tx *Tx) RecordAssignedJobs(id int64, assigned int) error {
+	return tx.changeScaleSet(id, func(row *sqlitedb.ScaleSet) error {
+		row.AssignedJobs, row.AssignedJobsCountedAt = int64(assigned), stamp(tx.now)
 		return nil
 	})
 }
 
-// StartFailed counts a start of a runner that failed, and gives how many did so
-// in a row. The next one waits, also after a restart.
-func (tx *Tx) StartFailed(id int64, wait time.Duration) (failures int, err error) {
-	err = tx.changeSet(id, func(row *sqlitedb.ScaleSet) error {
-		row.Failures++
-		row.NotBefore = stamp(tx.now.Add(wait))
-		failures = int(row.Failures)
+// RecordStartFailure counts a start of a runner that failed, and gives how many
+// did so in a row. The next one waits, also after a restart.
+func (tx *Tx) RecordStartFailure(id int64, wait time.Duration) (failures int, err error) {
+	err = tx.changeScaleSet(id, func(row *sqlitedb.ScaleSet) error {
+		row.ConsecutiveStartFailures++
+		row.StartRetryAt = stamp(tx.now.Add(wait))
+		failures = int(row.ConsecutiveStartFailures)
 		return nil
 	})
 	return failures, err
 }
 
-// StartWorked ends the failures in a row, and the wait.
-func (tx *Tx) StartWorked(id int64) error {
-	return tx.changeSet(id, func(row *sqlitedb.ScaleSet) error {
-		row.Failures, row.NotBefore = 0, 0
+// RecordStart is of a start of a runner that went well. It ends the failures in a
+// row, and the wait.
+func (tx *Tx) RecordStart(id int64) error {
+	return tx.changeScaleSet(id, func(row *sqlitedb.ScaleSet) error {
+		row.ConsecutiveStartFailures, row.StartRetryAt = 0, 0
 		return nil
 	})
 }
 
-// changeSet reads a set that has to be in one of some states, or in any, and
+// changeScaleSet reads a set that has to be in one of some states, or in any, and
 // writes what change makes of it. An error of change leaves it as it was.
-func (tx *Tx) changeSet(id int64, change func(*sqlitedb.ScaleSet) error, states ...SetState) error {
-	row, err := tx.set(id, states...)
+func (tx *Tx) changeScaleSet(id int64, change func(*sqlitedb.ScaleSet) error, states ...ScaleSetState) error {
+	row, err := tx.scaleSet(id, states...)
 	if err != nil {
 		return err
 	}
 	if err := change(&row); err != nil {
 		return err
 	}
-	return tx.saveSet(row)
+	return tx.saveScaleSet(row)
 }
 
-func (tx *Tx) set(id int64, states ...SetState) (sqlitedb.ScaleSet, error) {
-	row, err := tx.q.Set(tx.ctx, id)
+func (tx *Tx) scaleSet(id int64, states ...ScaleSetState) (sqlitedb.ScaleSet, error) {
+	row, err := tx.q.ScaleSet(tx.ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return row, fmt.Errorf("%w: the scale set of the row %d", ErrNotFound, id)
 	}
-	if err == nil && len(states) > 0 && !slices.Contains(states, SetState(row.State)) {
+	if err == nil && len(states) > 0 && !slices.Contains(states, ScaleSetState(row.State)) {
 		return row, fmt.Errorf("%w: the scale set %s is %s", ErrWrongState, row.Name, row.State)
 	}
 	return row, err
 }
 
-func (tx *Tx) saveSet(row sqlitedb.ScaleSet) error {
-	return tx.q.SaveSet(tx.ctx, sqlitedb.SaveSetParams(row))
+func (tx *Tx) saveScaleSet(row sqlitedb.ScaleSet) error {
+	return tx.q.SaveScaleSet(tx.ctx, sqlitedb.SaveScaleSetParams(row))
 }
 
-// troubleSet says what is wrong with a set now, after what was wrong before.
-func (tx *Tx) troubleSet(row *sqlitedb.ScaleSet, code, text string) error {
-	t, err := Trouble{Code: code, Text: text}.after(troubleOfSet(*row), tx.now)
-	giveSetTrouble(row, t)
+// changeScaleSetError says what is wrong with a set now, after what was wrong before.
+func (tx *Tx) changeScaleSetError(row *sqlitedb.ScaleSet, code, message string) error {
+	info, err := ErrorInfo{Code: code, Message: message}.after(errorInfoOfScaleSet(*row), tx.now)
+	putScaleSetError(row, info)
 	return err
 }
 
-func giveSetTrouble(row *sqlitedb.ScaleSet, t Trouble) {
-	row.TroubleCode, row.TroubleText, row.TroubleSince = t.Code, t.Text, stamp(t.Since)
+func putScaleSetError(row *sqlitedb.ScaleSet, info ErrorInfo) {
+	row.ErrorCode, row.ErrorMessage, row.ErrorSince = info.Code, info.Message, stamp(info.Since)
 }

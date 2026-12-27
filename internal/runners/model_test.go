@@ -31,7 +31,7 @@ type modelJob struct {
 // modelSet is one scale set, on both sides.
 type modelSet struct {
 	id   int64
-	size Size
+	size Resources
 	// closed has no session, and held may start nobody.
 	closed, held bool
 	// arrivals gives the next job, and nil when no more come by themselves.
@@ -45,11 +45,11 @@ type modelSet struct {
 	boots           map[int64]time.Time
 	jobs            map[int64]*modelJob
 	// over are the jobs that ended and that GitHub still counts, by their
-	// runners, and leaves has when those runners are seen to end. told says that a
+	// runners, and finishes has when those runners are seen to finish. told says that a
 	// message waits for the set, and named has the runners whose end it tells.
-	over, leaves map[int64]time.Time
-	told         bool
-	named        []int64
+	over, finishes map[int64]time.Time
+	told           bool
+	named          []int64
 
 	done, misses, lost, starts, empty int
 	longest                           time.Duration
@@ -61,7 +61,7 @@ type modelSet struct {
 type model struct {
 	*testing.T
 	now         time.Time
-	whole       Size
+	whole       Resources
 	sets        []*modelSet
 	seats       Seats
 	last        int64
@@ -81,11 +81,11 @@ type model struct {
 }
 
 // cores is a size by its processors, with memory that is never what lacks.
-func cores(n int64) Size { return Size{CPU: n * 1e9, Memory: 1 << 30} }
+func cores(n int64) Resources { return Resources{NanoCPUs: n * 1e9, MemoryBytes: 1 << 30} }
 
 // newModel makes a machine and one set for each size, numbered from 1.
 func newModel(t *testing.T, whole int64, sizes ...int64) *model {
-	m := &model{T: t, now: at(0), tells: true, behind: 2 * time.Second, whole: Size{CPU: whole * 1e9, Memory: 1 << 50}, draw: rand.New(rand.NewPCG(1, 2))}
+	m := &model{T: t, now: at(0), tells: true, behind: 2 * time.Second, whole: Resources{NanoCPUs: whole * 1e9, MemoryBytes: 1 << 50}, draw: rand.New(rand.NewPCG(1, 2))}
 	for _, size := range sizes {
 		m.add(size)
 	}
@@ -94,7 +94,7 @@ func newModel(t *testing.T, whole int64, sizes ...int64) *model {
 
 func (m *model) add(size int64) *modelSet {
 	s := &modelSet{id: int64(len(m.sets) + 1), size: cores(size),
-		boots: map[int64]time.Time{}, jobs: map[int64]*modelJob{}, over: map[int64]time.Time{}, leaves: map[int64]time.Time{}, passed: map[int64]int{}}
+		boots: map[int64]time.Time{}, jobs: map[int64]*modelJob{}, over: map[int64]time.Time{}, finishes: map[int64]time.Time{}, passed: map[int64]int{}}
 	m.sets = append(m.sets, s)
 	return s
 }
@@ -153,10 +153,10 @@ func (m *model) github(s *modelSet) bool {
 		acted, s.told = true, true
 	}
 	if s.told && s.announced > 0 && !s.closed {
-		s.said, s.told = Number{Assigned: s.count(), At: m.now}, false
+		s.said, s.told = Number{AssignedJobs: s.count(), CountedAt: m.now}, false
 		for _, id := range s.named {
 			if i := s.row(id); i >= 0 {
-				s.rows[i].Settled = m.now
+				s.rows[i].AbsentFromAssignedJobsSince = m.now
 			}
 		}
 		s.named = nil
@@ -184,23 +184,23 @@ func (m *model) work(s *modelSet) bool {
 		switch {
 		case booting && !ready.After(m.now):
 			delete(s.boots, r.ID)
-			r.State, r.Ordered = Ordered, m.now
+			r.State, r.RegisteredAt = Registered, m.now
 			acted = true
-		case r.State == Ordered && r.Busy.IsZero() && len(s.assigned) > 0:
+		case r.State == Registered && r.FirstBusyAt.IsZero() && len(s.assigned) > 0:
 			j = s.assigned[0]
 			s.assigned = s.assigned[1:]
-			s.jobs[r.ID], r.Busy, j.end = j, m.now, m.now.Add(j.lasts)
+			s.jobs[r.ID], r.FirstBusyAt, j.end = j, m.now, m.now.Add(j.lasts)
 			s.longest = max(s.longest, m.now.Sub(j.queued))
 			s.told = true
 			acted = true
 		case j != nil && !j.end.After(m.now):
 			delete(s.jobs, r.ID)
-			s.over[r.ID], s.leaves[r.ID] = m.now.Add(m.behind), m.now.Add(m.seen)
+			s.over[r.ID], s.finishes[r.ID] = m.now.Add(m.behind), m.now.Add(m.seen)
 			s.done++
 			acted = true
-		case r.State == Ordered && !s.leaves[r.ID].IsZero() && !s.leaves[r.ID].After(m.now):
-			delete(s.leaves, r.ID)
-			r.State, r.Ended = Gone, m.now
+		case r.State == Registered && !s.finishes[r.ID].IsZero() && !s.finishes[r.ID].After(m.now):
+			delete(s.finishes, r.ID)
+			r.State, r.FinishedAt = Removed, m.now
 			acted = true
 		}
 	}
@@ -219,25 +219,25 @@ func (m *model) lead() (acted bool, again time.Time) {
 		if !c.Again.IsZero() {
 			again = sooner(again, c.Again)
 		}
-		for _, id := range c.Back {
+		for _, id := range c.Excess {
 			r := &s.rows[s.row(id)]
-			if r.State == Ordered && m.now.Sub(r.Ordered) >= idleLimit {
-				s.said = s.said.Proved(c.Busy, m.now)
+			if r.State == Registered && m.now.Sub(r.RegisteredAt) >= idleLimit {
+				s.said = s.said.Shown(c.Busy, m.now)
 			}
-			r.State, r.Ended, r.Settled = Gone, m.now, m.now
+			r.State, r.FinishedAt, r.AbsentFromAssignedJobsSince = Removed, m.now, m.now
 			delete(s.boots, id)
 			s.empty++
 			acted = true
 		}
 		s.rows = slices.DeleteFunc(s.rows, func(r Runner) bool {
-			return r.State == Gone && (!r.Settled.IsZero() || r.Ended.Before(c.Settle))
+			return r.State == Removed && (!r.AbsentFromAssignedJobsSince.IsZero() || r.FinishedAt.Before(c.UncountedBefore))
 		})
 		c = Count(m.now, s.said, s.rows)
 		all = append(all, s.rows...)
-		askers = append(askers, Asker{Set: s.id, Size: s.size, Open: !s.closed, Held: s.held,
-			Live: c.Live, Needed: c.Needed, Waiting: s.said.At, Due: c.Due})
+		askers = append(askers, Asker{ScaleSetID: s.id, Size: s.size, Open: !s.closed, Held: s.held,
+			Live: c.Live, Needed: c.Needed, Waiting: s.said.CountedAt, Due: c.Due})
 	}
-	free := Free(m.whole, Size{}, all)
+	free := Free(m.whole, Resources{}, all)
 	t := m.ask(free, askers)
 	if !t.Again.IsZero() {
 		again = sooner(again, t.Again)
@@ -258,7 +258,7 @@ func (m *model) lead() (acted bool, again time.Time) {
 		clear(s.passed)
 		acted = true
 	}
-	if free.CPU < 0 || free.Memory < 0 {
+	if free.NanoCPUs < 0 || free.MemoryBytes < 0 {
 		m.Fatalf("at %s the runners take more than the machine has: %+v is free", m.now, free)
 	}
 	for _, s := range m.sets {
@@ -273,7 +273,7 @@ func (m *model) lead() (acted bool, again time.Time) {
 // ask takes one step of the seats. What is true of each: the answer is the same
 // in whatever order the sets are given, and once it was followed there is
 // nothing more to do.
-func (m *model) ask(free Size, askers []Asker) Turn {
+func (m *model) ask(free Resources, askers []Asker) Turn {
 	m.Helper()
 	if !m.strict {
 		return m.seats.Next(m.now, free, askers)
@@ -287,7 +287,7 @@ func (m *model) ask(free Size, askers []Asker) Turn {
 	}
 	for i := range mixed {
 		for _, id := range t.Start {
-			if mixed[i].Set == id {
+			if mixed[i].ScaleSetID == id {
 				mixed[i].Live++
 				mixed[i].Needed--
 				free = free.less(mixed[i].Size)
@@ -338,19 +338,19 @@ func (m *model) run(until time.Duration) {
 			for _, until := range s.over {
 				next = sooner(next, until)
 			}
-			for _, until := range s.leaves {
+			for _, until := range s.finishes {
 				next = sooner(next, until)
 			}
 			if s.next != nil {
 				next = sooner(next, s.next.queued)
 			}
 			for _, r := range s.rows {
-				if r.State != Gone {
-					busy += s.size.CPU
+				if r.State != Removed {
+					busy += s.size.NanoCPUs
 				}
 			}
 		}
-		m.used += float64(busy) / float64(m.whole.CPU) * next.Sub(m.now).Seconds()
+		m.used += float64(busy) / float64(m.whole.NanoCPUs) * next.Sub(m.now).Seconds()
 		m.now = next
 	}
 }

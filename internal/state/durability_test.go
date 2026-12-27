@@ -35,7 +35,7 @@ func count(tx *Tx, who string, n int) error {
 	if _, err := tx.tx.ExecContext(tx.ctx, "INSERT INTO changes VALUES (?, ?, ?)", last+1, who, n); err != nil {
 		return err
 	}
-	_, err := tx.tx.ExecContext(tx.ctx, "UPDATE host SET disks_at = ?", last+1)
+	_, err := tx.tx.ExecContext(tx.ctx, "UPDATE host SET disks_measured_at = ?", last+1)
 	return err
 }
 
@@ -66,7 +66,7 @@ func counts(t *testing.T, s *Store) map[string]int {
 			return err
 		}
 		var last, said int
-		if err := v.tx.QueryRowContext(v.ctx, "SELECT coalesce(max(place), 0), (SELECT disks_at FROM host) FROM changes").Scan(&last, &said); err != nil {
+		if err := v.tx.QueryRowContext(v.ctx, "SELECT coalesce(max(place), 0), (SELECT disks_measured_at FROM host) FROM changes").Scan(&last, &said); err != nil {
 			return err
 		}
 		if last != all || said != all {
@@ -256,7 +256,7 @@ func TestALookThatStaysHoldsNobody(t *testing.T) {
 					if err := rename(tx, strconv.Itoa(n)); err != nil {
 						return err
 					}
-					_, err := tx.tx.ExecContext(tx.ctx, "UPDATE host SET admission_text = ?", strings.Repeat(strconv.Itoa(n%10), 1<<20))
+					_, err := tx.tx.ExecContext(tx.ctx, "UPDATE host SET admission_message = ?", strings.Repeat(strconv.Itoa(n%10), 1<<20))
 					return err
 				})
 			}

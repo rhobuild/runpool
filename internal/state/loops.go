@@ -13,12 +13,12 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/state/internal/sqlitedb"
 )
 
-// Loop is the last sign of life of one loop of the controller.
+// Loop is the last heartbeat of one loop of the controller.
 type Loop struct {
-	Name  LoopName
-	Beat  time.Time // when its last pass ended, or zero when none ever did
-	Error string    // what failed in that pass, or nothing when it was good
-	Since time.Time // when the first of those that failed in a row ended
+	Name            LoopName
+	LastHeartbeatAt time.Time // when its last pass ended, or zero when none ever did
+	Error           string    // what failed in that pass, or nothing when it was good
+	ErrorSince      time.Time // when the first of those that failed in a row ended
 }
 
 // LoopName is a loop of the controller by its work.
@@ -34,9 +34,8 @@ const (
 
 var loops = [...]LoopName{LoopSessions, LoopCount, LoopDisk, LoopNetwork, LoopRunner}
 
-// Loops gives every loop that this program has, also one that never gave a sign.
-// One that only another version has is not there, or it would look as if it had
-// stopped.
+// Loops gives every loop that this program has, also one with no heartbeat yet. One
+// that only another version has is not there, or it would look as if it had stopped.
 func (v *View) Loops() ([]Loop, error) {
 	rows, err := v.q.Loops(v.ctx)
 	if err != nil {
@@ -47,19 +46,19 @@ func (v *View) Loops() ([]Loop, error) {
 		all[i].Name = name
 		for _, row := range rows {
 			if row.Name == string(name) {
-				all[i] = Loop{Name: name, Beat: moment(row.BeatAt), Error: row.Error, Since: moment(row.ErrorSince)}
+				all[i] = Loop{Name: name, LastHeartbeatAt: moment(row.LastHeartbeatAt), Error: row.Error, ErrorSince: moment(row.ErrorSince)}
 			}
 		}
 	}
 	return all, nil
 }
 
-// Beat keeps that a pass of a loop ended now, and what failed in it, or nothing. A
-// pass that failed is a sign of life too. The moment of the first failure stays
-// until a pass is good, also when another thing fails.
-func (tx *Tx) Beat(loop LoopName, failed string) error {
+// RecordHeartbeat keeps that a pass of a loop ended now, and what failed in it, or
+// nothing. A pass that failed is a heartbeat too. The moment of the first failure
+// stays until a pass is good, also when another thing fails.
+func (tx *Tx) RecordHeartbeat(loop LoopName, failed string) error {
 	if !slices.Contains(loops[:], loop) {
-		return fmt.Errorf("the controller has no loop %q, so nobody would look for its sign", loop)
+		return fmt.Errorf("the controller has no loop %q, so nobody would look for its heartbeat", loop)
 	}
 	row, err := tx.q.Loop(tx.ctx, string(loop))
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -70,5 +69,5 @@ func (tx *Tx) Beat(loop LoopName, failed string) error {
 		since = tx.since(row.ErrorSince)
 	}
 	return tx.q.SaveLoop(tx.ctx, sqlitedb.SaveLoopParams{
-		Name: string(loop), BeatAt: stamp(tx.now), Error: cut(failed), ErrorSince: since})
+		Name: string(loop), LastHeartbeatAt: stamp(tx.now), Error: cut(failed), ErrorSince: since})
 }

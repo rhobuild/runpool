@@ -23,15 +23,15 @@ const day = 24 * time.Hour
 
 var errDisk = errors.New("the disk is full")
 
-// TestTheOrderIsWrittenBeforeItIsSent, and it is sent once: a controller that ends between
-// the two would leave a job on a runner that the next one takes for idle.
-func TestTheOrderIsWrittenBeforeItIsSent(t *testing.T) {
+// TestARunnerIsWrittenAsRegisteredBeforeItsCredentialIsSent, and that is sent once: a controller
+// that ends between the two would leave a job on a runner that the next one takes for idle.
+func TestARunnerIsWrittenAsRegisteredBeforeItsCredentialIsSent(t *testing.T) {
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		run := s.queue(of, 10*time.Minute)
 		id := s.control(of, new(runners.Hold), day).start(runners.Job)
 		s.pass(time.Hour)
-		if len(s.states) != 1 || s.states[0] != state.RunnerOrdered {
+		if len(s.states) != 1 || s.states[0] != state.RunnerRegistered {
 			s.Errorf("as its credential arrived, the store had %q", s.states)
 		}
 		if n := s.engine.Calls(enginetest.Input); n != 2 {
@@ -41,17 +41,17 @@ func TestTheOrderIsWrittenBeforeItIsSent(t *testing.T) {
 		if got := s.github.Job(run); got.Result != simulator.Succeeded || got.Runner != r.Name {
 			s.Errorf("the job is %+v", got)
 		}
-		if r.Exit == nil || *r.Exit != 0 || r.Outcome != "" || r.Busy.IsZero() || r.Number == 0 {
+		if r.ExitCode == nil || *r.ExitCode != 0 || r.StopReason != "" || r.FirstBusyAt.IsZero() || r.GitHubID == 0 {
 			s.Errorf("the store has %+v", r)
 		}
 		s.quiet()
 	})
 }
 
-// TestAnOrderThatIsNotWrittenIsNotSent: the runner gets no credential and leaves GitHub,
-// which is not even asked for it when the step before was not written.
-func TestAnOrderThatIsNotWrittenIsNotSent(t *testing.T) {
-	for name, tc := range map[string]struct{ writes, asks int }{"its order": {2, 1}, "that it is ready": {1, 0}} {
+// TestNoCredentialIsSentWhenAStepIsNotWritten: a runner that GitHub made is taken out of it, and
+// GitHub is asked for none before it is written that the runner is provisioned.
+func TestNoCredentialIsSentWhenAStepIsNotWritten(t *testing.T) {
+	for name, tc := range map[string]struct{ writes, asks int }{"that it is registered": {2, 1}, "that it is provisioned": {1, 0}} {
 		t.Run(name, func(t *testing.T) {
 			play(t, nil, func(s *stand) {
 				c := s.control(s.set("linux"), new(runners.Hold), day)
@@ -61,8 +61,8 @@ func TestAnOrderThatIsNotWrittenIsNotSent(t *testing.T) {
 				if n := s.calls(simulator.JIT); len(s.states) != 0 || n != tc.asks {
 					s.Errorf("%d credentials arrived, and GitHub was asked for %d", len(s.states), n)
 				}
-				if end := s.end(id); end.Exit != nil || !end.NoJob {
-					s.Errorf("it ended with %+v", end)
+				if end := s.end(id); end.ExitCode != nil || !end.NoJob {
+					s.Errorf("it finished with %+v", end)
 				}
 				s.quiet()
 			})
@@ -89,7 +89,7 @@ func TestAFailedStartAsksGitHubForNothing(t *testing.T) {
 	}
 }
 
-// TestALostAnswerLeavesNoRunner: GitHub made one, and nobody has its number.
+// TestALostAnswerLeavesNoRunner: GitHub made one, and nobody has its id.
 func TestALostAnswerLeavesNoRunner(t *testing.T) {
 	play(t, nil, func(s *stand) {
 		c := s.control(s.set("linux"), new(runners.Hold), day)
@@ -115,12 +115,12 @@ func TestAPlaceIsFreeWithGitHubDown(t *testing.T) {
 		mend := s.github.Break(simulator.Everything, simulator.Never())
 		s.pass(6 * time.Minute)
 		r := s.rows()[first]
-		if r.State != state.RunnerGone || !r.Left.IsZero() {
-			s.Errorf("the first is %s, and it left GitHub at %v", r.State, r.Left)
+		if r.State != state.RunnerRemoved || !r.AbsentAtGitHubSince.IsZero() {
+			s.Errorf("the first is %s, and it is absent at GitHub since %v", r.State, r.AbsentAtGitHubSince)
 		}
-		// The store refuses it while there is no room. It is a proof, since of two that ask one
+		// The store refuses it while there is no room. It is a probe, since of two that ask one
 		// client for a new token the second waits on a lock, where the clock of a bubble stands.
-		c.start(runners.Proof)
+		c.start(runners.Probe)
 		s.pass(time.Hour)
 		c.stop() // The next controller goes on to take it out of GitHub.
 		c = s.control(of, new(runners.Hold), day)
@@ -135,7 +135,7 @@ func TestAPlaceIsFreeWithGitHubDown(t *testing.T) {
 		select {
 		case <-over:
 		default:
-			s.Error("a runner that is gone and left is still led")
+			s.Error("a removed runner that is absent at GitHub is still led")
 		}
 		s.quiet(simulator.CallRepeated) // a call with no answer in 30 s is a failure of that moment
 	})
@@ -197,7 +197,7 @@ func TestNoFailureEndsAJob(t *testing.T) {
 					if got := s.github.Job(run); got.Result != simulator.Succeeded {
 						s.Errorf("the job is %+v", got)
 					}
-					if r := s.rows()[id]; r.Exit == nil || *r.Exit != 0 || r.Outcome != "" || r.Busy.IsZero() {
+					if r := s.rows()[id]; r.ExitCode == nil || *r.ExitCode != 0 || r.StopReason != "" || r.FirstBusyAt.IsZero() {
 						s.Errorf("the store has %+v", r)
 					}
 					s.quiet(simulator.CallRepeated)
@@ -207,8 +207,8 @@ func TestNoFailureEndsAJob(t *testing.T) {
 	}
 }
 
-// TestAJobEndsAtItsTime, which is written with its order: neither another controller nor
-// another limit moves it.
+// TestAJobEndsAtItsTime, which is written as its runner is registered: neither another
+// controller nor another limit moves it.
 func TestAJobEndsAtItsTime(t *testing.T) {
 	for name, tc := range map[string]struct {
 		restarts bool
@@ -233,7 +233,7 @@ func TestAJobEndsAtItsTime(t *testing.T) {
 					c.lead(s.rows()[id])
 				}
 				s.pass(29 * time.Minute)
-				if r := s.rows()[id]; r.State != state.RunnerOrdered {
+				if r := s.rows()[id]; r.State != state.RunnerRegistered {
 					s.Errorf("a minute before its time it is %s", r.State)
 				}
 				mend := s.engine.Break(enginetest.Stop, tc.stop)
@@ -241,10 +241,10 @@ func TestAJobEndsAtItsTime(t *testing.T) {
 				mend()
 				s.pass(tc.late / 2)
 				r := s.rows()[id]
-				if r.Exit == nil || *r.Exit != stopped || r.Outcome != "job_timeout" {
+				if r.ExitCode == nil || *r.ExitCode != stopped || r.StopReason != "job_timeout" {
 					s.Errorf("the store has %+v", r)
 				}
-				if late := r.Ended.Sub(r.Ordered) - 8*time.Hour; late < 0 || late > tc.late {
+				if late := r.FinishedAt.Sub(r.RegisteredAt) - 8*time.Hour; late < 0 || late > tc.late {
 					s.Errorf("it ended %s after its time", late)
 				}
 				s.pass(time.Hour)
@@ -271,7 +271,7 @@ func TestARunnerWhoseContainerIsTakenAway(t *testing.T) {
 		}
 		s.pass(5 * time.Minute)
 		// GitHub keeps it for its job until it takes it for lost.
-		if r := s.rows()[id]; r.State != state.RunnerGone || r.Exit != nil || !r.Settled.IsZero() || !r.Left.IsZero() {
+		if r := s.rows()[id]; r.State != state.RunnerRemoved || r.ExitCode != nil || !r.AbsentFromAssignedJobsSince.IsZero() || !r.AbsentAtGitHubSince.IsZero() {
 			s.Errorf("the store has %+v", r)
 		}
 		s.pass(time.Hour)
@@ -283,8 +283,8 @@ func TestARunnerWhoseContainerIsTakenAway(t *testing.T) {
 	})
 }
 
-// TestWhatHadNoOrderIsTakenAway by a later controller, on the machine and at GitHub.
-func TestWhatHadNoOrderIsTakenAway(t *testing.T) {
+// TestWhatGotNoCredentialIsTakenAway by a later controller, on the machine and at GitHub.
+func TestWhatGotNoCredentialIsTakenAway(t *testing.T) {
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		c := s.control(of, new(runners.Hold), day)
@@ -295,7 +295,7 @@ func TestWhatHadNoOrderIsTakenAway(t *testing.T) {
 		c.stop()
 		s.engine.Break(enginetest.Remove, enginetest.Times(1, engine.ErrUnavailable))
 		r := s.rows()[id]
-		if r.State == state.RunnerGone || len(s.engine.Left()) < 4 {
+		if r.State == state.RunnerRemoved || len(s.engine.Left()) < 4 {
 			s.Fatalf("it is %s, and the machine has %d things", r.State, len(s.engine.Left()))
 		}
 		s.control(of, new(runners.Hold), day).lead(r)
@@ -314,12 +314,12 @@ func TestWhatTheEngineRefusesIsAskedAgain(t *testing.T) {
 			play(t, nil, func(s *stand) {
 				c := s.control(s.set("linux"), new(runners.Hold), day)
 				mend := s.engine.Break(enginetest.Owned, fault)
-				id := c.start(runners.Proof)
+				id := c.start(runners.Probe)
 				s.pass(time.Hour)
 				if n := strings.Count(s.logged(), "remove it from the machine"); n != 1 {
 					s.Errorf("it is told %d times:\n%s", n, s.logged())
 				}
-				if r := s.rows()[id]; r.State != state.RunnerEnded {
+				if r := s.rows()[id]; r.State != state.RunnerFinished {
 					s.Errorf("with its containers there it is %s", r.State)
 				}
 				mend()

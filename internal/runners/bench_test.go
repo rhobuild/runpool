@@ -51,7 +51,8 @@ func play(t *testing.T, places int64, body func(b *bench)) {
 
 // begin makes the pool of a controller. The machine has one core more, which is its reserve.
 func (b *bench) begin(places int64) {
-	b.Pool = NewPool(Shared{Book: b.book, Machine: b.engine, Whole: Size{(places + 1) * 1e9, 1 << 50, 0}, Reserve: Size{CPU: 1e9}, Instance: "b7f3c1d2", Log: slog.New(slog.NewTextHandler(b, nil))})
+	b.Pool = NewPool(Shared{Book: b.book, Machine: b.engine, Whole: Resources{(places + 1) * 1e9, 1 << 50, 0}, Reserve: Resources{NanoCPUs: 1e9},
+		Instance: "b7f3c1d2", Log: slog.New(slog.NewTextHandler(b, nil))})
 	b.Admit(true)
 }
 
@@ -69,7 +70,7 @@ func (b *bench) serve(r *remote) error {
 	b.book.mu.Lock()
 	said := b.book.said[r.set]
 	b.book.mu.Unlock()
-	return b.Serve(Served{Set: r.set, Profile: "runpool", Size: r.size, GitHub: r, Hold: r.hold, Lasts: 8 * time.Hour, Said: said, Last: b.book.stands(r.set)})
+	return b.Serve(Served{ScaleSetID: r.set, Profile: "runpool", Size: r.size, GitHub: r, Hold: r.hold, Lasts: 8 * time.Hour, Said: said, Last: b.book.stands(r.set)})
 }
 
 // run starts the controller, with whoever listens to each of its sets.
@@ -84,7 +85,8 @@ func (b *bench) run() {
 	b.pass(0)
 }
 
-// retire has the pool serve a set no more. GitHub has it until its last runner is gone.
+// retire has the pool serve a set no more. GitHub has it until it has none of its
+// runners.
 func (b *bench) retire(r *remote) {
 	b.Retire(r.set)
 	b.pass(3 * time.Hour)

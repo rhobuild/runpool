@@ -11,22 +11,24 @@ import (
 )
 
 const addRunner = `-- name: AddRunner :one
-INSERT INTO runners (id, name, purpose, scale_set, profile, image, cpu, memory, swap, state, created_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'creating', ?10)
-RETURNING id, name, purpose, scale_set, profile, image, cpu, memory, swap, state, created_at, ready_at, ordered_at, deadline_at, busy_at, ended_at, gone_at, runner_number, settled_at, left_at, exit_code, outcome, gateway_error, gateway_since, job_json
+INSERT INTO runners (id, name, purpose, scale_set_id, profile, image_digest, nano_cpus, memory_bytes, swap_bytes,
+    state, created_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9,
+    'creating', ?10)
+RETURNING id, name, purpose, scale_set_id, profile, image_digest, nano_cpus, memory_bytes, swap_bytes, state, created_at, provisioned_at, registered_at, stop_due_at, first_busy_at, finished_at, removed_at, github_id, absent_from_assigned_jobs_since, absent_at_github_since, exit_code, stop_reason, gateway_error, gateway_error_since, job_json
 `
 
 type AddRunnerParams struct {
-	ID        int64
-	Name      string
-	Purpose   string
-	ScaleSet  int64
-	Profile   string
-	Image     string
-	CPU       int64
-	Memory    int64
-	Swap      int64
-	CreatedAt int64
+	ID          int64
+	Name        string
+	Purpose     string
+	ScaleSetID  int64
+	Profile     string
+	ImageDigest string
+	NanoCPUs    int64
+	MemoryBytes int64
+	SwapBytes   int64
+	CreatedAt   int64
 }
 
 func (q *Queries) AddRunner(ctx context.Context, arg AddRunnerParams) (Runner, error) {
@@ -34,12 +36,12 @@ func (q *Queries) AddRunner(ctx context.Context, arg AddRunnerParams) (Runner, e
 		arg.ID,
 		arg.Name,
 		arg.Purpose,
-		arg.ScaleSet,
+		arg.ScaleSetID,
 		arg.Profile,
-		arg.Image,
-		arg.CPU,
-		arg.Memory,
-		arg.Swap,
+		arg.ImageDigest,
+		arg.NanoCPUs,
+		arg.MemoryBytes,
+		arg.SwapBytes,
 		arg.CreatedAt,
 	)
 	var i Runner
@@ -47,66 +49,67 @@ func (q *Queries) AddRunner(ctx context.Context, arg AddRunnerParams) (Runner, e
 		&i.ID,
 		&i.Name,
 		&i.Purpose,
-		&i.ScaleSet,
+		&i.ScaleSetID,
 		&i.Profile,
-		&i.Image,
-		&i.CPU,
-		&i.Memory,
-		&i.Swap,
+		&i.ImageDigest,
+		&i.NanoCPUs,
+		&i.MemoryBytes,
+		&i.SwapBytes,
 		&i.State,
 		&i.CreatedAt,
-		&i.ReadyAt,
-		&i.OrderedAt,
-		&i.DeadlineAt,
-		&i.BusyAt,
-		&i.EndedAt,
-		&i.GoneAt,
-		&i.RunnerNumber,
-		&i.SettledAt,
-		&i.LeftAt,
+		&i.ProvisionedAt,
+		&i.RegisteredAt,
+		&i.StopDueAt,
+		&i.FirstBusyAt,
+		&i.FinishedAt,
+		&i.RemovedAt,
+		&i.GitHubID,
+		&i.AbsentFromAssignedJobsSince,
+		&i.AbsentAtGitHubSince,
 		&i.ExitCode,
-		&i.Outcome,
+		&i.StopReason,
 		&i.GatewayError,
-		&i.GatewaySince,
+		&i.GatewayErrorSince,
 		&i.JobJSON,
 	)
 	return i, err
 }
 
-const forget = `-- name: Forget :execrows
+const deleteOldRunners = `-- name: DeleteOldRunners :execrows
 DELETE FROM runners WHERE id IN (
     SELECT old.id FROM runners AS old
-    WHERE old.state = 'gone' AND old.settled_at <> 0 AND old.left_at <> 0 AND old.gone_at <= ?1
+    WHERE old.state = 'removed' AND old.absent_from_assigned_jobs_since <> 0 AND old.absent_at_github_since <> 0
+        AND old.removed_at <= ?1
     LIMIT ?2)
 `
 
-type ForgetParams struct {
-	GoneBy int64
-	Most   int64
+type DeleteOldRunnersParams struct {
+	RemovedUntil int64
+	Most         int64
 }
 
-func (q *Queries) Forget(ctx context.Context, arg ForgetParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, forget, arg.GoneBy, arg.Most)
+func (q *Queries) DeleteOldRunners(ctx context.Context, arg DeleteOldRunnersParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteOldRunners, arg.RemovedUntil, arg.Most)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected()
 }
 
-const nextRunner = `-- name: NextRunner :one
-UPDATE host SET runners_made = runners_made + 1 WHERE id = 1 RETURNING runners_made
+const nextRunnerID = `-- name: NextRunnerID :one
+UPDATE host SET highest_runner_id = highest_runner_id + 1 WHERE id = 1 RETURNING highest_runner_id
 `
 
-func (q *Queries) NextRunner(ctx context.Context) (int64, error) {
-	row := q.db.QueryRowContext(ctx, nextRunner)
-	var runners_made int64
-	err := row.Scan(&runners_made)
-	return runners_made, err
+func (q *Queries) NextRunnerID(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, nextRunnerID)
+	var highest_runner_id int64
+	err := row.Scan(&highest_runner_id)
+	return highest_runner_id, err
 }
 
 const openRunners = `-- name: OpenRunners :many
 
-SELECT id, name, purpose, scale_set, profile, image, cpu, memory, swap, state, created_at, ready_at, ordered_at, deadline_at, busy_at, ended_at, gone_at, runner_number, settled_at, left_at, exit_code, outcome, gateway_error, gateway_since, job_json FROM runners WHERE state <> 'gone' OR settled_at = 0 OR left_at = 0 ORDER BY id
+SELECT id, name, purpose, scale_set_id, profile, image_digest, nano_cpus, memory_bytes, swap_bytes, state, created_at, provisioned_at, registered_at, stop_due_at, first_busy_at, finished_at, removed_at, github_id, absent_from_assigned_jobs_since, absent_at_github_since, exit_code, stop_reason, gateway_error, gateway_error_since, job_json FROM runners WHERE state <> 'removed' OR absent_from_assigned_jobs_since = 0 OR absent_at_github_since = 0 ORDER BY id
 `
 
 // SPDX-License-Identifier: Apache-2.0
@@ -124,27 +127,27 @@ func (q *Queries) OpenRunners(ctx context.Context) ([]Runner, error) {
 			&i.ID,
 			&i.Name,
 			&i.Purpose,
-			&i.ScaleSet,
+			&i.ScaleSetID,
 			&i.Profile,
-			&i.Image,
-			&i.CPU,
-			&i.Memory,
-			&i.Swap,
+			&i.ImageDigest,
+			&i.NanoCPUs,
+			&i.MemoryBytes,
+			&i.SwapBytes,
 			&i.State,
 			&i.CreatedAt,
-			&i.ReadyAt,
-			&i.OrderedAt,
-			&i.DeadlineAt,
-			&i.BusyAt,
-			&i.EndedAt,
-			&i.GoneAt,
-			&i.RunnerNumber,
-			&i.SettledAt,
-			&i.LeftAt,
+			&i.ProvisionedAt,
+			&i.RegisteredAt,
+			&i.StopDueAt,
+			&i.FirstBusyAt,
+			&i.FinishedAt,
+			&i.RemovedAt,
+			&i.GitHubID,
+			&i.AbsentFromAssignedJobsSince,
+			&i.AbsentAtGitHubSince,
 			&i.ExitCode,
-			&i.Outcome,
+			&i.StopReason,
 			&i.GatewayError,
-			&i.GatewaySince,
+			&i.GatewayErrorSince,
 			&i.JobJSON,
 		); err != nil {
 			return nil, err
@@ -160,8 +163,25 @@ func (q *Queries) OpenRunners(ctx context.Context) ([]Runner, error) {
 	return items, nil
 }
 
+const recordJobsUncounted = `-- name: RecordJobsUncounted :exec
+UPDATE runners SET absent_from_assigned_jobs_since = ?1
+WHERE absent_from_assigned_jobs_since = 0 AND scale_set_id = ?2 AND state IN ('finished', 'removed')
+    AND finished_at < ?3
+`
+
+type RecordJobsUncountedParams struct {
+	Now            int64
+	ScaleSetID     int64
+	FinishedBefore int64
+}
+
+func (q *Queries) RecordJobsUncounted(ctx context.Context, arg RecordJobsUncountedParams) error {
+	_, err := q.db.ExecContext(ctx, recordJobsUncounted, arg.Now, arg.ScaleSetID, arg.FinishedBefore)
+	return err
+}
+
 const runner = `-- name: Runner :one
-SELECT id, name, purpose, scale_set, profile, image, cpu, memory, swap, state, created_at, ready_at, ordered_at, deadline_at, busy_at, ended_at, gone_at, runner_number, settled_at, left_at, exit_code, outcome, gateway_error, gateway_since, job_json FROM runners WHERE id = ?1
+SELECT id, name, purpose, scale_set_id, profile, image_digest, nano_cpus, memory_bytes, swap_bytes, state, created_at, provisioned_at, registered_at, stop_due_at, first_busy_at, finished_at, removed_at, github_id, absent_from_assigned_jobs_since, absent_at_github_since, exit_code, stop_reason, gateway_error, gateway_error_since, job_json FROM runners WHERE id = ?1
 `
 
 func (q *Queries) Runner(ctx context.Context, id int64) (Runner, error) {
@@ -171,34 +191,34 @@ func (q *Queries) Runner(ctx context.Context, id int64) (Runner, error) {
 		&i.ID,
 		&i.Name,
 		&i.Purpose,
-		&i.ScaleSet,
+		&i.ScaleSetID,
 		&i.Profile,
-		&i.Image,
-		&i.CPU,
-		&i.Memory,
-		&i.Swap,
+		&i.ImageDigest,
+		&i.NanoCPUs,
+		&i.MemoryBytes,
+		&i.SwapBytes,
 		&i.State,
 		&i.CreatedAt,
-		&i.ReadyAt,
-		&i.OrderedAt,
-		&i.DeadlineAt,
-		&i.BusyAt,
-		&i.EndedAt,
-		&i.GoneAt,
-		&i.RunnerNumber,
-		&i.SettledAt,
-		&i.LeftAt,
+		&i.ProvisionedAt,
+		&i.RegisteredAt,
+		&i.StopDueAt,
+		&i.FirstBusyAt,
+		&i.FinishedAt,
+		&i.RemovedAt,
+		&i.GitHubID,
+		&i.AbsentFromAssignedJobsSince,
+		&i.AbsentAtGitHubSince,
 		&i.ExitCode,
-		&i.Outcome,
+		&i.StopReason,
 		&i.GatewayError,
-		&i.GatewaySince,
+		&i.GatewayErrorSince,
 		&i.JobJSON,
 	)
 	return i, err
 }
 
 const runnerNamed = `-- name: RunnerNamed :one
-SELECT id, name, purpose, scale_set, profile, image, cpu, memory, swap, state, created_at, ready_at, ordered_at, deadline_at, busy_at, ended_at, gone_at, runner_number, settled_at, left_at, exit_code, outcome, gateway_error, gateway_since, job_json FROM runners WHERE name = ?1
+SELECT id, name, purpose, scale_set_id, profile, image_digest, nano_cpus, memory_bytes, swap_bytes, state, created_at, provisioned_at, registered_at, stop_due_at, first_busy_at, finished_at, removed_at, github_id, absent_from_assigned_jobs_since, absent_at_github_since, exit_code, stop_reason, gateway_error, gateway_error_since, job_json FROM runners WHERE name = ?1
 `
 
 func (q *Queries) RunnerNamed(ctx context.Context, name string) (Runner, error) {
@@ -208,87 +228,91 @@ func (q *Queries) RunnerNamed(ctx context.Context, name string) (Runner, error) 
 		&i.ID,
 		&i.Name,
 		&i.Purpose,
-		&i.ScaleSet,
+		&i.ScaleSetID,
 		&i.Profile,
-		&i.Image,
-		&i.CPU,
-		&i.Memory,
-		&i.Swap,
+		&i.ImageDigest,
+		&i.NanoCPUs,
+		&i.MemoryBytes,
+		&i.SwapBytes,
 		&i.State,
 		&i.CreatedAt,
-		&i.ReadyAt,
-		&i.OrderedAt,
-		&i.DeadlineAt,
-		&i.BusyAt,
-		&i.EndedAt,
-		&i.GoneAt,
-		&i.RunnerNumber,
-		&i.SettledAt,
-		&i.LeftAt,
+		&i.ProvisionedAt,
+		&i.RegisteredAt,
+		&i.StopDueAt,
+		&i.FirstBusyAt,
+		&i.FinishedAt,
+		&i.RemovedAt,
+		&i.GitHubID,
+		&i.AbsentFromAssignedJobsSince,
+		&i.AbsentAtGitHubSince,
 		&i.ExitCode,
-		&i.Outcome,
+		&i.StopReason,
 		&i.GatewayError,
-		&i.GatewaySince,
+		&i.GatewayErrorSince,
 		&i.JobJSON,
 	)
 	return i, err
 }
 
 const runnersThatStay = `-- name: RunnersThatStay :one
-SELECT count(*) FROM runners WHERE (state <> 'gone' OR settled_at = 0 OR left_at = 0)
-    AND scale_set = ?1 AND (state <> 'gone' OR left_at = 0)
+SELECT count(*) FROM runners
+WHERE (state <> 'removed' OR absent_from_assigned_jobs_since = 0 OR absent_at_github_since = 0)
+    AND scale_set_id = ?1 AND (state <> 'removed' OR absent_at_github_since = 0)
 `
 
 // The first condition leaves nobody out. It is that of the index runners_open,
 // which SQLite does not find by the last one.
-func (q *Queries) RunnersThatStay(ctx context.Context, scaleSet int64) (int64, error) {
-	row := q.db.QueryRowContext(ctx, runnersThatStay, scaleSet)
+func (q *Queries) RunnersThatStay(ctx context.Context, scaleSetID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, runnersThatStay, scaleSetID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
 }
 
 const saveRunner = `-- name: SaveRunner :exec
-INSERT INTO runners (id, name, purpose, scale_set, profile, image, cpu, memory, swap,
-    state, created_at, ready_at, ordered_at, deadline_at, busy_at, ended_at, gone_at,
-    runner_number, settled_at, left_at, exit_code, outcome, gateway_error, gateway_since, job_json)
+INSERT INTO runners (id, name, purpose, scale_set_id, profile, image_digest, nano_cpus, memory_bytes, swap_bytes,
+    state, created_at, provisioned_at, registered_at, stop_due_at, first_busy_at, finished_at, removed_at,
+    github_id, absent_from_assigned_jobs_since, absent_at_github_since,
+    exit_code, stop_reason, gateway_error, gateway_error_since, job_json)
 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9,
     ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
-    ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)
-ON CONFLICT (id) DO UPDATE SET state = excluded.state, ready_at = excluded.ready_at,
-    ordered_at = excluded.ordered_at, deadline_at = excluded.deadline_at, busy_at = excluded.busy_at,
-    ended_at = excluded.ended_at, gone_at = excluded.gone_at, runner_number = excluded.runner_number,
-    settled_at = excluded.settled_at, left_at = excluded.left_at, exit_code = excluded.exit_code,
-    outcome = excluded.outcome, gateway_error = excluded.gateway_error, gateway_since = excluded.gateway_since,
-    job_json = excluded.job_json
+    ?18, ?19, ?20,
+    ?21, ?22, ?23, ?24, ?25)
+ON CONFLICT (id) DO UPDATE SET state = excluded.state, provisioned_at = excluded.provisioned_at,
+    registered_at = excluded.registered_at, stop_due_at = excluded.stop_due_at, first_busy_at = excluded.first_busy_at,
+    finished_at = excluded.finished_at, removed_at = excluded.removed_at, github_id = excluded.github_id,
+    absent_from_assigned_jobs_since = excluded.absent_from_assigned_jobs_since,
+    absent_at_github_since = excluded.absent_at_github_since, exit_code = excluded.exit_code,
+    stop_reason = excluded.stop_reason, gateway_error = excluded.gateway_error,
+    gateway_error_since = excluded.gateway_error_since, job_json = excluded.job_json
 `
 
 type SaveRunnerParams struct {
-	ID           int64
-	Name         string
-	Purpose      string
-	ScaleSet     int64
-	Profile      string
-	Image        string
-	CPU          int64
-	Memory       int64
-	Swap         int64
-	State        string
-	CreatedAt    int64
-	ReadyAt      int64
-	OrderedAt    int64
-	DeadlineAt   int64
-	BusyAt       int64
-	EndedAt      int64
-	GoneAt       int64
-	RunnerNumber int64
-	SettledAt    int64
-	LeftAt       int64
-	ExitCode     sql.NullInt64
-	Outcome      string
-	GatewayError string
-	GatewaySince int64
-	JobJSON      string
+	ID                          int64
+	Name                        string
+	Purpose                     string
+	ScaleSetID                  int64
+	Profile                     string
+	ImageDigest                 string
+	NanoCPUs                    int64
+	MemoryBytes                 int64
+	SwapBytes                   int64
+	State                       string
+	CreatedAt                   int64
+	ProvisionedAt               int64
+	RegisteredAt                int64
+	StopDueAt                   int64
+	FirstBusyAt                 int64
+	FinishedAt                  int64
+	RemovedAt                   int64
+	GitHubID                    int64
+	AbsentFromAssignedJobsSince int64
+	AbsentAtGitHubSince         int64
+	ExitCode                    sql.NullInt64
+	StopReason                  string
+	GatewayError                string
+	GatewayErrorSince           int64
+	JobJSON                     string
 }
 
 func (q *Queries) SaveRunner(ctx context.Context, arg SaveRunnerParams) error {
@@ -296,63 +320,47 @@ func (q *Queries) SaveRunner(ctx context.Context, arg SaveRunnerParams) error {
 		arg.ID,
 		arg.Name,
 		arg.Purpose,
-		arg.ScaleSet,
+		arg.ScaleSetID,
 		arg.Profile,
-		arg.Image,
-		arg.CPU,
-		arg.Memory,
-		arg.Swap,
+		arg.ImageDigest,
+		arg.NanoCPUs,
+		arg.MemoryBytes,
+		arg.SwapBytes,
 		arg.State,
 		arg.CreatedAt,
-		arg.ReadyAt,
-		arg.OrderedAt,
-		arg.DeadlineAt,
-		arg.BusyAt,
-		arg.EndedAt,
-		arg.GoneAt,
-		arg.RunnerNumber,
-		arg.SettledAt,
-		arg.LeftAt,
+		arg.ProvisionedAt,
+		arg.RegisteredAt,
+		arg.StopDueAt,
+		arg.FirstBusyAt,
+		arg.FinishedAt,
+		arg.RemovedAt,
+		arg.GitHubID,
+		arg.AbsentFromAssignedJobsSince,
+		arg.AbsentAtGitHubSince,
 		arg.ExitCode,
-		arg.Outcome,
+		arg.StopReason,
 		arg.GatewayError,
-		arg.GatewaySince,
+		arg.GatewayErrorSince,
 		arg.JobJSON,
 	)
 	return err
 }
 
-const settle = `-- name: Settle :exec
-UPDATE runners SET settled_at = ?1
-WHERE settled_at = 0 AND scale_set = ?2 AND state IN ('ended', 'gone') AND ended_at < ?3
+const takenResources = `-- name: TakenResources :one
+SELECT CAST(coalesce(sum(nano_cpus), 0) AS INTEGER) AS nano_cpus, CAST(coalesce(sum(memory_bytes), 0) AS INTEGER) AS memory_bytes,
+    CAST(coalesce(sum(swap_bytes), 0) AS INTEGER) AS swap_bytes
+FROM runners WHERE state <> 'removed'
 `
 
-type SettleParams struct {
-	Now         int64
-	ScaleSet    int64
-	EndedBefore int64
+type TakenResourcesRow struct {
+	NanoCPUs    int64
+	MemoryBytes int64
+	SwapBytes   int64
 }
 
-func (q *Queries) Settle(ctx context.Context, arg SettleParams) error {
-	_, err := q.db.ExecContext(ctx, settle, arg.Now, arg.ScaleSet, arg.EndedBefore)
-	return err
-}
-
-const taken = `-- name: Taken :one
-SELECT CAST(coalesce(sum(cpu), 0) AS INTEGER) AS cpu, CAST(coalesce(sum(memory), 0) AS INTEGER) AS memory,
-    CAST(coalesce(sum(swap), 0) AS INTEGER) AS swap
-FROM runners WHERE state <> 'gone'
-`
-
-type TakenRow struct {
-	CPU    int64
-	Memory int64
-	Swap   int64
-}
-
-func (q *Queries) Taken(ctx context.Context) (TakenRow, error) {
-	row := q.db.QueryRowContext(ctx, taken)
-	var i TakenRow
-	err := row.Scan(&i.CPU, &i.Memory, &i.Swap)
+func (q *Queries) TakenResources(ctx context.Context) (TakenResourcesRow, error) {
+	row := q.db.QueryRowContext(ctx, takenResources)
+	var i TakenResourcesRow
+	err := row.Scan(&i.NanoCPUs, &i.MemoryBytes, &i.SwapBytes)
 	return i, err
 }

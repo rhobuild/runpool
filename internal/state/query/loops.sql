@@ -8,5 +8,6 @@ SELECT * FROM loops;
 SELECT * FROM loops WHERE name = @name;
 
 -- name: SaveLoop :exec
-INSERT INTO loops (name, beat_at, error, error_since) VALUES (@name, @beat_at, @error, @error_since)
-ON CONFLICT (name) DO UPDATE SET beat_at = excluded.beat_at, error = excluded.error, error_since = excluded.error_since;
+INSERT INTO loops (name, last_heartbeat_at, error, error_since) VALUES (@name, @last_heartbeat_at, @error, @error_since)
+ON CONFLICT (name) DO UPDATE SET last_heartbeat_at = excluded.last_heartbeat_at, error = excluded.error,
+    error_since = excluded.error_since;

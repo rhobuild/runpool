@@ -11,9 +11,9 @@ import (
 )
 
 const (
-	// proves is after how many failures in a row the next start is a proof, so that the
+	// probes is after how many failures in a row the next start is a probe, so that the
 	// jobs of the set stay at GitHub until one is seen to start.
-	proves = 3
+	probes = 3
 	// The least and the most that GitHub is left alone when it asks to wait.
 	holdsLeast, holdsMost = time.Minute, time.Hour
 )
@@ -26,16 +26,16 @@ func Wait(failures int) time.Duration {
 
 // Standing is how the last starts of a scale set went, as its row has it.
 type Standing struct {
-	Failures  int // in a row
-	NotBefore time.Time
+	Failures     int // in a row
+	StartRetryAt time.Time
 }
 
 // bound holds the wait that a row gives to that of its failures, by the clock of this
 // program. The row has a moment, and a clock that was put back since would make the set
 // wait for the difference too.
 func (s Standing) bound() Standing {
-	if left := time.Until(s.NotBefore); left > 0 {
-		s.NotBefore = time.Now().Add(min(left, Wait(s.Failures)))
+	if left := time.Until(s.StartRetryAt); left > 0 {
+		s.StartRetryAt = time.Now().Add(min(left, Wait(s.Failures)))
 	}
 	return s
 }
@@ -80,7 +80,7 @@ func (h *Hold) wait(ctx context.Context) error {
 }
 
 // pause is when a scale set may start its next runner. What failed on the machine and
-// what failed for another reason are counted apart: a proof shows whether the machine
+// what failed for another reason are counted apart: a probe shows whether the machine
 // starts a runner, and would say nothing of the other.
 type pause struct {
 	mu      sync.Mutex
@@ -92,10 +92,10 @@ func (p *pause) next() (Purpose, time.Time) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	purpose := Job
-	if p.machine.Failures >= proves {
-		purpose = Proof
+	if p.machine.Failures >= probes {
+		purpose = Probe
 	}
-	return purpose, later(p.machine.NotBefore, p.other.NotBefore)
+	return purpose, later(p.machine.StartRetryAt, p.other.StartRetryAt)
 }
 
 // fail counts one more failure of a kind, and gives how long the next start waits.
@@ -104,7 +104,7 @@ func (p *pause) fail(of *Standing) time.Duration {
 	defer p.mu.Unlock()
 	of.Failures++
 	wait := Wait(of.Failures)
-	of.NotBefore = time.Now().Add(wait)
+	of.StartRetryAt = time.Now().Add(wait)
 	return wait
 }
 

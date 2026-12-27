@@ -65,14 +65,14 @@ func (c *Crew) names() map[string]bool {
 
 // Keeper finds what nobody leads, on one machine: the runners of an earlier controller, and
 // what an engine made of a runner after that one was gone. It also tells whoever leads a
-// runner that GitHub closed its job, which only the row says.
+// runner that GitHub completed its job, which only the row says.
 type Keeper struct {
 	Book    Book
 	Machine Machine
 	Crew    *Crew
 	// Life leads the runners of a scale set, by the row of the set. It is nil when this
 	// controller has none for it.
-	Life func(set int64) *Life
+	Life func(scaleSetID int64) *Life
 	Log  *slog.Logger
 }
 
@@ -116,14 +116,14 @@ func (k *Keeper) look(ctx context.Context, found *sync.WaitGroup) error {
 		return fmt.Errorf("read the runners: %w", err)
 	}
 	for _, r := range rows {
-		if life := k.Life(r.Set); life != nil && !r.Settled.IsZero() {
-			life.closed(r.ID, r.Settled)
+		if life := k.Life(r.ScaleSetID); life != nil && !r.AbsentFromAssignedJobsSince.IsZero() {
+			life.completed(r.ID, r.AbsentFromAssignedJobsSince)
 		}
 	}
 	lead, remove := join(rows, there, led)
 	var failed []error
 	for _, r := range lead {
-		life := k.Life(r.Set)
+		life := k.Life(r.ScaleSetID)
 		if life == nil {
 			failed = append(failed, fmt.Errorf("nobody leads the scale set of %s", r.Name))
 			continue
@@ -146,18 +146,18 @@ func (k *Keeper) remove(ctx context.Context, name string) error {
 
 // join holds the rows against the runners of which the machine has something, and gives the
 // rows to lead and the names to remove. What the machine has of a runner says nothing of its
-// row: whoever leads it asks again, since the runner may have ended, or come, after the list.
+// row: whoever leads it asks again, since the runner may have finished, or come, after the list.
 func join(rows []Runner, there []string, led map[string]bool) (lead []Runner, remove []string) {
 	states := map[string]State{}
 	for _, r := range rows {
 		states[r.Name] = r.State
-		if !led[r.Name] && (r.State != Gone || r.Left.IsZero()) {
+		if !led[r.Name] && (r.State != Removed || r.AbsentAtGitHubSince.IsZero()) {
 			lead = append(lead, r)
 		}
 	}
 	for _, name := range there {
-		// Whoever leads one that is gone waits for GitHub alone.
-		if state, known := states[name]; state == Gone || !known && !led[name] {
+		// Whoever leads one that is removed waits for GitHub alone.
+		if state, known := states[name]; state == Removed || !known && !led[name] {
 			remove = append(remove, name)
 		}
 	}

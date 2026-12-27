@@ -30,7 +30,7 @@ func TestEachCredentialAsksForItsOwn(t *testing.T) {
 func TestWithNoGroupItIsTheDefault(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newWorld(t, entry(org, "", small))
-		slices.Reverse(w.places[org].groups)
+		slices.Reverse(w.targets[org].groups)
 		w.run(10 * time.Minute)
 		w.is(org, "1: small")
 	})

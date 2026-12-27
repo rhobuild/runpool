@@ -158,9 +158,9 @@ func (s *stand) helper(ctx context.Context, p enginetest.Process) int {
 
 // set is a scale set, as the product has it.
 type set struct {
-	client      *githubactions.Client
-	name        string
-	number, row int64
+	client       *githubactions.Client
+	name         string
+	githubID, id int64
 }
 
 func (s *stand) set(name string) set {
@@ -171,10 +171,10 @@ func (s *stand) set(name string) set {
 	s.Cleanup(client.Close)
 	made, err := client.EnsureScaleSet(s.Context(), "", name, 0, false, func() error { return nil })
 	s.must(err)
-	of := set{client: client, name: name, number: int64(made.ID)}
+	of := set{client: client, name: name, githubID: int64(made.ID)}
 	s.must(s.store.Update(s.Context(), func(tx *state.Tx) error {
-		row, err := tx.AddSet(state.NewSet{Place: state.Place{Number: "41"}, Profile: name, Architecture: labels.X64})
-		of.row = row.ID
+		row, err := tx.EnsureScaleSet(state.NewScaleSet{Target: state.Target{GitHubID: "41"}, Profile: name, Architecture: labels.X64})
+		of.id = row.ID
 		return err
 	}))
 	return of
@@ -183,7 +183,7 @@ func (s *stand) set(name string) set {
 // queue starts a job that GitHub gives to a set.
 func (s *stand) queue(of set, lasts time.Duration) simulator.Run {
 	s.Helper()
-	session, err := of.client.OpenSession(s.Context(), int(of.number), "test")
+	session, err := of.client.OpenSession(s.Context(), int(of.githubID), "test")
 	s.must(err)
 	run := s.github.Queue(simulator.Job{Repository: repository, Labels: []string{of.name}, Lasts: lasts})
 	message, err := session.Poll(s.Context(), 10)
@@ -200,11 +200,11 @@ type noted struct {
 	s *stand
 }
 
-func (n noted) Ended(ctx context.Context, id int64, end runners.End) error {
+func (n noted) MarkRunnerFinished(ctx context.Context, id int64, end runners.End) error {
 	n.s.mu.Lock()
 	n.s.ends[id] = end
 	n.s.mu.Unlock()
-	return n.Book.Ended(ctx, id, end)
+	return n.Book.MarkRunnerFinished(ctx, id, end)
 }
 
 // controlled is a set that a controller leads, until stop.
@@ -223,10 +223,10 @@ func (s *stand) control(of set, hold *runners.Hold, lasts time.Duration) *contro
 	s.Helper()
 	var last runners.Standing
 	s.must(s.store.View(s.Context(), func(v *state.View) error {
-		all, err := v.Sets()
+		all, err := v.ScaleSets()
 		for _, one := range all {
-			if one.ID == of.row {
-				last = runners.Standing{Failures: one.Failures, NotBefore: one.NotBefore}
+			if one.ID == of.id {
+				last = runners.Standing{Failures: one.ConsecutiveStartFailures, StartRetryAt: one.StartRetryAt}
 			}
 		}
 		return err
@@ -236,8 +236,8 @@ func (s *stand) control(of set, hold *runners.Hold, lasts time.Duration) *contro
 	c.Life = runners.New(runners.Parts{
 		Book:    noted{Book{s.store.Store}, s},
 		Machine: Machine{Maker: s.maker, Instance: "one", Job: func(context.Context, runners.Runner) (capsule.Job, error) { return s.job, nil }},
-		GitHub:  GitHub{Client: of.client, Set: int(of.number)},
-		Hold:    hold, Crew: new(runners.Crew), Set: of.row, Lasts: lasts, Log: s.log,
+		GitHub:  GitHub{Client: of.client, ScaleSetGitHubID: int(of.githubID)},
+		Hold:    hold, Crew: new(runners.Crew), ScaleSetID: of.id, Lasts: lasts, Log: s.log,
 	}, last)
 	return c
 }
@@ -245,15 +245,15 @@ func (s *stand) control(of set, hold *runners.Hold, lasts time.Duration) *contro
 // write gives a runner its row.
 func (s *stand) write(name string, purpose runners.Purpose, of set) (r runners.Runner, err error) {
 	err = s.store.Update(s.Context(), func(tx *state.Tx) error {
-		row, err := tx.AddRunner(state.NewRunner{Name: name, Purpose: state.Purpose(purpose), Set: of.row, Profile: of.name,
-			Image: "sha256:1", Size: state.Size{CPU: 1, Memory: 1}}, state.Size{CPU: s.room, Memory: s.room})
+		row, err := tx.AddRunner(state.NewRunner{Name: name, Purpose: state.Purpose(purpose), ScaleSetID: of.id, Profile: of.name,
+			ImageDigest: "sha256:1", Size: state.Resources{NanoCPUs: 1, MemoryBytes: 1}}, state.Resources{NanoCPUs: s.room, MemoryBytes: s.room})
 		r = runnerOf(row)
 		return err
 	})
 	return r, err
 }
 
-// start gives a runner its row and leads it, and gives its number.
+// start gives a runner its row and leads it, and says which row it is.
 func (c *controlled) start(purpose runners.Purpose) (id int64) {
 	c.s.Helper()
 	c.s.last++
@@ -275,11 +275,11 @@ func (c *controlled) lead(r state.Runner) {
 
 // keep has the controller look for whom nobody leads, in its set and in others that it has.
 func (c *controlled) keep(others ...*controlled) {
-	lives := map[int64]*runners.Life{c.of.row: c.Life}
+	lives := map[int64]*runners.Life{c.of.id: c.Life}
 	for _, other := range others {
-		other.Crew, lives[other.of.row] = c.Crew, other.Life
+		other.Crew, lives[other.of.id] = c.Crew, other.Life
 	}
-	k := runners.Keeper{Book: c.Book, Machine: c.Machine, Crew: c.Crew, Life: func(set int64) *runners.Life { return lives[set] }, Log: c.s.log}
+	k := runners.Keeper{Book: c.Book, Machine: c.Machine, Crew: c.Crew, Life: func(id int64) *runners.Life { return lives[id] }, Log: c.s.log}
 	c.many.Go(func() { k.Keep(c.ctx) })
 }
 
@@ -302,7 +302,7 @@ func (s *stand) must(err error) {
 	}
 }
 
-// rows are the runners that the store still shows, by their number.
+// rows are the runners that the store still shows, by their row.
 func (s *stand) rows() map[int64]state.Runner {
 	rows := map[int64]state.Runner{}
 	if err := s.store.View(s.Context(), func(v *state.View) error {
@@ -342,8 +342,8 @@ func (s *stand) quiet(but ...simulator.Rule) {
 		}
 	}
 	for _, r := range s.rows() {
-		if r.Gone.IsZero() || r.Left.IsZero() {
-			s.Errorf("the runner %s is %s, and it left GitHub at %v", r.Name, r.State, r.Left)
+		if r.RemovedAt.IsZero() || r.AbsentAtGitHubSince.IsZero() {
+			s.Errorf("the runner %s is %s, and it is absent at GitHub since %v", r.Name, r.State, r.AbsentAtGitHubSince)
 		}
 	}
 	for _, breach := range s.github.Quiet() {

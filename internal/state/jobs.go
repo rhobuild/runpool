@@ -14,25 +14,26 @@ import (
 type Job struct {
 	Repository string   `json:"repository"` // with its owner
 	Name       string   `json:"name"`
-	Run        int64    `json:"run"`
+	RunID      int64    `json:"runID"`
 	Labels     []string `json:"labels"` // that it asked for
 	Result     string   `json:"result"` // empty until GitHub says one
 }
 
-// JobStarted keeps which job GitHub gave a runner. It may come late, so also
+// RecordJobStarted keeps which job GitHub gave a runner. It may come late, so also
 // after the job is over, and the result stays.
-func (tx *Tx) JobStarted(runner string, job Job) error {
+func (tx *Tx) RecordJobStarted(runner string, job Job) error {
 	return tx.keepJob(runner, func(row *sqlitedb.Runner, before Job) Job {
 		job.Result = before.Result
 		return job
 	})
 }
 
-// JobCompleted keeps how the job of a runner ended, which settles it: from now on
-// no number of GitHub has it. It names the job too, since JobStarted may be lost.
-func (tx *Tx) JobCompleted(runner string, job Job) error {
+// RecordJobCompleted keeps how the job of a runner ended. From now on GitHub counts
+// it no more among the assigned jobs. It names the job too, since RecordJobStarted
+// may be lost.
+func (tx *Tx) RecordJobCompleted(runner string, job Job) error {
 	return tx.keepJob(runner, func(row *sqlitedb.Runner, _ Job) Job {
-		row.SettledAt = tx.since(row.SettledAt)
+		row.AbsentFromAssignedJobsSince = tx.since(row.AbsentFromAssignedJobsSince)
 		return job
 	})
 }
@@ -67,8 +68,9 @@ func cutLabels(labels []string) (held []string) {
 	return held
 }
 
-// Settle is of the runners of a set that ended before a moment: the number that
-// GitHub says of the set has their jobs no more.
-func (tx *Tx) Settle(set int64, endedBefore time.Time) error {
-	return tx.q.Settle(tx.ctx, sqlitedb.SettleParams{Now: stamp(tx.now), ScaleSet: set, EndedBefore: stamp(endedBefore)})
+// RecordJobsUncounted is of the runners of a set that finished before a moment:
+// GitHub counts their jobs no more among the assigned ones of the set.
+func (tx *Tx) RecordJobsUncounted(scaleSetID int64, finishedBefore time.Time) error {
+	return tx.q.RecordJobsUncounted(tx.ctx, sqlitedb.RecordJobsUncountedParams{
+		Now: stamp(tx.now), ScaleSetID: scaleSetID, FinishedBefore: stamp(finishedBefore)})
 }

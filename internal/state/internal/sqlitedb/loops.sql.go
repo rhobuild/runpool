@@ -10,7 +10,7 @@ import (
 )
 
 const loop = `-- name: Loop :one
-SELECT name, beat_at, error, error_since FROM loops WHERE name = ?1
+SELECT name, last_heartbeat_at, error, error_since FROM loops WHERE name = ?1
 `
 
 func (q *Queries) Loop(ctx context.Context, name string) (Loop, error) {
@@ -18,7 +18,7 @@ func (q *Queries) Loop(ctx context.Context, name string) (Loop, error) {
 	var i Loop
 	err := row.Scan(
 		&i.Name,
-		&i.BeatAt,
+		&i.LastHeartbeatAt,
 		&i.Error,
 		&i.ErrorSince,
 	)
@@ -27,7 +27,7 @@ func (q *Queries) Loop(ctx context.Context, name string) (Loop, error) {
 
 const loops = `-- name: Loops :many
 
-SELECT name, beat_at, error, error_since FROM loops
+SELECT name, last_heartbeat_at, error, error_since FROM loops
 `
 
 // SPDX-License-Identifier: Apache-2.0
@@ -43,7 +43,7 @@ func (q *Queries) Loops(ctx context.Context) ([]Loop, error) {
 		var i Loop
 		if err := rows.Scan(
 			&i.Name,
-			&i.BeatAt,
+			&i.LastHeartbeatAt,
 			&i.Error,
 			&i.ErrorSince,
 		); err != nil {
@@ -61,21 +61,22 @@ func (q *Queries) Loops(ctx context.Context) ([]Loop, error) {
 }
 
 const saveLoop = `-- name: SaveLoop :exec
-INSERT INTO loops (name, beat_at, error, error_since) VALUES (?1, ?2, ?3, ?4)
-ON CONFLICT (name) DO UPDATE SET beat_at = excluded.beat_at, error = excluded.error, error_since = excluded.error_since
+INSERT INTO loops (name, last_heartbeat_at, error, error_since) VALUES (?1, ?2, ?3, ?4)
+ON CONFLICT (name) DO UPDATE SET last_heartbeat_at = excluded.last_heartbeat_at, error = excluded.error,
+    error_since = excluded.error_since
 `
 
 type SaveLoopParams struct {
-	Name       string
-	BeatAt     int64
-	Error      string
-	ErrorSince int64
+	Name            string
+	LastHeartbeatAt int64
+	Error           string
+	ErrorSince      int64
 }
 
 func (q *Queries) SaveLoop(ctx context.Context, arg SaveLoopParams) error {
 	_, err := q.db.ExecContext(ctx, saveLoop,
 		arg.Name,
-		arg.BeatAt,
+		arg.LastHeartbeatAt,
 		arg.Error,
 		arg.ErrorSince,
 	)

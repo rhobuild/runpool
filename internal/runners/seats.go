@@ -31,7 +31,7 @@ const (
 	// machine that stays full.
 	atLeast = 0
 	// quiet is the seat that all the sets with no work share. No row has it as
-	// its number.
+	// its id.
 	quiet int64 = 0
 )
 
@@ -39,8 +39,8 @@ const (
 // given to them, since room would be kept for it without end. What cannot be
 // removed from the machine counts there as a part of the reserve.
 type Asker struct {
-	Set  int64
-	Size Size
+	ScaleSetID int64 // its row
+	Size       Resources
 	// Open says that it has a session, and Held that it may start nobody now.
 	Open, Held   bool
 	Live, Needed int
@@ -55,7 +55,7 @@ func (a *Asker) here(now time.Time) bool { return a.Needed > 0 && now.Sub(a.Wait
 
 // Turn is what the sets do until the next one.
 type Turn struct {
-	// Announce is how many jobs each set may have, by its number. A set with no
+	// Announce is how many jobs each set may have, by its row. A set with no
 	// session is not in it.
 	Announce map[int64]int
 	// Start has a set once for each runner that it starts now.
@@ -88,16 +88,16 @@ type keeping struct {
 // one that does not fit yet. With none here, each free place is offered to one
 // seat, whose set announces one more than it runs. The others announce 0, also
 // while their jobs run, or GitHub would give them the place of each that ends.
-func (s *Seats) Next(now time.Time, free Size, askers []Asker) Turn {
+func (s *Seats) Next(now time.Time, free Resources, askers []Asker) Turn {
 	t := Turn{Announce: map[int64]int{}}
 	sets := map[int64]*Asker{}
 	for _, a := range askers {
 		if a.Open {
-			t.Announce[a.Set] = 0
+			t.Announce[a.ScaleSetID] = 0
 		}
 		if a.Open && !a.Held {
-			t.Announce[a.Set] = atLeast
-			sets[a.Set] = &a
+			t.Announce[a.ScaleSetID] = atLeast
+			sets[a.ScaleSetID] = &a
 		}
 	}
 	s.sit(now, sets)
@@ -130,22 +130,22 @@ func (s *Seats) sit(now time.Time, sets map[int64]*Asker) {
 		s.order = append(s.order, quiet)
 	}
 	for _, a := range slices.SortedFunc(maps.Values(sets), func(a, b *Asker) int {
-		return cmp.Or(a.Waiting.Compare(b.Waiting), cmp.Compare(a.Set, b.Set))
+		return cmp.Or(a.Waiting.Compare(b.Waiting), cmp.Compare(a.ScaleSetID, b.ScaleSetID))
 	}) {
-		if !a.here(now) || slices.Contains(s.order, a.Set) {
+		if !a.here(now) || slices.Contains(s.order, a.ScaleSetID) {
 			continue
 		}
 		at := len(s.order)
 		if _, asked := s.asked[quiet]; asked {
 			at = slices.Index(s.order, quiet)
 		}
-		s.order = slices.Insert(s.order, at, a.Set)
+		s.order = slices.Insert(s.order, at, a.ScaleSetID)
 	}
 }
 
 // serve starts the jobs that are here, one for each seat in turn, and gives what
 // is still free. It stops at the first that does not fit, whose room is kept.
-func (s *Seats) serve(now time.Time, free Size, sets map[int64]*Asker, t *Turn) (left Size, waits bool) {
+func (s *Seats) serve(now time.Time, free Resources, sets map[int64]*Asker, t *Turn) (left Resources, waits bool) {
 	for {
 		i := slices.IndexFunc(s.order, func(seat int64) bool { return seat != quiet && sets[seat].here(now) })
 		if i < 0 {
@@ -163,9 +163,9 @@ func (s *Seats) serve(now time.Time, free Size, sets map[int64]*Asker, t *Turn) 
 		free = free.less(a.Size)
 		a.Live++
 		a.Needed--
-		t.Start = append(t.Start, a.Set)
-		s.order = append(slices.Delete(s.order, i, i+1), a.Set)
-		delete(s.asked, a.Set)
+		t.Start = append(t.Start, a.ScaleSetID)
+		s.order = append(slices.Delete(s.order, i, i+1), a.ScaleSetID)
+		delete(s.asked, a.ScaleSetID)
 	}
 }
 
@@ -175,7 +175,7 @@ func (s *Seats) serve(now time.Time, free Size, sets map[int64]*Asker, t *Turn) 
 // until it fits.
 func (s *Seats) pass(now time.Time, kept keeping, sets map[int64]*Asker) {
 	if a := sets[kept.seat]; a != nil && a.Needed == 0 && !now.Before(kept.since.Add(keeps)) {
-		s.order = slices.DeleteFunc(s.order, func(x int64) bool { return x == a.Set })
+		s.order = slices.DeleteFunc(s.order, func(x int64) bool { return x == a.ScaleSetID })
 	}
 	for _, seat := range slices.Clone(s.order) {
 		if _, asked := s.asked[seat]; !asked || now.Before(s.until(seat, sets)) {
@@ -209,7 +209,7 @@ func (s *Seats) until(seat int64, sets map[int64]*Asker) time.Time {
 // asked together, so that many of them cost one turn and not one each. Those of
 // them that do not fit are asked too: with other work on the machine, a job that
 // goes back once is how a large size is heard at all.
-func (s *Seats) offer(now time.Time, free Size, kept keeping, sets map[int64]*Asker, t *Turn) {
+func (s *Seats) offer(now time.Time, free Resources, kept keeping, sets map[int64]*Asker, t *Turn) {
 	asked := map[int64]time.Time{}
 	for _, seat := range s.order {
 		if !fits(sets, free) {
@@ -243,8 +243,11 @@ func (s *Seats) offer(now time.Time, free Size, kept keeping, sets map[int64]*As
 		}
 		smallest := those[0].Size
 		for _, a := range those {
-			t.Announce[a.Set] = a.Live + 1
-			smallest = Size{min(smallest.CPU, a.Size.CPU), min(smallest.Memory, a.Size.Memory), min(smallest.Swap, a.Size.Swap)}
+			t.Announce[a.ScaleSetID] = a.Live + 1
+			smallest = Resources{
+				NanoCPUs: min(smallest.NanoCPUs, a.Size.NanoCPUs), MemoryBytes: min(smallest.MemoryBytes, a.Size.MemoryBytes),
+				SwapBytes: min(smallest.SwapBytes, a.Size.SwapBytes),
+			}
 		}
 		free = free.less(smallest)
 		if asked[seat] = now; !s.asked[seat].IsZero() {
@@ -258,7 +261,7 @@ func (s *Seats) offer(now time.Time, free Size, kept keeping, sets map[int64]*As
 }
 
 // fits reports whether there is room for one runner more of any of the sets.
-func fits(sets map[int64]*Asker, free Size) bool {
+func fits(sets map[int64]*Asker, free Resources) bool {
 	for _, a := range sets {
 		if a.Size.Fit(free) > 0 {
 			return true

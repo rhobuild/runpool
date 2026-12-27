@@ -42,7 +42,7 @@ func TestWhatSQLCReadsIsASCII(t *testing.T) {
 	}
 }
 
-// told is all that a store says to who opens it, and the numbers of the next scale
+// told is all that a store says to who opens it, and the ids of the next scale
 // set and the next runner, which say how many there were. Nothing that it writes
 // for that stays.
 func told(t *testing.T, dir string) (string, error) {
@@ -56,12 +56,12 @@ func told(t *testing.T, dir string) (string, error) {
 	err = s.Update(t.Context(), func(tx *Tx) error {
 		h, err := tx.Host()
 		images, failed := tx.Images()
-		sets, lost := tx.Sets()
+		sets, lost := tx.ScaleSets()
 		runners, missed := tx.Runners()
 		volumes, gone := tx.Volumes()
 		loops, silent := tx.Loops()
-		set, uncounted := tx.q.NextSet(tx.ctx)
-		runner, unnumbered := tx.q.NextRunner(tx.ctx)
+		set, uncounted := tx.q.NextScaleSetID(tx.ctx)
+		runner, unnumbered := tx.q.NextRunnerID(tx.ctx)
 		text, unwritten := encode([]any{h, images, sets, runners, volumes, loops, set, runner})
 		all += text
 		return cmp.Or(errors.Join(err, failed, lost, missed, gone, silent, uncounted, unnumbered, unwritten), undone)
@@ -77,28 +77,28 @@ func told(t *testing.T, dir string) (string, error) {
 func live(t *testing.T, s *Store) {
 	t.Helper()
 	update(t, s, func(tx *Tx) error {
-		return errors.Join(tx.DisksMeasured(disks), tx.DisksUnmeasured("the disk does not answer"),
-			tx.NetworksProven(networks), tx.EngineSeen(engine), tx.Proved([]string{"memory"}),
+		return errors.Join(tx.RecordDisks(disks), tx.RecordDisksError("the disk does not answer"),
+			tx.RecordHostCIDRs(hostCIDRs), tx.RecordEngine(engine), tx.RecordIsolationCheck([]string{"memory"}),
 			tx.CloseAdmission("disk_low", "10 GiB are free"),
-			tx.EntriesClosed([]Entry{{URL: "https://github.com/example", Trouble: Trouble{Code: "credential_refused"}}}))
+			tx.RecordUnservedTargets([]UnservedTarget{{URL: "https://github.com/example", ErrorInfo: ErrorInfo{Code: "credential_refused"}}}))
 	})
 	update(t, s, inOrder(
-		func(tx *Tx) error { return tx.ProposeImage(java, "1", "", now()) }, proves("1"), putsInForce("1"),
-		func(tx *Tx) error { _, err := tx.ImageFailed(java, "1"); return err }, finishes("1"),
-		func(tx *Tx) error { return tx.ImageEnds(java, "1", now(), EndCounted) },
-		func(tx *Tx) error { return tx.ImageTrouble(java, "1", "image_missing", "the registry answers 401") }))
-	update(t, s, inOrder(adds(wanted), func(tx *Tx) error { return tx.SetMade(1, 7) },
+		func(tx *Tx) error { return tx.ProposeImage(java, "1", "", now()) }, passes("1"), makesCurrent("1"),
+		func(tx *Tx) error { _, err := tx.RecordImageStartFailure(java, "1"); return err }, finishesJob("1"),
+		func(tx *Tx) error { return tx.RecordRunnerEOL(java, "1", now(), EOLFromRunpool) },
+		func(tx *Tx) error { return tx.SetImageError(java, "1", "image_missing", "the registry answers 401") }))
+	update(t, s, inOrder(adds(wanted), func(tx *Tx) error { return tx.MarkScaleSetServing(1, 7) },
 		func(tx *Tx) error {
-			return errors.Join(tx.SetHeard(1), tx.SetCounted(1, 2), tx.WordsAsked(1, []string{"gpu"}))
+			return errors.Join(tx.RecordContact(1), tx.RecordAssignedJobs(1, 2), tx.RecordRequestedLabels(1, []string{"gpu"}))
 		},
-		func(tx *Tx) error { _, err := tx.StartFailed(1, time.Minute); return err },
-		func(tx *Tx) error { return tx.SetTrouble(1, "credential_refused", "GitHub answers 401") }))
+		func(tx *Tx) error { _, err := tx.RecordStartFailure(1, time.Minute); return err },
+		func(tx *Tx) error { return tx.SetScaleSetError(1, "credential_refused", "GitHub answers 401") }))
 	code := 137
-	update(t, s, inOrder(works("over but at GitHub", 1), says(1), func(tx *Tx) error { return tx.GatewayFailed(1, "no answer") },
-		completes("over but at GitHub", Job{Name: "test"}), ends(1, End{Exit: &code, Outcome: "job_timeout"}), goes(1),
-		works("taken back", 2), leaves(2)))
+	update(t, s, inOrder(works("over but at GitHub", 1), says(1), func(tx *Tx) error { return tx.SetGatewayError(1, "no answer") },
+		completes("over but at GitHub", Job{Name: "test"}), finishes(1, End{ExitCode: &code, StopReason: "job_timeout"}), removes(1),
+		works("open", 2), isAbsent(2)))
 	var freed, kept string
-	update(t, s, inOrder(adds(ofRepository("71")), takes(2, "one before", &freed), takes(2, "one at work", &kept), ends(3, End{}), goes(3)))
+	update(t, s, inOrder(adds(ofRepository("71")), takes(2, "one before", &freed), takes(2, "one at work", &kept), finishes(3, End{}), removes(3)))
 	update(t, s, inOrder(measures(kept, 5e9), retiresVolume(kept), beats(LoopCount, "the engine does not answer")))
 }
 

@@ -14,7 +14,7 @@ func TestJoin(t *testing.T) {
 	const none State = ""
 	type cell struct {
 		row        State
-		left       bool // GitHub has it no more
+		absent     bool // GitHub has no such runner
 		there, led bool
 	}
 	type steps struct{ lead, remove bool }
@@ -24,30 +24,30 @@ func TestJoin(t *testing.T) {
 		{row: none, there: true, led: true}: {}, // The book lost its row, and it may have a job.
 		{row: none, led: true}:              {}, // Its row is about to be written.
 
-		{row: Gone}:                                     {lead: true},
-		{row: Gone, there: true}:                        {lead: true, remove: true},
-		{row: Gone, led: true}:                          {},
-		{row: Gone, there: true, led: true}:             {remove: true},
-		{row: Gone, left: true}:                         {},
-		{row: Gone, left: true, there: true}:            {remove: true},
-		{row: Gone, left: true, led: true}:              {},
-		{row: Gone, left: true, there: true, led: true}: {remove: true},
+		{row: Removed}:                                       {lead: true},
+		{row: Removed, there: true}:                          {lead: true, remove: true},
+		{row: Removed, led: true}:                            {},
+		{row: Removed, there: true, led: true}:               {remove: true},
+		{row: Removed, absent: true}:                         {},
+		{row: Removed, absent: true, there: true}:            {remove: true},
+		{row: Removed, absent: true, led: true}:              {},
+		{row: Removed, absent: true, there: true, led: true}: {remove: true},
 	}
-	for _, state := range []State{Creating, Ready, Ordered, Ended} {
-		for _, left := range []bool{false, true} {
+	for _, state := range []State{Creating, Provisioned, Registered, Finished} {
+		for _, absent := range []bool{false, true} {
 			for _, there := range []bool{false, true} {
-				want[cell{state, left, there, false}] = steps{lead: true}
-				want[cell{state, left, there, true}] = steps{}
+				want[cell{state, absent, there, false}] = steps{lead: true}
+				want[cell{state, absent, there, true}] = steps{}
 			}
 		}
 	}
 	for c, want := range want {
 		// Beside it there is one that nothing is to be done with.
-		rows, there, led := []Runner{{Name: "other", State: Ordered}}, []string{"other"}, map[string]bool{"other": true}
+		rows, there, led := []Runner{{Name: "other", State: Registered}}, []string{"other"}, map[string]bool{"other": true}
 		if c.row != none {
 			r := Runner{Name: "one", State: c.row}
-			if c.left {
-				r.Left = time.Unix(1, 0)
+			if c.absent {
+				r.AbsentAtGitHubSince = time.Unix(1, 0)
 			}
 			rows = append(rows, r)
 		}

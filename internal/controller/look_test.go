@@ -163,7 +163,7 @@ func TestAListThatFailsGivesNoStep(t *testing.T) {
 				id := c.start(runners.Job)
 				s.pass(time.Minute)
 				c.stop()
-				s.must(s.store.Update(s.Context(), func(tx *state.Tx) error { return tx.RunnerEnded(id, state.End{}) }))
+				s.must(s.store.Update(s.Context(), func(tx *state.Tx) error { return tx.MarkRunnerFinished(id, state.End{}) }))
 				things := s.has("one", "runner-1") + s.remains("one", "runner-2")
 				c = s.control(of, new(runners.Hold), day)
 				mend, asked := fail(s, c), len(s.github.Calls())
@@ -187,7 +187,7 @@ func TestAListThatFailsGivesNoStep(t *testing.T) {
 func TestAStopOfTheLook(t *testing.T) {
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
-		s.gone("runner-1", of)
+		s.removed("runner-1", of)
 		mend := s.engine.Break(enginetest.Owned, enginetest.Never())
 		s.far = 10 * time.Second // This way to GitHub does not hear that a call is over, and is left alone after a second.
 		for _, waits := range []time.Duration{0, time.Second} {

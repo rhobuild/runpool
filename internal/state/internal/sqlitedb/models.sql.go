@@ -9,110 +9,110 @@ import (
 )
 
 type CacheVolume struct {
-	Name       string
-	Server     string
-	Address    string
-	URL        string
-	Runner     int64
-	UsedAt     int64
-	Leaving    int64
-	Bytes      int64
-	MeasuredAt int64
+	Name           string
+	Server         string
+	TargetGitHubID string
+	URL            string
+	RunnerID       int64
+	LastUsedAt     int64
+	Retiring       int64
+	SizeBytes      int64
+	MeasuredAt     int64
 }
 
 type Host struct {
-	ID              int64
-	Instance        string
-	DisksJSON       string
-	DisksAt         int64
-	DisksError      string
-	DisksSince      int64
-	NetworksJSON    string
-	NetworksAt      int64
-	EngineJSON      string
-	ProofAt         int64
-	ProofFailedJSON string
-	ProofSince      int64
-	AdmissionCode   string
-	AdmissionText   string
-	AdmissionSince  int64
-	EntriesJSON     string
-	SetsMade        int64
-	RunnersMade     int64
+	ID                    int64
+	Instance              string
+	DisksJSON             string
+	DisksMeasuredAt       int64
+	DisksError            string
+	DisksErrorSince       int64
+	HostCIDRsJSON         string
+	HostCIDRsAppliedAt    int64
+	EngineJSON            string
+	IsolationCheckedAt    int64
+	IsolationFailuresJSON string
+	IsolationFailingSince int64
+	AdmissionCode         string
+	AdmissionMessage      string
+	AdmissionChangedAt    int64
+	UnservedTargetsJSON   string
+	HighestScaleSetID     int64
+	HighestRunnerID       int64
 }
 
 type Loop struct {
-	Name       string
-	BeatAt     int64
-	Error      string
-	ErrorSince int64
+	Name            string
+	LastHeartbeatAt int64
+	Error           string
+	ErrorSince      int64
 }
 
 type Runner struct {
-	ID           int64
-	Name         string
-	Purpose      string
-	ScaleSet     int64
-	Profile      string
-	Image        string
-	CPU          int64
-	Memory       int64
-	Swap         int64
-	State        string
-	CreatedAt    int64
-	ReadyAt      int64
-	OrderedAt    int64
-	DeadlineAt   int64
-	BusyAt       int64
-	EndedAt      int64
-	GoneAt       int64
-	RunnerNumber int64
-	SettledAt    int64
-	LeftAt       int64
-	ExitCode     sql.NullInt64
-	Outcome      string
-	GatewayError string
-	GatewaySince int64
-	JobJSON      string
+	ID                          int64
+	Name                        string
+	Purpose                     string
+	ScaleSetID                  int64
+	Profile                     string
+	ImageDigest                 string
+	NanoCPUs                    int64
+	MemoryBytes                 int64
+	SwapBytes                   int64
+	State                       string
+	CreatedAt                   int64
+	ProvisionedAt               int64
+	RegisteredAt                int64
+	StopDueAt                   int64
+	FirstBusyAt                 int64
+	FinishedAt                  int64
+	RemovedAt                   int64
+	GitHubID                    int64
+	AbsentFromAssignedJobsSince int64
+	AbsentAtGitHubSince         int64
+	ExitCode                    sql.NullInt64
+	StopReason                  string
+	GatewayError                string
+	GatewayErrorSince           int64
+	JobJSON                     string
 }
 
 type RunnerImage struct {
-	Reference    string
-	Digest       string
-	Version      string
-	PublishedAt  int64
-	State        string
-	StateAt      int64
-	TroubleCode  string
-	TroubleText  string
-	TroubleSince int64
-	ProvedAt     int64
-	Failures     int64
-	EndsAt       int64
-	EndsSource   string
+	Reference                string
+	Digest                   string
+	RunnerVersion            string
+	RunnerPublishedAt        int64
+	State                    string
+	StateAt                  int64
+	ErrorCode                string
+	ErrorMessage             string
+	ErrorSince               int64
+	CheckPassedAt            int64
+	ConsecutiveStartFailures int64
+	RunnerEOLAt              int64
+	RunnerEOLSource          string
 }
 
 type ScaleSet struct {
-	ID           int64
-	Name         string
-	Server       string
-	Scope        string
-	Address      string
-	URL          string
-	RunnerGroup  int64
-	GroupName    string
-	Profile      string
-	Architecture string
-	LabelsJSON   string
-	AskedJSON    string
-	SetNumber    int64
-	State        string
-	TroubleCode  string
-	TroubleText  string
-	TroubleSince int64
-	Assigned     int64
-	AssignedAt   int64
-	ContactAt    int64
-	Failures     int64
-	NotBefore    int64
+	ID                        int64
+	Name                      string
+	Server                    string
+	Scope                     string
+	TargetGitHubID            string
+	URL                       string
+	RunnerGroupGitHubID       int64
+	RunnerGroupName           string
+	Profile                   string
+	Architecture              string
+	AdditionalLabelsJSON      string
+	LabelsLastRequestedAtJSON string
+	GitHubID                  int64
+	State                     string
+	ErrorCode                 string
+	ErrorMessage              string
+	ErrorSince                int64
+	AssignedJobs              int64
+	AssignedJobsCountedAt     int64
+	LastContactAt             int64
+	ConsecutiveStartFailures  int64
+	StartRetryAt              int64
 }

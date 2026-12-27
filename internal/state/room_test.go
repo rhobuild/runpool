@@ -12,6 +12,7 @@ import (
 
 	"github.com/rhobuild/runpool/v2/internal/labels"
 	"github.com/rhobuild/runpool/v2/internal/runners"
+	"github.com/rhobuild/runpool/v2/internal/scalesets"
 	"github.com/rhobuild/runpool/v2/internal/state"
 	"github.com/rhobuild/runpool/v2/internal/state/statetest"
 )
@@ -21,16 +22,29 @@ import (
 // them as they are.
 func TestTheStoreAndTheCountHaveTheSameWords(t *testing.T) {
 	for store, count := range map[state.RunnerState]runners.State{
-		state.RunnerCreating: runners.Creating, state.RunnerReady: runners.Ready, state.RunnerOrdered: runners.Ordered,
-		state.RunnerEnded: runners.Ended, state.RunnerGone: runners.Gone,
+		state.RunnerCreating: runners.Creating, state.RunnerProvisioned: runners.Provisioned, state.RunnerRegistered: runners.Registered,
+		state.RunnerFinished: runners.Finished, state.RunnerRemoved: runners.Removed,
 	} {
 		if string(store) != string(count) {
 			t.Errorf("a runner is %q in the store, and %q for the count", store, count)
 		}
 	}
-	for store, count := range map[state.Purpose]runners.Purpose{state.ForJob: runners.Job, state.ForProof: runners.Proof} {
+	for store, count := range map[state.Purpose]runners.Purpose{state.ForJob: runners.Job, state.ForProbe: runners.Probe} {
 		if string(store) != string(count) {
 			t.Errorf("a runner is for a %q in the store, and for a %q for the count", store, count)
+		}
+	}
+}
+
+// TestTheStoreAndTheScaleSetsHaveTheSameWords: what keeps the scale sets links no
+// store, so it has words of its own for their states.
+func TestTheStoreAndTheScaleSetsHaveTheSameWords(t *testing.T) {
+	for store, sets := range map[state.ScaleSetState]scalesets.State{
+		state.ScaleSetCreating: scalesets.Creating, state.ScaleSetServing: scalesets.Serving,
+		state.ScaleSetFailed: scalesets.Failed, state.ScaleSetRetiring: scalesets.Retiring,
+	} {
+		if string(store) != string(sets) {
+			t.Errorf("a scale set is %q in the store, and %q for what keeps it", store, sets)
 		}
 	}
 }
@@ -50,16 +64,17 @@ func TestTheStoreAndTheCountGiveTheSameRoom(t *testing.T) {
 			}
 			var counted []runners.Runner
 			for _, one := range all {
-				counted = append(counted, runners.Runner{Size: runners.Size(one.Size), State: runners.State(one.State)})
+				counted = append(counted, runners.Runner{Size: runners.Resources(one.Size), State: runners.State(one.State)})
 			}
-			room := state.Size{CPU: draw.Int64N(20), Memory: draw.Int64N(20), Swap: draw.Int64N(20)}
-			size := state.Size{CPU: 1 + draw.Int64N(4), Memory: 1 + draw.Int64N(4), Swap: draw.Int64N(4)}
-			fits := runners.Size(size).Fit(runners.Free(runners.Size(room), runners.Size{}, counted)) > 0
-			set, err := tx.AddSet(state.NewSet{Place: state.Place{Number: "41"}, Profile: "standard", Architecture: labels.X64})
+			room := state.Resources{NanoCPUs: draw.Int64N(20), MemoryBytes: draw.Int64N(20), SwapBytes: draw.Int64N(20)}
+			size := state.Resources{NanoCPUs: 1 + draw.Int64N(4), MemoryBytes: 1 + draw.Int64N(4), SwapBytes: draw.Int64N(4)}
+			fits := runners.Resources(size).Fit(runners.Free(runners.Resources(room), runners.Resources{}, counted)) > 0
+			set, err := tx.EnsureScaleSet(state.NewScaleSet{Target: state.Target{GitHubID: "41"}, Profile: "standard", Architecture: labels.X64})
 			if err != nil {
 				return err
 			}
-			_, err = tx.AddRunner(state.NewRunner{Name: fmt.Sprint(i), Purpose: state.ForJob, Set: set.ID, Profile: "standard", Image: "sha256:1", Size: size}, room)
+			_, err = tx.AddRunner(state.NewRunner{Name: fmt.Sprint(i), Purpose: state.ForJob, ScaleSetID: set.ID,
+				Profile: "standard", ImageDigest: "sha256:1", Size: size}, room)
 			switch {
 			case fits && err == nil:
 				given++
@@ -85,15 +100,15 @@ func TestTheStoreAndTheCountGiveTheSameRoom(t *testing.T) {
 func next(tx *state.Tx, one state.Runner) error {
 	switch one.State {
 	case state.RunnerCreating:
-		return tx.RunnerReady(one.ID)
-	case state.RunnerReady:
-		return tx.RunnerOrdered(one.ID, one.ID, time.Now().Add(time.Hour))
-	case state.RunnerOrdered:
-		return tx.RunnerEnded(one.ID, state.End{})
-	case state.RunnerEnded:
-		return tx.RunnerGone(one.ID)
-	case state.RunnerGone:
-		return errors.Join(tx.RunnerLeft(one.ID), tx.JobCompleted(one.Name, state.Job{}))
+		return tx.MarkRunnerProvisioned(one.ID)
+	case state.RunnerProvisioned:
+		return tx.MarkRunnerRegistered(one.ID, one.ID, time.Now().Add(time.Hour))
+	case state.RunnerRegistered:
+		return tx.MarkRunnerFinished(one.ID, state.End{})
+	case state.RunnerFinished:
+		return tx.MarkRunnerRemoved(one.ID)
+	case state.RunnerRemoved:
+		return errors.Join(tx.RecordRunnerAbsent(one.ID), tx.RecordJobCompleted(one.Name, state.Job{}))
 	}
 	return fmt.Errorf("a runner is %q", one.State)
 }

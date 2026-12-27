@@ -61,9 +61,9 @@ func TestACancelledJobFreesItsPlace(t *testing.T) {
 			play(t, tc.places, func(b *bench) {
 				of, other := b.set(1, 1), b.set(2, tc.places)
 				written := 0
-				b.book.after["counted"] = func() { written++ }
+				b.book.after["assigned"] = func() { written++ }
 				b.run()
-				b.pass(3 * time.Minute) // A controller takes back nobody as it begins.
+				b.pass(3 * time.Minute) // A controller scales down nobody as it begins.
 				j := b.queue(of, time.Hour)
 				b.pass(4 * time.Second)
 				of.cancel(j)
@@ -75,8 +75,8 @@ func TestACancelledJobFreesItsPlace(t *testing.T) {
 				if free := waits.began.Sub(waits.queued) - boot; waits.over.IsZero() || free > tc.within {
 					t.Errorf("the next job had the place after %s, and %s is the most", free, tc.within)
 				}
-				if b.book.last != 2 || b.book.ends[TakenBack] != 1 || b.logged() != "" {
-					t.Errorf("%d runners were started, they ended as %v, and the log has %q", b.book.last, b.book.ends, b.logged())
+				if b.book.last != 2 || b.book.ends[ScaledDown] != 1 || b.logged() != "" {
+					t.Errorf("%d runners were started, they finished as %v, and the log has %q", b.book.last, b.book.ends, b.logged())
 				}
 				if name == "at_zero" && written != 1 {
 					t.Errorf("the number that its runner showed was written %d times", written)
@@ -102,9 +102,9 @@ func TestASilentSeatGivesItsTurn(t *testing.T) {
 	})
 }
 
-// TestAJobThatComesAsARunnerLeaves has a runner once that one ended, and does not wait until its
-// containers are gone: the count takes it for one that could have the job.
-func TestAJobThatComesAsARunnerLeaves(t *testing.T) {
+// TestAJobThatComesAsARunnerFinishes has a runner once that one finished, and does not wait until
+// its containers are gone: the count takes it for one that could have the job.
+func TestAJobThatComesAsARunnerFinishes(t *testing.T) {
 	play(t, 2, func(b *bench) {
 		of := b.set(1, 1)
 		b.engine.clears = 25 * time.Second
@@ -113,7 +113,7 @@ func TestAJobThatComesAsARunnerLeaves(t *testing.T) {
 		j := b.queue(of, time.Minute)
 		b.pass(boot / 2)
 		of.cancel(j)
-		b.pass(0) // Its runner is made, and gets no order any more.
+		b.pass(0) // Its runner is made, and is never registered.
 		next := b.queue(of, time.Minute)
 		b.pass(5 * time.Minute)
 		if waited := next.began.Sub(next.queued); next.over.IsZero() || waited > boot/2+boot {
@@ -126,7 +126,7 @@ func TestAJobThatComesAsARunnerLeaves(t *testing.T) {
 // has a runner. The message alone says that the set has a session.
 func TestAMessageIsNewerThanWhatARunnerShowed(t *testing.T) {
 	play(t, 1, func(b *bench) {
-		b.book.after["counted"] = func() { b.Heard(1, 1, false) }
+		b.book.after["assigned"] = func() { b.Heard(1, 1, false) }
 		b.run()
 		b.set(1, 1) // Nobody listens to it, but for what comes next.
 		b.Heard(1, 1, false)
@@ -141,7 +141,7 @@ func TestAMessageIsNewerThanWhatARunnerShowed(t *testing.T) {
 func TestTheEndOfAnIdleRunnerStartsNoOther(t *testing.T) {
 	play(t, 2, func(b *bench) {
 		of := b.set(1, 1)
-		b.book.after["ended"] = func() {
+		b.book.after["finished"] = func() {
 			b.Session(1, true)
 			<-time.After(time.Second)
 		}
@@ -238,7 +238,7 @@ func TestAnEngineThatNeverAnswersEndsTheController(t *testing.T) {
 				b.restart(1, 0)
 				b.pass(time.Hour)
 				if j.over.Sub(j.began) != time.Hour || b.book.ends[""] != 1 || len(b.open()) != 0 {
-					t.Errorf("the job ran for %s, the runners ended as %v, and the book has %+v", j.over.Sub(j.began), b.book.ends, b.open())
+					t.Errorf("the job ran for %s, the runners finished as %v, and the book has %+v", j.over.Sub(j.began), b.book.ends, b.open())
 				}
 			})
 		})
@@ -260,7 +260,7 @@ func TestAStopEndsNoJob(t *testing.T) {
 				b.restart(1, away)
 				b.pass(2 * time.Hour)
 				if j.over.Sub(j.began) != time.Hour || b.book.last != 1 || b.book.ends[""] != 1 || len(b.open()) != 0 {
-					t.Errorf("the job ran for %s, %d runners were started and ended as %v, and the book has %+v",
+					t.Errorf("the job ran for %s, %d runners were started and finished as %v, and the book has %+v",
 						j.over.Sub(j.began), b.book.last, b.book.ends, b.open())
 				}
 			})

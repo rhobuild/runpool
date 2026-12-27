@@ -24,7 +24,7 @@ func (q *Queries) DeleteImage(ctx context.Context, arg DeleteImageParams) error 
 }
 
 const image = `-- name: Image :one
-SELECT reference, digest, version, published_at, state, state_at, trouble_code, trouble_text, trouble_since, proved_at, failures, ends_at, ends_source FROM runner_images WHERE reference = ?1 AND digest = ?2
+SELECT reference, digest, runner_version, runner_published_at, state, state_at, error_code, error_message, error_since, check_passed_at, consecutive_start_failures, runner_eol_at, runner_eol_source FROM runner_images WHERE reference = ?1 AND digest = ?2
 `
 
 type ImageParams struct {
@@ -38,23 +38,23 @@ func (q *Queries) Image(ctx context.Context, arg ImageParams) (RunnerImage, erro
 	err := row.Scan(
 		&i.Reference,
 		&i.Digest,
-		&i.Version,
-		&i.PublishedAt,
+		&i.RunnerVersion,
+		&i.RunnerPublishedAt,
 		&i.State,
 		&i.StateAt,
-		&i.TroubleCode,
-		&i.TroubleText,
-		&i.TroubleSince,
-		&i.ProvedAt,
-		&i.Failures,
-		&i.EndsAt,
-		&i.EndsSource,
+		&i.ErrorCode,
+		&i.ErrorMessage,
+		&i.ErrorSince,
+		&i.CheckPassedAt,
+		&i.ConsecutiveStartFailures,
+		&i.RunnerEOLAt,
+		&i.RunnerEOLSource,
 	)
 	return i, err
 }
 
 const imageIn = `-- name: ImageIn :one
-SELECT reference, digest, version, published_at, state, state_at, trouble_code, trouble_text, trouble_since, proved_at, failures, ends_at, ends_source FROM runner_images WHERE reference = ?1 AND state = ?2
+SELECT reference, digest, runner_version, runner_published_at, state, state_at, error_code, error_message, error_since, check_passed_at, consecutive_start_failures, runner_eol_at, runner_eol_source FROM runner_images WHERE reference = ?1 AND state = ?2
 `
 
 type ImageInParams struct {
@@ -68,40 +68,24 @@ func (q *Queries) ImageIn(ctx context.Context, arg ImageInParams) (RunnerImage, 
 	err := row.Scan(
 		&i.Reference,
 		&i.Digest,
-		&i.Version,
-		&i.PublishedAt,
+		&i.RunnerVersion,
+		&i.RunnerPublishedAt,
 		&i.State,
 		&i.StateAt,
-		&i.TroubleCode,
-		&i.TroubleText,
-		&i.TroubleSince,
-		&i.ProvedAt,
-		&i.Failures,
-		&i.EndsAt,
-		&i.EndsSource,
+		&i.ErrorCode,
+		&i.ErrorMessage,
+		&i.ErrorSince,
+		&i.CheckPassedAt,
+		&i.ConsecutiveStartFailures,
+		&i.RunnerEOLAt,
+		&i.RunnerEOLSource,
 	)
 	return i, err
 }
 
-const imageLeaves = `-- name: ImageLeaves :exec
-UPDATE runner_images SET state = 'leaving', state_at = ?1, trouble_code = '', trouble_text = '', trouble_since = 0
-WHERE reference = ?2 AND state = ?3
-`
-
-type ImageLeavesParams struct {
-	Now       int64
-	Reference string
-	State     string
-}
-
-func (q *Queries) ImageLeaves(ctx context.Context, arg ImageLeavesParams) error {
-	_, err := q.db.ExecContext(ctx, imageLeaves, arg.Now, arg.Reference, arg.State)
-	return err
-}
-
 const images = `-- name: Images :many
 
-SELECT reference, digest, version, published_at, state, state_at, trouble_code, trouble_text, trouble_since, proved_at, failures, ends_at, ends_source FROM runner_images ORDER BY reference, digest
+SELECT reference, digest, runner_version, runner_published_at, state, state_at, error_code, error_message, error_since, check_passed_at, consecutive_start_failures, runner_eol_at, runner_eol_source FROM runner_images ORDER BY reference, digest
 `
 
 // SPDX-License-Identifier: Apache-2.0
@@ -118,17 +102,17 @@ func (q *Queries) Images(ctx context.Context) ([]RunnerImage, error) {
 		if err := rows.Scan(
 			&i.Reference,
 			&i.Digest,
-			&i.Version,
-			&i.PublishedAt,
+			&i.RunnerVersion,
+			&i.RunnerPublishedAt,
 			&i.State,
 			&i.StateAt,
-			&i.TroubleCode,
-			&i.TroubleText,
-			&i.TroubleSince,
-			&i.ProvedAt,
-			&i.Failures,
-			&i.EndsAt,
-			&i.EndsSource,
+			&i.ErrorCode,
+			&i.ErrorMessage,
+			&i.ErrorSince,
+			&i.CheckPassedAt,
+			&i.ConsecutiveStartFailures,
+			&i.RunnerEOLAt,
+			&i.RunnerEOLSource,
 		); err != nil {
 			return nil, err
 		}
@@ -143,51 +127,68 @@ func (q *Queries) Images(ctx context.Context) ([]RunnerImage, error) {
 	return items, nil
 }
 
+const retireImage = `-- name: RetireImage :exec
+UPDATE runner_images SET state = 'retiring', state_at = ?1, error_code = '', error_message = '', error_since = 0
+WHERE reference = ?2 AND state = ?3
+`
+
+type RetireImageParams struct {
+	Now       int64
+	Reference string
+	State     string
+}
+
+func (q *Queries) RetireImage(ctx context.Context, arg RetireImageParams) error {
+	_, err := q.db.ExecContext(ctx, retireImage, arg.Now, arg.Reference, arg.State)
+	return err
+}
+
 const saveImage = `-- name: SaveImage :exec
-INSERT INTO runner_images (reference, digest, version, published_at,
-    state, state_at, trouble_code, trouble_text, trouble_since,
-    proved_at, failures, ends_at, ends_source)
+INSERT INTO runner_images (reference, digest, runner_version, runner_published_at,
+    state, state_at, error_code, error_message, error_since,
+    check_passed_at, consecutive_start_failures, runner_eol_at, runner_eol_source)
 VALUES (?1, ?2, ?3, ?4,
     ?5, ?6, ?7, ?8, ?9,
     ?10, ?11, ?12, ?13)
-ON CONFLICT (reference, digest) DO UPDATE SET version = excluded.version, published_at = excluded.published_at,
-    state = excluded.state, state_at = excluded.state_at, trouble_code = excluded.trouble_code,
-    trouble_text = excluded.trouble_text, trouble_since = excluded.trouble_since,
-    proved_at = excluded.proved_at, failures = excluded.failures,
-    ends_at = excluded.ends_at, ends_source = excluded.ends_source
+ON CONFLICT (reference, digest) DO UPDATE SET
+    runner_version = excluded.runner_version, runner_published_at = excluded.runner_published_at,
+    state = excluded.state, state_at = excluded.state_at, error_code = excluded.error_code,
+    error_message = excluded.error_message, error_since = excluded.error_since,
+    check_passed_at = excluded.check_passed_at, consecutive_start_failures = excluded.consecutive_start_failures,
+    runner_eol_at = excluded.runner_eol_at, runner_eol_source = excluded.runner_eol_source
 `
 
 type SaveImageParams struct {
-	Reference    string
-	Digest       string
-	Version      string
-	PublishedAt  int64
-	State        string
-	StateAt      int64
-	TroubleCode  string
-	TroubleText  string
-	TroubleSince int64
-	ProvedAt     int64
-	Failures     int64
-	EndsAt       int64
-	EndsSource   string
+	Reference                string
+	Digest                   string
+	RunnerVersion            string
+	RunnerPublishedAt        int64
+	State                    string
+	StateAt                  int64
+	ErrorCode                string
+	ErrorMessage             string
+	ErrorSince               int64
+	CheckPassedAt            int64
+	ConsecutiveStartFailures int64
+	RunnerEOLAt              int64
+	RunnerEOLSource          string
 }
 
 func (q *Queries) SaveImage(ctx context.Context, arg SaveImageParams) error {
 	_, err := q.db.ExecContext(ctx, saveImage,
 		arg.Reference,
 		arg.Digest,
-		arg.Version,
-		arg.PublishedAt,
+		arg.RunnerVersion,
+		arg.RunnerPublishedAt,
 		arg.State,
 		arg.StateAt,
-		arg.TroubleCode,
-		arg.TroubleText,
-		arg.TroubleSince,
-		arg.ProvedAt,
-		arg.Failures,
-		arg.EndsAt,
-		arg.EndsSource,
+		arg.ErrorCode,
+		arg.ErrorMessage,
+		arg.ErrorSince,
+		arg.CheckPassedAt,
+		arg.ConsecutiveStartFailures,
+		arg.RunnerEOLAt,
+		arg.RunnerEOLSource,
 	)
 	return err
 }

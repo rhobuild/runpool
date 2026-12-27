@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// TestWhatAnotherPartSaidStays, whether GitHub answers for the set or not, and one that is refused
+// TestWhatAnotherPartSaidStays, whether GitHub answers for the set or not, and one that failed
 // keeps its own reason.
 func TestWhatAnotherPartSaidStays(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -24,8 +24,8 @@ func TestWhatAnotherPartSaidStays(t *testing.T) {
 			return nil
 		}
 		w.run(10 * time.Minute)
-		w.book.rows[0].Trouble = Trouble{Code: "session_down", Text: "no session for ten minutes", Since: time.Now()}
-		want := map[string]string{"R_1/Default/small": "session_down", "R_2/Default/small": credentialRefused}
+		w.book.rows[0].ErrorInfo = ErrorInfo{Code: "session_down", Message: "no session for ten minutes", Since: time.Now()}
+		want := map[string]string{"R_1/Default/small": "session_down", "R_2/Default/small": "credential_refused"}
 		for _, err := range []error{nil, status(500)} {
 			w.fails = func(c call) error {
 				if strings.HasPrefix(c.what, "by ") {
@@ -36,8 +36,8 @@ func TestWhatAnotherPartSaidStays(t *testing.T) {
 				}
 				return nil
 			}
-			if w.run(time.Hour); !maps.Equal(w.troubles(), want) {
-				t.Errorf("with %v the state says %v; want %v", err, w.troubles(), want)
+			if w.run(time.Hour); !maps.Equal(w.codes(), want) {
+				t.Errorf("with %v the state says %v; want %v", err, w.codes(), want)
 			}
 		}
 	})
@@ -49,26 +49,27 @@ func TestALongReasonIsWrittenOnce(t *testing.T) {
 		w := newWorld(t, entry(one, "", small))
 		w.run(10 * time.Minute)
 		w.fails = func(c call) error {
-			if c.what == "by number" {
+			if c.what == "by id" {
 				return &Failure{Status: 500, Err: errors.New(strings.Repeat("a long answer ", 200))}
 			}
 			return nil
 		}
-		if w.run(time.Hour); w.count("trouble") != 1 {
-			t.Errorf("it is written %d times", w.count("trouble"))
+		if w.run(time.Hour); w.count("error") != 1 {
+			t.Errorf("it is written %d times", w.count("error"))
 		}
 	})
 }
 
-// TestAReasonKeepsItsBeginning, though GitHub is asked each hour for the set that it makes otherwise.
+// TestAReasonKeepsItsBeginning, though GitHub is asked each hour for the set that it makes
+// otherwise.
 func TestAReasonKeepsItsBeginning(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newWorld(t, entry(one, "", big))
 		w.alters = func(s *Set) { s.Labels = []string{s.Name} }
 		start := time.Now()
 		w.run(10 * time.Hour)
-		if since := w.book.rows[0].Trouble.Since; since.Sub(start) > time.Minute || w.count("make") < 9 {
-			t.Errorf("after %d sets were made it is refused since %s; want %s", w.count("make"), since, start)
+		if since := w.book.rows[0].ErrorInfo.Since; since.Sub(start) > time.Minute || w.count("make") < 9 {
+			t.Errorf("after %d sets were made it failed since %s; want %s", w.count("make"), since, start)
 		}
 	})
 }

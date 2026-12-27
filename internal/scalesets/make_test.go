@@ -44,7 +44,7 @@ func TestALostAnswerMakesOneSet(t *testing.T) {
 				}
 				w.run(time.Hour)
 				w.is(one, "1: big java linux")
-				if wrong := w.troubles(); w.count("make") != 1 || !w.serves("big") || len(wrong) > 0 {
+				if wrong := w.codes(); w.count("make") != 1 || !w.serves("big") || len(wrong) > 0 {
 					t.Errorf("GitHub is asked %d times to make it, and there is %v", w.count("make"), wrong)
 				}
 			})
@@ -60,11 +60,11 @@ func TestARefusalIsNotLookedFor(t *testing.T) {
 		state State
 		code  string
 	}{
-		"400":            {status(400), 1, Refused, setRefused},
-		"403":            {status(403), 1, Refused, credentialRefused},
-		"422":            {status(422), 1, Refused, setRefused},
-		"500":            {status(500), 2, Unmade, githubFailing},
-		"nobody answers": {silence(), 2, Unmade, githubFailing},
+		"400":            {status(400), 1, Failed, "scale_set_refused"},
+		"403":            {status(403), 1, Failed, "credential_refused"},
+		"422":            {status(422), 1, Failed, "scale_set_refused"},
+		"500":            {status(500), 2, Creating, "github_failing"},
+		"nobody answers": {silence(), 2, Creating, "github_failing"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -76,7 +76,7 @@ func TestARefusalIsNotLookedFor(t *testing.T) {
 					return nil
 				}
 				w.run(20 * time.Second)
-				if r := w.book.rows[0]; w.count("by name") != tc.looks || r.State != tc.state || r.Trouble.Code != tc.code {
+				if r := w.book.rows[0]; w.count("by name") != tc.looks || r.State != tc.state || r.ErrorInfo.Code != tc.code {
 					t.Errorf("it is looked for %d times, and the row is %+v", w.count("by name"), r)
 				}
 			})
@@ -125,7 +125,7 @@ func TestASetThatIsNotAsAskedIsDeleted(t *testing.T) {
 				w.is(one)
 				w.is(other, "1: small")
 				r := w.book.rows[0]
-				if r.State != Refused || r.Trouble.Code != setRefused || !strings.Contains(r.Trouble.Text, tc.says) || w.count("make") != 2 {
+				if r.State != Failed || r.ErrorInfo.Code != "scale_set_refused" || !strings.Contains(r.ErrorInfo.Message, tc.says) || w.count("make") != 2 {
 					t.Errorf("after %d sets were made the row is %+v", w.count("make"), r)
 				}
 				if n := strings.Count(w.log.String(), "was made otherwise than asked"); n < 1 || n > 2 {
@@ -150,7 +150,7 @@ func TestAnOldCopyOfTheStoreTakesNoOtherSet(t *testing.T) {
 	}{
 		"other labels":                    {entry(org, "ci", Profile{Name: "big", Labels: []string{"go"}}), "", 1},
 		"other labels, after silence":     {entry(org, "ci", Profile{Name: "big", Labels: []string{"go"}}), "by name", 1},
-		"other labels, and its row stays": {entry(org, "ci", Profile{Name: "big", Labels: []string{"go"}}), "end", 2},
+		"other labels, and its row stays": {entry(org, "ci", Profile{Name: "big", Labels: []string{"go"}}), "forget", 2},
 		"no labels":                       {entry(org, "ci", Profile{Name: "big"}), "", 1},
 		"another group":                   {entry(org, "release", big), "", 0},
 	} {
@@ -172,9 +172,9 @@ func TestAnOldCopyOfTheStoreTakesNoOtherSet(t *testing.T) {
 					return nil
 				}
 				w.run(time.Hour)
-				for number := range theirs {
-					if w.sets[number] == nil {
-						t.Errorf("the set %+v is deleted, and nothing says whose it is", theirs[number])
+				for id := range theirs {
+					if w.sets[id] == nil {
+						t.Errorf("the set %+v is deleted, and nothing says whose it is", theirs[id])
 					}
 				}
 				if len(w.sets) != 3 || w.count("make") != 1 || w.count("delete") != 0 || len(w.book.rows) != 2 || !w.serves("java") {
@@ -196,7 +196,7 @@ func TestEachNameIsTried(t *testing.T) {
 		for n := range tries + 20 {
 			name := labels.Name{Profile: "small", Architecture: labels.X64, Instance: "b7f3c1d2", Number: int64(n + 1)}.String()
 			w.last++
-			w.sets[w.last] = &set{Set{Number: w.last, Group: 1, Name: name, Labels: []string{"small", "old"}}, w.places[one], time.Now()}
+			w.sets[w.last] = &set{Set{GitHubID: w.last, RunnerGroupGitHubID: 1, Name: name, Labels: []string{"small", "old"}}, w.targets[one], time.Now()}
 		}
 		w.run(time.Hour)
 		if len(w.book.rows) != 1 || !w.serves("small") || w.count("make") != 1 || w.count("delete") != 0 {
@@ -208,8 +208,8 @@ func TestEachNameIsTried(t *testing.T) {
 // TestALabelThatAServerDoesNotTake: only a server of its own needs another version or a setting.
 func TestALabelThatAServerDoesNotTake(t *testing.T) {
 	for server, tells := range map[string]bool{"github.com": false, "octo.ghe.com": false, "ghes.example.com": true} {
-		r := row(1, large(func(w *Wanted) { w.Place.Server = server }))
-		err := differs(Set{Number: 1, Group: 2, Name: r.Name, Labels: []string{"large"}}, r)
+		r := row(1, large(func(w *Wanted) { w.Target.Server = server }))
+		err := differs(Set{GitHubID: 1, RunnerGroupGitHubID: 2, Name: r.Name, Labels: []string{"large"}}, r)
 		if err == nil || !strings.Contains(err.Error(), "it has the labels [large] and not [large, linux]") ||
 			strings.Contains(err.Error(), "AllowRunnerScaleSetCustomLabels") != tells {
 			t.Errorf("of %s it says %v", server, err)
@@ -223,7 +223,7 @@ func TestASetThatSomebodyChangedIsMadeAgain(t *testing.T) {
 	for name, change := range map[string]func(w *world){
 		"deleted":       func(w *world) { delete(w.sets, 1) },
 		"other labels":  func(w *world) { w.sets[1].Labels = []string{"big"} },
-		"another group": func(w *world) { w.sets[1].Group = 3 },
+		"another group": func(w *world) { w.sets[1].RunnerGroupGitHubID = 3 },
 		"another name":  func(w *world) { w.sets[1].Name = "mine" },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -248,9 +248,9 @@ func TestASetThatSomebodyChangedWaitsForItsRunners(t *testing.T) {
 		w := newWorld(t, entry(org, "ci", big))
 		w.run(10 * time.Minute)
 		w.sets[1].Labels = []string{"big"}
-		w.book.runners = []Runner{{ID: 1, Set: w.book.rows[0].ID}}
+		w.book.runners = []Runner{{ID: 1, ScaleSetID: w.book.rows[0].ID}}
 		w.run(time.Hour)
-		if w.sets[1] == nil || w.book.rows[0].State != Leaving || !w.serves("java") {
+		if w.sets[1] == nil || w.book.rows[0].State != Retiring || !w.serves("java") {
 			t.Errorf("while its runner works GitHub has %v, and the rows are %+v", w.sets, w.book.rows)
 		}
 	})
@@ -282,8 +282,8 @@ func TestALostSetIsMissedSoon(t *testing.T) {
 	})
 }
 
-// TestASetThatIsRefusedTakesNoMoreJobs, though this controller served it.
-func TestASetThatIsRefusedTakesNoMoreJobs(t *testing.T) {
+// TestASetThatFailedTakesNoMoreJobs, though this controller served it.
+func TestASetThatFailedTakesNoMoreJobs(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newWorld(t, entry(one, "", small))
 		start := time.Now()
@@ -296,7 +296,7 @@ func TestASetThatIsRefusedTakesNoMoreJobs(t *testing.T) {
 			}
 			return nil
 		}
-		if w.run(time.Hour); w.book.rows[0].State != Refused || len(w.pool.open) != 0 {
+		if w.run(time.Hour); w.book.rows[0].State != Failed || len(w.pool.open) != 0 {
 			t.Errorf("the pool still serves %v, and the row is %+v", w.pool.open, w.book.rows[0])
 		}
 	})

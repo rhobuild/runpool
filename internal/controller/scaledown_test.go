@@ -15,7 +15,7 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/state"
 )
 
-// aged is how long a controller of these tests has led when a runner is taken back.
+// aged is how long a controller of these tests has led when a runner is scaled down.
 const aged = 3 * time.Minute
 
 // TestNoRunnerEndsOnGitHubsWordAlone: GitHub lets a runner go that has just begun a job,
@@ -29,12 +29,12 @@ func TestNoRunnerEndsOnGitHubsWordAlone(t *testing.T) {
 		s.pass(aged)
 		run := s.queue(of, 10*time.Minute)
 		s.pass(time.Second)
-		c.TakeBack(id)
+		c.ScaleDown(id)
 		s.pass(time.Hour)
 		if got := s.github.Job(run); s.calls(simulator.RemoveRunner) != 1 || got.Result != simulator.Succeeded {
 			s.Errorf("GitHub was asked %d times to let it go, and the job is %+v", s.calls(simulator.RemoveRunner), got)
 		}
-		if r := s.rows()[id]; r.Exit == nil || *r.Exit != 0 || r.Outcome != "" {
+		if r := s.rows()[id]; r.ExitCode == nil || *r.ExitCode != 0 || r.StopReason != "" {
 			s.Errorf("the store has %+v", r)
 		}
 		s.quiet(simulator.RunnerIdle)
@@ -52,7 +52,7 @@ func TestAJobIsHeardAfterItsEngineWasAway(t *testing.T) {
 		s.pass(aged)
 		run := s.queue(of, 10*time.Minute)
 		s.pass(time.Second)
-		c.TakeBack(id)
+		c.ScaleDown(id)
 		up := s.engine.Down(true)
 		s.pass(7 * time.Second) // It is to be stopped after five.
 		up()
@@ -60,7 +60,7 @@ func TestAJobIsHeardAfterItsEngineWasAway(t *testing.T) {
 		if got := s.github.Job(run); got.Result != simulator.Succeeded {
 			s.Errorf("the job is %+v", got)
 		}
-		if r := s.rows()[id]; r.Exit == nil || *r.Exit != 0 || r.Outcome != "" {
+		if r := s.rows()[id]; r.ExitCode == nil || *r.ExitCode != 0 || r.StopReason != "" {
 			s.Errorf("the store has %+v", r)
 		}
 		s.quiet(simulator.RunnerIdle)
@@ -74,11 +74,11 @@ func TestAPlaceIsFreeWhileGitHubIsAsked(t *testing.T) {
 		id := c.start(runners.Job)
 		s.pass(aged)
 		s.far = 25 * time.Second // This way to GitHub does not hear that a call is over.
-		c.TakeBack(id)
+		c.ScaleDown(id)
 		s.pass(time.Second)
 		s.must(s.maker.Remove(s.Context(), "one", s.rows()[id].Name))
 		s.pass(time.Second)
-		if r := s.rows()[id]; r.State != state.RunnerGone {
+		if r := s.rows()[id]; r.State != state.RunnerRemoved {
 			s.Errorf("its containers are no more, and it is %s", r.State)
 		}
 		s.pass(time.Hour)
@@ -86,9 +86,9 @@ func TestAPlaceIsFreeWhileGitHubIsAsked(t *testing.T) {
 	})
 }
 
-// TestAnIdleRunnerIsTakenBack once GitHub lets it go, and is stopped when it does not end
+// TestAnIdleRunnerIsScaledDown once GitHub lets it go, and is stopped when it does not end
 // by itself in five seconds.
-func TestAnIdleRunnerIsTakenBack(t *testing.T) {
+func TestAnIdleRunnerIsScaledDown(t *testing.T) {
 	for name, want := range map[string]struct {
 		stays time.Duration
 		code  int
@@ -102,20 +102,20 @@ func TestAnIdleRunnerIsTakenBack(t *testing.T) {
 				s.pass(30 * time.Second)
 				id := c.start(runners.Job)
 				s.pass(aged)
-				c.TakeBack(id)
+				c.ScaleDown(id)
 				s.pass(want.after - time.Second)
-				if r := s.rows()[id]; want.stays > 0 && r.State != state.RunnerOrdered {
+				if r := s.rows()[id]; want.stays > 0 && r.State != state.RunnerRegistered {
 					s.Errorf("a second before its time it is %s", r.State)
 				}
 				s.pass(2 * time.Second)
-				if end := s.end(id); end.Exit == nil || *end.Exit != want.code || end.Outcome != "taken_back" || !end.NoJob {
-					s.Errorf("it ended with %+v", end)
+				if end := s.end(id); end.ExitCode == nil || *end.ExitCode != want.code || end.StopReason != "scaled_down" || !end.NoJob {
+					s.Errorf("it finished with %+v", end)
 				}
 				if _, at := c.Next(); time.Until(at) > 0 {
 					s.Errorf("the next start waits until %s", at)
 				}
 				s.pass(time.Minute)
-				c.isRefused(30 * time.Second) // Whoever was taken back had started well.
+				c.isRefused(30 * time.Second) // Whoever was scaled down had started well.
 				s.pass(time.Minute)
 				s.quiet(simulator.RunnerIdle)
 			})
@@ -144,9 +144,9 @@ func TestARunnerStaysWhenGitHubDoesNotLetItGo(t *testing.T) {
 				} else {
 					s.queue(of, 10*time.Minute)
 				}
-				c.TakeBack(id)
+				c.ScaleDown(id)
 				s.pass(45 * time.Second)
-				if r := s.rows()[id]; s.calls(simulator.RemoveRunner) != 1 || r.State != state.RunnerOrdered {
+				if r := s.rows()[id]; s.calls(simulator.RemoveRunner) != 1 || r.State != state.RunnerRegistered {
 					s.Errorf("GitHub was asked %d times, and it is %s", s.calls(simulator.RemoveRunner), r.State)
 				}
 				if told := strings.Contains(s.logged(), "let it go"); told != (fault != nil) {
@@ -158,18 +158,18 @@ func TestARunnerStaysWhenGitHubDoesNotLetItGo(t *testing.T) {
 					if waits := time.Until(at) > 0; waits != (name == "a limit") {
 						s.Errorf("the next runner starts at %s", at)
 					} else if waits {
-						c.TakeBack(id)
+						c.ScaleDown(id)
 						s.pass(time.Until(at) - time.Second)
 						if n := s.calls(simulator.RemoveRunner); n != 1 {
 							s.Errorf("GitHub was asked %d times before the end of its limit", n)
 						}
 						s.pass(time.Second)
 					}
-					c.TakeBack(id)
+					c.ScaleDown(id)
 				}
 				s.pass(time.Hour)
-				if end := s.end(id); fault != nil && end.Outcome != "taken_back" || fault == nil && end.Outcome != "" {
-					s.Errorf("it ended with %+v", end)
+				if end := s.end(id); fault != nil && end.StopReason != "scaled_down" || fault == nil && end.StopReason != "" {
+					s.Errorf("it finished with %+v", end)
 				}
 				s.quiet(simulator.RunnerIdle)
 			})
@@ -177,9 +177,9 @@ func TestARunnerStaysWhenGitHubDoesNotLetItGo(t *testing.T) {
 	}
 }
 
-// TestARunnerWithNoOrderIsTakenBackUnasked: it has no job to lose, and GitHub does not know
-// of it.
-func TestARunnerWithNoOrderIsTakenBackUnasked(t *testing.T) {
+// TestARunnerThatIsNotRegisteredIsScaledDownUnasked: it has no job to lose, and GitHub does not
+// know of it.
+func TestARunnerThatIsNotRegisteredIsScaledDownUnasked(t *testing.T) {
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		c := s.control(of, new(runners.Hold), day)
@@ -187,37 +187,37 @@ func TestARunnerWithNoOrderIsTakenBackUnasked(t *testing.T) {
 		s.slow = 10 * time.Second
 		id := c.start(runners.Job)
 		s.pass(time.Second)
-		c.TakeBack(id)
+		c.ScaleDown(id)
 		s.pass(time.Minute)
 		if asked := s.github.Calls()[before:]; len(asked) != 0 || s.engine.Calls(enginetest.Input) != 1 {
 			s.Errorf("GitHub was asked %v, and %d lines were given", asked, s.engine.Calls(enginetest.Input))
 		}
-		if end := s.end(id); end.Outcome != "taken_back" || !end.NoJob {
-			s.Errorf("it ended with %+v", end)
+		if end := s.end(id); end.StopReason != "scaled_down" || !end.NoJob {
+			s.Errorf("it finished with %+v", end)
 		}
 		s.quiet()
 	})
 }
 
-// TestARunnerIsTakenBackWhileGitHubIsAskedForIt: its credential comes too late to be given.
-func TestARunnerIsTakenBackWhileGitHubIsAskedForIt(t *testing.T) {
+// TestARunnerIsScaledDownWhileGitHubIsAskedForIt: its credential comes too late to be given.
+func TestARunnerIsScaledDownWhileGitHubIsAskedForIt(t *testing.T) {
 	play(t, nil, func(s *stand) {
 		c := s.control(s.set("linux"), new(runners.Hold), day)
 		s.far = 2 * time.Second
 		id := c.start(runners.Job)
 		s.pass(time.Second)
-		c.TakeBack(id)
+		c.ScaleDown(id)
 		s.pass(time.Minute)
-		if n := s.calls(simulator.JIT); n != 1 || len(s.states) != 0 || s.end(id).Outcome != "taken_back" {
-			s.Errorf("GitHub was asked for %d, %d credentials arrived, and it ended with %+v", n, len(s.states), s.end(id))
+		if n := s.calls(simulator.JIT); n != 1 || len(s.states) != 0 || s.end(id).StopReason != "scaled_down" {
+			s.Errorf("GitHub was asked for %d, %d credentials arrived, and it finished with %+v", n, len(s.states), s.end(id))
 		}
 		s.quiet()
 	})
 }
 
-// TestAControllerThatJustBeganTakesBackNobody who has an order: one with a job says so each
+// TestAControllerThatJustBeganScalesDownNobody who is registered: one with a job says so each
 // minute, and it has not heard for so long.
-func TestAControllerThatJustBeganTakesBackNobody(t *testing.T) {
+func TestAControllerThatJustBeganScalesDownNobody(t *testing.T) {
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		c := s.control(of, new(runners.Hold), day)
@@ -227,24 +227,24 @@ func TestAControllerThatJustBeganTakesBackNobody(t *testing.T) {
 		c = s.control(of, new(runners.Hold), day)
 		c.lead(s.rows()[id])
 		s.pass(69 * time.Second)
-		c.TakeBack(id)
+		c.ScaleDown(id)
 		s.pass(0)
 		if n := s.calls(simulator.RemoveRunner); n != 0 {
 			s.Errorf("GitHub was asked %d times to let it go", n)
 		}
 		s.pass(time.Second)
-		c.TakeBack(id)
+		c.ScaleDown(id)
 		s.pass(time.Minute)
-		if r, there := s.rows()[id]; !there || r.State != state.RunnerGone || r.Outcome != "taken_back" || !r.Settled.IsZero() {
+		if r, there := s.rows()[id]; !there || r.State != state.RunnerRemoved || r.StopReason != "scaled_down" || !r.AbsentFromAssignedJobsSince.IsZero() {
 			s.Errorf("the store has %+v", r) // It was not heard from its start on, so it may have had a job.
 		}
 		s.quiet(simulator.RunnerIdle)
 	})
 }
 
-// TestARunnerThatHadAJobIsNotTakenBack by the next controller, which knows it from the row
+// TestARunnerThatHadAJobIsNotScaledDown by the next controller, which knows it from the row
 // also when the machine does not let it hear the runner.
-func TestARunnerThatHadAJobIsNotTakenBack(t *testing.T) {
+func TestARunnerThatHadAJobIsNotScaledDown(t *testing.T) {
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		s.queue(of, 10*time.Minute)
@@ -256,7 +256,7 @@ func TestARunnerThatHadAJobIsNotTakenBack(t *testing.T) {
 		mend := s.engine.Break(enginetest.Output, enginetest.Never())
 		c.lead(s.rows()[id])
 		s.pass(aged)
-		c.TakeBack(id)
+		c.ScaleDown(id)
 		s.pass(time.Second)
 		if n := s.calls(simulator.RemoveRunner); n != 0 {
 			s.Errorf("GitHub was asked %d times to let it go", n)

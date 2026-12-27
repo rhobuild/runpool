@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// TestAMonth: each day a set comes and another one leaves, with jobs all the time. Each job
+// TestAMonth: each day a set comes and another one retires, with jobs all the time. Each job
 // runs, and at the end nothing is left of the runners and of the sets that were there.
 func TestAMonth(t *testing.T) {
 	const days = 30
@@ -40,7 +40,7 @@ func TestAMonth(t *testing.T) {
 			all = all[1:]
 			b.retire(old)
 			if done += old.done; old.lost > 0 {
-				t.Errorf("day %d: %d jobs of the set that left never ran", day, old.lost)
+				t.Errorf("day %d: %d jobs of the set that retired never ran", day, old.lost)
 			}
 			b.listen(b.ctx, add(int64(day+4)))
 			b.pass(time.Minute)

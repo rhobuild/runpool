@@ -18,7 +18,7 @@ import (
 // true: see lapse and strikes.
 type hub struct {
 	mu        sync.Mutex
-	number    int64
+	last      int64 // the id that it gave last to a runner
 	sets      map[int64]*remote
 	runners   map[string]*connected
 	overtaken int // the most that one set was served while a job of another waited
@@ -44,7 +44,7 @@ func (j *task) String() string {
 
 // connected is a runner at GitHub.
 type connected struct {
-	number int64
+	id     int64
 	set    *remote
 	online bool
 	works  bool
@@ -57,7 +57,7 @@ type remote struct {
 	*hub
 	set     int64
 	hold    *Hold
-	size    Size
+	size    Resources
 	queue   []*task // that no set has
 	here    []*task // that the set has, and no runner
 	works   int
@@ -87,28 +87,28 @@ func (r *remote) NewRunner(_ context.Context, name string) (int64, secret.Text, 
 		r.limit = 0
 		return 0, secret.Text{}, &Limited{For: wait, Err: errWorks}
 	}
-	r.number++
-	r.runners[name] = &connected{number: r.number, set: r, job: make(chan *task, 1), gone: newEvent()}
-	return r.number, secret.Hide(name), nil
+	r.last++
+	r.runners[name] = &connected{id: r.last, set: r, job: make(chan *task, 1), gone: newEvent()}
+	return r.last, secret.Hide(name), nil
 }
 
 func (r *remote) RunnerNamed(_ context.Context, name string) (int64, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if c := r.runners[name]; c != nil {
-		return c.number, true, nil
+		return c.id, true, nil
 	}
 	return 0, false, nil
 }
 
-func (r *remote) RemoveRunner(_ context.Context, number int64) (bool, error) {
+func (r *remote) RemoveRunner(_ context.Context, githubID int64) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.away {
 		return false, errors.New("the connection timed out")
 	}
 	for name, c := range r.runners {
-		if c.number != number {
+		if c.id != githubID {
 			continue
 		}
 		if r.asked++; c.works || r.refuses {
@@ -142,7 +142,8 @@ func (h *hub) connect(name string) *connected {
 	return c
 }
 
-// complete ends a job. Its runner has nothing more to do, and leaves.
+// complete ends a job. Its runner has nothing more to do, and GitHub has no such runner after
+// that.
 func (r *remote) complete(j *task, name string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

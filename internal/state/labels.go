@@ -14,8 +14,8 @@ import (
 
 // Label is a word by which jobs ask for a set.
 type Label struct {
-	Name    string
-	AskedAt time.Time // when a job last did, as far as GitHub told
+	Name            string
+	LastRequestedAt time.Time // when a job last did, as far as GitHub told
 }
 
 // canonical gives the labels beside the name of a profile in the one order that
@@ -26,24 +26,24 @@ func canonical(profile string, words []string) []string {
 	return slices.CompactFunc(others, func(a, b string) bool { return labels.Fold(a) == labels.Fold(b) })
 }
 
-// WordsAsked keeps by which labels a job asked for a set. It passes over a word
-// that is none of them.
-func (tx *Tx) WordsAsked(id int64, words []string) error {
-	return tx.changeSet(id, func(row *sqlitedb.ScaleSet) error {
-		s, err := setOf(*row)
+// RecordRequestedLabels keeps which labels of a set a job requested. It passes over a
+// word that is none of them.
+func (tx *Tx) RecordRequestedLabels(id int64, words []string) error {
+	return tx.changeScaleSet(id, func(row *sqlitedb.ScaleSet) error {
+		s, err := scaleSetOf(*row)
 		if err != nil {
 			return err
 		}
-		asked := map[string]time.Time{}
+		requested := map[string]time.Time{}
 		for _, label := range s.Labels {
 			if slices.ContainsFunc(words, func(word string) bool { return labels.Fold(word) == labels.Fold(label.Name) }) {
-				label.AskedAt = tx.now
+				label.LastRequestedAt = tx.now
 			}
-			if !label.AskedAt.IsZero() {
-				asked[label.Name] = label.AskedAt
+			if !label.LastRequestedAt.IsZero() {
+				requested[label.Name] = label.LastRequestedAt
 			}
 		}
-		row.AskedJSON, err = encode(asked)
+		row.LabelsLastRequestedAtJSON, err = encode(requested)
 		return err
 	})
 }

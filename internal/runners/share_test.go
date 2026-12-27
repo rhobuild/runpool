@@ -30,7 +30,7 @@ func TestAProfileThatNeverFitsIsNamed(t *testing.T) {
 // it there is beside the reserve could not be read.
 func TestNobodyStartsBesideAReserveThatIsNotKnown(t *testing.T) {
 	play(t, 1, func(b *bench) {
-		b.Swap, b.Reserve.Swap = errDisk, 1<<30
+		b.Swap, b.Reserve.SwapBytes = errDisk, 1<<30
 		of := b.hub.make(1, 1)
 		if err := b.serve(of); err == nil || !strings.Contains(err.Error(), errDisk.Error()) {
 			t.Fatalf("its error is %v", err)
@@ -67,9 +67,9 @@ func TestClosedAdmissionStartsNobodyAndEndsNoJob(t *testing.T) {
 	})
 }
 
-// TestARetiredSetLeaves: it has room for no job, its runner goes on to its end, and then nothing
+// TestARetiringSetGoes: it has room for no job, its runner goes on to its end, and then nothing
 // of it is left once GitHub has let that one go. The other places are for the others.
-func TestARetiredSetLeaves(t *testing.T) {
+func TestARetiringSetGoes(t *testing.T) {
 	play(t, 2, func(b *bench) {
 		of, other := b.set(1, 1), b.set(2, 1)
 		b.run()
@@ -95,9 +95,9 @@ func TestARetiredSetLeaves(t *testing.T) {
 	})
 }
 
-// TestASetThatLeavesTellsThatItHasNoRoom also when nothing of it is here, and it is forgotten at
+// TestARetiringSetTellsThatItHasNoRoom also when nothing of it is here, and it is forgotten at
 // once: whoever listens to GitHub for it announces the last room until he is told of another.
-func TestASetThatLeavesTellsThatItHasNoRoom(t *testing.T) {
+func TestARetiringSetTellsThatItHasNoRoom(t *testing.T) {
 	play(t, 1, func(b *bench) {
 		b.set(1, 1)
 		b.run()
@@ -119,7 +119,7 @@ func TestASetThatLeavesTellsThatItHasNoRoom(t *testing.T) {
 	})
 }
 
-// TestASetWhoseRunnersFailTakesNoJob until a proof worked, and starts fewer and fewer.
+// TestASetWhoseRunnersFailTakesNoJob until a probe worked, and starts fewer and fewer.
 func TestASetWhoseRunnersFailTakesNoJob(t *testing.T) {
 	play(t, 3, func(b *bench) {
 		of := b.set(1, 1)
@@ -129,7 +129,7 @@ func TestASetWhoseRunnersFailTakesNoJob(t *testing.T) {
 		b.pass(2 * time.Minute)
 		j := b.queue(of, time.Minute)
 		b.pass(13 * time.Minute)
-		if last := b.book.stands(1); last.Failures <= proves || j.back != nil {
+		if last := b.book.stands(1); last.Failures <= probes || j.back != nil {
 			t.Errorf("its last starts are %+v, and GitHub gave it the job: %t", last, j.back != nil)
 		}
 		if b.book.last < 5 || b.book.last > 7 {
@@ -143,9 +143,9 @@ func TestASetWhoseRunnersFailTakesNoJob(t *testing.T) {
 	})
 }
 
-// TestAProofHasItsTurnOnAFullMachine: a set whose runners do not start needs one that does
+// TestAProbeHasItsTurnOnAFullMachine: a set whose runners do not start needs one that does
 // before it has a job. The other set never lets both places be free at once.
-func TestAProofHasItsTurnOnAFullMachine(t *testing.T) {
+func TestAProbeHasItsTurnOnAFullMachine(t *testing.T) {
 	play(t, 2, func(b *bench) {
 		of, busy := b.set(1, 2), b.set(2, 1)
 		b.engine.broken = 1
@@ -170,7 +170,7 @@ func TestAProofHasItsTurnOnAFullMachine(t *testing.T) {
 // TestABookThatFailsStartsNobody: what it could not write is written once it can, and is told
 // once. The job is not spent meanwhile.
 func TestABookThatFailsStartsNobody(t *testing.T) {
-	for _, call := range []string{"runners", "add", "settle"} {
+	for _, call := range []string{"runners", "add", "uncounted"} {
 		t.Run(call, func(t *testing.T) {
 			play(t, 1, func(b *bench) {
 				of := b.set(1, 1)
@@ -245,9 +245,9 @@ func TestAJobThatWentStartsNobody(t *testing.T) {
 	})
 }
 
-// TestAProofThatCannotBeRemovedIsNotTheLast: it ended, so it showed what it had to, and the set
+// TestAProbeThatCannotBeRemovedIsNotTheLast: it finished, so it showed what it had to, and the set
 // is tried again beside it.
-func TestAProofThatCannotBeRemovedIsNotTheLast(t *testing.T) {
+func TestAProbeThatCannotBeRemovedIsNotTheLast(t *testing.T) {
 	play(t, 2, func(b *bench) {
 		of := b.set(1, 1)
 		b.engine.broken = 1
@@ -256,7 +256,7 @@ func TestAProofThatCannotBeRemovedIsNotTheLast(t *testing.T) {
 		for b.engine.stuck == "" {
 			b.pass(time.Second)
 			for _, r := range b.open() {
-				if r.Purpose == Proof {
+				if r.Purpose == Probe {
 					b.hub.is(func() { b.engine.stuck = r.Name })
 				}
 			}

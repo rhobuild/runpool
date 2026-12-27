@@ -27,7 +27,7 @@ type Shared struct {
 	Machine Machine
 	// Whole is all that the machine has, and Reserve what no runner gets. Swap is why its
 	// swap could not be read, if it could not.
-	Whole, Reserve Size
+	Whole, Reserve Resources
 	Swap           error
 	Instance       string // whose runners these are, for their names
 	Log            *slog.Logger
@@ -35,18 +35,18 @@ type Shared struct {
 
 // Served is a scale set that runs here.
 type Served struct {
-	Set     int64 // its row
-	Profile string
-	Size    Size // of each of its runners
-	GitHub  GitHub
-	Hold    *Hold         // of the credential that GitHub is asked with
-	Lasts   time.Duration // how long a runner has from its order
-	Said    Number        // the last one of it, as its row has it
-	Last    Standing      // how its last starts went, as its row has it
+	ScaleSetID int64 // its row
+	Profile    string
+	Size       Resources // of each of its runners
+	GitHub     GitHub
+	Hold       *Hold         // of the credential that GitHub is asked with
+	Lasts      time.Duration // how long a runner has once it is registered
+	Said       Number        // the last one of it, as its row has it
+	Last       Standing      // how its last starts went, as its row has it
 }
 
 // Pool runs the scale sets of one machine together. One loop counts the runners of each,
-// gives the room out and starts or takes back. The runners themselves are in the book alone,
+// gives the room out and starts or scales down. The runners themselves are in the book alone,
 // which it reads each time.
 type Pool struct {
 	Shared
@@ -69,13 +69,13 @@ type scaleSet struct {
 	life  *Life
 	never bool // no runner of its size fits on this machine
 
-	open    bool // it has a session
-	leaves  bool // nobody wants it any more
-	room    int
-	changed chan struct{} // closed when room is another one
+	open     bool // it has a session
+	retiring bool // nobody wants it any more
+	room     int
+	changed  chan struct{} // closed when room is another one
 
 	// These are of the loop alone. unwritten says that the book did not take its last runner, and
-	// named has when each one that is too many was last taken back.
+	// named has when each one that is too many was last scaled down.
 	unwritten bool
 	named     map[int64]time.Time
 }
@@ -93,10 +93,10 @@ func NewPool(s Shared) *Pool {
 func (p *Pool) Serve(s Served) error {
 	why := Never(s.Size, p.Whole, p.Reserve, p.Swap)
 	p.mu.Lock()
-	if p.sets[s.Set] == nil {
-		p.sets[s.Set] = &scaleSet{Served: s, never: why != "", changed: make(chan struct{}), life: New(Parts{
+	if p.sets[s.ScaleSetID] == nil {
+		p.sets[s.ScaleSetID] = &scaleSet{Served: s, never: why != "", changed: make(chan struct{}), life: New(Parts{
 			Book: waking{p.Book, p.wake}, Machine: p.Machine, GitHub: s.GitHub, Hold: s.Hold, Crew: &p.crew,
-			Set: s.Set, Lasts: s.Lasts, Log: p.Log,
+			ScaleSetID: s.ScaleSetID, Lasts: s.Lasts, Log: p.Log,
 		}, s.Last)}
 	}
 	p.mu.Unlock()
@@ -109,29 +109,33 @@ func (p *Pool) Serve(s Served) error {
 
 // Retire is of a scale set that nobody wants any more. It has room for no job, and is
 // forgotten once neither the machine nor GitHub has a runner of it.
-func (p *Pool) Retire(set int64) { p.tell(set, func(s *scaleSet) { s.leaves = true }) }
+func (p *Pool) Retire(scaleSetID int64) {
+	p.tell(scaleSetID, func(s *scaleSet) { s.retiring = true })
+}
 
 // Heard takes how many jobs GitHub says that a set has, as a session opens or in a message
 // of it. So the set has a session.
-func (p *Pool) Heard(set int64, assigned int, opening bool) {
-	p.tell(set, func(s *scaleSet) {
-		said := Number{Assigned: assigned, At: time.Now()}
+func (p *Pool) Heard(scaleSetID int64, assigned int, opening bool) {
+	p.tell(scaleSetID, func(s *scaleSet) {
+		said := Number{AssignedJobs: assigned, CountedAt: time.Now()}
 		if opening {
-			said = s.Said.Opened(said.Assigned, said.At)
+			said = s.Said.Opened(said.AssignedJobs, said.CountedAt)
 		}
 		s.Said, s.open = said, true
 	})
 }
 
 // Session says whether a set has a session that works. With none it is offered no room. It is
-// told again after each message was written down, since that may have settled a runner.
-func (p *Pool) Session(set int64, open bool) { p.tell(set, func(s *scaleSet) { s.open = open }) }
+// told again after each message was written down, since that may have completed a job.
+func (p *Pool) Session(scaleSetID int64, open bool) {
+	p.tell(scaleSetID, func(s *scaleSet) { s.open = open })
+}
 
 // Room is how many jobs a set may have, and what is closed when that is another number.
-func (p *Pool) Room(set int64) (int, <-chan struct{}) {
+func (p *Pool) Room(scaleSetID int64) (int, <-chan struct{}) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if s := p.sets[set]; s != nil {
+	if s := p.sets[scaleSetID]; s != nil {
 		return s.room, s.changed
 	}
 	return 0, nil
@@ -180,9 +184,9 @@ func (p *Pool) Run(ctx context.Context) error {
 }
 
 // tell changes something of a set, if it is served, and has the loop look at it.
-func (p *Pool) tell(set int64, change func(*scaleSet)) {
+func (p *Pool) tell(scaleSetID int64, change func(*scaleSet)) {
 	p.mu.Lock()
-	if s := p.sets[set]; s != nil {
+	if s := p.sets[scaleSetID]; s != nil {
 		change(s)
 	}
 	p.mu.Unlock()
@@ -196,10 +200,10 @@ func (p *Pool) wake() {
 	}
 }
 
-func (p *Pool) life(set int64) *Life {
+func (p *Pool) life(scaleSetID int64) *Life {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if s := p.sets[set]; s != nil {
+	if s := p.sets[scaleSetID]; s != nil {
 		return s.life
 	}
 	return nil
@@ -236,19 +240,19 @@ func (w watched) Owned(ctx context.Context) ([]string, error) {
 	return names, err
 }
 
-// waking is the book of the runners that a pool leads. It wakes the loop at the end of each one,
+// waking is the book of the runners that a pool leads. It wakes the loop when each one finishes,
 // whose job may be out of the number, and again when its place is free.
 type waking struct {
 	Book
 	wake func()
 }
 
-func (b waking) Ended(ctx context.Context, id int64, end End) error {
+func (b waking) MarkRunnerFinished(ctx context.Context, id int64, end End) error {
 	defer b.wake()
-	return b.Book.Ended(ctx, id, end)
+	return b.Book.MarkRunnerFinished(ctx, id, end)
 }
 
-func (b waking) Gone(ctx context.Context, id int64) error {
+func (b waking) MarkRunnerRemoved(ctx context.Context, id int64) error {
 	defer b.wake()
-	return b.Book.Gone(ctx, id)
+	return b.Book.MarkRunnerRemoved(ctx, id)
 }
