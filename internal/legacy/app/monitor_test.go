@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rhobuild/runpool/v2/internal/disk"
 	"github.com/rhobuild/runpool/v2/internal/engine"
 	"github.com/rhobuild/runpool/v2/internal/legacy/config"
+	"github.com/rhobuild/runpool/v2/internal/legacy/disk"
 	"github.com/rhobuild/runpool/v2/internal/legacy/store"
 )
 

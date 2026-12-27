@@ -7,10 +7,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/rhobuild/runpool/v2/internal/disk"
 	"github.com/rhobuild/runpool/v2/internal/engine"
 	"github.com/rhobuild/runpool/v2/internal/legacy/cache"
 	"github.com/rhobuild/runpool/v2/internal/legacy/config"
+	"github.com/rhobuild/runpool/v2/internal/legacy/disk"
 	"github.com/rhobuild/runpool/v2/internal/legacy/store"
 
 	"github.com/rhobuild/runpool/v2/internal/assignment"

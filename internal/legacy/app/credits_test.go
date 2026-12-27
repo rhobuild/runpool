@@ -6,10 +6,10 @@ import (
 	"log/slog"
 	"testing"
 
-	"github.com/rhobuild/runpool/v2/internal/disk"
 	"github.com/rhobuild/runpool/v2/internal/githubactions"
 	"github.com/rhobuild/runpool/v2/internal/legacy/allocator"
 	"github.com/rhobuild/runpool/v2/internal/legacy/config"
+	"github.com/rhobuild/runpool/v2/internal/legacy/disk"
 	"github.com/rhobuild/runpool/v2/internal/legacy/store"
 
 	"github.com/rhobuild/runpool/v2/internal/assignment"
