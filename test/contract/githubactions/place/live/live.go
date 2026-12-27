@@ -56,7 +56,7 @@ type Place struct {
 var _ place.Place = (*Place)(nil)
 
 // New finds the organization of the App and its repositories. It refuses one
-// that has another workflow than this package.
+// that has another workflow than this package, or another action for it.
 func New(ctx context.Context, c Config) (*Place, error) {
 	h := &http.Client{Transport: c.Transport}
 	app := rest.NewApp(func(ctx context.Context) (secret.Text, error) {
@@ -74,18 +74,16 @@ func New(ctx context.Context, c Config) (*Place, error) {
 	if p.names, p.numbers, err = addresses(here); err != nil {
 		return nil, err
 	}
-	want := sha256.Sum256(workflow)
 	for at := range p.numbers {
-		var got string
-		err := p.pace.ask(ctx, func() (err error) {
-			got, err = p.github.Digest(ctx, p.repository(at), ".github/workflows/"+file)
-			return err
-		})
-		if err != nil {
-			return nil, fmt.Errorf("the workflow of %s: %w", at, err)
-		}
-		if got != hex.EncodeToString(want[:]) {
-			return nil, fmt.Errorf("%s has another %s than this program", at, file)
+		for _, one := range installed {
+			var got string
+			err := p.pace.ask(ctx, func() (err error) { got, err = p.github.Digest(ctx, p.repository(at), one.path); return err })
+			if err != nil {
+				return nil, fmt.Errorf("%s of %s: %w", one.path, at, err)
+			}
+			if want := sha256.Sum256(one.text); got != hex.EncodeToString(want[:]) {
+				return nil, fmt.Errorf("%s has another %s than this program", at, one.path)
+			}
 		}
 	}
 	return p, nil

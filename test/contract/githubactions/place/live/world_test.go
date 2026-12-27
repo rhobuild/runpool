@@ -60,6 +60,7 @@ const (
 	someJobs  = "GET api.github.com/repos/acme/{repository}/actions/runs/{run}/jobs"
 	anApp     = "GET api.github.com/app/installations"
 	aWorkflow = "GET api.github.com/repos/acme/{repository}/contents/.github/workflows/jobs.yml"
+	anAction  = "GET api.github.com/repos/acme/{repository}/contents/.github/actions/look/action.yml"
 	theGroups = "api.github.com/orgs/acme/actions/runner-groups"
 	aNewSet   = "POST broker.actions.githubusercontent.com/rest/_apis/runtime/runnerscalesets"
 )
@@ -68,10 +69,6 @@ const (
 func bubble(t *testing.T, body func(*github)) {
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
-		workflow, err := os.ReadFile("jobs.yml")
-		if err != nil {
-			t.Fatal(err)
-		}
 		g := &github{T: t, GitHub: simulator.New(simulator.Measured()), mux: http.NewServeMux(), instead: map[string]http.HandlerFunc{},
 			repositories: map[string]int64{"jobs-a": 7, "jobs-b": 8, "jobs-c": 9}, run: `{"status":"queued"}`}
 		g.mux.Handle("/", g.GitHub)
@@ -85,9 +82,15 @@ func bubble(t *testing.T, body func(*github)) {
 			}
 			return map[string]any{"total_count": len(all), "repositories": all}
 		})
-		g.answer(aWorkflow, func(http.ResponseWriter, *http.Request) any {
-			return map[string]any{"encoding": "base64", "content": workflow}
-		})
+		for route, file := range map[string]string{aWorkflow: "jobs.yml", anAction: "action.yml"} {
+			text, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			g.answer(route, func(http.ResponseWriter, *http.Request) any {
+				return map[string]any{"encoding": "base64", "content": text}
+			})
+		}
 		run := 40
 		g.answer(aDispatch, func(http.ResponseWriter, *http.Request) any {
 			run++

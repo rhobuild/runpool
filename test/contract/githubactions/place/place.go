@@ -69,8 +69,9 @@ type Job struct {
 	Name   string
 	RunsOn RunsOn
 	Lasts  time.Duration
-	// Works says that it does what a workflow asks of a runner: a service, an
-	// action in Docker, a build, a tool, the cache and a file that is kept.
+	// Works says that it does what a workflow asks of a runner: a service, a
+	// checkout, an action in Docker, a build, a tool, the cache and a file that is
+	// kept.
 	Works bool
 	// Container is the image that the steps of a job that works run in. With
 	// none they run in the runner, and only these build an image.
