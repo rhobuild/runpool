@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -25,7 +24,8 @@ const maxSecretFileBytes = 1 << 20
 // Read gives the secret that a file holds, without the space around it. It
 // refuses a file whose mode gives anything to its group or to others, unless
 // othersMayRead. What it may not open, or refuses for its mode, is an
-// *Unreadable, which has the commands that correct it.
+// *Unreadable, which has the commands that correct it. On a system whose modes do not
+// say who may read a file, none is read unless othersMayRead.
 func Read(path string, othersMayRead bool) (secret.Text, error) {
 	return thisProcess().read(path, othersMayRead)
 }
@@ -43,6 +43,7 @@ func ReadIf(path string, accept func(fs.FileInfo) error) (secret.Text, error) {
 type reader struct {
 	uid, gid uint32
 	groups   []int
+	modeless bool // the mode of a file does not say who may read it
 	open     func(path string) (*os.File, error)
 	stat     func(path string) (fs.FileInfo, error)
 }
@@ -53,7 +54,7 @@ func thisProcess() reader {
 		groups = nil // the group that it runs as is still known
 	}
 	return reader{
-		uid: uint32(os.Geteuid()), gid: uint32(os.Getegid()), groups: append(groups, os.Getegid()), stat: os.Stat,
+		uid: uint32(os.Geteuid()), gid: uint32(os.Getegid()), groups: append(groups, os.Getegid()), modeless: modeless, stat: os.Stat,
 		// Without O_NONBLOCK a pipe holds whoever opens it until somebody
 		// writes there. It changes nothing for a regular file.
 		open: func(path string) (*os.File, error) { return os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0) },
@@ -62,7 +63,12 @@ func thisProcess() reader {
 
 func (r reader) read(path string, othersMayRead bool) (secret.Text, error) {
 	text, err := r.readIf(path, func(info fs.FileInfo) error {
-		if info.Mode().Perm()&0o077 != 0 && !othersMayRead {
+		switch {
+		case othersMayRead:
+			return nil
+		case r.modeless:
+			return fmt.Errorf("this system does not say who may read the secret file %s; unsafeFilePermissions has it read all the same", path)
+		case info.Mode().Perm()&0o077 != 0:
 			return r.unreadable(path, OpenToOthers, info)
 		}
 		return nil
@@ -92,7 +98,7 @@ func (r reader) readIf(path string, accept func(fs.FileInfo) error) (secret.Text
 // will be read: a path may lead to another file from one moment to the next.
 func (r reader) openRegular(path string) (*os.File, fs.FileInfo, error) {
 	file, err := r.open(path)
-	if errors.Is(err, fs.ErrPermission) {
+	if !r.modeless && errors.Is(err, fs.ErrPermission) {
 		return nil, nil, r.whyClosed(path)
 	}
 	if err != nil {
@@ -170,15 +176,6 @@ func (r reader) may(need fs.FileMode, info fs.FileInfo) bool {
 		need <<= 3
 	}
 	return info.Mode()&need != 0
-}
-
-// ownership is the user and the group of a file, as the systems that the product
-// runs on give them. Another one would give no user, which is the last number.
-func ownership(info fs.FileInfo) (owner, group uint32) {
-	if stat, ok := info.Sys().(*syscall.Stat_t); ok {
-		return stat.Uid, stat.Gid
-	}
-	return math.MaxUint32, math.MaxUint32
 }
 
 func (r reader) unreadable(path string, why Reason, info fs.FileInfo) *Unreadable {

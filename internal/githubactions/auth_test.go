@@ -24,6 +24,10 @@ func TestACredentialThatIsNoneIsRefusedAtBuild(t *testing.T) {
 	key := privateKey(t)
 	for name, secret := range map[string]credential.Secret{
 		"an empty token":     {},
+		"two lines":          {Token: secret.Hide("t0ken\nt0ken")},
+		"two words":          {Token: secret.Hide("t0ken t0ken")},
+		"no text":            {Token: secret.Hide("t0ken\x7f")},
+		"a mark before it":   {Token: secret.Hide("\ufefft0ken")}, // as some editors begin a file
 		"no client id":       {App: &credential.AppKey{InstallationID: 42, PrivateKey: key}},
 		"no installation id": {App: &credential.AppKey{ClientID: "Iv1.abc", PrivateKey: key}},
 		"no private key":     {App: &credential.AppKey{ClientID: "Iv1.abc", InstallationID: 42}},
@@ -35,18 +39,26 @@ func TestACredentialThatIsNoneIsRefusedAtBuild(t *testing.T) {
 		} else if !strings.Contains(err.Error(), "invalid credentials") ||
 			!strings.Contains(err.Error(), "https://github.com/acme/app") {
 			t.Errorf("%s: error = %q; want the credential and the target named", name, err)
+		} else if strings.Contains(err.Error(), "t0ken") {
+			t.Errorf("%s: %q shows the token", name, err)
+		}
+		if Check(secret) == nil {
+			t.Errorf("%s passes the check", name)
 		}
 	}
 }
 
 // TestAWholeCredentialBuilds, so that the refusals above are about what is
-// missing. Nothing about a token is checkable offline.
+// missing. Whether GitHub takes a token is not checkable offline.
 func TestAWholeCredentialBuilds(t *testing.T) {
 	for name, secret := range map[string]credential.Secret{
 		"a token": {Token: secret.Hide("t0ken")},
 		"an app":  {App: &credential.AppKey{ClientID: "Iv1.abc", InstallationID: 42, PrivateKey: privateKey(t)}},
 	} {
 		if _, err := NewClient(ClientConfig{ConfigURL: "https://github.com/acme/app", Credential: secret}); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if err := Check(secret); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
