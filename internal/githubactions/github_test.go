@@ -176,6 +176,7 @@ var uses = []usage{
 	{"Handled", acknowledge, during(func(ctx context.Context, s *Session) error { return s.Handled(ctx, 3) })},
 	{"Acknowledge", acknowledge, during(func(ctx context.Context, s *Session) error { return s.Acknowledge(ctx, 3) })},
 	{"Close", closeIt, during(func(ctx context.Context, s *Session) error { return s.Close(ctx) })},
+	{"Leave", closeIt, during(func(ctx context.Context, s *Session) error { return s.Leave(ctx) })},
 }
 
 // useOf gives the use of a name.

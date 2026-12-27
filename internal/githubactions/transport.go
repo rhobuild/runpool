@@ -6,12 +6,15 @@ package githubactions
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/json/v2"
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/actions/scaleset"
@@ -68,6 +71,7 @@ type answer struct {
 	pause   time.Duration
 	body    bytes.Buffer // of a refusal, of the runner groups, of the scale sets and of a message
 	broken  error        // what ended it before its end
+	sent    atomic.Bool  // of a poll: the whole request went out
 }
 
 func (a *answer) good() bool { return a.status/100 == 2 }
@@ -77,6 +81,12 @@ func (a *answer) good() bool { return a.status/100 == 2 }
 func (a *answer) came() bool {
 	_, long := errors.AsType[*http.MaxBytesError](a.broken)
 	return a.status != 0 && (a.broken == nil || long || !a.good())
+}
+
+// announced reports whether a poll brought its number to GitHub: it was answered, or it was
+// sent and only our own limit ended it, since GitHub holds one that has nothing to tell.
+func (a *answer) announced() bool {
+	return a != nil && a.place == queue && (a.good() || a.status == 0 && a.sent.Load() && errors.Is(a.broken, context.DeadlineExceeded))
 }
 
 // text is the body with no mark of the order of the bytes, which GitHub may put
@@ -136,6 +146,12 @@ func (o observed) RoundTrip(req *http.Request) (*http.Response, error) {
 	a := &answer{place: placeOf(req.URL.Path)}
 	if req.Header.Get(scaleset.HeaderScaleSetMaxCapacity) != "" {
 		a.place = queue // whose address is any that GitHub gives
+		req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
+			// net/http sends it again by itself when the connection that it had kept was dead, and
+			// what went out by that one came to nobody.
+			GetConn:      func(string) { a.sent.Store(false) },
+			WroteRequest: func(wrote httptrace.WroteRequestInfo) { a.sent.Store(wrote.Err == nil) },
+		}))
 	}
 	c, asked := req.Context().Value(callKey{}).(*call)
 	if asked {

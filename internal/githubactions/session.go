@@ -29,17 +29,16 @@ type Session struct {
 // OpenSession opens the one session that a scale set may have. One that lacks what it
 // needs is closed again, or it would keep the set from the next one.
 func (c *Client) OpenSession(ctx context.Context, scaleSetID int, owner string) (*Session, error) {
-	var mc *scaleset.MessageSessionClient
-	opened, err := ask(ctx, "open a session", creating, func(ctx context.Context) (_ *Session, err error) {
-		if mc, err = c.c.MessageSessionClient(ctx, scaleSetID, owner); err != nil {
+	mc, err := ask(ctx, "open a session", creating, func(ctx context.Context) (*scaleset.MessageSessionClient, error) {
+		mc, err := c.c.MessageSessionClient(ctx, scaleSetID, owner)
+		if err != nil {
 			return nil, err
 		}
-		got := mc.Session()
-		if err := lackOf(got); err != nil {
-			return nil, err
-		}
-		return &Session{mc: mc, assigned: got.Statistics.TotalAssignedJobs}, nil
+		return mc, lackOf(mc.Session())
 	})
+	if err == nil {
+		return &Session{mc: mc, assigned: mc.Session().Statistics.TotalAssignedJobs}, nil
+	}
 	if e, ours := errors.AsType[*Error](err); ours && mc != nil && mc.Session().SessionID != noID {
 		if left := tell(ctx, "close it", mc.Close); left != nil {
 			e.Words = words(e.Words+"; "+left.Error(), "")
@@ -48,7 +47,7 @@ func (c *Client) OpenSession(ctx context.Context, scaleSetID int, owner string) 
 			}
 		}
 	}
-	return opened, err
+	return nil, err
 }
 
 // noID is the id of a session that has none.
@@ -123,18 +122,23 @@ func (s *Session) Receive(ctx context.Context) (*Message, error) {
 // next waits for one message, or for none. What was seen of it has its number, when it
 // has one.
 func (s *Session) next(ctx context.Context, how way, room int) (msg *scaleset.RunnerScaleSetMessage, seen Update, err error) {
-	msg, err = ask(ctx, "wait for a message", how, func(ctx context.Context) (*scaleset.RunnerScaleSetMessage, error) {
-		msg, err := s.mc.GetMessage(ctx, int(s.lastID), room)
+	type brought struct {
+		msg  *scaleset.RunnerScaleSetMessage
+		seen Update
+	}
+	last := int(s.lastID)
+	got, err := ask(ctx, "wait for a message", how, func(ctx context.Context) (brought, error) {
+		msg, err := s.mc.GetMessage(ctx, last, room)
 		if err != nil || msg == nil {
-			return nil, err
+			return brought{}, err
 		}
 		if msg.MessageID < 1 {
-			return nil, lacking("id") // by which GitHub is told to forget it
+			return brought{}, lacking("id") // by which GitHub is told to forget it
 		}
-		seen, _ = lastOf(ctx).message()
-		return msg, nil
+		seen, _ := lastOf(ctx).message()
+		return brought{msg, seen}, nil
 	})
-	return msg, seen, s.failed(err)
+	return got.msg, got.seen, s.failed(err)
 }
 
 // failed gives the error of a call of the session. The client puts what a renewal
@@ -215,6 +219,30 @@ func (s *Session) Handled(ctx context.Context, id int64) error {
 }
 
 func (s *Session) Close(ctx context.Context) error { return tell(ctx, "close the session", s.mc.Close) }
+
+// Leave ends the session of a scale set to which nobody listens until another one opens. It
+// announces zero first, or GitHub would go on giving the set jobs up to its last number. The
+// session is closed whatever became of that. A message that comes meanwhile is not
+// acknowledged, so the next session has it.
+//
+// With no error GitHub closed the session, and the zero was sent to it and not refused.
+// Nothing says that it took the number, since it holds a poll that has nothing to tell.
+func (s *Session) Leave(ctx context.Context) error {
+	last := int(s.lastID)
+	told, untold := ask(ctx, "announce zero", leaving, func(ctx context.Context) (bool, error) {
+		_, err := s.mc.GetMessage(ctx, last, 0)
+		return lastOf(ctx).announced(), err
+	})
+	if _, err := ask(ctx, "close the session", closing, func(ctx context.Context) (struct{}, error) {
+		return struct{}{}, s.mc.Close(ctx)
+	}); err != nil {
+		return err
+	}
+	if told {
+		return nil
+	}
+	return s.failed(untold)
+}
 
 // mergeAcquired folds the broker's grants into the message. One grant,
 // one workload: the pairing is spent when it is used, so a second grant

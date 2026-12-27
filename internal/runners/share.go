@@ -81,6 +81,7 @@ func (p *Pool) share(now time.Time, rows []Runner) (all, start []*counted, next 
 	for _, set := range slices.Sorted(maps.Keys(p.sets)) {
 		one := p.sets[set].count(now, rows)
 		if one.leaves && !one.has(func(r Runner) bool { return r.State != Gone || r.Left.IsZero() }) {
+			one.announce(0)
 			delete(p.sets, set)
 			continue
 		}

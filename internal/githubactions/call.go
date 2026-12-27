@@ -22,6 +22,10 @@ const (
 	// its first ping ends one 70 seconds after it began, and then the other may be
 	// held for its 50.
 	twoPollsLimit = 140 * time.Second
+	// returns is how long the client has to come back once a call is over. It does at
+	// once, unless it waits for the token that another call asks for: that lock looks at
+	// no context, and the other call may have much longer.
+	returns = time.Second
 )
 
 // way is how a call is made.
@@ -38,6 +42,11 @@ var (
 	creating  = way{limit: callLimit, once: http.MethodPost}
 	// polling asks once, since who polls asks again by himself.
 	polling = way{limit: pollLimit, once: http.MethodGet}
+	// leaving is the last poll of a session, which announces zero, and closing is its end.
+	// GitHub holds such a poll, so it lasts for all of its limit. The program waits for both
+	// when it stops.
+	leaving = way{limit: 2 * time.Second}
+	closing = way{limit: 8 * time.Second}
 )
 
 // call is one use of the client, which may send several requests. The transport
@@ -64,29 +73,51 @@ func (l lacking) Error() string { return "it has no " + string(l) }
 // ask uses the client once, for a limited time, and makes of its error one of ours.
 // That error is made from what the transport saw. What the client says of it is read
 // for one thing, whether it is a limit of GitHub, since the client knows each form of
-// one.
-func ask[T any](ctx context.Context, op string, how way, do func(context.Context) (T, error)) (got T, err error) {
-	var none T
+// one. What the client gave beside its error is given too.
+func ask[T any](ctx context.Context, op string, how way, do func(context.Context) (T, error)) (T, error) {
+	type outcome struct {
+		got   T
+		err   error
+		fault any
+	}
 	c := &call{how: how}
 	within, end := context.WithTimeout(ctx, how.limit)
 	defer end()
-	defer func() {
-		// A panic of the client ends its call, and not the program.
-		if fault := recover(); fault != nil {
-			got, err = none, c.broke(op, fault)
-		}
+	asks := scaleset.WithRequestRetry(context.WithValue(within, callKey{}, c), c.repetition)
+	came := make(chan outcome, 1)
+	go func() {
+		var o outcome
+		defer func() {
+			// A panic of the client ends its call, and not the program.
+			o.fault = recover()
+			came <- o
+		}()
+		o.got, o.err = do(asks)
 	}()
-	got, err = do(scaleset.WithRequestRetry(context.WithValue(within, callKey{}, c), c.repetition))
-	if err == nil {
-		return got, nil
+	var o outcome
+	select {
+	case o = <-came:
+	case <-within.Done():
+		select {
+		case o = <-came:
+		case <-time.After(returns):
+			// It is left to end alone. Its time is over, so it asks GitHub for nothing more, and
+			// what it still writes is read by nobody.
+			c, o.err = &call{how: how}, within.Err()
+		}
 	}
-	if ended := ctx.Err(); ended != nil {
-		return none, fmt.Errorf("%s: %w", op, ended)
+	switch ended := ctx.Err(); {
+	case o.fault != nil:
+		return o.got, c.broke(op, o.fault)
+	case o.err == nil:
+		return o.got, nil
+	case ended != nil:
+		return o.got, fmt.Errorf("%s: %w", op, ended)
 	}
 	if within.Err() != nil {
 		c.late()
 	}
-	return none, c.failed(op, err)
+	return o.got, c.failed(op, o.err)
 }
 
 // tell is ask for what gives nothing back.
