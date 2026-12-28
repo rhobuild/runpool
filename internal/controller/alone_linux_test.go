@@ -9,10 +9,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"os"
 	"os/exec"
 	"testing"
+
+	"github.com/rhobuild/runpool/v2/internal/engine"
+	"github.com/rhobuild/runpool/v2/internal/engine/enginetest"
+	"github.com/rhobuild/runpool/v2/internal/state"
 )
 
 func TestOneProgramHasTheNameOfAnInstance(t *testing.T) {
@@ -36,6 +41,36 @@ func TestOneProgramHasTheNameOfAnInstance(t *testing.T) {
 		t.Fatal(err)
 	}
 	has(one)
+}
+
+// TestAnOpenStateHasTheNameOfItsInstance, for a controller and for a command in its place,
+// until it is closed.
+func TestAnOpenStateHasTheNameOfItsInstance(t *testing.T) {
+	e := enginetest.New(t, enginetest.Machine())
+	e.Inside(engine.Self{Container: "ours", OnMachine: true})
+	dir, instance := t.TempDir(), ""
+	for _, by := range []func() (*state.Store, error){ // The first one makes the store.
+		func() (*state.Store, error) { return OpenState(t.Context(), dir, e, slog.New(slog.DiscardHandler)) },
+		func() (*state.Store, error) { return TakeState(t.Context(), dir, instance, e) },
+	} {
+		store, err := by()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer store.Close()
+		instance = store.Instance()
+		if _, err := take(t.Context(), instance); !errors.Is(err, ErrNotAlone) {
+			t.Errorf("while it is open another program gets %v; want %v", err, ErrNotAlone)
+		}
+		if err := store.Close(); err != nil {
+			t.Fatal(err)
+		}
+		name, err := take(t.Context(), instance)
+		if err != nil {
+			t.Fatal(err)
+		}
+		name.Close()
+	}
 }
 
 // TestTheNameOfAnInstanceIsThatOfEachVersion: with another name, or another kind of socket, a

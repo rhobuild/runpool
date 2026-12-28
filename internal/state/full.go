@@ -20,7 +20,7 @@ import (
 )
 
 // ErrDiskFull is of a controller that finds no room on the disk of its folder, also once
-// its machine was asked for some.
+// its machine was asked for some, and of a command in its place, which asks for none.
 var ErrDiskFull = errors.New("the disk has no room for the state")
 
 // beside is more than SQLite makes beside a store to open it, which is 32 KiB for each
@@ -30,7 +30,6 @@ const beside = 1 << 20
 // enterFreeing goes on from an opening that failed. When the disk had no room it asks the
 // machine for some, and opens the store once more.
 func (s *Store) enterFreeing(ctx context.Context, by door, forms []string, failed error) error {
-	failed = by.judge(s.path, failed)
 	if by.on == nil || !errors.Is(failed, ErrDiskFull) {
 		return failed
 	}
@@ -51,7 +50,7 @@ func (s *Store) enterFreeing(ctx context.Context, by door, forms []string, faile
 		return fmt.Errorf("%w (%w)", err, failed)
 	}
 	by.on.Free(ctx, instance)
-	return by.judge(s.path, because(s.path, s.enter(ctx, by.mode, by.between, forms)))
+	return by.judge(s.path, because(s.path, s.enter(ctx, by, forms)))
 }
 
 // judge says of a failure that the disk has no room, when that is what the system says.
@@ -63,14 +62,19 @@ func (by door) judge(path string, failed error) error {
 	if !mayBeFull(number) {
 		return failed
 	}
+	if said := by.room(path); full(said) {
+		return fmt.Errorf("%w (%w): %w", ErrDiskFull, said, failed)
+	}
+	return failed
+}
+
+// room asks the disk of a store whether it takes what SQLite makes beside it.
+func (by door) room(path string) error {
 	ask := by.asks
 	if ask == nil {
 		ask = tryRoom
 	}
-	if said := ask(filepath.Dir(path)); full(said) {
-		return fmt.Errorf("%w (%w): %w", ErrDiskFull, said, failed)
-	}
-	return failed
+	return ask(filepath.Dir(path))
 }
 
 // mayBeFull is of the errors that SQLite gives for a file that it cannot make or fill, by
@@ -147,9 +151,5 @@ func whose(ctx context.Context, path string, known int) (string, error) {
 		return "", err
 	}
 	defer db.Close()
-	instance, err := instanceOf(ctx, sqlitedb.New(db))
-	if err == nil {
-		err = takesChanges(ctx, db) // SQLite has read the first page by now.
-	}
-	return instance, err
+	return instanceOf(ctx, sqlitedb.New(db))
 }

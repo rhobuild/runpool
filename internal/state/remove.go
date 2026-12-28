@@ -45,11 +45,10 @@ func (s *Store) remove(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	var rest []string
+	rest := filesOf(s.path)[1:] // all but the store itself, which goes last
 	for _, b := range all {
 		rest = append(rest, b.path)
 	}
-	rest = append(rest, s.path+"-wal", s.path+"-shm")
 	for _, step := range [][]string{rest, {s.path}} {
 		if err := errors.Join(forget(step...), toDisk(dir)); err != nil {
 			return err

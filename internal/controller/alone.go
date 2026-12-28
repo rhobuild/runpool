@@ -14,6 +14,7 @@ var ErrNotAlone = errors.New("another program of this machine has the name of th
 	"`docker ps --filter label=io.runpool.controller=true` lists the controllers, and " +
 	"`ss -xlp` on the machine says which program has the name when none of them does")
 
-// errOwnNetwork is of a controller that no other one would see.
-var errOwnNetwork = errors.New("the controller is not on the network of its machine, where it finds whether " +
+// errOwnNetwork is of a controller that no other one would see, or of a command in its
+// place.
+var errOwnNetwork = errors.New("this program is not on the network of its machine, where it finds whether " +
 	"another one has its instance, and what a job may not reach: its container needs `network_mode: host`")

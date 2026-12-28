@@ -86,6 +86,23 @@ func (s *site) starts(dir string, e Engine) (*state.Store, error) {
 	return start{engine: e, log: log, take: s.take, open: statetest.OnDisk(s.full)}.state(s.Context(), dir)
 }
 
+// takes gives the store of a folder to a command in the place of the controller, as
+// TakeState does on a machine that gives names.
+func (s *site) takes(dir string) (*state.Store, error) {
+	return start{engine: s, take: s.take, open: state.OpenExisting}.state(s.Context(), dir)
+}
+
+// doors are the two ways to a store as the product has them, with the names that this
+// system gives.
+func (s *site) doors() map[string]func(dir string) (*state.Store, error) {
+	return map[string]func(dir string) (*state.Store, error){
+		"a controller": func(dir string) (*state.Store, error) {
+			return OpenState(s.Context(), dir, s, slog.New(slog.DiscardHandler))
+		},
+		"a command": func(dir string) (*state.Store, error) { return TakeState(s.Context(), dir, "ours", s) },
+	}
+}
+
 func (s *site) opens(dir string) *state.Store {
 	s.Helper()
 	store, err := s.starts(dir, s)

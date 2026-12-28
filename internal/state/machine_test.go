@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -54,7 +55,7 @@ func TestTheInstanceIsLetGoBeforeTheFolder(t *testing.T) {
 			}
 			return had(func() error {
 				gone++
-				wants(t, refused(t, OpenExisting, on.folder), ErrLocked)
+				wants(t, refused(t, existing, on.folder), ErrLocked)
 				return nil
 			}), nil
 		}}
@@ -74,6 +75,33 @@ func TestTheInstanceIsLetGoBeforeTheFolder(t *testing.T) {
 			t.Errorf("a store that was closed let its instance go %d times", gone-1)
 		}
 	})
+}
+
+// TestAFirstStartHasTheInstanceThatItMakes, as any other one: the folder may be copied while
+// it serves.
+func TestAFirstStartHasTheInstanceThatItMakes(t *testing.T) {
+	var claimed []string
+	s := enter(t, place{frees: nothing(t), claims: func(of string) (io.Closer, error) {
+		claimed = append(claimed, of)
+		return io.NopCloser(nil), nil
+	}}.opens(disk{}), t.TempDir())
+	if !slices.Equal(claimed, []string{s.Instance()}) {
+		t.Errorf("the store of %q claimed %q", s.Instance(), claimed)
+	}
+}
+
+// TestAStoreWhoseInstanceSomebodyHasIsNotMoved: it is a copy, and stays of the version that
+// the other one is of.
+func TestAStoreWhoseInstanceSomebodyHasIsNotMoved(t *testing.T) {
+	taken := errors.New("somebody else has it")
+	dir := lived(t, first)
+	before := contents(t, dir)[File]
+	machine := place{frees: nothing(t), claims: func(string) (io.Closer, error) { return nil, taken }}
+	wants(t, refused(t, knows(door{mode: makes, locks: true, on: machine}, first, second), dir), taken)
+	after := contents(t, dir)
+	if _, there := after["before-form-2.db"]; there || after[File] != before {
+		t.Errorf("a copy is there: %t; the file is the same: %t", there, after[File] == before)
+	}
 }
 
 // TestAStoreWhoseInstanceSomebodyHasStaysClosed, and no room is made for it: what would be

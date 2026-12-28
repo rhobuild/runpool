@@ -22,16 +22,27 @@ const (
 	toEnter = 1
 )
 
+// filesOf gives a store, and then what SQLite makes beside it and a kill leaves there: the
+// log, its index, and the journal of a store that has no log.
+func filesOf(path string) []string {
+	return []string{path, path + "-wal", path + "-shm", path + "-journal"}
+}
+
 // writable asks the system whether a store takes a change, since SQLite opens for
 // reading a file that may not be written, and says so at the first change. It does the
-// same with the two that a kill leaves beside it.
+// same with those that a kill leaves beside it.
 func writable(path string) error {
-	for _, file := range []string{path, path + "-wal", path + "-shm"} {
-		if err := syscall.Access(file, toRead|toWrite); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("%s may not be written: %w", filepath.Base(file), err)
+	return cmp.Or(forbidden(path, toRead|toWrite, "written"), roomBeside(path))
+}
+
+// forbidden gives the first file of a store that the system keeps from this program.
+func forbidden(path string, how uint32, done string) error {
+	for _, file := range filesOf(path) {
+		if err := syscall.Access(file, how); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("%s may not be %s: %w", filepath.Base(file), done, err)
 		}
 	}
-	return roomBeside(path)
+	return nil
 }
 
 func roomBeside(path string) error {
@@ -48,6 +59,17 @@ func code(err error) int {
 		return failure.Code()
 	}
 	return 0
+}
+
+// wasCut says of the error of a look whether SQLite has to undo a change first, which a kill
+// cut and left with its journal beside the store. SQLite says so where it may only read.
+// Where it may write it undoes the change, and fails in that when the files take none.
+func wasCut(err error) bool {
+	switch code(err) {
+	case sqlite3.SQLITE_READONLY_ROLLBACK, sqlite3.SQLITE_IOERR_WRITE, sqlite3.SQLITE_IOERR_TRUNCATE:
+		return true
+	}
+	return false
 }
 
 // busy says whether SQLite gave up what another program keeps from it.
@@ -67,11 +89,10 @@ func because(path string, err error) error {
 		reason = ErrDamaged
 	case sqlite3.SQLITE_IOERR_SHMSIZE:
 		reason = errors.New("SQLite cannot fill the files that it makes beside it, as when the disk is full")
+	case sqlite3.SQLITE_READONLY_ROLLBACK:
+		reason = ErrCut
 	case sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_READONLY_DIRECTORY:
-		if no := syscall.Access(path, toRead); no != nil {
-			reason = fmt.Errorf("it may not be read: %w", no)
-		}
-		reason = cmp.Or(reason, roomBeside(path))
+		reason = cmp.Or(forbidden(path, toRead, "read"), roomBeside(path))
 	}
 	if reason == nil {
 		return err
