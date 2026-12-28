@@ -231,6 +231,31 @@ func TestAStoreThatNeverAnswersIsLeft(t *testing.T) {
 	}
 }
 
+// TestADiskThatHangsHoldsAChange past the limit of the store and that of the caller, and any other
+// call behind it. The change is kept once the disk goes on.
+func TestADiskThatHangsHoldsAChange(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := New(t)
+		goesOn := s.Break(Commits, Hangs())
+		ctx, leave := context.WithTimeout(t.Context(), time.Second)
+		defer leave()
+		kept := make(chan error, 1)
+		go func() { kept <- s.Update(ctx, says("late")) }()
+		synctest.Wait()
+		wants(t, s.View(t.Context(), func(*state.View) error { return nil }), context.DeadlineExceeded)
+		<-time.After(time.Hour)
+		select {
+		case err := <-kept:
+			t.Fatalf("the change ended with %v while its disk hung", err)
+		default:
+		}
+		goesOn()
+		wants(t, <-kept, nil)
+		has(t, s, "late")
+		update(t, s, "after it")
+	})
+}
+
 // told is a test that hears that it failed, and goes on.
 type told struct {
 	testing.TB
@@ -242,7 +267,7 @@ func (t *told) Fatalf(format string, args ...any) { t.said = fmt.Sprintf(format,
 
 // TestAFaultThatSQLiteDoesNotHaveIsRefused, and not played as another one.
 func TestAFaultThatSQLiteDoesNotHaveIsRefused(t *testing.T) {
-	for call, fault := range map[Call]Fault{Statements: Done(1, errPlayed), Rows: Done(1, errPlayed), Commits: Never()} {
+	for call, fault := range map[Call]Fault{Statements: Done(1, errPlayed), Rows: Done(1, errPlayed), Commits: Never(), Writes: Hangs()} {
 		s, hears := New(t), &told{TB: t}
 		s.t = hears
 		if s.Break(call, fault); !strings.Contains(hears.said, string(call)) {

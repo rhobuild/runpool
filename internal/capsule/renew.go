@@ -64,17 +64,19 @@ func (m Maker) Renew(ctx context.Context, instance, runner string, uplink engine
 
 // EndGateway takes away the gateway of a runner. Its job goes on and reaches nothing. The
 // gateway is not asked to end, since one that does not hear would have the time of its job
-// for it, and pass on meanwhile what is to be closed. One that is not there is no error.
-// After an error it is asked again, until it gives none.
-func (m Maker) EndGateway(ctx context.Context, instance, runner string) error {
+// for it, and pass on meanwhile what is to be closed. After an error it is asked again, until
+// it gives none.
+//
+// ended says that this call took one away. When it is false with no error, there was none.
+func (m Maker) EndGateway(ctx context.Context, instance, runner string) (ended bool, err error) {
 	guide, err := m.find(ctx, engine.Owner{Instance: instance, Part: engine.PartGateway, Runner: runner})
 	if err == nil && guide.ID != "" {
 		err = within(ctx, findTime, silent, func(ctx context.Context) error { return m.Engine.Remove(ctx, guide) })
 	}
 	if err != nil {
-		return fmt.Errorf("the gateway of %s: %w", runner, err)
+		return false, fmt.Errorf("the gateway of %s: %w", runner, err)
 	}
-	return nil
+	return guide.ID != "", nil
 }
 
 // find gives the one thing of an owner, or one with no ID when he has none. It asks for

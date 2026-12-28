@@ -96,13 +96,14 @@ func (tx *Tx) RecordRunnerAbsent(id int64) error {
 }
 
 // SetGatewayError says why the gateway of a runner could not be brought up to
-// date. The moment of the first failure stays, also after a restart.
-func (tx *Tx) SetGatewayError(id int64, why string) error {
-	if why == "" {
-		return errors.New("a gateway that failed gives no reason, so nobody could tell it from a good one")
+// date, and since when it is not. That moment comes before the first failure is
+// known, and the next controller goes on from it.
+func (tx *Tx) SetGatewayError(id int64, why string, since time.Time) error {
+	if why == "" || since.IsZero() {
+		return errors.New("a gateway that failed gives no reason or no moment, so nobody could tell it from a good one")
 	}
 	return tx.changeRunner(id, func(row *sqlitedb.Runner) {
-		row.GatewayError, row.GatewayErrorSince = cut(why), tx.since(row.GatewayErrorSince)
+		row.GatewayError, row.GatewayErrorSince = cut(why), stamp(since)
 	}, RunnerCreating, RunnerProvisioned, RunnerRegistered)
 }
 

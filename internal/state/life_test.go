@@ -62,7 +62,7 @@ func TestALifeHasNoOtherSteps(t *testing.T) {
 			"removed":         {removes(1), [5]RunnerState{refused, refused, refused, RunnerRemoved, RunnerRemoved}, RunnerRemoved},
 			"busy":            {says(1), [5]RunnerState{refused, refused, RunnerRegistered, refused, refused}, none},
 			"absent":          {isAbsent(1), [5]RunnerState{refused, refused, RunnerRegistered, RunnerFinished, RunnerRemoved}, none},
-			"gateway error":   {func(tx *Tx) error { return tx.SetGatewayError(1, "no answer") }, living, none},
+			"gateway error":   {func(tx *Tx) error { return tx.SetGatewayError(1, "no answer", now()) }, living, none},
 			"gateway cleared": {func(tx *Tx) error { return tx.ClearGatewayError(1) }, living, none},
 			"job started":     {func(tx *Tx) error { return tx.RecordJobStarted(1, "a runner", Job{RunID: 1}) }, every, none},
 			"job completed":   {completes("a runner", Job{RunID: 1}), every, none},
@@ -199,21 +199,23 @@ func TestAGatewayThatFailsSaysSinceWhen(t *testing.T) {
 		other := runners(t.T, s)[1]
 		fails := func(why string, since time.Time) {
 			t.Helper()
-			update(t.T, s, func(tx *Tx) error { return tx.SetGatewayError(1, why) })
+			update(t.T, s, func(tx *Tx) error { return tx.SetGatewayError(1, why, since) })
 			if have := runners(t.T, s)[0]; have.GatewayError != why || have.GatewayErrorSince != since {
 				t.Errorf("it says %q since %s; want %q since %s", have.GatewayError, have.GatewayErrorSince, why, since)
 			}
 			t.pass(time.Minute)
 		}
 		before, began := runners(t.T, s)[0], now()
-		fails("no answer", began)
+		fails("no answer", began.Add(-time.Minute)) // It is known later than it began.
 		fails("another error", began)
 		update(t.T, s, func(tx *Tx) error { return tx.ClearGatewayError(1) })
 		same(t.T, "once it is cleared", runners(t.T, s)[0], before)
 		fails("no answer", now())
 		same(t.T, "the other runner", runners(t.T, s)[1], other)
-		if err := s.Update(t.Context(), func(tx *Tx) error { return tx.SetGatewayError(1, "") }); err == nil || code(err) != 0 {
-			t.Errorf("a failure with no reason: %v; want it refused before SQLite does", err)
+		for why, since := range map[string]time.Time{"": now(), "no answer": {}} {
+			if err := s.Update(t.Context(), func(tx *Tx) error { return tx.SetGatewayError(1, why, since) }); err == nil || code(err) != 0 {
+				t.Errorf("a failure with the reason %q since %s: %v; want it refused before SQLite does", why, since, err)
+			}
 		}
 	})
 }

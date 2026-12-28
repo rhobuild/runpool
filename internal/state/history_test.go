@@ -109,7 +109,7 @@ func TestALateWordReachesNoOtherRunner(t *testing.T) {
 	}
 	for name, word := range map[string]func(*Tx) error{
 		"provisioned": provisions(1), "registered": registers(1), "busy": says(1), "finished": finishes(1, End{}), "removed": removes(1), "absent": isAbsent(1),
-		"gateway error":   func(tx *Tx) error { return tx.SetGatewayError(1, "no answer") },
+		"gateway error":   func(tx *Tx) error { return tx.SetGatewayError(1, "no answer", now()) },
 		"gateway cleared": func(tx *Tx) error { return tx.ClearGatewayError(1) },
 		"job started":     func(tx *Tx) error { return tx.RecordJobStarted(1, "first", Job{}) },
 		"job completed":   completes("first", Job{}),

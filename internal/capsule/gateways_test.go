@@ -4,12 +4,9 @@
 package capsule
 
 import (
-	"bufio"
 	"context"
-	"net/netip"
 	"reflect"
-	"slices"
-	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -18,110 +15,36 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/engine"
 	"github.com/rhobuild/runpool/v2/internal/engine/enginetest"
 	"github.com/rhobuild/runpool/v2/internal/gateway"
-	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
+	"github.com/rhobuild/runpool/v2/internal/gateway/gatewaytest"
 )
 
-// gateways are those of a stage, whose jobs may be given another policy.
-type gateways struct {
-	form     int                // the one that they say
-	installs time.Duration      // from the first policy of a gateway to its word
-	instead  enginetest.Program // of the one that gives another policy
-
-	mu    sync.Mutex
-	works []time.Duration                 // how long each of those programs takes, and the others nothing
-	holds map[netip.Prefix]gateway.Policy // what each kernel holds, by the network of the job
-	early int                             // the policies that came before the first one was in force
-	old   int                             // and those that were older than the one in force
-}
-
 // lead puts a stage in a bubble whose gateways take another policy.
-func lead(t *testing.T, g *gateways, body func(t *testing.T, s *stage)) {
+func lead(t *testing.T, g *gatewaytest.Gateways, body func(t *testing.T, s *stage)) {
 	t.Helper()
-	g.holds = map[netip.Prefix]gateway.Policy{}
-	if g.form == 0 {
-		g.form = gateway.PolicyVersion
-	}
-	play(t, g.program, nil, body)
+	play(t, g.Program, nil, body)
 }
 
-// program is that of the image of a gateway.
-func (g *gateways) program(ctx context.Context, p enginetest.Process) int {
-	if slices.Equal(p.Arguments, []string{"policy"}) {
-		if g.instead != nil {
-			return g.instead(ctx, p)
+// first has the first of the later policies take some time to come to its gateway, and no other.
+func first(long time.Duration) func(context.Context, enginetest.Process, gateway.Policy) int {
+	var came atomic.Bool
+	return func(context.Context, enginetest.Process, gateway.Policy) int {
+		if !came.Swap(true) {
+			<-time.After(long)
 		}
-		return g.another(p)
-	}
-	line, err := bufio.NewReader(p.In).ReadBytes('\n')
-	if err != nil {
-		return 1
-	}
-	first, err := gateway.DecodePolicy(line)
-	if err != nil {
-		return protocol.OtherForm
-	}
-	if protocol.Say(p.Out, protocol.Word{Word: "of a later gateway"}) != nil { // which is not that it is ready
-		return 1
-	}
-	select {
-	case <-time.After(g.installs):
-	case <-ctx.Done():
 		return 0
 	}
-	g.mu.Lock()
-	g.holds[first.Job] = first
-	g.mu.Unlock()
-	if protocol.Say(p.Out, protocol.Word{Word: protocol.Ready, Policy: g.form}) != nil {
-		return 1
-	}
-	<-ctx.Done() // It does not hear the word to end.
-	return 0
 }
 
-// another takes a policy as the program for it does, which goes on when nobody waits.
-func (g *gateways) another(p enginetest.Process) int {
-	line, err := bufio.NewReader(p.In).ReadBytes('\n')
-	if err != nil {
-		return 1
-	}
-	next, err := gateway.DecodePolicy(line)
-	if err != nil {
-		return protocol.OtherForm
-	}
-	g.mu.Lock()
-	var long time.Duration
-	if len(g.works) > 0 {
-		long, g.works = g.works[0], g.works[1:]
-	}
-	g.mu.Unlock()
-	<-time.After(long)
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	switch held, there := g.holds[next.Job]; {
-	case !there:
-		g.early++
-		return 1
-	case next.Asked <= held.Asked:
-		g.old++
-		return 1
-	}
-	g.holds[next.Job] = next
-	return 0
-}
-
-// of gives the policy that the gateway of a runner holds.
-func (g *gateways) of(t *testing.T, s *stage, instance, runner string) gateway.Policy {
+// policy gives the one that the gateway of a runner holds.
+func (s *stage) policy(t *testing.T, g *gatewaytest.Gateways, instance, runner string) gateway.Policy {
 	t.Helper()
-	network := s.its(t, instance, runner, engine.PartNetwork).Range
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return g.holds[network]
+	return g.Of(s.its(t, instance, runner, engine.PartNetwork).Range)
 }
 
-// holdsReach holds the gateway of the runner r1 of the instance "one" to a reach.
-func (g *gateways) holdsReach(t *testing.T, s *stage, want egress.Reach) {
+// holds holds the gateway of the runner r1 of the instance "one" to a reach.
+func (s *stage) holds(t *testing.T, g *gatewaytest.Gateways, want egress.Reach) {
 	t.Helper()
-	if got := g.of(t, s, "one", "r1").Reach; !reflect.DeepEqual(got, want) {
+	if got := s.policy(t, g, "one", "r1").Reach; !reflect.DeepEqual(got, want) {
 		t.Errorf("its gateway holds %+v, want %+v", got, want)
 	}
 }

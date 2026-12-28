@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 )
 
 // program runs one of the programs that write and tell rules, with a text as its input,
@@ -58,9 +57,7 @@ func renew(ctx context.Context, run program, next plan) error {
 	if err != nil {
 		return err
 	}
-	mine := next.policy.Asked
-	// An order from after now is of a clock that was set back since, and does not count.
-	if before == mine || before > mine && before <= time.Now().UnixNano() {
+	if Late(next.policy.Asked, before) {
 		return errors.New("the policy in force is no older than this one")
 	}
 	if _, err := run(ctx, renewal(before, next.policy, next.links), "iptables-restore", "--noflush"); err != nil {

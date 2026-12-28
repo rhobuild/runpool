@@ -15,7 +15,7 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/state"
 )
 
-// again is how long a store that refused is left before it is asked once more.
+// again is how long what failed is left before it is asked once more.
 const again = 5 * time.Second
 
 // always is for how long a yes holds that only another word of its cause ends. So whoever says it
@@ -263,13 +263,18 @@ func (a *admission) tell(ctx context.Context, against []word) {
 	}
 }
 
-// trouble says that the store refuses what a loop writes. It is logged once until the store takes
-// that again, since the log may be on the disk that is full.
+// trouble is something that fails in a loop. It is logged once until it does not fail any more,
+// since the log may be on the disk that is full.
 type trouble bool
 
-func (t *trouble) tell(log *slog.Logger, what string, err error) {
+func (t *trouble) say(log *slog.Logger, text string, err error) {
 	if err != nil && !bool(*t) {
-		log.Warn("the state does not take "+what, "error", err)
+		log.Warn(text, "error", err)
 	}
 	*t = err != nil
+}
+
+// tell is of a store that refuses what a loop writes.
+func (t *trouble) tell(log *slog.Logger, what string, err error) {
+	t.say(log, "the state does not take "+what, err)
 }

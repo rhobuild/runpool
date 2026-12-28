@@ -53,7 +53,7 @@ type Runner struct {
 	ExitCode   *int   // nil while it is not known
 	StopReason string // why Runpool stopped it, when it did
 
-	GatewayError      string // why its gateway could not be brought up to date
+	GatewayError      string // why its gateway is without the networks of the machine, or why it is gone
 	GatewayErrorSince time.Time
 
 	Job Job

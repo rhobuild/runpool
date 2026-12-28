@@ -84,7 +84,7 @@ func TestAMessageOfAnotherSetChangesNoRunner(t *testing.T) {
 func TestTheWordsOfAJobAreHeldToALimit(t *testing.T) {
 	s, long := serving(t), strings.Repeat("a", textLimit+1)
 	update(t, s, inOrder(works("a runner", 1), completes("a runner", Job{Repository: long, Name: long, Result: long, Labels: append([]string{"\xff"}, slices.Repeat([]string{"gpu"}, textLimit)...)}),
-		func(tx *Tx) error { return tx.SetGatewayError(1, long) }, finishes(1, End{StopReason: long})))
+		func(tx *Tx) error { return tx.SetGatewayError(1, long, now()) }, finishes(1, End{StopReason: long})))
 	r := keptRunner(t, s, 1)
 	for name, text := range map[string]string{
 		"repository": r.Job.Repository, "name": r.Job.Name, "result": r.Job.Result, "stop reason": r.StopReason, "gateway error": r.GatewayError,

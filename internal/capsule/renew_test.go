@@ -19,6 +19,7 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/engine"
 	"github.com/rhobuild/runpool/v2/internal/engine/enginetest"
 	"github.com/rhobuild/runpool/v2/internal/gateway"
+	"github.com/rhobuild/runpool/v2/internal/gateway/gatewaytest"
 	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 )
 
@@ -30,7 +31,7 @@ func (s *stage) renew(ctx context.Context, reach egress.Reach) (bool, error) {
 // TestALiveJobTakesAnotherPolicy from a controller that did not begin it, and no other
 // job does, whichever name it shares.
 func TestALiveJobTakesAnotherPolicy(t *testing.T) {
-	g := &gateways{}
+	g := &gatewaytest.Gateways{}
 	lead(t, g, func(t *testing.T, s *stage) {
 		first := s.begin(t, "one", "r1")
 		s.Place(engine.KindNetwork, "of no part", engine.Owner{Instance: "one", Runner: "r1"}.Labels())
@@ -47,13 +48,13 @@ func TestALiveJobTakesAnotherPolicy(t *testing.T) {
 				t.Fatalf("it is renewed %t, %v", renewed, err)
 			}
 			want := gateway.Policy{Version: gateway.PolicyVersion, Asked: time.Now().UnixNano(), Job: s.its(t, "one", "r1", engine.PartNetwork).Range, Uplink: s.job.Uplink.Range, Reach: reach}
-			if got := g.of(t, s, "one", "r1"); !reflect.DeepEqual(got, want) {
+			if got := s.policy(t, g, "one", "r1"); !reflect.DeepEqual(got, want) {
 				t.Errorf("its gateway holds %+v, want %+v", got, want)
 			}
 			<-time.After(time.Second) // The clock of a bubble goes on for no work.
 		}
 		for _, other := range [][2]string{{"one", "r2"}, {"two", "r1"}} {
-			if got := g.of(t, s, other[0], other[1]); !reflect.DeepEqual(got.Reach, s.job.Reach) {
+			if got := s.policy(t, g, other[0], other[1]); !reflect.DeepEqual(got.Reach, s.job.Reach) {
 				t.Errorf("the gateway of %s of %s holds %+v", other[1], other[0], got)
 			}
 		}
@@ -72,22 +73,22 @@ func TestALiveJobTakesAnotherPolicy(t *testing.T) {
 
 // TestAPolicyThatAGatewayDoesNotTakeIsAnError that says why, and which one is for good.
 func TestAPolicyThatAGatewayDoesNotTakeIsAnError(t *testing.T) {
-	ends := func(code int, why string) enginetest.Program {
-		return func(_ context.Context, p enginetest.Process) int {
+	ends := func(code int, why string) func(context.Context, enginetest.Process, gateway.Policy) int {
+		return func(_ context.Context, p enginetest.Process, _ gateway.Policy) int {
 			fmt.Fprint(p.Errors, why)
 			return code
 		}
 	}
 	for name, c := range map[string]struct {
-		g     *gateways
+		g     *gatewaytest.Gateways
 		form  bool
 		says  string
 		calls int // of the program
 	}{
-		"its kernel refuses":          {&gateways{instead: ends(1, "runpool-helper: no room\n")}, false, "the policy of r1: its program ended with 1: runpool-helper: no room", 1},
-		"it takes another form":       {&gateways{instead: ends(protocol.OtherForm, "runpool-helper: the form\n")}, true, ": its program ended with 80: runpool-helper: the form", 1},
-		"it said that it has another": {&gateways{form: gateway.PolicyVersion + 1}, true, ": 2, and this controller gives 1", 0},
-		"it says more than is read":   {&gateways{instead: ends(1, strings.Repeat("\xff", 1<<20))}, false, "\uFFFD (cut)", 1},
+		"its kernel refuses":          {&gatewaytest.Gateways{Meets: ends(1, "runpool-helper: no room\n")}, false, "the policy of r1: its program ended with 1: runpool-helper: no room", 1},
+		"it takes another form":       {&gatewaytest.Gateways{Meets: ends(protocol.OtherForm, "runpool-helper: the form\n")}, true, ": its program ended with 80: runpool-helper: the form", 1},
+		"it said that it has another": {&gatewaytest.Gateways{Form: gateway.PolicyVersion + 1}, true, ": 2, and this controller gives 1", 0},
+		"it says more than is read":   {&gatewaytest.Gateways{Meets: ends(1, strings.Repeat("\xff", 1<<20))}, false, "\uFFFD (cut)", 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			lead(t, c.g, func(t *testing.T, s *stage) {
@@ -110,19 +111,19 @@ func TestAPolicyThatAGatewayDoesNotTakeIsAnError(t *testing.T) {
 
 // TestAGatewayIsRenewedOnceItIsReady: until then it writes its first rules.
 func TestAGatewayIsRenewedOnceItIsReady(t *testing.T) {
-	g := &gateways{installs: 20 * time.Second}
+	g := &gatewaytest.Gateways{Installs: 20 * time.Second}
 	lead(t, g, func(t *testing.T, s *stage) {
 		job := s.begin(t, "one", "r1")
 		renewed, err := s.renew(t.Context(), denies("9.9.9.0/24"))
-		if err != nil || !renewed || g.early != 0 {
-			t.Errorf("it is renewed %t, %v, and %d came too early", renewed, err, g.early)
+		if early, _ := g.Refused(); err != nil || !renewed || early != 0 {
+			t.Errorf("it is renewed %t, %v, and %d came too early", renewed, err, early)
 		}
-		if got := g.of(t, s, "one", "r1"); !reflect.DeepEqual(got.Reach, denies("9.9.9.0/24")) {
+		if got := s.policy(t, g, "one", "r1"); !reflect.DeepEqual(got.Reach, denies("9.9.9.0/24")) {
 			t.Errorf("its gateway holds %+v", got)
 		}
 		job.goesOn(t)
 	})
-	g = &gateways{installs: time.Hour}
+	g = &gatewaytest.Gateways{Installs: time.Hour}
 	lead(t, g, func(t *testing.T, s *stage) {
 		job := s.begin(t, "one", "r1")
 		began := time.Now()
@@ -168,7 +169,7 @@ func TestARunnerWithNoGatewayThatRunsOwesNothing(t *testing.T) {
 		"it is removed in the middle":  {before: begin, during: remove},
 	} {
 		t.Run(name, func(t *testing.T) {
-			lead(t, &gateways{installs: c.installs, works: []time.Duration{time.Minute}}, func(t *testing.T, s *stage) {
+			lead(t, &gatewaytest.Gateways{Installs: c.installs, Meets: first(time.Minute)}, func(t *testing.T, s *stage) {
 				c.before(t, s)
 				if c.between != nil {
 					s.maker.Engine = between{s.Engine, sync.OnceFunc(func() { c.between(t, s) })}
@@ -195,7 +196,7 @@ func TestARunnerWithNoGatewayThatRunsOwesNothing(t *testing.T) {
 // TestNoPolicyIsMadeForANetworkWithoutItsRange: the engine tells none of one that is being
 // removed, or that has two.
 func TestNoPolicyIsMadeForANetworkWithoutItsRange(t *testing.T) {
-	lead(t, &gateways{}, func(t *testing.T, s *stage) {
+	lead(t, &gatewaytest.Gateways{}, func(t *testing.T, s *stage) {
 		job := s.begin(t, "one", "r1")
 		s.LoseRange(s.its(t, "one", "r1", engine.PartNetwork).ID)
 		renewed, err := s.renew(t.Context(), denies("9.9.9.0/24"))
@@ -217,7 +218,7 @@ func TestAnEngineThatIsSilentHasALimit(t *testing.T) {
 		enginetest.Run:    {renewTime, "the policy of r1: its program did not answer in 1m30s"},
 	} {
 		t.Run(string(silent), func(t *testing.T) {
-			lead(t, &gateways{}, func(t *testing.T, s *stage) {
+			lead(t, &gatewaytest.Gateways{}, func(t *testing.T, s *stage) {
 				job := s.begin(t, "one", "r1")
 				mend := s.Break(silent, enginetest.Never())
 				began := time.Now()
@@ -236,7 +237,7 @@ func TestAnEngineThatIsSilentHasALimit(t *testing.T) {
 		})
 	}
 	t.Run("which says only that the time is over", func(t *testing.T) {
-		lead(t, &gateways{}, func(t *testing.T, s *stage) {
+		lead(t, &gatewaytest.Gateways{}, func(t *testing.T, s *stage) {
 			s.maker.Engine = deaf{s.Engine, func(engine.Owner) bool { return true }}
 			if _, err := s.renew(t.Context(), denies("9.9.9.0/24")); err == nil || err.Error() != "the policy of r1: the engine did not answer in 30s" {
 				t.Errorf("it says %v", err)
@@ -244,7 +245,7 @@ func TestAnEngineThatIsSilentHasALimit(t *testing.T) {
 		})
 	})
 	t.Run("after another failure", func(t *testing.T) {
-		lead(t, &gateways{}, func(t *testing.T, s *stage) {
+		lead(t, &gatewaytest.Gateways{}, func(t *testing.T, s *stage) {
 			s.begin(t, "one", "r1")
 			s.Break(enginetest.Run, enginetest.Times(1, engine.ErrUnavailable))
 			s.Break(enginetest.State, enginetest.Never())
@@ -261,19 +262,19 @@ func TestAnEngineThatIsSilentHasALimit(t *testing.T) {
 // TestAnInstanceThatIsReadInPart hides no failure when the gateway may be in the rest, and
 // keeps nothing from one that is found.
 func TestAnInstanceThatIsReadInPart(t *testing.T) {
-	lead(t, &gateways{}, func(t *testing.T, s *stage) {
+	lead(t, &gatewaytest.Gateways{}, func(t *testing.T, s *stage) {
 		s.maker.Engine = partly{s.Engine}
 		if renewed, err := s.renew(t.Context(), denies("9.9.9.0/24")); renewed || !errors.Is(err, errPart) {
 			t.Errorf("it is renewed %t, %v", renewed, err)
 		}
-		if err := s.maker.EndGateway(t.Context(), "one", "r1"); !errors.Is(err, errPart) {
+		if _, err := s.maker.EndGateway(t.Context(), "one", "r1"); !errors.Is(err, errPart) {
 			t.Errorf("its gateway is ended with %v", err)
 		}
 		job := s.begin(t, "one", "r1")
 		if renewed, err := s.renew(t.Context(), denies("9.9.9.0/24")); err != nil || !renewed {
 			t.Errorf("one that is there is renewed %t, %v", renewed, err)
 		}
-		if err := s.maker.EndGateway(t.Context(), "one", "r1"); err != nil {
+		if _, err := s.maker.EndGateway(t.Context(), "one", "r1"); err != nil {
 			t.Errorf("one that is there is ended with %v", err)
 		}
 		job.goesOn(t)
@@ -282,7 +283,7 @@ func TestAnInstanceThatIsReadInPart(t *testing.T) {
 
 // TestAnAnswerAtTheEndOfItsTimeCounts: what was asked is done.
 func TestAnAnswerAtTheEndOfItsTimeCounts(t *testing.T) {
-	lead(t, &gateways{}, func(t *testing.T, s *stage) {
+	lead(t, &gatewaytest.Gateways{}, func(t *testing.T, s *stage) {
 		job := s.begin(t, "one", "r1")
 		s.maker.Engine = between{s.Engine, func() { <-time.After(findTime) }}
 		if renewed, err := s.renew(t.Context(), denies("9.9.9.0/24")); err != nil || !renewed {
@@ -294,19 +295,19 @@ func TestAnAnswerAtTheEndOfItsTimeCounts(t *testing.T) {
 
 // TestTheNextPolicyServesAfterOneThatIsNotKnown, as when its answer was lost.
 func TestTheNextPolicyServesAfterOneThatIsNotKnown(t *testing.T) {
-	g := &gateways{}
+	g := &gatewaytest.Gateways{}
 	lead(t, g, func(t *testing.T, s *stage) {
 		job := s.begin(t, "one", "r1")
 		s.Break(enginetest.Run, enginetest.Done(1, engine.ErrUnavailable))
 		if renewed, err := s.renew(t.Context(), denies("9.9.9.0/24")); renewed || !errors.Is(err, engine.ErrUnavailable) {
 			t.Errorf("with no answer it is renewed %t, %v", renewed, err)
 		}
-		g.holdsReach(t, s, denies("9.9.9.0/24"))
+		s.holds(t, g, denies("9.9.9.0/24"))
 		<-time.After(time.Second)
 		if renewed, err := s.renew(t.Context(), denies("8.8.8.0/24")); err != nil || !renewed {
 			t.Errorf("it is renewed %t, %v", renewed, err)
 		}
-		g.holdsReach(t, s, denies("8.8.8.0/24"))
+		s.holds(t, g, denies("8.8.8.0/24"))
 		job.goesOn(t)
 	})
 }
@@ -314,7 +315,7 @@ func TestTheNextPolicyServesAfterOneThatIsNotKnown(t *testing.T) {
 // TestNoPolicyComesOverALaterOne, though its program does: that of a call that nobody waits
 // for any more, and that of one that was slower than the next.
 func TestNoPolicyComesOverALaterOne(t *testing.T) {
-	g := &gateways{works: []time.Duration{gateway.ApplyTime}}
+	g := &gatewaytest.Gateways{Meets: first(gateway.ApplyTime)}
 	lead(t, g, func(t *testing.T, s *stage) {
 		job := s.begin(t, "one", "r1")
 		ctx, leave := context.WithTimeout(t.Context(), time.Second)
@@ -336,8 +337,9 @@ func TestNoPolicyComesOverALaterOne(t *testing.T) {
 		}
 		<-over
 		<-time.After(gateway.ApplyTime)
-		if g.holdsReach(t, s, denies("8.8.8.0/24")); g.old != 2 {
-			t.Errorf("%d older ones came", g.old)
+		s.holds(t, g, denies("8.8.8.0/24"))
+		if _, old := g.Refused(); old != 2 {
+			t.Errorf("%d older ones came", old)
 		}
 		job.goesOn(t)
 	})
@@ -353,13 +355,13 @@ func TestALongPolicyArrivesWhole(t *testing.T) {
 		}
 		return reach
 	}
-	g := &gateways{}
+	g := &gatewaytest.Gateways{}
 	lead(t, g, func(t *testing.T, s *stage) {
 		job := s.begin(t, "one", "r1")
 		if renewed, err := s.renew(t.Context(), denied(20_000)); err != nil || !renewed {
 			t.Errorf("it is renewed %t, %v", renewed, err)
 		}
-		if got := g.of(t, s, "one", "r1").Reach; !reflect.DeepEqual(got, denied(20_000)) {
+		if got := s.policy(t, g, "one", "r1").Reach; !reflect.DeepEqual(got, denied(20_000)) {
 			t.Errorf("%d ranges arrive", len(got.Denied))
 		}
 		if renewed, err := s.renew(t.Context(), denied(80_000)); renewed || err == nil || errors.Is(err, ErrOtherForm) || s.Calls(enginetest.Run) != 1 {

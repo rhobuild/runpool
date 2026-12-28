@@ -22,7 +22,7 @@ type Host struct {
 	DisksError      string // why the measures after it failed, the first at DisksErrorSince
 	DisksErrorSince time.Time
 
-	HostCIDRs          []netip.Prefix // the machine's own networks, which no job may reach
+	HostCIDRs          []netip.Prefix // the machine's own networks, closed to each job but for what the file opens to it
 	HostCIDRsAppliedAt time.Time      // when the policy of every job last had them all
 
 	Engine Engine // with no name, and with a capacity of 0, until it was first seen

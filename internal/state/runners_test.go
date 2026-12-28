@@ -91,8 +91,8 @@ func TestWhatIsKnownOfARunnerIsGivenBack(t *testing.T) {
 				}},
 			{func(tx *Tx) error { return tx.RecordRunnerBusy(1, seen()) }, func() { want.FirstBusyAt = seen() }},
 			{func(tx *Tx) error { return tx.RecordJobStarted(1, "first", job) }, func() { want.Job = job }},
-			{func(tx *Tx) error { return tx.SetGatewayError(1, "it does not answer") },
-				func() { want.GatewayError, want.GatewayErrorSince = "it does not answer", now() }},
+			{func(tx *Tx) error { return tx.SetGatewayError(1, "it does not answer", seen()) },
+				func() { want.GatewayError, want.GatewayErrorSince = "it does not answer", seen() }},
 			{func(tx *Tx) error {
 				return tx.MarkRunnerFinished(1, End{At: seen(), ExitCode: &code, StopReason: "job_timeout"})
 			},
