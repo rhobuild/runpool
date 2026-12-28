@@ -47,8 +47,12 @@ func variableName(name string) error {
 }
 
 func oneVariable(name, value string) (Variable, error) {
-	if len(name)+len("=")+len(value)+1 > longestVariable {
-		return Variable{}, fmt.Errorf("with its name it has more than %d KiB, and Linux starts no program with it", longestVariable>>10)
+	with, before := "its name", ""
+	if name == "PATH" { // The Docker of a job looks for programs in that folder first.
+		with, before = "its name, and with "+protocol.BinFolder+" before it for Docker,", protocol.BinFolder+":"
+	}
+	if len(name)+len("=")+len(before)+len(value)+1 > longestVariable {
+		return Variable{}, fmt.Errorf("with %s it has more than %d KiB, and Linux starts no program with it", with, longestVariable>>10)
 	}
 	return Variable{name, value}, nil
 }
@@ -61,10 +65,19 @@ var closed = []string{
 	path.Dir(protocol.Path), capsule.CacheFolder, capsule.DockerFolder,
 }
 
+// ofUsers are the files by which Runpool knows the user of an image. It reads them before
+// it puts any file, since whose a file is depends on them.
+var ofUsers = []string{"/etc/passwd", "/etc/group"}
+
 // placeInJob refuses a file where one of the closed places is, in it or on its way.
 func placeInJob(text string) error {
 	if _, err := wholePath(text); err != nil {
 		return err
+	}
+	for _, place := range ofUsers {
+		if text == place || inside(text, place) {
+			return fmt.Errorf("%s says who the users of the image are, and a job runs as the one that the image names there: change it in the image", place)
+		}
 	}
 	for _, place := range closed {
 		switch {

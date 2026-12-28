@@ -206,7 +206,7 @@ func TestAVariableOfTheImageChangesNothing(t *testing.T) {
 	root, bin, o := image(t)
 	o.Variables = []string{"PATH=/nowhere"}
 	t.Setenv("PATH", root)
-	if names := lacking(bin, o); !slices.Contains(names, "the program dockerd") || !slices.Contains(names, "the program docker") {
+	if names := lacking(bin, o, o.Variables); !slices.Contains(names, "the program dockerd") || !slices.Contains(names, "the program docker") {
 		t.Errorf("by its own variable it finds all but %q", names)
 	}
 	// An image that names no user 0: os/user would take these two for him.
@@ -241,7 +241,7 @@ func TestAProgramIsFoundAsAShellFindsIt(t *testing.T) {
 
 func TestAllThatAnImageLacksIsNamedAtOnce(t *testing.T) {
 	root, bin, o := image(t)
-	if names := lacking(bin, o); len(names) > 0 {
+	if names := lacking(bin, o, o.Variables); len(names) > 0 {
 		t.Errorf("a whole image lacks %q", names)
 	}
 	o.User, o.Folder, o.Listener = "nobody-has-this-name", root+"/runner", root+"/none"
@@ -254,7 +254,7 @@ func TestAllThatAnImageLacksIsNamedAtOnce(t *testing.T) {
 		"the program docker", "the program " + root + "/run", "the program " + root + "/none",
 		"the user nobody-has-this-name", "the folder " + root + "/runner",
 	}
-	if names := lacking(bin, o); !slices.Equal(names, want) {
+	if names := lacking(bin, o, o.Variables); !slices.Equal(names, want) {
 		t.Errorf("%q", names)
 	}
 }

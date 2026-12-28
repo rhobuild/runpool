@@ -36,7 +36,10 @@ func TestAJobKeepsWhatIsNotTheOperators(t *testing.T) {
 	cases := map[string]judged{
 		"a variable of every profile": {two + every("env", "»GITHUB_TOKEN: a"), "everyProfile.env.?: " + ofGitHub},
 		"a variable that is too long": {env("A: »" + strings.Repeat("a", 128<<10-2)), "profiles[0].env.?: " + tooLong},
-		"a file of every profile":     {two + every("files", "»/etc/hosts: a"), "everyProfile.files.?: /etc/hosts is filled by Linux, Docker or Runpool, and no file goes there"},
+		"a PATH that is too long for the Docker of a job": {
+			env("PATH: »" + strings.Repeat("/", 128<<10-len("PATH=/runpool/bin:"))), "profiles[0].env.?: with its name, and with /runpool/bin before it for Docker, it has more than 128 KiB, and Linux starts no program with it",
+		},
+		"a file of every profile": {two + every("files", "»/etc/hosts: a"), "everyProfile.files.?: /etc/hosts is filled by Linux, Docker or Runpool, and no file goes there"},
 		"a file inside another": {
 			files("/opt/a: a, »/opt/a/b/c: c"), "profiles[0].files.?: line 5 puts a file at a folder of this place",
 		},
@@ -101,6 +104,12 @@ func TestAJobKeepsWhatIsNotTheOperators(t *testing.T) {
 			files("»" + closed + below + ": a"), "profiles[0].files.?: " + closed + " is filled by Linux, Docker or Runpool, and no file goes there",
 		}
 	}
+	for _, place := range []string{"/etc/passwd", "/etc/group", "/etc/passwd/a"} {
+		cases["the place "+place] = judged{
+			files("»" + place + ": a"), "profiles[0].files.?: " + strings.TrimSuffix(place, "/a") +
+				" says who the users of the image are, and a job runs as the one that the image names there: change it in the image",
+		}
+	}
 	for folder, inside := range map[string]string{"/var": "/var/run", "/var/lib": "/var/lib/docker", "/etc": "/etc/resolv.conf"} {
 		cases["the folder "+folder] = judged{files("»" + folder + ": a"), "profiles[0].files.?: it is a folder, since " + inside + " is in it"}
 	}
@@ -112,6 +121,7 @@ func TestAJobKeepsWhatIsNotTheOperators(t *testing.T) {
 		"variables": env("http_proxy: a, HTTP_PROXY: b, _A9: '', RUNNER_TOOL_CACHE: /opt/tools, DOCKER_CONFIG: /opt/docker, DOCKER_BUILDKIT: 1, " +
 			"DOCKER_HOSTS: a, GITHUB: a, ACTIONS_RUNNER_PRINT_LOG_TO_STDOUT: 0, ACTIONS_RUNNER_HOOK_JOB_STARTED: /opt/a, ACTIONS_RUNNER_HOOK_JOB_COMPLETED: /opt/a"),
 		"the longest variable":       env("A: " + strings.Repeat("a", 128<<10-3)),
+		"the longest PATH":           env("PATH: " + strings.Repeat("/", 128<<10-len("PATH=/runpool/bin:")-1)),
 		"files":                      files("/opt/a: a, /opt/ab: a, /opt/a.d/b: c/d, /etc/hosts.allow: e, /runner/a: a, /var/lib/dockerfile: a, /devices: a"),
 		"the longest place and name": files(deep(4095) + ": " + strings.Repeat("a", 255)),
 		"the place of every profile": files("/opt/a: b") + every("files", "/opt/a: a"),

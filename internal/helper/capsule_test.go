@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
+	"github.com/rhobuild/runpool/v2/internal/secret"
 )
 
 const saysReady, saysBusy = `{"word":"ready","runner":"2.339.1"}`, `{"word":"busy"}`
@@ -54,6 +56,40 @@ func TestTheLifeOfACapsule(t *testing.T) {
 	}
 }
 
+// TestAJobHasWhatItsProfileGives: the files before anything is looked for or started, so
+// that Docker itself may be one of them, and the variables in both Docker and the runner.
+// The helper tells nothing of either.
+func TestAJobHasWhatItsProfileGives(t *testing.T) {
+	l := newLife(t, "")
+	here, noFolder := os.Getwd()
+	self, noProgram := os.Executable()
+	ofImage := variable(l.order.Variables, "PATH")
+	if err := errors.Join(noFolder, noProgram, os.Remove(ofImage+"/dockerd")); err != nil {
+		t.Fatal(err)
+	}
+	l.order.Files = []protocol.File{given(t, "/etc/docker/daemon.json", inFile), {From: self, To: "/opt/dockerd", Execute: true}}
+	l.order.Variables = append(l.order.Variables, "GIVEN=by the image")
+	l.order.Overrides = []secret.Text{
+		secret.Hide("READS=etc/docker/daemon.json"), secret.Hide("GIVEN=" + inValue), secret.Hide("PATH=" + here + "/opt:" + ofImage),
+	}
+	l.run(t.Context())
+	l.hears(saysReady)
+	if _, err := io.WriteString(l.credential, marked+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	l.hears(saysBusy)
+	l.ends(0)
+	if got, want := l.logs("Docker reads "), fmt.Sprintf("Docker reads etc/docker/daemon.json: %q, <nil>", inFile); got != want {
+		t.Errorf("%s, and not %s", got, want)
+	}
+	if got := l.logs("GIVEN="); !strings.Contains(got, `"GIVEN=`+inValue+`"`) || strings.Contains(got, "by the image") {
+		t.Errorf("the runner has %s", got)
+	}
+	if log := strings.Join(l.log.lines(), ""); strings.Contains(log, "runpool-helper: ") {
+		t.Errorf("its log is %s", log)
+	}
+}
+
 // TestACapsuleThatIsNotReadySaysWhy, in one word, and gets no credential.
 func TestACapsuleThatIsNotReadySaysWhy(t *testing.T) {
 	stopped, cancel := context.WithCancelCause(t.Context())
@@ -65,10 +101,29 @@ func TestACapsuleThatIsNotReadySaysWhy(t *testing.T) {
 		want   string
 	}{
 		{"its image lacks a program", func(l *life) { l.order.Runner[0] = "/none.sh" }, false, `{"word":"lacks","names":["the program /none.sh"]}`},
+		{"its image lacks a user, and nobody knows whose the files are", func(l *life) {
+			l.order.User, l.order.Files = "nobody-has-this-name", []protocol.File{given(l.t, "/proc", inFile)}
+		}, false, `{"word":"lacks","names":["the user nobody-has-this-name"]}`},
+		{"its profile hides the programs of its image", func(l *life) { l.gives("PATH=/nowhere") }, false,
+			`{"word":"failed","why":"the profile hides what its image has, the program dockerd, the program containerd, the program runc, the program docker: its PATH `},
+		{"its image lacks a program, and its profile hides others", func(l *life) {
+			l.gives("PATH=/nowhere")
+			l.order.Runner[0] = "/none.sh"
+		}, false, `{"word":"lacks","names":["the program /none.sh"]}`},
+		{"a file that nobody may run is in the place of its runner", func(l *life) {
+			l.order.Runner[0] = l.put("/run.sh", "", 0o755)
+			l.order.Files = []protocol.File{given(l.t, "/run.sh", inFile)}
+		}, false, `{"word":"failed","why":"the profile hides what its image has, the program /`},
 		{"its cgroup gives no limit", func(l *life) { put(l.t, "cgroup/cgroup.controllers", "", 0o644) }, false, `{"word":"failed","why":"the capsule was given no controller"}`},
 		{"it has no way out", func(l *life) { l.capsule.at.route = func(netip.Addr) error { return errors.New("no route") } }, false, `{"word":"failed","why":"no route"}`},
 		{"it has no file for the server of names", func(l *life) { l.capsule.at.names = "none" }, false, `{"word":"failed","why":"the server of names: open none: no such file or directory"}`},
 		{"its cache is not there", func(l *life) { l.order.Cache, l.capsule.at.chown = "/none", os.Chown }, false, `{"word":"failed","why":"the folder of the cache: chown /none: no such file or directory"}`},
+		{"a file of its profile has no place", func(l *life) {
+			l.order.Files = []protocol.File{given(l.t, "/proc", inFile)}
+		}, false, `{"word":"failed","why":"the file /proc: there is a folder in its place"}`},
+		{"its Docker is no program", func(l *life) {
+			l.gives("PATH=" + filepath.Dir(l.put("/opt/dockerd", inFile, 0o755)) + ":" + variable(l.order.Variables, "PATH"))
+		}, false, `{"word":"failed","why":"start Docker: fork/exec /`},
 		{"its Docker refuses its file", func(l *life) { l.order.Variables = append(l.order.Variables, "dockerd=refuse") }, false, `{"word":"failed","why":"Docker ended before it answered: exit status 1`},
 		{"it is told to stop", nil, true, `{"word":"failed","why":"Docker did not answer: stopped`},
 		{"its user may not use Docker", func(l *life) { l.order.User = "daemon" }, true, `{"word":"lacks","names":["a group that lets the user daemon use docker.sock"]}`},
@@ -77,6 +132,7 @@ func TestACapsuleThatIsNotReadySaysWhy(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			l := newLife(t, "end with 7")
 			l.docker = test.docker
+			l.gives("GIVEN=" + inValue)
 			ctx := stopped
 			if test.change != nil {
 				test.change(l)
@@ -88,7 +144,9 @@ func TestACapsuleThatIsNotReadySaysWhy(t *testing.T) {
 			if slices.Contains(l.started, "run.sh") {
 				t.Error("it started the runner")
 			}
-			l.logs("runpool-helper: ")
+			if line := l.logs("runpool-helper: "); strings.Contains(line, inValue) || strings.Contains(line, inFile) {
+				t.Errorf("its log is %q", line)
+			}
 		})
 	}
 }

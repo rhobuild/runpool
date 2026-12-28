@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
+	"github.com/rhobuild/runpool/v2/internal/secret"
 )
 
 // alive is the variable with the file that keeps the programs of a test alive:
@@ -183,8 +184,9 @@ func newLife(t *testing.T, act string) *life {
 	}
 	l.credential, l.words = credential, bufio.NewReader(heard)
 	l.capsule = Capsule{in: in, words: words, log: log, at: place{
-		order: "order.json", bin: bin, cgroup: "cgroup", names: "resolv.conf", socket: "docker.sock", processes: "proc",
+		root: ".", order: "order.json", bin: bin, cgroup: "cgroup", names: "resolv.conf", socket: "docker.sock", processes: "proc",
 		route: func(gateway netip.Addr) error { l.gateway = gateway; return nil },
+		chown: func(string, int, int) error { return nil },
 		run: func(command *exec.Cmd) error {
 			l.start(command)
 			_, err := fmt.Fprintln(command.Stdout, theVersion)
@@ -213,6 +215,21 @@ func newLife(t *testing.T, act string) *life {
 		l.within(func() error { <-all; return nil }) // Each program that held the log has ended.
 	})
 	return l
+}
+
+// gives adds a variable of the profile.
+func (l *life) gives(variable string) {
+	l.order.Overrides = append(l.order.Overrides, secret.Hide(variable))
+}
+
+// put writes a file of the image, and gives its whole path.
+func (l *life) put(path, text string, mode os.FileMode) string {
+	l.t.Helper()
+	whole, err := filepath.Abs(put(l.t, "."+path, text, mode))
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	return whole
 }
 
 // start notes a program that the capsule starts as the user of its image.

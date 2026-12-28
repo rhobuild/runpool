@@ -37,6 +37,7 @@ cmd/runpool-helper                     pid 1 beside a job of version 2, for Linu
                                        alone: nothing starts it yet
     -> internal/helper                 the life of a capsule, from its order to its end
         -> internal/helper/protocol    what the controller and the helper say to each other
+            -> internal/secret         a text that is shown by nothing that prints it
     -> internal/gateway                the one neighbour of a capsule: its rules and its names
         -> internal/egress             what a job may reach
 

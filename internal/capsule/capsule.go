@@ -84,6 +84,10 @@ type Job struct {
 	Cache            string        // the volume that outlives the job, or none
 	Uplink           engine.Network
 	Reach            egress.Reach // what the job may reach
+	// Variables are those of its profile, each as NAME=value. One of them wins over the
+	// one of the image with its name.
+	Variables []secret.Text
+	Files     []File // of its profile
 }
 
 // Tell is what is told while a capsule lives. Both may be called at any moment, by more
@@ -266,6 +270,7 @@ func (m Maker) watch(ctx context.Context, gateway voice, tell Tell) {
 func (m Maker) capsule(life, soon, both context.Context, j Job, network engine.JobNetwork, tell Tell) (said voice, runner string, err error) {
 	order := protocol.Order{
 		Version: protocol.Version, Gateway: network.Address, User: j.Image.User, Folder: j.Image.Folder, Variables: j.Image.Variables,
+		Overrides: j.Variables, Files: orders(j.Files),
 		Runner: []string{path.Join(j.Image.Folder, "run.sh")}, Listener: path.Join(j.Image.Folder, "bin", protocol.ListenerName), Wait: patience,
 	}
 	if order.User == "" {
@@ -288,7 +293,7 @@ func (m Maker) capsule(life, soon, both context.Context, j Job, network engine.J
 	if err != nil {
 		return voice{}, "", err
 	}
-	if err := m.fill(both, id, order); err != nil {
+	if err := m.fill(both, id, order, j.Files); err != nil {
 		return voice{}, "", fmt.Errorf("give the capsule its files: %w", err)
 	}
 	if err := m.Engine.Start(both, id); err != nil {
@@ -304,11 +309,11 @@ func (m Maker) capsule(life, soon, both context.Context, j Job, network engine.J
 
 // fill copies into a container what it is given before it starts. The programs are never
 // whole in memory: they go as the engine takes them.
-func (m Maker) fill(ctx context.Context, id string, order protocol.Order) error {
+func (m Maker) fill(ctx context.Context, id string, order protocol.Order, given []File) error {
 	from, to := io.Pipe()
 	packed := make(chan error, 1)
 	go func() {
-		err := pack(to, m.Files, order)
+		err := pack(to, m.Files, order, given)
 		packed <- errors.Join(err, to.CloseWithError(err))
 	}()
 	err := m.Engine.Copy(ctx, id, from)

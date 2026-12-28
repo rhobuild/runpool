@@ -159,7 +159,7 @@ func variable(variables []string, name string) string {
 	return value
 }
 
-// imagePath is where a process of the image looks for programs. Docker gives this
+// imagePath is where a process of the job looks for programs. Docker gives this
 // one to a container whose image has none, and it is not in what the image says.
 func imagePath(variables []string) string {
 	if path := variable(variables, "PATH"); path != "" {
@@ -191,18 +191,18 @@ func runs(path string) bool {
 	return err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0
 }
 
-// lacking names all that the image has not and a job needs, so that whoever
-// made the image reads it once and whole. bin is the folder of Runpool's programs.
-func lacking(bin string, o protocol.Order) []string {
+// lacking names all that is not there and a job with these variables needs, so that
+// whoever made its image reads it once and whole. bin is the folder of Runpool's programs.
+func lacking(bin string, o protocol.Order, variables []string) []string {
 	var names []string
-	path := dockerPath(bin, o.Variables)
+	path := dockerPath(bin, variables)
 	for _, program := range []string{"dockerd", "containerd", "runc", "iptables", "ip6tables"} {
 		if _, ok := find(program, path); !ok {
 			names = append(names, "the program "+program)
 		}
 	}
-	// A job calls this one by itself, and it has the path of the image alone.
-	if _, ok := find("docker", imagePath(o.Variables)); !ok {
+	// A job calls this one by itself, and its path has no folder of Runpool.
+	if _, ok := find("docker", imagePath(variables)); !ok {
 		names = append(names, "the program docker")
 	}
 	for _, program := range []string{o.Runner[0], o.Listener} {
@@ -217,4 +217,18 @@ func lacking(bin string, o protocol.Order) []string {
 		names = append(names, "the folder "+o.Folder)
 	}
 	return names
+}
+
+// missing says what a job lacks once it has the files and the variables of its profile,
+// which may give what its image lacks and may hide what its image has. Only what the image
+// lacks is told as a fault of it.
+func missing(now, ofImage []string) error {
+	ofBoth := slices.DeleteFunc(slices.Clone(now), func(name string) bool { return !slices.Contains(ofImage, name) })
+	switch {
+	case len(ofBoth) > 0:
+		return lacks(ofBoth)
+	case len(now) > 0:
+		return fmt.Errorf("the profile hides what its image has, %s: its PATH has to name the folders of the image too, and a file in the place of a program has to be one that runs", strings.Join(now, ", "))
+	}
+	return nil
 }
