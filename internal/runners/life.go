@@ -34,11 +34,9 @@ const (
 type Parts struct {
 	Book       Book
 	Machine    Machine
-	GitHub     GitHub
-	Hold       *Hold         // of the credential that GitHub is asked with
-	Crew       *Crew         // of the machine
-	ScaleSetID int64         // the row of the scale set
-	Lasts      time.Duration // how long a runner has once it is registered
+	GitHub     Access
+	Crew       *Crew // of the machine
+	ScaleSetID int64 // the row of the scale set
 	// Wake is told each time that the book took a step of a runner, since the set may start another.
 	// It may not wait.
 	Wake func()
@@ -66,13 +64,15 @@ func New(p Parts, last Standing) *Life {
 // is for a probe, the set takes no job.
 func (l *Life) Next() (Purpose, time.Time) {
 	purpose, at := l.pause.next()
-	return purpose, later(at, l.Hold.Until())
+	_, _, from := l.access()
+	return purpose, later(at, from)
 }
 
-// Start makes a runner that Crew.Add just wrote down, and leads it to its end as Lead does.
-func (l *Life) Start(ctx, writing context.Context, r Runner) {
+// Start makes a runner that Crew.Add just wrote down, and leads it to its end as Lead does. Once it
+// is registered it lasts for so long at the most.
+func (l *Life) Start(ctx, writing context.Context, r Runner, lasts time.Duration) {
 	one := lead(r)
-	one.starts = true
+	one.starts, one.lasts = true, lasts
 	l.lead(ctx, writing, one)
 }
 
@@ -91,13 +91,13 @@ func (l *Life) Lead(ctx, writing context.Context, r Runner) {
 func (l *Life) lead(ctx, writing context.Context, one *led) {
 	one.written.ctx = writing
 	defer l.release(one)
+	l.mu.Lock()
+	l.led[one.ID] = one
+	l.mu.Unlock()
 	if one.State == Removed { // Only GitHub may have it, and it waits for nobody else.
 		l.deregister(ctx, one)
 		return
 	}
-	l.mu.Lock()
-	l.led[one.ID] = one
-	l.mu.Unlock()
 
 	running, over := context.WithCancel(ctx)
 	defer over()
@@ -191,7 +191,7 @@ func (l *Life) run(ctx context.Context, one *led) (exit Exit, err error) {
 var (
 	errProbe      = errors.New("it is a probe")
 	errScaledDown = errors.New("it was one too many")
-	errHeld       = errors.New("GitHub asked to wait")
+	errHeld       = errors.New("GitHub may not be asked now")
 )
 
 // register gives a provisioned runner its credential. GitHub is asked for it only now, so a
@@ -199,29 +199,30 @@ var (
 func (l *Life) register(ctx context.Context, one *led) (none secret.Text, err error) {
 	one.provisioned.come()
 	if err := l.Book.MarkRunnerProvisioned(ctx, one.ID); err != nil {
-		return none, l.noCredential(ctx, one, "write down that it is provisioned", err)
+		return none, l.noCredential(ctx, one, "write down that it is provisioned", err, false)
 	}
+	github, hold, from := l.access()
 	switch {
 	case one.Purpose == Probe:
 		return none, errProbe
 	case one.isDropped():
 		return none, errScaledDown
-	case time.Until(l.Hold.Until()) > 0:
+	case time.Until(from) > 0:
 		return none, errHeld
 	}
 	one.asked = true
-	githubID, credential, err := l.GitHub.NewRunner(ctx, one.Name)
+	githubID, credential, err := github.NewRunner(ctx, one.Name)
 	if err != nil {
-		return none, l.noCredential(ctx, one, "ask GitHub for the runner", err)
+		return none, l.noCredential(ctx, one, "ask GitHub for the runner", err, hold.Heard(err))
 	}
 	one.RegisteredAt = time.Now().Truncate(tick) // As the book has it, by which its wait is over.
-	stopDueAt := one.RegisteredAt.Add(l.Lasts)
+	stopDueAt := one.RegisteredAt.Add(one.lasts)
 	if !one.give(githubID) {
 		return none, errScaledDown
 	}
 	if err := l.Book.MarkRunnerRegistered(ctx, one.ID, githubID, stopDueAt); err != nil {
 		one.withhold()
-		return none, l.noCredential(ctx, one, "write down that it is registered", err)
+		return none, l.noCredential(ctx, one, "write down that it is registered", err, false)
 	}
 	one.StopDueAt = stopDueAt
 	one.until <- stopDueAt
@@ -229,12 +230,12 @@ func (l *Life) register(ctx context.Context, one *led) (none secret.Text, err er
 }
 
 // noCredential is of a runner that the machine started and that got none. The set waits as after
-// a start that failed, and with no probe, or as long as GitHub asks.
-func (l *Life) noCredential(ctx context.Context, one *led, what string, err error) error {
+// a start that failed, and with no probe, or as long as GitHub asks when it is held.
+func (l *Life) noCredential(ctx context.Context, one *led, what string, err error, held bool) error {
 	if ctx.Err() != nil {
 		return err // The controller stops, and the next one takes the runner away.
 	}
-	if !l.Hold.Heard(err) {
+	if !held {
 		l.pause.fail(&l.pause.other)
 	}
 	l.trouble(one, what, err)

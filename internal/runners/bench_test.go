@@ -67,11 +67,22 @@ func (b *bench) set(id, size int64) *remote {
 	return r
 }
 
-func (b *bench) serve(r *remote) error {
+func (b *bench) serve(r *remote) error { return b.Serve(b.served(r)) }
+
+// served is a set as its row and the configuration have it.
+func (b *bench) served(r *remote) Served {
 	b.book.mu.Lock()
 	said := b.book.said[r.set]
 	b.book.mu.Unlock()
-	return b.Serve(Served{ScaleSetID: r.set, Profile: "runpool", Size: r.size, GitHub: r, Hold: r.hold, Lasts: 8 * time.Hour, Said: said, Last: b.book.stands(r.set)})
+	return Served{ScaleSetID: r.set, Profile: "runpool", Size: r.size, GitHub: r.access, Lasts: 8 * time.Hour, Said: said, Last: b.book.stands(r.set)}
+}
+
+// again serves a set that the pool may have closed, as whoever knows of its row neither the number
+// nor the failures.
+func (b *bench) again(r *remote) error {
+	s := b.served(r)
+	s.Said, s.Last = Number{}, Standing{}
+	return b.Serve(s)
 }
 
 // run starts the controller, with whoever listens to each of its sets.
@@ -89,8 +100,12 @@ func (b *bench) run() {
 // retire has the pool serve a set no more. GitHub has it until it has none of its
 // runners.
 func (b *bench) retire(r *remote) {
-	b.Retire(r.set)
+	b.Helper()
+	b.Close(r.set)
 	b.pass(3 * time.Hour)
+	if !b.Close(r.set) {
+		b.Errorf("the set %d is not over, and the book has %+v", r.set, b.open())
+	}
 	r.end()
 	b.hub.is(func() { delete(b.hub.sets, r.set) })
 }

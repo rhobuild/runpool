@@ -64,6 +64,13 @@ func (m *memory) changes() int {
 	return m.asked
 }
 
+// started is how many runners have a row, or had one.
+func (m *memory) started() int64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.last
+}
+
 // keepsIn has the names of these calls kept in the order in which they are written.
 func (m *memory) keepsIn(written *[]string, calls ...string) {
 	for _, call := range calls {

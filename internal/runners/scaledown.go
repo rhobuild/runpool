@@ -55,7 +55,8 @@ func (l *Life) scaledDown(ctx context.Context, one *led) bool {
 	if dropped {
 		return true
 	}
-	if one.hadJob() || time.Since(l.began) < round || time.Until(l.Hold.Until()) > 0 {
+	github, hold, from := l.access()
+	if one.hadJob() || time.Since(l.began) < round || time.Until(from) > 0 {
 		return false
 	}
 	var absent bool
@@ -64,7 +65,7 @@ func (l *Life) scaledDown(ctx context.Context, one *led) bool {
 	answered := make(chan struct{})
 	go func() { // An answer may come late although nobody waits for it, and would keep the place.
 		defer close(answered)
-		absent, err = l.GitHub.RemoveRunner(ctx, githubID)
+		absent, err = github.RemoveRunner(ctx, githubID)
 	}()
 	select {
 	case <-answered:
@@ -74,13 +75,14 @@ func (l *Life) scaledDown(ctx context.Context, one *led) bool {
 	if err != nil && ctx.Err() != nil {
 		return true
 	}
-	if l.Hold.Heard(err); err != nil {
+	if hold.Heard(err); err != nil {
 		l.trouble(one, "ask GitHub to let it go", err)
 		return false
 	}
-	if one.absent = absent; !absent {
+	if !absent {
 		return false
 	}
+	one.absent.come()
 	select {
 	case <-ctx.Done():
 	case <-one.busy.is:
@@ -97,31 +99,35 @@ func (l *Life) scaledDown(ctx context.Context, one *led) bool {
 var errWorks = errors.New("GitHub says that it has a job")
 
 // deregister takes a runner out of GitHub, by its name when the answer with its id was
-// lost. It goes on until GitHub has no such runner, and no step of the runner waits for it.
+// lost. It goes on until GitHub has no such runner, or the row says so, and no step of the runner
+// waits for it.
 func (l *Life) deregister(ctx context.Context, one *led) {
-	if !one.asked || one.absent || l.insist(ctx, one, "take it out of GitHub", Wait, func(ctx context.Context) error {
-		if err := l.Hold.wait(ctx); err != nil {
+	asking, enough := context.WithCancel(ctx)
+	defer enough()
+	go one.absent.then(asking, enough)
+	if !one.asked || one.absent.came() || l.insist(asking, one, "take it out of GitHub", Wait, func(ctx context.Context) error {
+		github, hold, err := l.awaitAccess(ctx)
+		if err != nil {
 			return err
 		}
-		err := l.removeAtGitHub(ctx, one)
-		l.Hold.Heard(err)
+		err = one.removeAt(ctx, github)
+		hold.Heard(err)
 		return err
 	}) {
 		l.write(ctx, one, "that GitHub has no such runner", func(ctx context.Context) error { return l.Book.RecordRunnerAbsent(ctx, one.ID) })
 	}
 }
 
-// removeAtGitHub asks GitHub once to remove a runner, which it finds by its name when the id was
-// lost.
-func (l *Life) removeAtGitHub(ctx context.Context, one *led) error {
+// removeAt asks GitHub once to remove a runner, which it finds by its name when the id was lost.
+func (one *led) removeAt(ctx context.Context, github GitHub) error {
 	if one.GitHubID == 0 {
-		githubID, found, err := l.GitHub.RunnerNamed(ctx, one.Name)
+		githubID, found, err := github.RunnerNamed(ctx, one.Name)
 		if err != nil || !found {
 			return err
 		}
 		one.GitHubID = githubID
 	}
-	absent, err := l.GitHub.RemoveRunner(ctx, one.GitHubID)
+	absent, err := github.RemoveRunner(ctx, one.GitHubID)
 	if err == nil && !absent {
 		return errWorks
 	}

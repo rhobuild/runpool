@@ -6,6 +6,7 @@ package runners
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -17,19 +18,25 @@ import (
 // counted is a scale set as one pass found it.
 type counted struct {
 	*scaleSet
+	// Served is the set as the pass shares the room by it. It hides that of the scaleSet, which may
+	// be told anew at any time.
+	Served
 	Tally
 	rows []Runner
 	// number is what its runners were held against, and shown says that one of them showed it,
 	// and not GitHub.
 	number Number
 	shown  bool
-	starts Purpose // for what it may start a runner now, or nothing
-	failed error   // what the book refused of it in this pass
+	// next is for what it may start its next runner, or nothing, and from when on. starts is that when
+	// it may start one now.
+	next, starts Purpose
+	from         time.Time
+	failed       error // what the book refused of it in this pass
 }
 
 // pass counts the runners of each set, gives the room out and does what comes of it. It says
 // when the next one has to come, if nothing wakes the loop before.
-func (p *Pool) pass(ctx context.Context, start func(*Life, Runner)) (next time.Time) {
+func (p *Pool) pass(ctx context.Context, start func(*Life, Runner, time.Duration)) (next time.Time) {
 	led := p.led()
 	rows, err := p.Book.Runners(ctx)
 	now := time.Now()
@@ -38,15 +45,27 @@ func (p *Pool) pass(ctx context.Context, start func(*Life, Runner)) (next time.T
 		p.warn(ctx, &p.told, fmt.Errorf("read the runners: %w", err))
 		return now.Add(again)
 	}
-	all, starts, next := p.share(now, rows, led)
+	tellAbsent(rows, led)
+	all := p.count(now, rows, led)
+	for _, one := range all {
+		one.scaleDown(now)
+		one.next, one.from = p.purpose(one.scaleSet)
+	}
+	starts, next := p.share(now, rows, all)
 	for _, one := range starts {
-		if one.asks() {
-			one.failed = p.start(ctx, one, start)
+		if !one.asks() {
+			continue
 		}
+		// Those before it may have taken long to be written down. Meanwhile the set or the machine may
+		// have closed, a start may have failed, or GitHub may have asked to wait.
+		if purpose, from := p.purpose(one.scaleSet); purpose == "" || time.Until(from) > 0 {
+			p.wake() // The next pass gives its place to another.
+			continue
+		}
+		one.failed = p.start(ctx, one, start)
 	}
 	calm := true
 	for _, one := range all {
-		one.scaleDown(now)
 		if one.asks() {
 			one.failed = p.keep(ctx, one)
 		}
@@ -79,6 +98,20 @@ func (p *Pool) led() map[int64]*led {
 	return all
 }
 
+// tellAbsent tells whoever leads a runner that GitHub has it no more, once its row says so or is over.
+// Somebody else writes that down when GitHub cannot be asked for longer than it keeps a runner.
+func tellAbsent(rows []Runner, led map[int64]*led) {
+	there := map[int64]bool{}
+	for _, r := range rows {
+		there[r.ID] = r.AbsentAtGitHubSince.IsZero()
+	}
+	for id, one := range led {
+		if !there[id] {
+			one.absent.come()
+		}
+	}
+}
+
 // asks says whether the book may be asked for something of a set. It is left for a while after it
 // refused, however often the loop is woken.
 func (one *counted) asks() bool { return one.failed == nil && time.Since(one.refused) >= again }
@@ -100,10 +133,35 @@ func (p *Pool) shut() {
 	}
 }
 
-// share says to each set how many jobs it may have. It gives all of them, one of them for each
-// runner to start, and when time alone changes the answer. A set that is retiring is forgotten
-// once neither the machine nor GitHub has a runner of it.
-func (p *Pool) share(now time.Time, rows []Runner, led map[int64]*led) (all, start []*counted, next time.Time) {
+// serves says whether a set starts runners at all. It is of whoever has the lock.
+func (p *Pool) serves(s *scaleSet) bool { return p.admits && !s.Closed && s.fits }
+
+// purpose says for what a set may start its next runner, and from when on. It is for nothing in one
+// that starts none, whose credential nobody is asked for. The pool is not locked meanwhile, since
+// whoever knows the credential may be telling it of a set.
+func (p *Pool) purpose(s *scaleSet) (next Purpose, from time.Time) {
+	p.mu.Lock()
+	serves := p.serves(s)
+	p.mu.Unlock()
+	if !serves {
+		return "", time.Time{}
+	}
+	return s.life.Next()
+}
+
+// count holds the runners of each set against its number.
+func (p *Pool) count(now time.Time, rows []Runner, led map[int64]*led) (all []*counted) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, id := range slices.Sorted(maps.Keys(p.sets)) {
+		all = append(all, p.sets[id].count(now, rows, led))
+	}
+	return all
+}
+
+// share says to each set how many jobs it may have. It gives one of them for each runner to start,
+// and when time alone changes the answer.
+func (p *Pool) share(now time.Time, rows []Runner, all []*counted) (start []*counted, next time.Time) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	next = now.Add(each)
@@ -118,34 +176,29 @@ func (p *Pool) share(now time.Time, rows []Runner, led map[int64]*led) (all, sta
 	}))
 	var askers []Asker
 	by := map[int64]*counted{}
-	for _, id := range slices.Sorted(maps.Keys(p.sets)) {
-		one := p.sets[id].count(now, rows, led)
-		if one.retiring && !one.has(func(r Runner) bool { return r.State != Removed || r.AbsentAtGitHubSince.IsZero() }) {
-			one.announce(0)
-			delete(p.sets, id)
-			continue
-		}
-		if p.admits && !one.retiring && !one.never && one.Size.Fit(most) > 0 {
-			purpose, from := one.life.Next()
-			probing := purpose == Probe && one.has(func(r Runner) bool { return r.Purpose == Probe && r.State != Finished && r.State != Removed })
-			if from.After(now) {
-				next = sooner(next, from)
+	for _, one := range all {
+		// Whom the pass before started has a row by now, so no runner of it is missing in these.
+		one.over = one.scaleSet.Closed && !one.has(func(r Runner) bool { return r.State != Removed || r.AbsentAtGitHubSince.IsZero() })
+		if p.serves(one.scaleSet) && one.Size.Fit(most) > 0 {
+			probing := one.next == Probe && one.has(func(r Runner) bool { return r.Purpose == Probe && r.State != Finished && r.State != Removed })
+			if one.from.After(now) {
+				next = sooner(next, one.from)
 			} else if !probing {
-				one.starts = purpose
+				one.starts = one.next
 			}
 		}
 		if !one.Again.IsZero() {
 			next = sooner(next, one.Again)
 		}
 		one.unwritten = one.unwritten && one.Needed > 0
-		a := Asker{ScaleSetID: id, Size: one.Size, Open: one.open, Held: one.starts == "",
+		a := Asker{ScaleSetID: one.ScaleSetID, Size: one.Size, Open: one.open, Held: one.starts == "",
 			Live: one.Live, Needed: one.Needed, Waiting: one.number.CountedAt, Due: one.Due}
 		// Each asks as a job that is here. A full machine would never have room for a probe, and only
 		// another row shows that the book takes them, when the job has gone back to GitHub meanwhile.
 		if one.starts == Probe || one.unwritten {
 			a.Needed, a.Waiting = 1, now
 		}
-		all, askers, by[id] = append(all, one), append(askers, a), one
+		askers, by[one.ScaleSetID] = append(askers, a), one
 	}
 	turn := p.seats.Next(now, free, askers)
 	if !turn.Again.IsZero() {
@@ -161,12 +214,12 @@ func (p *Pool) share(now time.Time, rows []Runner, led map[int64]*led) (all, sta
 	for _, id := range turn.Start {
 		start = append(start, by[id])
 	}
-	return all, start, next
+	return start, next
 }
 
 // count holds the runners of a set against its number.
 func (s *scaleSet) count(now time.Time, rows []Runner, led map[int64]*led) *counted {
-	one := &counted{scaleSet: s, number: s.Said}
+	one := &counted{scaleSet: s, Served: s.Served, number: s.Said}
 	var known []Runner
 	for _, r := range rows {
 		if r.ScaleSetID == s.ScaleSetID {
@@ -195,7 +248,7 @@ func (s *scaleSet) announce(room int) {
 }
 
 // start gives a runner its row, and somebody who leads it.
-func (p *Pool) start(ctx context.Context, one *counted, lead func(*Life, Runner)) error {
+func (p *Pool) start(ctx context.Context, one *counted, lead func(*Life, Runner, time.Duration)) error {
 	var random [5]byte
 	if _, err := rand.Read(random[:]); err != nil {
 		return err
@@ -211,7 +264,7 @@ func (p *Pool) start(ctx context.Context, one *counted, lead func(*Life, Runner)
 		one.unwritten = false
 		p.wake() // It has room again, and may start more than this one.
 	}
-	lead(one.life, r)
+	lead(one.life, r, one.Lasts)
 	return nil
 }
 
@@ -230,19 +283,20 @@ func (one *counted) scaleDown(now time.Time) {
 	one.named = named
 }
 
-// keep writes down what a count found. The next one finds again what could not be written.
+// keep writes down what a count found. The next one finds again what could not be written. The book
+// has no use for what is found of a set that was retired meanwhile.
 func (p *Pool) keep(ctx context.Context, one *counted) error {
 	if one.has(func(r Runner) bool {
 		return (r.State == Finished || r.State == Removed) && r.AbsentFromAssignedJobsSince.IsZero() && r.FinishedAt.Before(one.UncountedBefore)
 	}) {
-		if err := p.Book.RecordJobsUncounted(ctx, one.ScaleSetID, one.UncountedBefore); err != nil {
+		if err := p.Book.RecordJobsUncounted(ctx, one.ScaleSetID, one.UncountedBefore); err != nil && !errors.Is(err, ErrOver) {
 			return fmt.Errorf("write down which jobs of the profile %s are counted no more: %w", one.Profile, err)
 		}
 	}
 	if !one.shown {
 		return nil
 	}
-	if err := p.Book.RecordAssignedJobs(ctx, one.ScaleSetID, one.number.AssignedJobs); err != nil {
+	if err := p.Book.RecordAssignedJobs(ctx, one.ScaleSetID, one.number.AssignedJobs); err != nil && !errors.Is(err, ErrOver) {
 		return fmt.Errorf("write down how many jobs the profile %s has: %w", one.Profile, err)
 	}
 	p.mu.Lock()

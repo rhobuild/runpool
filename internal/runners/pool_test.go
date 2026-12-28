@@ -92,7 +92,7 @@ func TestSetsAreServedWhileThePoolCounts(t *testing.T) {
 	play(t, 1, func(b *bench) {
 		b.run()
 		for id := range int64(200) {
-			if err := b.Serve(Served{ScaleSetID: id + 1, Profile: "runpool", Size: cores(1), Hold: new(Hold)}); err != nil {
+			if err := b.Serve(Served{ScaleSetID: id + 1, Profile: "runpool", Size: cores(1), GitHub: nobody}); err != nil {
 				t.Fatal(err)
 			}
 		}

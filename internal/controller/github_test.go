@@ -57,8 +57,10 @@ func TestARunnerIsLetGoWithTheNewSecret(t *testing.T) {
 		s.Cleanup(accounts.Close)
 		of := s.set("linux")
 		run := s.queue(of, 20*time.Minute)
-		c := s.control(of, accounts.Hold("app"), day)
-		c.GitHub = GitHub{Accounts: accounts, Row: func() scalesets.Row { return rowOf(of, "app") }}
+		c := s.control(of, nil, day)
+		c.GitHub = func() (runners.GitHub, *runners.Hold) {
+			return GitHub{Accounts: accounts, Row: func() scalesets.Row { return rowOf(of, "app") }}, accounts.Hold("app")
+		}
 		id := c.start(runners.Job)
 		s.pass(10 * time.Minute)
 		next := install()
