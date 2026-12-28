@@ -119,13 +119,11 @@ func (p *pause) fail(of *Standing) time.Duration {
 	return wait
 }
 
-// mend ends the failures of a kind, and says whether there were any.
-func (p *pause) mend(of *Standing) bool {
+// mend ends the failures of a kind.
+func (p *pause) mend(of *Standing) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	failed := of.Failures > 0
 	*of = Standing{}
-	return failed
 }
 
 func later(a, b time.Time) time.Time {

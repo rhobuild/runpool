@@ -255,7 +255,7 @@ func TestNoTargetIsUnservedTwice(t *testing.T) {
 // for longer, and nobody waits for that.
 func TestARunnerIsGivenWhileItMayBeThere(t *testing.T) {
 	play(t, nil, func(s *stand) {
-		book, led, ctx := SetBook{s.store.Store}, Book{s.store.Store}, s.Context()
+		book, led, ctx := SetBook{s.store.Store}, s.book(), s.Context()
 		of := s.ensured(nil)
 		s.room++
 		adds := func(name string, purpose runners.Purpose) scalesets.Runner {

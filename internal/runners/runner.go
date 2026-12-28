@@ -35,11 +35,15 @@ type Purpose string
 const (
 	// Job is a runner that takes one job of its scale set.
 	Job Purpose = "job"
-	// Probe is one that only shows whether a runner starts. It is never registered.
+	// Probe is one that only shows whether a runner starts, or that tries something of the
+	// machine for a Trial. It is never registered.
 	Probe Purpose = "probe"
 )
 
-// Runner is one runner of a scale set, as it was last written down.
+// Image names what a runner begins in, as its row has it to its end. Nothing here decides by it.
+type Image struct{ Reference, Digest, RunnerVersion string }
+
+// Runner is one runner of a scale set, or of none, as it was last written down.
 type Runner struct {
 	// ID is that of its row. Among those that are there, the newest has the
 	// highest.
@@ -48,6 +52,7 @@ type Runner struct {
 	Name       string
 	ScaleSetID int64 // the row of its scale set, or zero when it is of none
 	Profile    string
+	Image      Image
 	Size       Resources
 	Purpose    Purpose
 	State      State

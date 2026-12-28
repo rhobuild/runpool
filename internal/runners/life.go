@@ -30,20 +30,20 @@ const (
 	grace = 5 * time.Second
 )
 
-// Parts is what the runners of one scale set are led with.
+// Parts is what the runners of one scale set are led with, or those of none.
 type Parts struct {
 	Book       Book
 	Machine    Machine
 	GitHub     Access
 	Crew       *Crew // of the machine
-	ScaleSetID int64 // the row of the scale set
+	ScaleSetID int64 // the row of the scale set, or zero
 	// Wake is told each time that the book took a step of a runner, since the set may start another.
 	// It may not wait.
 	Wake func()
 	Log  *slog.Logger
 }
 
-// Life leads the runners of one scale set.
+// Life leads the runners of one scale set, or those of none.
 type Life struct {
 	Parts
 	began time.Time
@@ -76,6 +76,13 @@ func (l *Life) Start(ctx, writing context.Context, r Runner, lasts time.Duration
 	l.lead(ctx, writing, one)
 }
 
+// try leads as Start does a runner of a Trial, with which somebody else does what he wants.
+func (l *Life) try(ctx, writing context.Context, r Runner, do func(context.Context, Runner)) {
+	one := lead(r)
+	one.try = do
+	l.lead(ctx, writing, one)
+}
+
 // Lead takes a runner of an earlier controller from where its row stands to its end, and
 // comes back when neither the machine nor GitHub has it, and the book says so. No error ends
 // a runner that may have a job: what fails is asked again. When ctx ends everything stays as
@@ -102,7 +109,6 @@ func (l *Life) lead(ctx, writing context.Context, one *led) {
 	running, over := context.WithCancel(ctx)
 	defer over()
 	var beside sync.WaitGroup
-	beside.Go(func() { one.provisioned.then(running, func() { l.worked(ctx, one) }) })
 	beside.Go(func() { one.busy.then(running, func() { l.works(ctx, one) }) })
 	beside.Go(func() { l.limit(running, one) })
 	beside.Go(func() { l.awaitScaleDown(running, one) })
@@ -115,7 +121,7 @@ func (l *Life) lead(ctx, writing context.Context, one *led) {
 	end := one.end(exit, err)
 	var finished <-chan struct{}
 	if one.State != Finished { // Or the book has how it did, since an earlier controller.
-		l.judge(ctx, one, end, err)
+		end.Failed = l.judge(one, end, err)
 		one.finish(end)
 		finished = l.write(ctx, one, "that it is finished", func(ctx context.Context) error { return l.Book.MarkRunnerFinished(ctx, one.ID, end) })
 	}
@@ -169,6 +175,9 @@ func (l *Life) release(one *led) {
 func (l *Life) run(ctx context.Context, one *led) (exit Exit, err error) {
 	tell := Tell{Busy: one.busy.come, Trouble: func(err error) { l.trouble(one, "lead it", err) }}
 	switch {
+	case one.try != nil:
+		one.try(ctx, one.Runner)
+		return exit, errProbe // How its containers ended is known to whoever tried it.
 	case one.starts:
 		exit, err = l.Machine.Run(ctx, one.Runner, func(ctx context.Context) (secret.Text, error) { return l.register(ctx, one) }, tell)
 	case one.State == Registered:
@@ -197,10 +206,12 @@ var (
 // register gives a provisioned runner its credential. GitHub is asked for it only now, so a
 // start that fails leaves nothing there, and it leaves only once that is written down.
 func (l *Life) register(ctx context.Context, one *led) (none secret.Text, err error) {
-	one.provisioned.come()
+	one.started = true
+	l.pause.mend(&l.pause.machine)
 	if err := l.Book.MarkRunnerProvisioned(ctx, one.ID); err != nil {
 		return none, l.noCredential(ctx, one, "write down that it is provisioned", err, false)
 	}
+	l.Wake()
 	github, hold, from := l.access()
 	switch {
 	case one.Purpose == Probe:
@@ -242,13 +253,12 @@ func (l *Life) noCredential(ctx context.Context, one *led, what string, err erro
 	return err
 }
 
-// judge says what the end of a runner tells of the next start.
-func (l *Life) judge(ctx context.Context, one *led, end End, err error) {
+// judge says what the end of a runner tells of the next start, and gives how its own failed.
+func (l *Life) judge(one *led, end End, err error) *StartFailure {
 	switch {
-	case one.starts && !one.provisioned.came():
+	case one.starts && !one.started:
 		l.trouble(one, "start it", err)
-		wait := l.pause.fail(&l.pause.machine)
-		l.write(ctx, one, "that a start failed", func(ctx context.Context) error { return l.Book.RecordStartFailure(ctx, l.ScaleSetID, wait) })
+		return &StartFailure{Wait: l.pause.fail(&l.pause.machine), OfImage: errors.Is(err, ErrUnfit)}
 	case !one.isRegistered(): // Why it got no credential is told, and nothing of it is a failure of the machine.
 	case err != nil:
 		l.trouble(one, "learn how it finished", err)
@@ -264,6 +274,7 @@ func (l *Life) judge(ctx context.Context, one *led, end End, err error) {
 		l.pause.fail(&l.pause.other)
 		l.trouble(one, "it finished by itself and never had a job", fmt.Errorf("its code is %d", *end.ExitCode))
 	}
+	return nil
 }
 
 // noneWaited is a moment at which no job of the set waited, for Number.Shown: GitHub would have
@@ -279,13 +290,6 @@ func (l *Life) whom(all map[int64]*led) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	maps.Copy(all, l.led)
-}
-
-// worked is of a runner that the machine started.
-func (l *Life) worked(ctx context.Context, one *led) {
-	if l.pause.mend(&l.pause.machine) {
-		l.write(ctx, one, "that a start went well", func(ctx context.Context) error { return l.Book.RecordStart(ctx, l.ScaleSetID) })
-	}
 }
 
 // works is of a runner that has a job.

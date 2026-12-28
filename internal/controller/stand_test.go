@@ -51,9 +51,13 @@ type stand struct {
 	// no runner. far is how long a request takes to GitHub.
 	lag, stays, slow, far time.Duration
 	broken                bool
+	refuses               protocol.Word // what the helper says instead of being ready, or nothing
 
 	mu     sync.Mutex
-	said   bytes.Buffer // the log
+	image  runners.Image            // in force for each profile
+	bare   string                   // the profile that has none
+	began  map[string]runners.Image // in which the capsule of each runner was made
+	said   bytes.Buffer             // the log
 	states []state.RunnerState
 	ends   map[int64]runners.End
 	last   int   // the runners that were made
@@ -68,7 +72,8 @@ func play(t *testing.T, change func(*simulator.Behavior), body func(s *stand)) {
 		if change != nil {
 			change(&behavior)
 		}
-		s := &stand{T: t, store: statetest.New(t), engine: enginetest.New(t, machine), github: simulator.New(behavior), ends: map[int64]runners.End{}, room: 1}
+		s := &stand{T: t, store: statetest.New(t), engine: enginetest.New(t, machine), github: simulator.New(behavior), ends: map[int64]runners.End{}, room: 1,
+			began: map[string]runners.Image{}}
 		s.via, s.log = s.github.Transport(t), slog.New(slog.NewTextHandler(s, nil))
 		image := engine.Image{Architecture: machine.Architecture, User: "runner", Folder: "/home/runner"}
 		image.ID = s.engine.Add(image, map[string]enginetest.Program{protocol.HelperPath: s.helper})
@@ -80,12 +85,22 @@ func play(t *testing.T, change func(*simulator.Behavior), body func(s *stand)) {
 		s.job = capsule.Job{Image: image, Wall: engine.WallNone, Uplink: uplink,
 			Limits: engine.Limits{Processors: 2 * engine.Processor, Memory: 4 << 30, Processes: 4096, Log: 10 << 20, Stop: 20 * time.Second, Parent: "one"},
 			Reach:  egress.Reach{Closed: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}}}
-		s.must(s.store.Update(t.Context(), func(tx *state.Tx) error {
-			return errors.Join(tx.ProposeImage(state.NewImage{Reference: "java", Digest: "1"}),
-				tx.RecordImageCheckPassed("java", "1", "2.339.1"), tx.MakeImageCurrent("java", "1"))
-		}))
+		s.force("1")
 		body(s)
 	})
+}
+
+// force puts an image of the one reference in force, for the runners that come after.
+func (s *stand) force(digest string) {
+	s.Helper()
+	image := runners.Image{Reference: "java", Digest: digest, RunnerVersion: "2.339.1"}
+	s.must(s.store.Update(s.Context(), func(tx *state.Tx) error {
+		return errors.Join(tx.ProposeImage(state.NewImage{Reference: image.Reference, Digest: digest}),
+			tx.RecordImageCheckPassed(image.Reference, digest, image.RunnerVersion), tx.MakeImageCurrent(image.Reference, digest))
+	}))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.image = image
 }
 
 // pass lets the clock of the bubble go on, with all that is to happen meanwhile.

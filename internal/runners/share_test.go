@@ -197,6 +197,68 @@ func TestABookThatTakesNoRowSpendsNoJob(t *testing.T) {
 	})
 }
 
+// TestASetThatIsRefusedAloneHoldsNobody: its place goes to another set at once, also when the book
+// took nobody before. It is tried again as after a start that failed, so its jobs stay at GitHub, and
+// they run once the book takes it.
+func TestASetThatIsRefusedAloneHoldsNobody(t *testing.T) {
+	for name, before := range map[string]error{"from the first": ErrOver, "after a book that took nobody": errDisk} {
+		t.Run(name, func(t *testing.T) {
+			play(t, 1, func(b *bench) {
+				alone, other := b.set(1, 1), b.set(2, 1)
+				b.book.breaks("add 1", before)
+				b.run()
+				waits := b.queue(alone, time.Minute)
+				b.pass(20 * time.Second)
+				b.book.breaks("add 1", ErrOver)
+				first := b.queues(other, 20, time.Minute)[0]
+				b.pass(time.Hour)
+				if other.done != 20 || first.began.Sub(first.queued) > again+boot+time.Second {
+					t.Errorf("of the other set %d jobs ran of 20, and the first is %s", other.done, first)
+				}
+				room, _ := b.Room(1)
+				if n := strings.Count(b.logged(), "a runner of the profile runpool: "+ErrOver.Error()); n < 5 || n > 10 || room != 0 || alone.lost != 0 {
+					t.Errorf("it has room for %d jobs, GitHub ended %d, and it was refused %d times: %s", room, alone.lost, n, b.logged())
+				}
+				b.book.breaks("add 1", nil)
+				b.pass(Wait(5) + 5*time.Minute)
+				if waits.over.IsZero() {
+					t.Errorf("once the book takes it its job is %s", waits)
+				}
+			})
+		})
+	}
+}
+
+// TestNoRoomIsKeptForAProfileWithNoImage, though its runners take the whole machine: the other sets have
+// all of it, and its job runs once there is an image.
+func TestNoRoomIsKeptForAProfileWithNoImage(t *testing.T) {
+	play(t, 3, func(b *bench) {
+		b.book.bare = "large"
+		large, other := b.hub.make(1, 3), b.set(2, 1)
+		s := b.served(large)
+		s.Profile = "large"
+		if err := b.Serve(s); err != nil {
+			t.Fatal(err)
+		}
+		b.run()
+		waits := b.queue(large, time.Minute)
+		for i := range 60 {
+			b.queue(other, time.Duration(20+i%7)*time.Minute)
+		}
+		b.pass(7 * time.Hour)
+		if other.done < 50 || strings.Count(b.logged(), "level=") != 1 || !strings.Contains(b.logged(), "no image") {
+			t.Errorf("of the other set %d jobs ran, and the log has %s", other.done, b.logged())
+		}
+		b.book.mu.Lock()
+		b.book.bare = ""
+		b.book.mu.Unlock()
+		b.pass(3 * time.Hour)
+		if waits.over.IsZero() || other.done != 60 {
+			t.Errorf("once there is an image its job is %s, and %d of the others ran", waits, other.done)
+		}
+	})
+}
+
 // TestAJobThatWentStartsNobody, though the row of its runner was refused before, and the set has
 // room again.
 func TestAJobThatWentStartsNobody(t *testing.T) {

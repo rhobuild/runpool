@@ -79,6 +79,24 @@ func (s *stand) end(id int64) runners.End {
 	return s.ends[id]
 }
 
+// book and machine are what a controller has of the two.
+func (s *stand) book() Book {
+	return Book{Store: s.store.Store, Image: func(profile string) (runners.Image, bool) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.image, profile != s.bare
+	}}
+}
+
+func (s *stand) machine() Machine {
+	return Machine{Maker: s.maker, Instance: "one", Job: func(_ context.Context, r runners.Runner) (capsule.Job, error) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.began[r.Name] = r.Image
+		return s.job, nil
+	}}
+}
+
 // controlled is a set that a controller leads, until stop or leave.
 type controlled struct {
 	*runners.Life
@@ -109,19 +127,19 @@ func (s *stand) control(of set, hold *runners.Hold, lasts time.Duration) *contro
 	c.writing, c.kill = context.WithCancel(s.Context())
 	c.ctx, c.end = context.WithCancel(c.writing)
 	c.Life = runners.New(runners.Parts{
-		Book:    noted{Book{s.store.Store}, s},
-		Machine: Machine{Maker: s.maker, Instance: "one", Job: func(context.Context, runners.Runner) (capsule.Job, error) { return s.job, nil }},
+		Book:    noted{s.book(), s},
+		Machine: s.machine(),
 		GitHub:  func() (runners.GitHub, *runners.Hold) { return github, hold },
 		Crew:    new(runners.Crew), ScaleSetID: of.id, Wake: func() {}, Log: s.log,
 	}, last)
 	return c
 }
 
-// write gives a runner its row.
+// write gives a runner its row, in the image that is in force.
 func (s *stand) write(name string, purpose runners.Purpose, of set) (r runners.Runner, err error) {
 	err = s.store.Update(s.Context(), func(tx *state.Tx) error {
 		row, err := tx.AddRunner(state.NewRunner{Name: name, Purpose: state.Purpose(purpose), ScaleSetID: of.id,
-			ImageReference: "java", ImageDigest: "1", Size: state.Resources{NanoCPUs: 1, MemoryBytes: 1}}, state.Resources{NanoCPUs: s.room, MemoryBytes: s.room})
+			ImageReference: s.image.Reference, ImageDigest: s.image.Digest, Size: state.Resources{NanoCPUs: 1, MemoryBytes: 1}}, state.Resources{NanoCPUs: s.room, MemoryBytes: s.room})
 		r = runnerOf(row)
 		return err
 	})

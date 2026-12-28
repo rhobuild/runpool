@@ -21,6 +21,11 @@ const (
 	lastWords = 10 * time.Second
 )
 
+// ErrLacks is of a capsule that says what a job needs and its image has not. It is the one fault that
+// is the same on any machine: a Docker or a runner that fails there may be of a slow one, of its
+// kernel or of its disk, and what they say does not tell which.
+var ErrLacks = errors.New("its image has not all that a job needs")
+
 // The two that speak, as they are named in what is told.
 const (
 	theCapsule = "the capsule"
@@ -89,7 +94,7 @@ func (v voice) ready(ctx context.Context) (protocol.Word, error) {
 
 func isReady(w protocol.Word) (protocol.Word, error) {
 	if w.Word == protocol.Lacks {
-		return w, fmt.Errorf("its image has not %s", strings.Join(w.Names, ", "))
+		return w, fmt.Errorf("%w: %s", ErrLacks, strings.Join(w.Names, ", "))
 	}
 	if w.Word != protocol.Ready {
 		return w, errors.New(w.Why)

@@ -19,7 +19,7 @@ import (
 func (s *stand) left() []runners.Served {
 	s.Helper()
 	s.store = s.store.Restart()
-	sets, err := Book{s.store.Store}.Served(s.Context())
+	sets, err := s.book().Served(s.Context())
 	s.must(err)
 	return sets
 }
@@ -36,8 +36,11 @@ func TestTheNextControllerGoesOnFromTheLast(t *testing.T) {
 		said := runners.Number{AssignedJobs: 2, CountedAt: moment()}
 		s.must(s.keeps(of, githubactions.Update{ID: 1, Assigned: 2, Counted: true}))
 		s.pass(time.Minute)
-		s.must(Book{s.store.Store}.RecordStartFailure(s.Context(), of.id, time.Minute))
-		s.must(Book{s.store.Store}.RecordStartFailure(s.Context(), of.id, 2*time.Minute))
+		s.must(s.store.Update(s.Context(), func(tx *state.Tx) error {
+			_, first := tx.RecordStartFailure(of.id, time.Minute)
+			_, second := tx.RecordStartFailure(of.id, 2*time.Minute)
+			return errors.Join(first, second)
+		}))
 		want := []runners.Served{
 			{ScaleSetID: of.id, Profile: "linux", Said: said, Last: runners.Standing{Failures: 2, StartRetryAt: moment().Add(2 * time.Minute)}},
 			{ScaleSetID: retires.id, Profile: "large"},
@@ -57,7 +60,7 @@ func TestSetsThatCannotBeReadAreTold(t *testing.T) {
 		s.set("linux")
 		broken := errors.New("the disk fails")
 		s.store.Break(statetest.Reads, statetest.Times(1, broken))
-		if sets, err := (Book{s.store.Store}).Served(s.Context()); !errors.Is(err, broken) {
+		if sets, err := s.book().Served(s.Context()); !errors.Is(err, broken) {
 			s.Errorf("it gives %+v and %v; want %v", sets, err, broken)
 		}
 	})

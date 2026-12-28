@@ -12,7 +12,7 @@ import (
 
 // refuses has the book take nothing, or everything again, while it still says what it has.
 func (b *bench) refuses(err error) {
-	for _, call := range []string{"add", "provisioned", "registered", "started", "failed", "busy", "finished", "removed", "absent", "uncounted", "assigned"} {
+	for _, call := range []string{"add", "provisioned", "registered", "busy", "finished", "removed", "absent", "uncounted", "assigned"} {
 		b.book.breaks(call, err)
 	}
 }

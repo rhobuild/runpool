@@ -283,11 +283,13 @@ func TestEachRunnerIsLedByItsSet(t *testing.T) {
 func TestARowIsReadWhole(t *testing.T) {
 	at := func(second int64) time.Time { return time.Unix(second, 0) }
 	got := runnerOf(state.Runner{ID: 1, Name: "runner-1", Purpose: state.ForJob, ScaleSetID: 2, Profile: "linux",
+		ImageReference: "java", ImageDigest: "sha256:1", RunnerVersion: "2.339.1",
 		Size: state.Resources{NanoCPUs: 4, MemoryBytes: 5, SwapBytes: 6}, State: state.RunnerRemoved, GitHubID: 3,
 		CreatedAt: at(1), ProvisionedAt: at(2), RegisteredAt: at(3), FirstBusyAt: at(4), FinishedAt: at(5), RemovedAt: at(6),
 		StopDueAt: at(7), AbsentFromAssignedJobsSince: at(8), AbsentAtGitHubSince: at(9)})
 	want := runners.Runner{ID: 1, Name: "runner-1", Purpose: runners.Job, ScaleSetID: 2, Profile: "linux",
-		Size: runners.Resources{NanoCPUs: 4, MemoryBytes: 5, SwapBytes: 6}, State: runners.Removed, GitHubID: 3,
+		Image: runners.Image{Reference: "java", Digest: "sha256:1", RunnerVersion: "2.339.1"},
+		Size:  runners.Resources{NanoCPUs: 4, MemoryBytes: 5, SwapBytes: 6}, State: runners.Removed, GitHubID: 3,
 		RegisteredAt: at(3), FirstBusyAt: at(4), FinishedAt: at(5),
 		StopDueAt: at(7), AbsentFromAssignedJobsSince: at(8), AbsentAtGitHubSince: at(9)}
 	if got != want {

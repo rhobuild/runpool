@@ -163,6 +163,9 @@ func (b *bench) stop() {
 			b.Errorf("the pool is over, and the set %d leads %d runners", s.ScaleSetID, n)
 		}
 	}
+	if n := len(b.probes.led); n != 0 {
+		b.Errorf("the pool is over, and %d runners of no set are led", n)
+	}
 	b.ends = nil
 }
 

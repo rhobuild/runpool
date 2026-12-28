@@ -78,8 +78,8 @@ type Keeper struct {
 	Book    Book
 	Machine Machine
 	Crew    *Crew
-	// Life leads the runners of a scale set, by the row of the set. It is nil when this
-	// controller has none for it.
+	// Life leads the runners of a scale set, by the row of the set, and by zero those of none. It
+	// is nil when this controller has none for the set.
 	Life func(scaleSetID int64) *Life
 	Log  *slog.Logger
 }
@@ -105,7 +105,7 @@ func (k *Keeper) Keep(ctx, writing context.Context) {
 	}
 }
 
-// look gives each runner that it finds to the Life of its set, and removes what is of none.
+// look gives each runner that it finds to the Life of its set, and removes what is of no runner.
 // It does nothing when the machine or the book does not say all that it has.
 func (k *Keeper) look(ctx, writing context.Context, found *sync.WaitGroup) error {
 	// The rows are read last. A runner has its row before the machine has anything of it, so

@@ -108,6 +108,28 @@ func TestNobodyStartsInAPauseThatBeganInThePass(t *testing.T) {
 	}
 }
 
+// TestAGoodStartEndsTheWaitOfItsSet at once: it began before the others failed, and shows that the
+// machine starts runners again.
+func TestAGoodStartEndsTheWaitOfItsSet(t *testing.T) {
+	const boots = 30 * time.Second
+	play(t, 2, func(b *bench) {
+		b.set(1, 1)
+		b.engine.boots = boots
+		b.run()
+		b.Heard(1, 1, false)
+		b.pass(time.Second)
+		b.hub.is(func() { b.engine.broken, b.engine.boots = 1, 0 })
+		b.Heard(1, 2, false)
+		b.pass(boots - 2*time.Second)
+		b.hub.is(func() { b.engine.broken = 0 })
+		failed := b.book.started()
+		b.pass(time.Second)
+		if n := b.book.started(); failed < 2 || n != failed+1 {
+			t.Errorf("%d runners began before it was ready, and %d after it", failed, n-failed)
+		}
+	})
+}
+
 // TestAPlaceThatIsNotTakenIsForTheNext at once: before the turn of its set came in the pass, GitHub
 // asked somebody else who has the same credential to wait.
 func TestAPlaceThatIsNotTakenIsForTheNext(t *testing.T) {

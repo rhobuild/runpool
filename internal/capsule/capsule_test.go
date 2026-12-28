@@ -178,7 +178,8 @@ func late(after time.Duration, does enginetest.Program) enginetest.Program {
 // waits is a program that says nothing and does not end by itself.
 func waits(ctx context.Context, _ enginetest.Process) int { <-ctx.Done(); return 0 }
 
-// TestAStartThatFailsAsksForNoCredential, says why, and leaves nothing once it is removed.
+// TestAStartThatFailsAsksForNoCredential, says why, and leaves nothing once it is removed. What its
+// image lacks is told from all that a machine may do to a good one.
 func TestAStartThatFailsAsksForNoCredential(t *testing.T) {
 	broken := errors.New("a planted error")
 	for name, c := range map[string]struct {
@@ -186,6 +187,7 @@ func TestAStartThatFailsAsksForNoCredential(t *testing.T) {
 		call          enginetest.Call
 		fault         enginetest.Fault
 		why           string
+		lacks         bool
 	}{
 		"no network":                     {call: enginetest.OpenJobNetwork, fault: enginetest.Times(1, broken), why: "the network of the job: "},
 		"a network whose answer is lost": {call: enginetest.OpenJobNetwork, fault: enginetest.Done(1, broken), why: "a planted error"},
@@ -200,7 +202,7 @@ func TestAStartThatFailsAsksForNoCredential(t *testing.T) {
 		"a capsule that says nothing":    {inside: waits, why: "the capsule: it was not ready in 3m0s"},
 		"a gateway that ends first":      {guide: endsWith(4, time.Second, goodGateway), inside: late(time.Minute, goodCapsule), why: "the gateway ended with 4"},
 		"a capsule that ends first":      {guide: late(time.Minute, goodGateway), inside: endsWith(5, time.Second, goodCapsule), why: "the capsule ended with 5"},
-		"an image that lacks":            {inside: says(protocol.Word{Word: protocol.Lacks, Names: []string{"dockerd", "git"}}, protocol.NoRunner), why: "the capsule: its image has not dockerd, git"},
+		"an image that lacks":            {inside: says(protocol.Word{Word: protocol.Lacks, Names: []string{"dockerd", "git"}}, protocol.NoRunner), why: "the capsule: its image has not all that a job needs: dockerd, git", lacks: true},
 		"a capsule that fails":           {inside: says(protocol.Word{Word: protocol.Failed, Why: "Docker fell"}, protocol.NoRunner), why: "the capsule: Docker fell"},
 		"one that ends in silence":       {inside: func(context.Context, enginetest.Process) int { return 5 }, why: "the capsule: it ended with 5 and never said that it is ready"},
 	} {
@@ -212,8 +214,8 @@ func TestAStartThatFailsAsksForNoCredential(t *testing.T) {
 				}
 				began := time.Now()
 				_, err := s.run(t, "0 after 1s")
-				if err == nil || !strings.Contains(err.Error(), c.why) {
-					t.Errorf("it says %v, want %q", err, c.why)
+				if err == nil || !strings.Contains(err.Error(), c.why) || errors.Is(err, ErrLacks) != c.lacks {
+					t.Errorf("it says %v, want %q, and that its image lacks something: %t", err, c.why, c.lacks)
 				}
 				if len(s.asked) != 0 {
 					t.Error("a credential was asked for")

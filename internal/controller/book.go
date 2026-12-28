@@ -17,10 +17,17 @@ import (
 )
 
 // Book is the store, for internal/runners. Each call is a change of its own.
-type Book struct{ Store *state.Store }
+type Book struct {
+	Store *state.Store
+	// Image gives the image that the next runner of a profile begins in, and says whether there is
+	// one. It may not wait.
+	Image func(profile string) (runners.Image, bool)
+}
+
+var _ runners.Ledger = Book{}
 
 func (b Book) MarkRunnerProvisioned(ctx context.Context, id int64) error {
-	return b.keep(ctx, func(tx *state.Tx) error { return tx.MarkRunnerProvisioned(id) })
+	return b.keep(ctx, func(tx *state.Tx) error { return provision(tx, id) })
 }
 
 func (b Book) MarkRunnerRegistered(ctx context.Context, id, githubID int64, stopDueAt time.Time) error {
@@ -32,7 +39,7 @@ func (b Book) RecordRunnerBusy(ctx context.Context, id int64, at time.Time) erro
 }
 
 func (b Book) MarkRunnerFinished(ctx context.Context, id int64, end runners.End) error {
-	return b.keep(ctx, func(tx *state.Tx) error { return tx.MarkRunnerFinished(id, state.End(end)) })
+	return b.keep(ctx, func(tx *state.Tx) error { return finish(tx, id, end) })
 }
 
 func (b Book) MarkRunnerRemoved(ctx context.Context, id int64) error {
@@ -41,14 +48,6 @@ func (b Book) MarkRunnerRemoved(ctx context.Context, id int64) error {
 
 func (b Book) RecordRunnerAbsent(ctx context.Context, id int64) error {
 	return b.keep(ctx, func(tx *state.Tx) error { return tx.RecordRunnerAbsent(id) })
-}
-
-func (b Book) RecordStartFailure(ctx context.Context, scaleSetID int64, wait time.Duration) error {
-	return b.keep(ctx, func(tx *state.Tx) error { _, err := tx.RecordStartFailure(scaleSetID, wait); return err })
-}
-
-func (b Book) RecordStart(ctx context.Context, scaleSetID int64) error {
-	return b.keep(ctx, func(tx *state.Tx) error { return tx.RecordStart(scaleSetID) })
 }
 
 func (b Book) Runners(ctx context.Context) (all []runners.Runner, err error) {
@@ -65,6 +64,7 @@ func (b Book) Runners(ctx context.Context) (all []runners.Runner, err error) {
 func runnerOf(r state.Runner) runners.Runner {
 	return runners.Runner{
 		ID: r.ID, Name: r.Name, ScaleSetID: r.ScaleSetID, Profile: r.Profile, Size: runners.Resources(r.Size),
+		Image:   runners.Image{Reference: r.ImageReference, Digest: r.ImageDigest, RunnerVersion: r.RunnerVersion},
 		Purpose: runners.Purpose(r.Purpose), State: runners.State(r.State), GitHubID: r.GitHubID,
 		RegisteredAt: r.RegisteredAt, FirstBusyAt: r.FirstBusyAt, FinishedAt: r.FinishedAt, StopDueAt: r.StopDueAt,
 		AbsentAtGitHubSince: r.AbsentAtGitHubSince, AbsentFromAssignedJobsSince: r.AbsentFromAssignedJobsSince,

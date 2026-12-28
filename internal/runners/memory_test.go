@@ -27,10 +27,11 @@ type memory struct {
 	said  map[int64]Number   // of each set
 	stood map[int64]Standing // of each set
 	// ends counts how the runners finished, asked the calls that change something, and fails is the
-	// error of each call that it names.
+	// error of each call that it names. "add 1" is that of the runners of the set 1.
 	ends  map[string]int
 	asked int
 	fails map[string]error
+	bare  string // the profile that has no image
 	// after has what is done once a call was written, and before it gives its answer.
 	after map[string]func()
 }
@@ -107,7 +108,10 @@ func (m *memory) breaks(call string, err error) {
 }
 
 func (m *memory) MarkRunnerProvisioned(_ context.Context, id int64) error {
-	return m.change("provisioned", id, func(r *Runner) { r.State = Provisioned })
+	return m.change("provisioned", id, func(r *Runner) {
+		r.State = Provisioned
+		delete(m.stood, r.ScaleSetID)
+	})
 }
 
 func (m *memory) MarkRunnerRegistered(_ context.Context, id, githubID int64, stopDueAt time.Time) error {
@@ -122,6 +126,11 @@ func (m *memory) RecordRunnerBusy(_ context.Context, id int64, at time.Time) err
 
 func (m *memory) MarkRunnerFinished(_ context.Context, id int64, end End) error {
 	return m.change("finished", id, func(r *Runner) {
+		if f := end.Failed; f != nil {
+			m.stood[r.ScaleSetID] = Standing{m.stood[r.ScaleSetID].Failures + 1, stamp().Add(f.Wait)}
+		} else if end.Started && r.State == Creating {
+			delete(m.stood, r.ScaleSetID)
+		}
 		r.State, r.FinishedAt = Finished, end.At.Truncate(tick)
 		if end.NoJob {
 			r.AbsentFromAssignedJobsSince = r.FinishedAt
@@ -166,14 +175,6 @@ func (m *memory) RecordAssignedJobs(_ context.Context, scaleSetID int64, shown N
 	})
 }
 
-func (m *memory) RecordStartFailure(_ context.Context, scaleSetID int64, wait time.Duration) error {
-	return m.keep("failed", func() { m.stood[scaleSetID] = Standing{m.stood[scaleSetID].Failures + 1, stamp().Add(wait)} })
-}
-
-func (m *memory) RecordStart(_ context.Context, scaleSetID int64) error {
-	return m.keep("started", func() { delete(m.stood, scaleSetID) })
-}
-
 // stands is how the last starts of a set went.
 func (m *memory) stands(set int64) Standing {
 	m.mu.Lock()
@@ -186,15 +187,24 @@ func (m *memory) Runners(context.Context) (all []Runner, err error) {
 	return all, err
 }
 
+func (m *memory) HasImage(profile string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return profile != m.bare
+}
+
 func (m *memory) AddRunner(_ context.Context, r Runner, room Resources) (Runner, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.asked++
-	if err := m.fails["add"]; err != nil {
+	if err := cmp.Or(m.fails["add"], m.fails[fmt.Sprint("add ", r.ScaleSetID)]); err != nil {
 		return Runner{}, err
 	}
 	if r.Profile == "" {
 		return Runner{}, fmt.Errorf("the runner %s has no profile", r.Name)
+	}
+	if r.ScaleSetID != 0 && r.Profile == m.bare {
+		return Runner{}, ErrOver
 	}
 	var all []Runner
 	m.all(0, func(r *Runner) { all = append(all, *r) })
