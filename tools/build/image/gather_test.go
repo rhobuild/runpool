@@ -41,12 +41,9 @@ func TestNothingOfTheMachineStaysInAFile(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	before := time.Now()
-	old := before.Add(-time.Hour)
-	for _, name := range []string{filepath.Join(tools, iptables.Program), filepath.Join(tools, "licences"), filepath.Join(folder, "runpool")} {
-		if err := os.Chtimes(name, old, old); err != nil {
-			t.Fatal(err)
-		}
+	old := time.Now().Add(-time.Hour)
+	if err := errors.Join(os.Chtimes(filepath.Join(tools, iptables.Program), old, old), os.Chtimes(filepath.Join(tools, "licences"), old, old)); err != nil {
+		t.Fatal(err)
 	}
 	made, err := os.Lstat(link)
 	if err != nil {
@@ -58,24 +55,26 @@ func TestNothingOfTheMachineStaysInAFile(t *testing.T) {
 		}
 	}
 	for name, want := range map[string]fs.FileMode{
-		"runpool": 0o755, "runpool-tools": fs.ModeDir | 0o755, "runpool-tools/" + iptables.Program: 0o755,
-		"runpool-tools/licences": fs.ModeDir | 0o755, "runpool-tools/licences/musl": 0o644,
-		"licences/runpool/LICENSE": 0o644, "licences/runpool/NOTICE": 0o644, "licences/go/LICENSE": 0o644,
+		"runpool": 0o755, "runpool-tools/" + iptables.Program: 0o755, "runpool-tools/licences": fs.ModeDir | 0o755,
+		"runpool-tools/licences/musl": 0o644, "licences/runpool/LICENSE": 0o644, "licences/runpool/NOTICE": 0o644, "licences/go/LICENSE": 0o644,
 	} {
 		got, err := os.Lstat(filepath.Join(folder, filepath.FromSlash(name)))
 		if err != nil {
 			t.Error(err)
-			continue
-		}
-		if got.Mode() != want || got.ModTime().Before(before.Truncate(time.Second)) {
+		} else if got.Mode() != want || !got.ModTime().After(old.Add(time.Minute)) {
 			t.Errorf("%s has %v of %v; want %v of now", name, got.Mode(), got.ModTime(), want)
 		}
 	}
-	got, err := os.Lstat(link)
-	if err != nil || !got.ModTime().After(made.ModTime()) {
+	if got, err := os.Lstat(link); err != nil || !got.ModTime().After(made.ModTime()) {
 		t.Errorf("the link is still the one of before: %v, %v", got, err)
 	}
 	if to, err := os.Readlink(link); err != nil || to != iptables.Program {
 		t.Errorf("the link names %q, %v", to, err)
+	}
+	// The licences are of the modules that the program links, and of no other of go.mod.
+	linked, err := filepath.Glob(filepath.Join(folder, "licences", "github.com", "opencontainers", "go-digest@*", "LICENSE"))
+	other, wrong := filepath.Glob(filepath.Join(folder, "licences", "modernc.org", "*"))
+	if err := errors.Join(err, wrong); err != nil || len(linked) != 1 || len(other) > 0 {
+		t.Errorf("a module that the program links has the licence %v, and those that it does not link have %v: %v", linked, other, err)
 	}
 }

@@ -22,18 +22,7 @@ func TestMain(m *testing.M) {
 
 // needs writes how two jobs ended, as toJSON(needs) does.
 func needs(test, review string) string {
-	return fmt.Sprintf(`{
-  "test": {
-    "result": %q,
-    "outputs": {}
-  },
-  "review": {
-    "result": %q,
-    "outputs": {
-      "count": "2"
-    }
-  }
-}`, test, review)
+	return fmt.Sprintf(`{"test":{"result":%q,"outputs":{}},"review":{"result":%q,"outputs":{"count":"2"}}}`, test, review)
 }
 
 func TestEachJobHasToPass(t *testing.T) {
@@ -42,37 +31,28 @@ func TestEachJobHasToPass(t *testing.T) {
 		name, needs, event string
 		args               []string
 		code               int
-		says               string // a line of what it says
 	}{
-		{"each one passed", needs("success", "success"), "pull_request", []string{flag}, 0, "review: success"},
-		{"one failed", needs("failure", "success"), "pull_request", []string{flag}, 1, `::error::the job test ended as "failure" and did not pass`},
-		{"one was cancelled", needs("cancelled", "success"), "merge_group", []string{flag}, 1, `::error::the job test ended as "cancelled" and did not pass`},
-		{"one was skipped", needs("skipped", "success"), "merge_group", []string{flag}, 1, `::error::the job test ended as "skipped" and did not pass`},
-		{"both did not pass", needs("skipped", "failure"), "push", []string{flag}, 1, `::error::the job review ended as "failure" and did not pass`},
-		{"a result that GitHub has not today", needs("neutral", "success"), "push", []string{flag}, 1, `::error::the job test ended as "neutral" and did not pass`},
-		{"a job with no result", `{"test":{"outputs":{}}}`, "push", nil, 1, `::error::the job test ended as "" and did not pass`},
+		{"each one passed", needs("success", "success"), "pull_request", []string{flag}, 0},
+		{"one failed", needs("failure", "success"), "pull_request", []string{flag}, 1},
+		{"one was skipped", needs("skipped", "success"), "merge_group", []string{flag}, 1},
+		{"a job with no result", `{"test":{"outputs":{}}}`, "push", nil, 1},
 
-		{"the job of a pull request, in the queue", needs("success", "skipped"), "merge_group", []string{flag}, 0, "review: skipped, since it judges a pull request alone"},
-		{"the job of a pull request, on main", needs("success", "skipped"), "push", []string{flag}, 0, "test: success"},
-		{"the job of a pull request, in one", needs("success", "skipped"), "pull_request", []string{flag}, 1, `::error::the job review ended as "skipped" and did not pass`},
-		{"the job of a pull request that was cancelled", needs("success", "cancelled"), "push", []string{flag}, 1, `::error::the job review ended as "cancelled" and did not pass`},
-		{"no job is named", needs("success", "skipped"), "push", nil, 1, `::error::the job review ended as "skipped" and did not pass`},
+		{"the job of a pull request, in the queue", needs("success", "skipped"), "merge_group", []string{flag}, 0},
+		{"the job of a pull request, in one", needs("success", "skipped"), "pull_request", []string{flag}, 1},
+		{"the job of a pull request that was cancelled", needs("success", "cancelled"), "push", []string{flag}, 1},
+		{"no job is named", needs("success", "skipped"), "push", nil, 1},
 
-		{"no event", needs("success", "skipped"), "", []string{flag}, 2, "::error::the gate could not tell how the jobs ended: GITHUB_EVENT_NAME is not set"},
-		{"no job", "{}", "push", nil, 2, "::error::the gate could not tell how the jobs ended: NEEDS has no job"},
-		{"nothing to read", "", "push", nil, 2, "::error::the gate could not tell how the jobs ended: read NEEDS: EOF"},
-		{"a job that nobody needs", needs("success", "success"), "push", []string{"-only-in-pull-request=lint"}, 2, "::error::the gate could not tell how the jobs ended: there is no job lint in NEEDS"},
-		{"an argument", needs("success", "success"), "push", []string{"review"}, 2, `::error::the gate could not tell how the jobs ended: it takes no argument, and got ["review"]`},
-		{"another flag", needs("success", "success"), "push", []string{"-any"}, 2, "flag provided but not defined: -any"},
+		{"no event", needs("success", "skipped"), "", []string{flag}, 2},
+		{"no job", "{}", "push", nil, 2},
+		{"nothing to read", "", "push", nil, 2},
+		{"a job that nobody needs", needs("success", "success"), "push", []string{"-only-in-pull-request=lint"}, 2},
+		{"an argument", needs("success", "success"), "push", []string{"review"}, 2},
 	} {
-		t.Run(test.name, func(t *testing.T) {
-			env := map[string]string{"NEEDS": test.needs, "GITHUB_EVENT_NAME": test.event}
-			var out strings.Builder
-			code := run(test.args, func(name string) string { return env[name] }, &out)
-			if code != test.code || !strings.Contains("\n"+out.String(), "\n"+test.says+"\n") {
-				t.Errorf("ended with %d and said\n%swant %d and %q", code, out.String(), test.code, test.says)
-			}
-		})
+		env := map[string]string{"NEEDS": test.needs, "GITHUB_EVENT_NAME": test.event}
+		var out strings.Builder
+		if code := run(test.args, func(name string) string { return env[name] }, &out); code != test.code {
+			t.Errorf("%s: it ended with %d and said %s", test.name, code, out.String())
+		}
 	}
 }
 

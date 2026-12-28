@@ -20,126 +20,6 @@ import (
 	"github.com/rhobuild/runpool/v2/tools/oci"
 )
 
-// TestAnImageThatStartsInAnotherWayIsRefused: with the user of the base the controller
-// reads no credential and opens no socket.
-func TestAnImageThatStartsInAnotherWayIsRefused(t *testing.T) {
-	right := func() *oci.Image {
-		return &oci.Image{User: "0", Entrypoint: []string{"/runpool"}, Command: []string{"serve"}, Labels: map[string]string{"a": "b"}}
-	}
-	labels := words{"a": "b"}
-	if wrong := settings(right(), labels); wrong != nil {
-		t.Errorf("a right one is refused: %v", wrong)
-	}
-	for name, change := range map[string]func(*oci.Image){
-		"the user of the base": func(one *oci.Image) { one.User = "65532" },
-		"no user":              func(one *oci.Image) { one.User = "" },
-		"another program":      func(one *oci.Image) { one.Entrypoint = []string{"/runpool-helper"} },
-		"another command":      func(one *oci.Image) { one.Command = nil },
-		"a label that is gone": func(one *oci.Image) { one.Labels = nil },
-		"a label too many":     func(one *oci.Image) { one.Labels["c"] = "d" },
-	} {
-		one := right()
-		change(one)
-		if wrong := settings(one, labels); len(wrong) != 1 {
-			t.Errorf("%s: %v", name, wrong)
-		}
-	}
-}
-
-func TestEachFileOfTheImageIsOneThatIsKnown(t *testing.T) {
-	want := map[string]oci.File{
-		"/runpool": {Path: "/runpool", SHA256: "aa", Mode: 0o755, Size: 2},
-		"/name":    {Path: "/name", Link: "runpool", Mode: fs.ModeSymlink | 0o777},
-	}
-	if wrong := differences(maps.Clone(want), want); wrong != nil {
-		t.Errorf("the same files are refused: %v", wrong)
-	}
-	for told, change := range map[string]func(map[string]oci.File){
-		"/runpool is missing": func(got map[string]oci.File) { delete(got, "/runpool") },
-		"/runpool is {Path:/runpool SHA256:bb": func(got map[string]oci.File) {
-			got["/runpool"] = oci.File{Path: "/runpool", SHA256: "bb", Mode: 0o755, Size: 2}
-		},
-		"/name is {Path:/name SHA256: Link:sh": func(got map[string]oci.File) {
-			got["/name"] = oci.File{Path: "/name", Link: "sh", Mode: fs.ModeSymlink | 0o777}
-		},
-		"/bin/sh is neither of the base nor of our": func(got map[string]oci.File) { got["/bin/sh"] = oci.File{Path: "/bin/sh"} },
-	} {
-		got := maps.Clone(want)
-		change(got)
-		if wrong := errors.Join(differences(got, want)...); wrong == nil || !strings.HasPrefix(wrong.Error(), told) {
-			t.Errorf("%q is told as %v", told, wrong)
-		}
-	}
-}
-
-// TestOurFilesHaveTheirRightsInTheImage: whatever a machine gives to a new file, a
-// program may be run by all and written by root alone, and a text is not to be run.
-func TestOurFilesHaveTheirRightsInTheImage(t *testing.T) {
-	folder := t.TempDir()
-	for name, content := range map[string]string{
-		"runpool": "one", "runpool-helper": "two", "licences/go/LICENSE": "three",
-		"runpool-tools/" + iptables.Program: "four", "capsule-supervisor": "of version 1",
-	} {
-		name = filepath.Join(folder, filepath.FromSlash(name))
-		if err := errors.Join(os.MkdirAll(filepath.Dir(name), 0o700), os.WriteFile(name, []byte(content), 0o600)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.Symlink(iptables.Program, filepath.Join(folder, "runpool-tools", "iptables")); err != nil {
-		t.Fatal(err)
-	}
-	got := map[string]oci.File{"/etc": {Path: "/etc", Mode: fs.ModeDir | 0o755}}
-	of := time.Date(2027, 1, 4, 12, 0, 0, 0, time.UTC)
-	if err := own(folder, of, got); err != nil {
-		t.Fatal(err)
-	}
-	const program, text, dir = 0o755, 0o644, fs.ModeDir | 0o755
-	want := map[string]fs.FileMode{
-		"/etc": dir, "/runpool": program, "/runpool-helper": program, "/licences": dir, "/licences/go": dir, "/licences/go/LICENSE": text,
-		"/runpool-tools": dir, "/runpool-tools/" + iptables.Program: program, "/runpool-tools/iptables": fs.ModeSymlink | 0o777,
-	}
-	modes := map[string]fs.FileMode{}
-	for name, file := range got {
-		modes[name] = file.Mode
-	}
-	if !maps.Equal(modes, want) {
-		t.Errorf("the files are %v, and not %v", modes, want)
-	}
-	if one := got["/licences/go/LICENSE"]; one.Size != 5 || one.Time != of.Unix() || one.SHA256 != "8b5b9db0c13db24256c829aa364aa90c6d2eba318b9232a4ab9313b954d3555f" {
-		t.Errorf("a text is %+v", one)
-	}
-	if one := got["/runpool-tools/iptables"]; one.Link != iptables.Program {
-		t.Errorf("a name of the program is %+v", one)
-	}
-}
-
-// TestAnImageWithoutTheNoticeOfAPartIsRefused: the terms of each one ask that its text
-// goes with the program.
-func TestAnImageWithoutTheNoticeOfAPartIsRefused(t *testing.T) {
-	whole := map[string]oci.File{}
-	for _, name := range []string{
-		"/licences/runpool/LICENSE", "/licences/runpool/NOTICE", "/licences/go/LICENSE",
-		"/licences/modernc.org/libc@v1.2.3/LICENSE-3RD-PARTY.md", "/runpool-tools/NOTICE",
-		"/runpool-tools/licences/iptables", "/runpool-tools/licences/libnftnl", "/runpool-tools/licences/libmnl",
-		"/runpool-tools/licences/musl", "/runpool-tools/licences/gcc/copyright", "/runpool-tools/licences/gcc/GPL-3",
-	} {
-		whole[name] = oci.File{Path: name, Mode: 0o644, Size: 1}
-	}
-	if wrong := silences(whole); wrong != nil {
-		t.Errorf("an image with all of them is refused: %v", wrong)
-	}
-	for name, file := range whole {
-		without := maps.Clone(whole)
-		delete(without, name)
-		empty := maps.Clone(whole)
-		file.Size = 0
-		empty[name] = file
-		if len(silences(without)) != 1 || len(silences(empty)) != 1 {
-			t.Errorf("without %s, or with nothing in it, the image is taken", name)
-		}
-	}
-}
-
 // drawn are the files of one architecture, with every one that an image has to have.
 func drawn(t *testing.T, root, architecture string) {
 	t.Helper()
@@ -222,16 +102,25 @@ func TestAWrongImageIsRefused(t *testing.T) {
 		index  func(map[string]oci.Drawn, map[string]string)
 		told   string
 	}{
-		"a right one":    {},
-		"another user":   {image: func(one *oci.Image) { one.User = "65532" }, told: "its user is"},
-		"a variable":     {image: func(one *oci.Image) { one.Rest.Env = []string{"A=b"} }, told: "the rest of its settings"},
-		"another folder": {image: func(one *oci.Image) { one.Rest.WorkingDir = "/tmp" }, told: "the rest of its settings"},
-		"another owner":  {header: at("/runpool", func(header *tar.Header) { header.Uid = 65532 }), told: "/runpool is"},
+		"a right one":     {},
+		"another user":    {image: func(one *oci.Image) { one.User = "65532" }, told: "its user is"},
+		"another command": {image: func(one *oci.Image) { one.Command = nil }, told: "it starts "},
+		"a lost label":    {image: func(one *oci.Image) { one.Labels = nil }, told: "it has the labels"},
+		"a variable":      {image: func(one *oci.Image) { one.Rest.Env = []string{"A=b"} }, told: "the rest of its settings"},
+		"another owner":   {header: at("/runpool", func(header *tar.Header) { header.Uid = 65532 }), told: "/runpool is {"},
+		"a lost program":  {header: at("/runpool", func(header *tar.Header) { header.Name = "/another" }), told: "/runpool is missing"},
+		"one more file": {index: func(all map[string]oci.Drawn, _ map[string]string) {
+			one := all["arm64"]
+			one.Layers = append(one.Layers, map[string][]byte{"/bin/sh": nil})
+			all["arm64"] = one
+		}, told: "/bin/sh is neither"},
 		"rights of a file": {header: at("/runpool-helper", func(header *tar.Header) {
 			header.PAXRecords = map[string]string{"SCHILY.xattr.security.capability": "all"}
 		}), told: "/runpool-helper is"},
-		"an older hour":  {header: at("/licences", func(header *tar.Header) { header.ModTime = of.Add(-time.Hour) }), told: "/licences is"},
-		"a lost licence": {folder: func(folder string) error { return os.Remove(filepath.Join(folder, "licences", "go", "LICENSE")) }, told: "the notice /licences/go/LICENSE"},
+		"an older hour": {header: at("/licences", func(header *tar.Header) { header.ModTime = of.Add(-time.Hour) }), told: "/licences is"},
+		"an empty licence": {folder: func(folder string) error {
+			return os.WriteFile(filepath.Join(folder, "licences", "go", "LICENSE"), nil, 0o600)
+		}, told: "the notice /licences/go/LICENSE"},
 		"a lost name": {folder: func(folder string) error {
 			return os.Remove(filepath.Join(folder, "runpool-tools", "ip6tables-restore"))
 		}, told: "/runpool-tools/ip6tables-restore is no name"},

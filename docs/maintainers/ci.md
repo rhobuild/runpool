@@ -156,8 +156,8 @@ each download again by itself.
 
 Nothing else is tried again. A build, a test or a comparison can fail for a
 fault of the tree, and a second try that passes would hide it. So a step that
-builds an image first pulls its base, with three tries, and then builds once. The
-tests of `tools/check` hold it of the images that `go tool check` builds. The scripts that a
+builds an image first pulls its base, with three tries, and then builds once. A
+test of `tools/check` holds that an image has its base before its build. The scripts that a
 step calls have one try: the drills build the controller image with no pull before, and
 they and the durability suite leave to `docker run` the images that they start.
 

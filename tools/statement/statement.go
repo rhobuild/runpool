@@ -41,7 +41,7 @@ type Run struct {
 }
 
 // simulated is the folder of the suite that each change runs against the simulated
-// GitHub. A test holds that it is one that does.
+// GitHub.
 const simulated = "internal/controller"
 
 // program begins the name of the file that has the controller for one architecture.

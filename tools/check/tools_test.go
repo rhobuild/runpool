@@ -4,16 +4,17 @@
 package main
 
 import (
-	"context"
 	"os"
 	"runtime"
 	"strings"
 	"testing"
+	"testing/synctest"
 )
 
 // Each check hears the program that it runs. The programs are stand-ins that
 // say what SAYS holds, so that this needs none of the tools, and the planted
-// files are those that each check asks for.
+// files are those that each check asks for. A check is taken by its name, since one that has
+// the function of another judges nothing and says that it holds.
 func TestEachCheckHearsItsProgram(t *testing.T) {
 	const (
 		standIn = "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc main() {\n\tfmt.Println(os.Getenv(\"SAYS\"))\n" +
@@ -22,7 +23,13 @@ func TestEachCheckHearsItsProgram(t *testing.T) {
 			"\t\tfmt.Fprintln(os.Stderr, said)\n\t\tos.Exit(1)\n\t}\n\tfor i := 2; i < len(os.Args); i += 2 {\n\t\tfmt.Println(\"dist/\" + os.Args[i])\n\t}\n}\n"
 		generator = "package main\n\nimport \"os\"\n\nfunc main() {\n\t_ = os.MkdirAll(\"docs/reference/cli\", 0o700)\n" +
 			"\t_ = os.WriteFile(\"docs/reference/cli/a.md\", []byte(\"new\\n\"), 0o600)\n}\n"
-		module = "module example.test/a\n\ngo 1.25\n"
+		// GO-1 is told once, GO-2 is in a package that nothing calls, and GO-3 is reached from elsewhere.
+		vulnerable = `{"config":{"scan_level":"symbol"}}
+{"finding":{"osv":"GO-1","fixed_version":"v1.2.0","trace":[{"module":"m.test/a","version":"v1.1.0"}]}}
+{"finding":{"osv":"GO-1","fixed_version":"v1.2.0","trace":[{"module":"m.test/a","version":"v1.1.0","function":"Read"},{"function":"main","position":{"filename":"a.go","line":9}}]}}
+{"finding":{"osv":"GO-1","trace":[{"module":"m.test/a","version":"v1.1.0","function":"Other"}]}}
+{"finding":{"osv":"GO-2","trace":[{"module":"m.test/b","version":"v0.1.0","package":"m.test/b"}]}}
+{"finding":{"osv":"GO-3","trace":[{"module":"stdlib","version":"v1.27.5","function":"Serve","position":{"filename":"/elsewhere/server.go","line":7}}]}}`
 	)
 	// The faults that the check plants stand in folders with a number, so a linter
 	// that tells the one of a.go alone lets each of them pass.
@@ -32,14 +39,14 @@ func TestEachCheckHearsItsProgram(t *testing.T) {
 	}
 	unrefused = append(unrefused, rules+": "+silent)
 	files := map[string]string{
-		"go.mod": module, "a.go": "package a\n", "a.sh": "", "sqlc.yaml": "",
+		"go.mod": goMod, "a.go": "package a\n", "a.sh": "", "sqlc.yaml": "",
 		".github/workflows/a.yml": "", "internal/legacy/store/query/a.sql": "", "docs/reference/cli/a.md": "old\n",
 		"tools/build/main.go": builder, "internal/legacy/command/gen/main.go": generator, "bin/shellcheck/main.go": standIn, "dead/dead.go": "//go:build nowhere\n\npackage dead\n",
-		"fake/golangci-lint/main.go": standIn, "tools/golangci/go.mod": module + "\ntool example.test/a/fake/golangci-lint\n",
+		"fake/golangci-lint/main.go": standIn, "tools/golangci/go.mod": goMod + "\ntool example.test/a/fake/golangci-lint\n",
 	}
 	for _, name := range []string{"actionlint", "govulncheck", "sqlc"} {
 		files["fake/"+name+"/main.go"] = standIn
-		files["tools/"+name+"/go.mod"] = module + "\ntool example.test/a/fake/" + name + "\n"
+		files["tools/"+name+"/go.mod"] = goMod + "\ntool example.test/a/fake/" + name + "\n"
 	}
 	for _, example := range examples {
 		files[example] = ""
@@ -55,26 +62,27 @@ func TestEachCheckHearsItsProgram(t *testing.T) {
 
 	for _, test := range []struct {
 		name       string
-		judge      func(context.Context, *tree, asked) verdict
+		check      string
 		says, ends string
 		want       []string
 	}{
-		{"golangci-lint", judgeCode, `{"Issues":[{"FromLinter":"unused","Text":"func f is unused","Pos":{"Filename":"a.go","Line":1}}]}`, "1", unrefused},
-		{"actionlint", judgeWorkflows, ".github/workflows/a.yml:3:1: wrong", "1", []string{".github/workflows/a.yml:3: wrong"}},
-		{"sqlc", judgeSQL, "internal/legacy/store/query/a.sql:2:1: wrong", "1", []string{"internal/legacy/store/query/a.sql:2: wrong"}},
-		{"shellcheck", judgeScripts, "a.sh:2:1: note: wrong", "1", []string{"a.sh:2: note: wrong"}},
-		{"govulncheck", judgeVulnerabilities, `{"finding":{"osv":"GO-1","trace":[{"module":"m","version":"v1","function":"F"}]}}`, "0",
-			[]string{"go.mod: GO-1: m v1 has a known fault that this tree reaches, and no version corrects it yet"}},
-		{"the generator of the reference", judgeReference, "", "", []string{
+		{"golangci-lint", "code", `{"Issues":[{"FromLinter":"unused","Text":"func f is unused","Pos":{"Filename":"a.go","Line":1}}]}`, "1", unrefused},
+		{"actionlint", "workflows", ".github/workflows/a.yml:3:1: wrong", "1", []string{".github/workflows/a.yml:3: wrong"}},
+		{"sqlc", "sql", "internal/legacy/store/query/a.sql:2:1: wrong", "1", []string{"internal/legacy/store/query/a.sql:2: wrong"}},
+		{"shellcheck", "scripts", "a.sh:2:1: note: wrong", "1", []string{"a.sh:2: note: wrong"}},
+		{"govulncheck", "vulnerabilities", vulnerable, "0", []string{
+			"a.go:9: GO-1: m.test/a v1.1.0 has a known fault that this tree reaches, and v1.2.0 corrects it",
+			"go.mod: GO-3: stdlib v1.27.5 has a known fault that this tree reaches, and no version corrects it yet"}},
+		{"the generator of the reference", "reference", "", "", []string{
 			"docs/reference/cli/a.md:1: it is not what its generator writes: run go generate ./internal/legacy/command/..."}},
-		{"the build", judgePrograms, "a.go:1:1: undefined: x", "1", []string{"a.go:1: undefined: x"}},
-		{"the program that reads the examples", judgePrograms, "", "1", []string{
+		{"the build", "programs", "a.go:1:1: undefined: x", "1", []string{"a.go:1: undefined: x"}},
+		{"the program that reads the examples", "programs", "", "1", []string{
 			examples[0] + ": the program refuses this example", examples[1] + ": the program refuses this example"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Setenv("SAYS", test.says)
 			t.Setenv("ENDS", test.ends)
-			v := test.judge(t.Context(), planted, asked{})
+			v := judged(t, planted, test.check)
 			if v.err != nil {
 				t.Fatal(v.err)
 			}
@@ -84,4 +92,12 @@ func TestEachCheckHearsItsProgram(t *testing.T) {
 			}
 		})
 	}
+	// A scan that could not ask the database of Go finds nothing either, and each try of it fails.
+	t.Setenv("SAYS", `{"config":{"scan_level":"symbol"}}`)
+	t.Setenv("ENDS", "1")
+	synctest.Test(t, func(t *testing.T) {
+		if v := judged(t, planted, "vulnerabilities"); v.code() != stopped {
+			t.Errorf("a scan that failed ended with %d", v.code())
+		}
+	})
 }
