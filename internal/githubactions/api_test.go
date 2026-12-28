@@ -74,12 +74,16 @@ func TestAListIsWholeOrAnError(t *testing.T) {
 	}
 }
 
-const exchange42 = "POST /api/v3/app/installations/42/access_tokens"
+// installationID is that of the App. It has more digits than an address in memory, which a value that
+// is printed whole may have in it.
+const installationID = 1_234_567_890_123_456_789
 
-// installed is the credential of the App 42.
+var exchangeToken = fmt.Sprintf("POST /api/v3/app/installations/%d/access_tokens", installationID)
+
+// installed is the credential of the App.
 func installed(t *testing.T) credential.Secret {
 	t.Helper()
-	return credential.Secret{App: &credential.AppKey{ClientID: "Iv1.abc", InstallationID: 42, PrivateKey: privateKey(t)}}
+	return credential.Secret{App: &credential.AppKey{ClientID: "Iv1.abc", InstallationID: installationID, PrivateKey: privateKey(t)}}
 }
 
 // issuing gives tokens that serve for an hour, each with its number.
@@ -96,7 +100,7 @@ func TestATokenOfAnAppServesUntilAMinuteBeforeItsEnd(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var asked atomic.Int32
 		var with string
-		c := clientWith(t, used, answers{exchange42: issuing(&asked), readAddress: func(w http.ResponseWriter, r *http.Request) {
+		c := clientWith(t, used, answers{exchangeToken: issuing(&asked), readAddress: func(w http.ResponseWriter, r *http.Request) {
 			with = r.Header.Get("Authorization")
 			usual(readAddress)(w, r)
 		}})
@@ -117,7 +121,7 @@ func TestCallsThatNeedATokenTogetherAskForOne(t *testing.T) {
 	used := installed(t)
 	synctest.Test(t, func(t *testing.T) {
 		var asked atomic.Int32
-		c := clientWith(t, used, answers{exchange42: func(w http.ResponseWriter, r *http.Request) {
+		c := clientWith(t, used, answers{exchangeToken: func(w http.ResponseWriter, r *http.Request) {
 			<-time.After(10 * time.Second)
 			issuing(&asked)(w, r)
 		}})
@@ -161,7 +165,7 @@ func TestATokenThatIsRefusedIsLeft(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				var asked atomic.Int32
-				c := clientWith(t, used, answers{exchange42: issuing(&asked), readAddress: inTurn(tc.answer, usual(readAddress))})
+				c := clientWith(t, used, answers{exchangeToken: issuing(&asked), readAddress: inTurn(tc.answer, usual(readAddress))})
 				if _, err := c.Address(t.Context()); !errors.Is(err, tc.kind) {
 					t.Errorf("%v; want “%v”", err, tc.kind)
 				}
@@ -186,16 +190,16 @@ func TestATokenThatCannotBeHadIsToldAsWhatItIs(t *testing.T) {
 		"no token":           {says(http.StatusCreated, `{}`), ErrMalformed, 2},
 		"no end":             {says(http.StatusCreated, `{"token":"one"}`), nil, 2},
 		"no answer":          {silent, ErrNoAnswer, 2},
-		"a moment's failure": {inTurn(says(http.StatusBadGateway, ""), usual(exchange42)), nil, 3},
+		"a moment's failure": {inTurn(says(http.StatusBadGateway, ""), usual(exchangeToken)), nil, 3},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				var asked atomic.Int32
-				c := clientWith(t, used, answers{exchange42: counted(&asked, tc.answer)})
+				c := clientWith(t, used, answers{exchangeToken: counted(&asked, tc.answer)})
 				for range 2 {
 					if _, err := c.Address(t.Context()); !errors.Is(err, tc.kind) {
 						t.Errorf("%v; want “%v”", err, tc.kind)
-					} else if err != nil && strings.Contains(fmt.Sprintf("%+v", *asOurs(t, err)), "42") {
+					} else if err != nil && strings.Contains(fmt.Sprintf("%+v", *asOurs(t, err)), strconv.Itoa(installationID)) {
 						t.Errorf("%+v tells the installation", err)
 					}
 				}
@@ -214,12 +218,12 @@ func TestNothingTellsAnAddressNorAToken(t *testing.T) {
 		if !slices.Contains([]string{readAddress, listGroups, listAdmitted, listRunners}, u.request) {
 			continue
 		}
-		for _, fails := range []string{exchange42, u.request} {
+		for _, fails := range []string{exchangeToken, u.request} {
 			for name, answer := range broken {
 				t.Run(u.name+", "+fails+", "+name, func(t *testing.T) {
 					synctest.Test(t, func(t *testing.T) {
 						var asked atomic.Int32
-						changed := answers{exchange42: issuing(&asked)}
+						changed := answers{exchangeToken: issuing(&asked)}
 						changed[fails] = answer
 						c := clientWith(t, used, changed)
 						err := u.ask(t.Context(), c)
