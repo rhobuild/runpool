@@ -30,7 +30,6 @@ that is what decides which machine can run it.
 | `Report failures` | `report` | Nothing about the tree: it says in an issue that a run of `main` failed, as [Runs of `main`](#runs-of-main) tells | Hosted; after each run on `main` of a workflow that it follows |
 | `GitHub answers` | `answers` | `go tool check answers`: what Runpool rests on and GitHub does not document, asked of the real one with scale sets and jobs of a test organization, each answer with its figures | Hosted; a person starts it, and says whether it asks as many times as it takes to decide, which lasts 40 to 70 minutes by how soon GitHub makes each run. Two questions are asked only then, and one of them may run up to 40 short jobs on machines of GitHub's own. From `main` it uses the environment `contract-tests`, and from any other branch `contract-tests-approval` |
 | `GitHub jobs` | `jobs` with the name of one architecture | `go tool check jobs`: ten jobs that GitHub sends to a test organization end well in the capsules of version 2, two at a time, and the word that a job began comes within two seconds of the line of its runner | Hosted, one leg for each architecture; a person starts it. From `main` it uses the environment `contract-tests`, and from any other branch `contract-tests-approval` |
-| `skeleton` | `the skeleton on` one machine | Nothing about what ships yet: whether the [skeleton of version 2](../../test/skeleton/README.md) holds on that machine, with the helper of version 2 beside each job | Hosted, one leg for each of four machines; a person starts it |
 | `controller-e2e` | `real assignment, SIGKILL, cache and cleanup` | `go tool check controller`: the exact controller and capsule candidates running real assignments, including crash adoption | Hosted, protected `release-qualification`; `Release` calls it, and a person may start it for two images that exist |
 | `Release` | `validate release tag` | The program built from the commit is the release that the tag names, and the changelog's newest section names the tag being released | Hosted |
 | `Release` | `capsule candidate`, `controller candidate` | Each platform built on a runner of its own architecture, pushed once and named from then on by its digest; the controller also runs there, and the download is the same file as its image | Hosted, one leg per platform, protected `release-candidate` |
@@ -354,8 +353,8 @@ close the pull request and open it again.
 short and in lowercase, so it has no `name:`. One that runs several times has its values
 after the id, as `docker (NAME)`.
 
-Some do not follow this yet: `controller-e2e` and `skeleton` have the name of their file
-for a title, and their jobs, as those of `release.yml`, have a sentence.
+Some do not follow this yet: `controller-e2e` has the name of its file for a title, and its
+job, as those of `release.yml`, has a sentence.
 
 **A step is named as an imperative, in Sentence case, with its article, for the
 one act it performs.** `Verify the module is tidy`, not `Module tidy check`;
