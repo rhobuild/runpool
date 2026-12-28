@@ -87,24 +87,34 @@ func (at inside) settle(ctx context.Context) (ears, Place, error) {
 // whether it has IPv6. From then on it takes a packet whose sender it has no way to, and has an
 // address of IPv6 for which it asks no neighbour first. The kernel goes by the higher number of
 // the link and of all links, so both are written, but the last one goes to each link by itself.
+//
+// A link that gets its IPv6 here has an address at once, and asks for it as a new link does. That
+// takes two seconds in which nobody may use the address, so a new link has to ask nobody before.
 func (at inside) open() (six bool, err error) {
 	settings := []string{"ipv4/conf/all/rp_filter", "ipv4/conf/" + link + "/rp_filter"}
 	switch _, err := os.Stat(at.setting("ipv6")); {
 	case err == nil:
-		if err := at.widen(); err != nil {
-			return false, err
-		}
 		six = true
-		settings = append(settings, "ipv6/conf/all/accept_dad", "ipv6/conf/"+link+"/accept_dad", "ipv6/conf/all/disable_ipv6")
+		settings = append(settings, "ipv6/conf/all/accept_dad", "ipv6/conf/default/accept_dad")
 	case !errors.Is(err, fs.ErrNotExist): // A kernel that has no IPv6 has no such folder.
 		return false, err
 	}
+	if err := at.off(settings...); err != nil || !six {
+		return false, err
+	}
+	if err := at.widen(); err != nil {
+		return false, err
+	}
+	return true, at.off("ipv6/conf/"+link+"/accept_dad", "ipv6/conf/all/disable_ipv6")
+}
+
+func (at inside) off(settings ...string) error {
 	for _, one := range settings {
 		if err := write(at.setting(one), "0"); err != nil {
-			return false, err
+			return err
 		}
 	}
-	return six, nil
+	return nil
 }
 
 func (at inside) setting(name string) string { return filepath.Join(at.root, "proc/sys/net", name) }

@@ -19,9 +19,9 @@ import (
 
 const (
 	// ports is how many are tried in search of one at which every address hears.
-	ports = 3
+	ports = 4
 	// selfTime is how long a number to the machine itself may take, which goes by no wire. A new
-	// address of IPv6 hears after about two seconds, which is when the last port is tried.
+	// address of IPv6 hears after about two seconds, and the last port is tried after three.
 	selfTime = time.Second
 )
 

@@ -90,7 +90,8 @@ func newBox(t *testing.T) *box {
 	for name, text := range map[string]string{
 		"etc/resolv.conf":                      "nameserver 127.0.0.11\nsearch corp.example\noptions ndots:3 timeout:1\n",
 		"proc/sys/net/ipv4/conf/all/rp_filter": "2", "proc/sys/net/ipv4/conf/eth0/rp_filter": "2",
-		"proc/sys/net/ipv6/conf/all/accept_dad": "1", "proc/sys/net/ipv6/conf/eth0/accept_dad": "1", "proc/sys/net/ipv6/conf/all/disable_ipv6": "1",
+		"proc/sys/net/ipv6/conf/all/accept_dad": "1", "proc/sys/net/ipv6/conf/default/accept_dad": "1",
+		"proc/sys/net/ipv6/conf/eth0/accept_dad": "1", "proc/sys/net/ipv6/conf/all/disable_ipv6": "1",
 		"sys/class/net/eth0/iflink": "7\n", "sys/class/net/eth0/address": "02:00:00:00:00:03\n",
 		"sys/fs/cgroup/cpu.max": "150000 100000\n", "sys/fs/cgroup/memory.max": "67108864\n", "sys/fs/cgroup/memory.swap.max": "0\n", "sys/fs/cgroup/pids.max": "max\n",
 	} {
@@ -282,5 +283,18 @@ func TestWhereTheKernelHasNoIPv6NobodyCallsOverIt(t *testing.T) {
 	}
 	if _, place, err := b.settle(t.Context()); err != nil || len(place.Tries[1]) != 1 || place.Tries[1][0].To.Addr() != own {
 		t.Errorf("its callers have %v, %v", place.Tries, err)
+	}
+}
+
+// TestALinkThatGetsItsIPv6HereAsksNobodyForItsAddress: it would ask as soon as it is wide enough,
+// and nobody may use the address meanwhile. The link of this test stays narrow.
+func TestALinkThatGetsItsIPv6HereAsksNobodyForItsAddress(t *testing.T) {
+	b := newBox(t)
+	if err := os.RemoveAll(b.setting("ipv6/conf/" + link)); err != nil {
+		t.Fatal(err)
+	}
+	_, err := b.open()
+	if first, unread := os.ReadFile(b.setting("ipv6/conf/default/accept_dad")); err == nil || unread != nil || string(first) != "0" {
+		t.Errorf("before the link is made wide a new one has %q, %v: %v", first, unread, err)
 	}
 }
