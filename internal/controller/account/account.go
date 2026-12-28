@@ -101,17 +101,22 @@ func (a *Accounts) Login(ctx context.Context, name, registry string) (*engine.Lo
 	return &engine.Login{Registry: registry, User: secret.Hide(one.Registry.Username), Password: password}, nil
 }
 
-// Heard looks for a refusal in the error of what a client of a credential asked, or of a pull by
-// its login, which has no client. It may be given every error, however many come. After a
-// refusal the file is read again by a next Client or Login, at most once in some seconds.
+// Heard takes the error of what a client of a credential asked, or of a pull by its login, which
+// has no client. It is given every error, however many come, and each one once, as soon as it is
+// there. After a refusal the file is read again by a next Client or Login, at most once in some
+// seconds. When GitHub asks to wait, the pause of the credential begins, whoever asked.
 //
-// What it gives is the error to tell. It is the same one, and says too why the file gave no other
-// secret when that is so, since whoever is refused goes on with the client of before.
+// What it gives is the error to tell. It is the same one, with a runners.Limited in it when GitHub
+// asks to wait. It says too why the file gave no other secret when that is so, since whoever is
+// refused goes on with the client of before.
 func (a *Accounts) Heard(name string, by *githubactions.Client, err error) error {
-	if one := a.named[name]; one != nil {
-		return one.heard(by, err)
+	one := a.named[name]
+	if one == nil {
+		return err
 	}
-	return err
+	told := limited(one.heard(by, err))
+	one.hold.Heard(told)
+	return told
 }
 
 // Hold gives the pause of a credential, which outlasts its secret. It is one for all with the

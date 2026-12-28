@@ -92,6 +92,16 @@ type Retirement struct {
 	After []Wanted
 }
 
+// unread is what is wanted at the target of the set itself and is not known, for the row to say
+// why. It is the first of several, since a row says one reason alone.
+func (l Retirement) unread() (Wanted, bool) {
+	i := slices.IndexFunc(l.After, func(w Wanted) bool { return w.at(l.Target) && !w.known() })
+	if i < 0 {
+		return Wanted{}, false
+	}
+	return l.After[i], true
+}
+
 // Compare holds what is wanted against the rows. It passes over those that are retiring: when
 // such a set is wanted again it is made beside the one that goes.
 func Compare(wanted []Wanted, rows []Row) Plan {

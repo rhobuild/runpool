@@ -65,7 +65,8 @@ func (k *Keeper) pairOf(e Entry) *pair {
 // What one controller had begun, the next one takes up from the rows. A set that serves goes on
 // before GitHub is asked for anything.
 func (k *Keeper) Keep(ctx context.Context) {
-	for {
+	// No pass begins after the end: a call that it cuts would be told as a refused credential.
+	for ctx.Err() == nil {
 		clear(k.silent)
 		err := k.settle(ctx)
 		if ctx.Err() == nil {
@@ -175,16 +176,9 @@ func (k *Keeper) doubt(r Row) {
 // then it serves on, or nobody would hold its labels. A label of it may have gone to another
 // profile of the same group, and then it waits for one that has it too.
 func (k *Keeper) retire(ctx context.Context, l Retirement, wanted []Wanted, serves func(Wanted) bool) error {
-	stays, asked, unread := false, true, ErrorInfo{}
+	stays := false
 	for _, w := range l.After {
-		if w.known() {
-			stays = stays || l.State == Serving && !serves(w)
-			continue
-		}
-		stays = true
-		if w.at(l.Target) {
-			asked, unread = w.Unread.Code != "", w.Unread
-		}
+		stays = stays || !w.known() || l.State == Serving && !serves(w)
 	}
 	for _, label := range l.Labels {
 		holds := func(w Wanted) bool {
@@ -202,8 +196,9 @@ func (k *Keeper) retire(ctx context.Context, l Retirement, wanted []Wanted, serv
 		return nil
 	}
 	k.serve(l.Row)
-	if !asked { // What an earlier controller said of it still holds.
+	w, is := l.unread()
+	if is && w.Unread.Code == "" { // What an earlier controller said of it still holds.
 		return nil
 	}
-	return k.note(ctx, l.Row, unread)
+	return k.note(ctx, l.Row, w.Unread)
 }

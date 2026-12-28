@@ -244,7 +244,7 @@ func (s *stand) control(of set, hold *runners.Hold, lasts time.Duration) *contro
 	c.Life = runners.New(runners.Parts{
 		Book:    noted{Book{s.store.Store}, s},
 		Machine: Machine{Maker: s.maker, Instance: "one", Job: func(context.Context, runners.Runner) (capsule.Job, error) { return s.job, nil }},
-		GitHub:  GitHub{Client: of.client, ScaleSetGitHubID: int(of.githubID)},
+		GitHub:  s.asks(of),
 		Hold:    hold, Crew: new(runners.Crew), ScaleSetID: of.id, Lasts: lasts, Log: s.log,
 	}, last)
 	return c

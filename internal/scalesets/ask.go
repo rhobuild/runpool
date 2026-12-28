@@ -54,7 +54,7 @@ func (k *Keeper) visit(ctx context.Context, p *pair) error {
 func (k *Keeper) read(ctx context.Context, p *pair) (GitHub, error) {
 	target := targetOf(p.address)
 	var groups []RunnerGroup
-	g, err := k.ask(p.credential, p.address.URL)
+	g, err := k.ask(ctx, p.credential, p.address.URL)
 	if err == nil && !target.known() {
 		if target.GitHubID, err = g.TargetGitHubID(ctx); err == nil && !target.known() {
 			err = errors.New("GitHub gave the address no id")
@@ -104,11 +104,11 @@ func (k *Keeper) wants(e Entry, target Target, group RunnerGroup, unread ErrorIn
 }
 
 // ask gives who asks GitHub about an address by a credential, unless that one rests.
-func (k *Keeper) ask(credential, url string) (GitHub, error) {
+func (k *Keeper) ask(ctx context.Context, credential, url string) (GitHub, error) {
 	if time.Until(k.Hold(credential).Until()) > 0 {
 		return nil, errResting
 	}
-	g, err := k.GitHub(credential, url)
+	g, err := k.GitHub(ctx, credential, url)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errUnusable, err)
 	}

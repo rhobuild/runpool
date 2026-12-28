@@ -31,9 +31,9 @@ type Profile struct {
 type Parts struct {
 	Entries      []Entry
 	Architecture string // of the machine: x64 or arm64
-	// GitHub gives who asks about an address by a credential, as that one is now. Its error
-	// is of a credential that cannot be used.
-	GitHub func(credential, url string) (GitHub, error)
+	// GitHub gives who asks about an address by a credential, as that one is now. It may wait
+	// some seconds for the secret. Its error is of a credential that cannot be used.
+	GitHub func(ctx context.Context, credential, url string) (GitHub, error)
 	// Hold gives the pause of a credential, the same one that the runners of its sets have.
 	Hold func(credential string) *runners.Hold
 	Book Book
@@ -94,8 +94,10 @@ type Runner struct {
 	AbsentAtGitHubSince time.Time // since when GitHub has no such runner, or zero
 }
 
-// GitHub is asked about one address by one credential. Each call ends by itself, and its error
-// has a Failure in it. One by which GitHub asks to wait has a runners.Limited too.
+// GitHub is asked about one address by one credential. Each call ends by itself. Its error has one
+// Failure in it when GitHub gave no answer that serves or none at all, and a runners.Limited too
+// when GitHub asks to wait. One with no Failure is of a set that was made otherwise than asked, of
+// this program or of a stop. None of these is a silence.
 type GitHub interface {
 	// TargetGitHubID is the id of what the address names, which another name does not change. It
 	// is not asked of an enterprise, which has none.
@@ -112,8 +114,9 @@ type GitHub interface {
 
 // Failure is a call to GitHub that failed.
 type Failure struct {
-	Status int // of the answer, or zero when none came
-	Err    error
+	Status  int    // of the answer, or zero when none came
+	Request string // GitHub's id of the call, or empty
+	Err     error
 }
 
 func (f *Failure) Error() string { return f.Err.Error() }

@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -107,7 +106,7 @@ func at(t *testing.T, github *simulator.GitHub, name string) *Client {
 func TestANumberOutlivesARename(t *testing.T) {
 	simulated(t, asMeasured, func(t *testing.T, github *simulator.GitHub, organization *Client) {
 		repository := at(t, github, "acme/app")
-		number := func(c *Client) string {
+		number := func(c *Client) int64 {
 			got, err := c.Address(t.Context())
 			if err != nil {
 				t.Fatal(err)
@@ -115,16 +114,16 @@ func TestANumberOutlivesARename(t *testing.T) {
 			return got.Number
 		}
 		first, whole := number(repository), number(organization)
-		if first != strconv.FormatInt(github.Number("acme/app"), 10) || whole != strconv.FormatInt(github.Number("acme"), 10) || first == whole {
-			t.Fatalf("the numbers are %s and %s; want those of GitHub", first, whole)
+		if first != github.Number("acme/app") || whole != github.Number("acme") || first == whole {
+			t.Fatalf("the numbers are %d and %d; want those of GitHub", first, whole)
 		}
 		github.Rename("acme/app", "acme/tool")
 		if by, former := number(at(t, github, "acme/tool")), number(repository); by != first || former != first {
-			t.Errorf("the renamed repository has the number %s, and %s by its former name; want %s", by, former, first)
+			t.Errorf("the renamed repository has the number %d, and %d by its former name; want %d", by, former, first)
 		}
 		github.Rename("acme", "beta")
 		if by := number(at(t, github, "beta")); by != whole {
-			t.Errorf("the renamed organization has the number %s; want %s", by, whole)
+			t.Errorf("the renamed organization has the number %d; want %d", by, whole)
 		}
 		if _, err := organization.Address(t.Context()); !errors.Is(err, ErrNotFound) {
 			t.Errorf("by its former name: %v; want “%v”", err, ErrNotFound)

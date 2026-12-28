@@ -165,7 +165,7 @@ func TestATargetThatIsRefusedForLessTakesNoSet(t *testing.T) {
 					w.book.runners = []Runner{{ID: 1, ScaleSetID: w.book.rows[0].ID}}
 				}
 				w.run(tc.lasts)
-				if len(w.book.rows) != 2 || strings.Contains(w.log.String(), "is forgotten") {
+				if len(w.book.rows) != 2 || strings.Contains(w.log.String(), "is given up") {
 					t.Errorf("the rows are %+v, and the log says\n%s", w.book.rows, w.log.String())
 				}
 			})
@@ -220,6 +220,48 @@ func (w *world) otherAsked(what string) (n int) {
 		}
 	}
 	return n
+}
+
+// TestASetIsNoOrphanWhileACredentialMayReachIt: what GitHub refuses to another one says nothing of
+// the one that only failed.
+func TestASetIsNoOrphanWhileACredentialMayReachIt(t *testing.T) {
+	limited := &Failure{Status: 429, Err: &runners.Limited{For: 5 * time.Minute, Err: errors.New("wait")}}
+	refused := &Failure{Status: 404, Request: "ABCD:1", Err: errors.New("it is not there")}
+	for name, tc := range map[string]struct {
+		by   map[string]error // what each credential hears of the target
+		code string
+	}{
+		"its own has to wait":   {map[string]error{"app": limited, "token": status(404)}, "github_failing"},
+		"its own meets a fault": {map[string]error{"app": status(500), "token": status(404)}, "github_failing"},
+		"another meets a fault": {map[string]error{"app": status(404), "token": status(500)}, "github_failing"},
+		"each is refused":       {map[string]error{"app": status(401), "token": refused}, "scale_set_orphaned"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				w := newWorld(t, entry(one, "", small), entry(other, "", small), entry(other, "", big))
+				w.entries[2].Credential = "token"
+				w.run(10 * time.Minute)
+				w.entries = w.entries[1:]
+				w.fails = func(c call) error {
+					if c.what == "target id" && c.url == one {
+						return tc.by[c.credential]
+					}
+					return nil
+				}
+				if w.run(20 * time.Minute); w.codes()["101/Default/small"] != tc.code {
+					t.Errorf("the state says %v; want %s", w.codes(), tc.code)
+				}
+				w.run(lapses + time.Hour)
+				if forgotten := len(w.book.rows) == 2; forgotten != (tc.code == "scale_set_orphaned") {
+					t.Errorf("after %s it is forgotten: %t", lapses, forgotten)
+				}
+				_, last, given := strings.Cut(w.log.String(), "is given up")
+				if given != (tc.code == "scale_set_orphaned") || given && !strings.Contains(last, "requests=[ABCD:1]") {
+					t.Errorf("the log says\n%s", w.log.String())
+				}
+			})
+		})
+	}
 }
 
 // TestATargetThatIsReachedAgainClearsTheError, while a runner of the set still works. Before that,
