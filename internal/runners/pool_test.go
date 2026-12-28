@@ -86,6 +86,19 @@ func TestACancelledJobFreesItsPlace(t *testing.T) {
 	}
 }
 
+// TestSetsAreServedWhileThePoolCounts: a pass goes over the sets as others are added, which the race
+// detector tells when nothing keeps the two apart.
+func TestSetsAreServedWhileThePoolCounts(t *testing.T) {
+	play(t, 1, func(b *bench) {
+		b.run()
+		for id := range int64(200) {
+			if err := b.Serve(Served{ScaleSetID: id + 1, Profile: "runpool", Size: cores(1), Hold: new(Hold)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+}
+
 // TestASilentSeatGivesItsTurn after three seconds, though nothing else happens on the machine.
 func TestASilentSeatGivesItsTurn(t *testing.T) {
 	play(t, 2, func(b *bench) {

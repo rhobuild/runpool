@@ -23,7 +23,7 @@ const (
 	Provisioned State = "provisioned"
 	// Registered is one that may take a job at any moment, or has it.
 	Registered State = "registered"
-	// Finished is one that runs no more and whose containers are still there.
+	// Finished is one that runs no more, and of which the machine may still have something.
 	Finished State = "finished"
 	// Removed is one of which the machine has nothing left.
 	Removed State = "removed"

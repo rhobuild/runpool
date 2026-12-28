@@ -5,6 +5,7 @@ package runners
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 )
@@ -14,8 +15,10 @@ type led struct {
 	Runner
 	starts            bool // this controller makes it
 	provisioned, busy *event
+	refused           *event         // the book refused a step of it once it had finished
 	until             chan time.Time // when its stop is due, told once it is registered, and the end of its time after GitHub completed its job
 	excess            chan struct{}  // it is one too many
+	written           written
 
 	// Each of these has one writer, and is read once that one is over.
 	asked      bool      // GitHub was asked for it
@@ -27,13 +30,14 @@ type led struct {
 	registered  bool      // it may have its credential
 	dropped     bool      // it gets none any more
 	completedAt time.Time // since when GitHub has its job no more
+	ended       *End      // how it finished, which its row may not say yet
 }
 
 // outlives is how long a runner may go on after GitHub completed its job.
 const outlives = 10 * time.Minute
 
 func lead(r Runner) *led {
-	one := &led{Runner: r, provisioned: newEvent(), busy: newEvent(), until: make(chan time.Time, 2), excess: make(chan struct{})}
+	one := &led{Runner: r, provisioned: newEvent(), busy: newEvent(), refused: newEvent(), until: make(chan time.Time, 2), excess: make(chan struct{})}
 	one.asked, one.absent = r.State != Creating && r.Purpose == Job, !r.AbsentAtGitHubSince.IsZero()
 	if r.State != Registered {
 		return one
@@ -120,7 +124,7 @@ func (one *led) stops() (at time.Time, reason string) {
 func (one *led) end(exit Exit, err error) End {
 	worked, registered := one.hadJob(), one.isRegistered()
 	at, reason := one.stops()
-	e := End{NoJob: !registered || one.starts && err == nil && !worked}
+	e := End{At: time.Now().Truncate(tick), NoJob: !registered || one.starts && err == nil && !worked}
 	if err == nil {
 		e.ExitCode = &exit.Code
 	}
@@ -131,6 +135,44 @@ func (one *led) end(exit Exit, err error) End {
 		e.StopReason = ScaledDown
 	}
 	return e
+}
+
+func (one *led) finish(end End) {
+	one.mu.Lock()
+	defer one.mu.Unlock()
+	one.ended = &end
+}
+
+// finished is how a runner finished, or nil.
+func (one *led) finished() *End {
+	one.mu.Lock()
+	defer one.mu.Unlock()
+	return one.ended
+}
+
+// known gives a runner as it is, though its row may not say yet that it finished. The count would
+// take it for one that may have the job that came since, and nobody would start. Of a runner that
+// nobody leads, which is nil, the row says all.
+func (one *led) known(r Runner) Runner {
+	if one == nil || r.State == Finished || r.State == Removed {
+		return r
+	}
+	if end := one.finished(); end != nil {
+		r.State, r.FinishedAt = Finished, end.At
+		if end.NoJob && r.FirstBusyAt.IsZero() && r.AbsentFromAssignedJobsSince.IsZero() {
+			r.AbsentFromAssignedJobsSince = end.At
+		}
+	}
+	return r
+}
+
+// heard reads in what the book answered whether it refuses a runner that finished. One that gave no
+// answer in its time may only be slow, since all the runners of a machine ask it at once.
+func (one *led) heard(err error) error {
+	if err != nil && !errors.Is(err, context.DeadlineExceeded) && one.finished() != nil {
+		one.refused.come()
+	}
+	return err
 }
 
 // event is something that comes about once, however often it is told.

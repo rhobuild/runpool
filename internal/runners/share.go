@@ -6,7 +6,6 @@ package runners
 import (
 	"context"
 	"crypto/rand"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -25,30 +24,70 @@ type counted struct {
 	number Number
 	shown  bool
 	starts Purpose // for what it may start a runner now, or nothing
+	failed error   // what the book refused of it in this pass
 }
 
 // pass counts the runners of each set, gives the room out and does what comes of it. It says
 // when the next one has to come, if nothing wakes the loop before.
-func (p *Pool) pass(ctx context.Context) (next time.Time, err error) {
+func (p *Pool) pass(ctx context.Context, start func(*Life, Runner)) (next time.Time) {
+	led := p.led()
 	rows, err := p.Book.Runners(ctx)
 	now := time.Now()
 	if err != nil {
 		p.shut()
-		return now.Add(again), fmt.Errorf("read the runners: %w", err)
+		p.warn(ctx, &p.told, fmt.Errorf("read the runners: %w", err))
+		return now.Add(again)
 	}
-	all, start, next := p.share(now, rows)
-	var failed []error
-	for _, one := range start {
-		failed = append(failed, p.start(ctx, one))
+	all, starts, next := p.share(now, rows, led)
+	for _, one := range starts {
+		if one.asks() {
+			one.failed = p.start(ctx, one, start)
+		}
 	}
+	calm := true
 	for _, one := range all {
 		one.scaleDown(now)
-		failed = append(failed, p.keep(ctx, one))
+		if one.asks() {
+			one.failed = p.keep(ctx, one)
+		}
+		if one.failed != nil {
+			one.refused = time.Now()
+			p.warn(ctx, &one.told, one.failed)
+		}
+		if until := one.refused.Add(again); until.After(now) {
+			next, calm = sooner(next, until), false
+		} else if !one.unwritten {
+			one.told = nil
+		}
 	}
-	if err = errors.Join(failed...); err != nil {
-		next = sooner(next, now.Add(again))
+	if calm {
+		p.told = nil
 	}
-	return next, err
+	return next
+}
+
+// led is whom this controller leads, by the id of the row. A pass asks for it before it reads the
+// rows. The leader of a runner goes once the book has its last step, so whoever was led and is not
+// any more may be alive in rows that were read a moment before.
+func (p *Pool) led() map[int64]*led {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	all := map[int64]*led{}
+	for _, s := range p.sets {
+		s.life.whom(all)
+	}
+	return all
+}
+
+// asks says whether the book may be asked for something of a set. It is left for a while after it
+// refused, however often the loop is woken.
+func (one *counted) asks() bool { return one.failed == nil && time.Since(one.refused) >= again }
+
+// warn logs why a pass did not do all that it had to, but for one that a stop cut.
+func (p *Pool) warn(ctx context.Context, told *reasons, why error) {
+	if ctx.Err() == nil && told.news(why) {
+		p.Log.Warn("the runners could not all be counted or started", "error", why)
+	}
 }
 
 // shut leaves no set any room. With no book nobody can start, and a job that came would be
@@ -64,7 +103,7 @@ func (p *Pool) shut() {
 // share says to each set how many jobs it may have. It gives all of them, one of them for each
 // runner to start, and when time alone changes the answer. A set that is retiring is forgotten
 // once neither the machine nor GitHub has a runner of it.
-func (p *Pool) share(now time.Time, rows []Runner) (all, start []*counted, next time.Time) {
+func (p *Pool) share(now time.Time, rows []Runner, led map[int64]*led) (all, start []*counted, next time.Time) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	next = now.Add(each)
@@ -80,7 +119,7 @@ func (p *Pool) share(now time.Time, rows []Runner) (all, start []*counted, next 
 	var askers []Asker
 	by := map[int64]*counted{}
 	for _, id := range slices.Sorted(maps.Keys(p.sets)) {
-		one := p.sets[id].count(now, rows)
+		one := p.sets[id].count(now, rows, led)
 		if one.retiring && !one.has(func(r Runner) bool { return r.State != Removed || r.AbsentAtGitHubSince.IsZero() }) {
 			one.announce(0)
 			delete(p.sets, id)
@@ -126,18 +165,19 @@ func (p *Pool) share(now time.Time, rows []Runner) (all, start []*counted, next 
 }
 
 // count holds the runners of a set against its number.
-func (s *scaleSet) count(now time.Time, rows []Runner) *counted {
+func (s *scaleSet) count(now time.Time, rows []Runner, led map[int64]*led) *counted {
 	one := &counted{scaleSet: s, number: s.Said}
+	var known []Runner
 	for _, r := range rows {
 		if r.ScaleSetID == s.ScaleSetID {
-			one.rows = append(one.rows, r)
+			one.rows, known = append(one.rows, r), append(known, led[r.ID].known(r))
 		}
 	}
-	one.Tally = Count(now, one.number, one.rows)
+	one.Tally = Count(now, one.number, known)
 	// The life is asked once the rows were read, and knows why a runner finished before its
 	// row does. So the number that started one in vain is not there to start the next.
 	if said := one.number.Shown(one.Busy, s.life.noneWaited()); said != one.number {
-		one.number, one.shown, one.Tally = said, true, Count(now, said, one.rows)
+		one.number, one.shown, one.Tally = said, true, Count(now, said, known)
 	}
 	return one
 }
@@ -155,7 +195,7 @@ func (s *scaleSet) announce(room int) {
 }
 
 // start gives a runner its row, and somebody who leads it.
-func (p *Pool) start(ctx context.Context, one *counted) error {
+func (p *Pool) start(ctx context.Context, one *counted, lead func(*Life, Runner)) error {
 	var random [5]byte
 	if _, err := rand.Read(random[:]); err != nil {
 		return err
@@ -163,10 +203,15 @@ func (p *Pool) start(ctx context.Context, one *counted) error {
 	r := Runner{Name: labels.Runner(one.Profile, p.Instance, random), ScaleSetID: one.ScaleSetID, Profile: one.Profile,
 		Size: one.Size, Purpose: one.starts, State: Creating}
 	r, err := p.crew.Add(r.Name, func() (Runner, error) { return p.Book.AddRunner(ctx, r, p.Whole.less(p.Reserve)) })
-	if one.unwritten = err != nil; err != nil {
+	if err != nil {
+		one.unwritten = true
 		return fmt.Errorf("write down a runner of the profile %s: %w", one.Profile, err)
 	}
-	p.many.Go(func() { one.life.Start(ctx, r) })
+	if one.unwritten {
+		one.unwritten = false
+		p.wake() // It has room again, and may start more than this one.
+	}
+	lead(one.life, r)
 	return nil
 }
 

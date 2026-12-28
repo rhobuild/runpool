@@ -254,7 +254,7 @@ CREATE TABLE runners (
     absent_from_assigned_jobs_since  INTEGER NOT NULL DEFAULT 0,
     absent_at_github_since           INTEGER NOT NULL DEFAULT 0,
 
-    exit_code                        INTEGER, -- of the runner and not of its gateway. NULL while nobody has seen it, since 0 is a good end
+    exit_code                        INTEGER, -- of the runner and not of its gateway. NULL while it is not known, since 0 is a good end
     stop_reason                      TEXT NOT NULL DEFAULT '', -- the code of why Runpool stopped it, and empty when it finished by itself
     gateway_error                    TEXT NOT NULL DEFAULT '', -- why its gateway could not be given the rules that hold now
     gateway_error_since              INTEGER NOT NULL DEFAULT 0, -- a runner that is over keeps both as they were

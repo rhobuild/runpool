@@ -220,7 +220,8 @@ func TestABookThatTakesNoRowSpendsNoJob(t *testing.T) {
 		mended := time.Now()
 		b.book.breaks("add", nil)
 		b.pass(10 * time.Minute)
-		if of.done != 6 || of.lost != 0 || first.began.Sub(mended) > again+boot {
+		const told = 200 * time.Millisecond // the messages that bring the jobs again
+		if of.done != 6 || of.lost != 0 || first.began.Sub(mended) > again+boot+told {
 			t.Errorf("%d jobs ran of 6, GitHub ended %d, and the first is %s", of.done, of.lost, first)
 		}
 	})
@@ -240,6 +241,23 @@ func TestAJobThatWentStartsNobody(t *testing.T) {
 		b.book.breaks("add", nil)
 		b.pass(again)
 		if room, _ := b.Room(1); room != 1 || b.book.last != 0 {
+			t.Errorf("there is room for %d jobs, and %d runners were started", room, b.book.last)
+		}
+	})
+}
+
+// TestASetHasRoomAgainWithItsFirstRow, and not once something else wakes the loop: the book took none
+// until now, and GitHub may have more jobs for the set.
+func TestASetHasRoomAgainWithItsFirstRow(t *testing.T) {
+	play(t, 2, func(b *bench) {
+		b.run()
+		b.set(1, 1)
+		b.book.breaks("add", errDisk)
+		b.Heard(1, 1, false)
+		b.pass(time.Minute)
+		b.book.breaks("add", nil)
+		b.pass(again)
+		if room, _ := b.Room(1); room != 2 || b.book.last != 1 {
 			t.Errorf("there is room for %d jobs, and %d runners were started", room, b.book.last)
 		}
 	})
@@ -291,6 +309,9 @@ func TestARunnerThatCannotBeRemovedStopsNobody(t *testing.T) {
 		}
 		if room, _ := b.Room(1); room != 0 {
 			t.Errorf("the set that does not fit has room for %d jobs", room)
+		}
+		if kept := b.open()[0]; kept.State != Finished || kept.AbsentAtGitHubSince.IsZero() { // It is let go there all the same.
+			t.Errorf("the one that stays is %+v", kept)
 		}
 		b.hub.is(func() { b.engine.stuck = "" })
 		b.pass(2 * time.Hour)

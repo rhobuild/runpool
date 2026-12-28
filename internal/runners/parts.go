@@ -6,19 +6,24 @@ package runners
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/secret"
 )
 
 // Book is where the life of a runner is written down. Each call is one change, which may
-// have been made when it gives an error, so a step that is told again changes nothing.
+// have been made when it gives an error, so a step that is told again changes nothing. Any may be
+// told late, and those that the count goes by, that a runner has a job and that it finished, say
+// when it came about. An error that is context.DeadlineExceeded is of a book that gave no answer in
+// its time, and any other is a refusal.
 type Book interface {
 	// MarkRunnerProvisioned comes before GitHub is asked for the runner.
 	MarkRunnerProvisioned(ctx context.Context, id int64) error
 	// MarkRunnerRegistered comes before the credential leaves.
 	MarkRunnerRegistered(ctx context.Context, id, githubID int64, stopDueAt time.Time) error
-	RecordRunnerBusy(ctx context.Context, id int64) error
+	// RecordRunnerBusy keeps since when a runner has a job.
+	RecordRunnerBusy(ctx context.Context, id int64, at time.Time) error
 	MarkRunnerFinished(ctx context.Context, id int64, end End) error
 	// MarkRunnerRemoved frees the place of a runner.
 	MarkRunnerRemoved(ctx context.Context, id int64) error
@@ -54,9 +59,22 @@ var ErrOver = errors.New("the book has no such step for it")
 
 // End is how a runner finished.
 type End struct {
-	ExitCode   *int   // nil when nobody saw it
-	StopReason string // why, when it is known that it did not finish by itself
-	NoJob      bool   // it cannot have had one
+	At         time.Time // when it was seen to finish
+	ExitCode   *int      // nil when it is not known
+	StopReason string    // why, when it is known that it did not finish by itself
+	NoJob      bool      // it cannot have had one
+}
+
+// LogValue is what the log says of an end.
+func (e End) LogValue() slog.Value {
+	said := []slog.Attr{slog.Time("at", e.At)}
+	if e.ExitCode != nil {
+		said = append(said, slog.Int("exit_code", *e.ExitCode))
+	}
+	if e.StopReason != "" {
+		said = append(said, slog.String("stop_reason", e.StopReason))
+	}
+	return slog.GroupValue(said...)
 }
 
 // Why a runner did not finish by itself.
