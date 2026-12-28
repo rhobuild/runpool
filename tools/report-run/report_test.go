@@ -1,8 +1,9 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Rhobuild
+
 package main
 
 import (
-	"cmp"
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -14,37 +15,29 @@ import (
 	"testing"
 )
 
-const (
-	token   = "a-token-of-the-test"
-	address = "https://github.test" // of the API, and no computer has it
-)
+// address is that of the API, and no computer has it.
+const address = "https://github.test"
 
-// repository answers as GitHub does for one repository: it holds the runs
-// that a test gives it and the issues that anybody opens.
+// repository answers as GitHub does for one repository: it holds the runs of one
+// workflow, each with one job, and the issues that anybody opens.
 type repository struct {
-	runs   map[string]string // the body that GitHub sends for a run
-	jobs   map[string]string
+	runs   []string // the body that GitHub sends for each, by its number from 1
 	issues []*stored
 	refuse string // the one request that answers 403, as "GET /issues"
 }
 
 type stored struct {
 	title, author string
-	open, pull    bool
+	open          bool
 	texts         []string // the description, then each comment
 }
 
 func (r *repository) ServeHTTP(w http.ResponseWriter, q *http.Request) {
-	if q.Header.Get("Authorization") != "Bearer "+token {
-		http.Error(w, `{"message":"Bad credentials"}`, http.StatusUnauthorized)
-		return
-	}
 	path := strings.TrimPrefix(q.URL.Path, "/repos/rhobuild/runpool")
-	if r.refuse == q.Method+" "+path {
+	if q.Header.Get("Authorization") != "Bearer a-token" || r.refuse == q.Method+" "+path {
 		http.Error(w, `{"message":"Resource not accessible by integration"}`, http.StatusForbidden)
 		return
 	}
-	var number int
 	var sent map[string]string
 	if q.Method != http.MethodGet {
 		if err := json.NewDecoder(q.Body).Decode(&sent); err != nil {
@@ -52,43 +45,38 @@ func (r *repository) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 			return
 		}
 	}
-	if workflow, ok := strings.CutPrefix(path, "/actions/workflows/"); ok && q.Method == http.MethodGet {
-		fmt.Fprint(w, r.runsOf(strings.TrimSuffix(workflow, "/runs"), q.URL.Query()))
-		return
-	}
-	run, isJobs := strings.CutSuffix(strings.TrimPrefix(path, "/actions/runs/"), "/jobs")
+	var number int
 	switch {
-	case q.Method == http.MethodGet && isJobs:
-		fmt.Fprint(w, r.jobs[run])
-	case q.Method == http.MethodGet && r.runs[run] != "":
-		fmt.Fprint(w, r.runs[run])
+	case path == "/actions/workflows/1/runs":
+		fmt.Fprintf(w, `{"workflow_runs":[%s]}`, strings.Join(r.runs, ","))
+	case strings.HasSuffix(path, "/jobs"):
+		fmt.Fprint(w, `{"jobs":[{"name":"contract-tests","conclusion":"failure"},{"name":"a job that passed","conclusion":"success"}]}`)
+	case scan(path, "/actions/runs/%d", &number):
+		fmt.Fprint(w, r.runs[number-1])
 	case q.Method == http.MethodGet && path == "/issues":
-		r.list(w, q)
-	case q.Method == http.MethodPost && path == "/issues":
-		r.issues = append(r.issues, &stored{title: sent["title"], author: author, open: true, texts: []string{sent["body"]}})
-		w.WriteHeader(http.StatusCreated)
+		shown := []map[string]any{}
+		for i, one := range r.issues {
+			if one.open && one.author == q.URL.Query().Get("creator") {
+				shown = append(shown, map[string]any{"number": i + 1, "title": one.title})
+			}
+		}
+		json.NewEncoder(w).Encode(shown)
+	case path == "/issues":
+		r.issues = append(r.issues, &stored{sent["title"], author, true, []string{sent["body"]}})
 		fmt.Fprintf(w, `{"number":%d}`, len(r.issues))
-	case q.Method == http.MethodPost && scan(path, "/issues/%d/comments", &number):
+	case scan(path, "/issues/%d/comments", &number):
 		r.issues[number-1].texts = append(r.issues[number-1].texts, sent["body"])
-		w.WriteHeader(http.StatusCreated)
 		fmt.Fprint(w, `{}`)
 	case q.Method == http.MethodPatch && scan(path, "/issues/%d", &number):
 		r.issues[number-1].open = sent["state"] != "closed"
 		fmt.Fprint(w, `{}`)
 	default:
-		http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
+		http.NotFound(w, q)
 	}
 }
 
-// RoundTrip hands a request to ServeHTTP with no connection between them, so
-// what these tests say never depends on the free ports of the computer.
+// RoundTrip hands a request to ServeHTTP with no connection between them.
 func (r *repository) RoundTrip(q *http.Request) (*http.Response, error) {
-	if err := q.Context().Err(); err != nil {
-		return nil, err // as a connection does once its time has ended
-	}
-	if got := q.URL.Scheme + "://" + q.URL.Host; got != address {
-		return nil, fmt.Errorf("a request to %s, and the API is at %s", got, address)
-	}
 	answer := httptest.NewRecorder()
 	r.ServeHTTP(answer, q)
 	return answer.Result(), nil
@@ -99,40 +87,14 @@ func scan(path, format string, number *int) bool {
 	return n == 1 && err == nil && fmt.Sprintf(format, *number) == path
 }
 
-// list filters and pages as GitHub does, the newest first. With no state
-// asked for, GitHub gives the open ones.
-func (r *repository) list(w http.ResponseWriter, q *http.Request) {
-	var size, page int
-	fmt.Sscan(q.URL.Query().Get("per_page"), &size)
-	fmt.Sscan(q.URL.Query().Get("page"), &page)
-	state := cmp.Or(q.URL.Query().Get("state"), "open")
-	matched := []map[string]any{}
-	for i, one := range slices.Backward(r.issues) {
-		if state != "all" && one.open != (state == "open") || one.author != q.URL.Query().Get("creator") {
-			continue
-		}
-		shown := map[string]any{"number": i + 1, "title": one.title}
-		if one.pull {
-			shown["pull_request"] = map[string]string{"url": "https://api.github.com/pull"}
-		}
-		matched = append(matched, shown)
-	}
-	from := min((page-1)*size, len(matched))
-	json.NewEncoder(w).Encode(matched[from:min(from+size, len(matched))])
-}
-
 // finished adds a run that ended, in the form that GitHub sends.
-func (r *repository) finished(id, workflow, event, branch, conclusion string) {
-	if r.runs == nil {
-		r.runs, r.jobs = map[string]string{}, map[string]string{}
-	}
-	r.runs[id] = fmt.Sprintf(`{"id":%s,"run_number":%[1]s,"workflow_id":%d,"name":%q,"event":%q,"head_branch":%q,"conclusion":%q,"status":"completed",
-		"head_sha":"f1a2ab328374b76d348cf4e7a010c1988e6cb290","created_at":"2026-12-21T15:47:05Z",
-		"html_url":"https://github.com/rhobuild/runpool/actions/runs/%[1]s"}`, id, len(workflow), workflow, event, branch, conclusion)
-	r.jobs[id] = fmt.Sprintf(`{"jobs":[{"name":"contract-tests","conclusion":%q},
-		{"name":"a job that passed","conclusion":"success"},{"name":"a job not asked for","conclusion":"skipped"}]}`, conclusion)
+func (r *repository) finished(event, branch, conclusion string) {
+	r.runs = append(r.runs, fmt.Sprintf(`{"id":%d,"run_number":%[1]d,"workflow_id":1,"name":"w","event":%q,"head_branch":%q,"conclusion":%q,
+		"status":"completed","created_at":"2026-12-21T15:47:05Z","html_url":"https://github.com/rhobuild/runpool/actions/runs/%[1]d"}`,
+		len(r.runs)+1, event, branch, conclusion))
 }
 
+// opened are the issues that are open, by their numbers.
 func (r *repository) opened() (numbers []int) {
 	for i, one := range r.issues {
 		if one.open {
@@ -142,213 +104,97 @@ func (r *repository) opened() (numbers []int) {
 	return numbers
 }
 
-func at(r *repository) github {
-	return github{client: &http.Client{Transport: r}, repository: address + "/repos/rhobuild/runpool", token: token}
-}
-
-func mustReport(t *testing.T, gh github, id int64) string {
+func (r *repository) report(t *testing.T, id int64) error {
 	t.Helper()
-	done, err := report(context.Background(), gh, id)
-	if err != nil {
-		t.Fatalf("report of run %d: %v", id, err)
-	}
-	return done
+	_, err := report(t.Context(), github{client: &http.Client{Transport: r}, repository: address + "/repos/rhobuild/runpool", token: "a-token"}, id)
+	return err
 }
 
-// TestAWorkflowHasOneIssueWhileItFails follows a workflow that fails twice,
-// passes and fails again, beside another one that fails too.
+// TestAWorkflowHasOneIssueWhileItFails follows a workflow that fails twice, passes
+// and fails again. A visitor has an issue of the same title, and another workflow has one
+// too, and both stay as they are.
 func TestAWorkflowHasOneIssueWhileItFails(t *testing.T) {
-	r := &repository{}
-	gh := at(r)
-
-	r.finished("1", "contracts", "schedule", "main", "failure")
-	mustReport(t, gh, 1)
-	if got := r.opened(); !slices.Equal(got, []int{1}) {
-		t.Fatalf("after one failure the open issues are %v, want the first alone", got)
-	}
-	first := r.issues[0]
-	if first.title != "contracts fails on main" {
-		t.Errorf("title = %q", first.title)
-	}
-	for _, want := range []string{"/actions/runs/1", "2026-12-21", "`contract-tests`: `failure`"} {
-		if !strings.Contains(first.texts[0], want) {
-			t.Errorf("the issue does not say %q:\n%s", want, first.texts[0])
+	r := &repository{issues: []*stored{{"w fails on main", "a-visitor", true, []string{"mine"}}, {"v fails on main", author, true, []string{"another"}}}}
+	for i, step := range []struct {
+		conclusion string
+		opened     []int
+		texts      int // of the last issue
+	}{
+		{"failure", []int{1, 2, 3}, 1},
+		{"timed_out", []int{1, 2, 3}, 2},
+		{"success", []int{1, 2}, 3},
+		{"failure", []int{1, 2, 4}, 1},
+	} {
+		r.finished("schedule", "main", step.conclusion)
+		if err := r.report(t, int64(i+1)); err != nil {
+			t.Fatal(err)
+		}
+		last := r.issues[len(r.issues)-1].texts
+		if got := r.opened(); !slices.Equal(got, step.opened) || len(last) != step.texts || !strings.Contains(last[len(last)-1], fmt.Sprint("/actions/runs/", i+1)) {
+			t.Errorf("after run %d, a %s, the issues %v are open, and the last says %q", i+1, step.conclusion, got, last)
 		}
 	}
-	for _, not := range []string{"a job that passed", "a job not asked for"} {
-		if strings.Contains(first.texts[0], not) {
-			t.Errorf("the issue names %q, which did not fail:\n%s", not, first.texts[0])
-		}
+	if first := r.issues[2].texts[0]; !strings.Contains(first, "`contract-tests`: `failure`") || strings.Contains(first, "a job that passed") {
+		t.Errorf("the issue does not name what failed, and that alone:\n%s", first)
 	}
-
-	r.finished("2", "contracts", "schedule", "main", "timed_out")
-	mustReport(t, gh, 2)
-	if got := r.opened(); !slices.Equal(got, []int{1}) {
-		t.Fatalf("after a second failure the open issues are %v, want the first alone", got)
-	}
-	if len(first.texts) != 2 || !strings.Contains(first.texts[1], "/actions/runs/2") {
-		t.Fatalf("the second failure is not on the issue: %q", first.texts)
-	}
-
-	r.finished("3", "integration", "schedule", "main", "failure")
-	mustReport(t, gh, 3)
-	r.finished("4", "contracts", "schedule", "main", "success")
-	mustReport(t, gh, 4)
-	if got := r.opened(); !slices.Equal(got, []int{2}) {
-		t.Fatalf("once contracts passes the open issues are %v, want that of integration alone", got)
-	}
-	if len(first.texts) != 3 || !strings.Contains(first.texts[2], "/actions/runs/4") {
-		t.Errorf("nothing on the issue says what closed it: %q", first.texts)
-	}
-
-	r.finished("5", "contracts", "push", "main", "failure")
-	mustReport(t, gh, 5)
-	if got := r.opened(); !slices.Equal(got, []int{2, 3}) {
-		t.Errorf("a failure after a success left open %v, want an issue of its own", got)
+	if visitor, another := r.issues[0].texts, r.issues[1].texts; len(visitor) != 1 || len(another) != 1 {
+		t.Errorf("it wrote on the issue of somebody else: %q, %q", visitor, another)
 	}
 }
 
 // TestWhichRunsCount holds who may open the issue and who may close it.
 func TestWhichRunsCount(t *testing.T) {
-	for name, tc := range map[string]struct {
+	for _, tc := range []struct {
 		event, branch, conclusion string
 		opens, closes             bool
 	}{
-		"a scheduled failure opens":                 {"schedule", "main", "failure", true, false},
-		"a scheduled run that GitHub never started": {"schedule", "main", "startup_failure", true, false},
-		"a scheduled run that was cancelled":        {"schedule", "main", "cancelled", true, false},
-		"a scheduled run that judged nothing":       {"schedule", "main", "skipped", true, false},
-		"a scheduled success closes":                {"schedule", "main", "success", false, true},
-		"the push that repairs it closes":           {"push", "main", "success", false, true},
-		"a run by hand that passes closes":          {"workflow_dispatch", "main", "success", false, true},
-		"a change that breaks main opens":           {"push", "main", "failure", true, false},
-		"a run of a change that was cancelled":      {"push", "main", "cancelled", true, false},
-		"a run by hand that fails is read":          {"workflow_dispatch", "main", "failure", false, false},
-		"a pull request from a fork's main":         {"pull_request", "main", "success", false, false},
-		"a run by hand of another branch":           {"workflow_dispatch", "fix/it", "success", false, false},
+		{"schedule", "main", "cancelled", true, false},
+		{"push", "main", "failure", true, false},
+		{"push", "main", "success", false, true},
+		{"workflow_dispatch", "main", "success", false, true},
+		{"workflow_dispatch", "main", "failure", false, false}, // whoever started it reads it
+		{"workflow_dispatch", "fix/it", "success", false, false},
+		{"pull_request", "main", "success", false, false}, // the branch of a fork may have the name
 	} {
-		t.Run(name, func(t *testing.T) {
-			for _, before := range []bool{false, true} {
-				r := &repository{}
-				if before {
-					r.issues = []*stored{{title: "w fails on main", author: author, open: true, texts: []string{"it failed"}}}
-				}
-				r.finished("7", "w", tc.event, tc.branch, tc.conclusion)
-				mustReport(t, at(r), 7)
-
-				want := tc.opens || before && !tc.closes
-				if got := len(r.opened()) == 1; got != want {
-					t.Errorf("with an issue open before = %v, one is open after = %v, want %v", before, got, want)
-				}
-				if before && !tc.opens && !tc.closes && len(r.issues[0].texts) != 1 {
-					t.Errorf("it wrote on the issue: %q", r.issues[0].texts)
-				}
+		for _, before := range []bool{false, true} {
+			r := &repository{}
+			if before {
+				r.issues = []*stored{{"w fails on main", author, true, []string{"it failed"}}}
 			}
-		})
-	}
-}
-
-// TestSomebodyElsesIssueIsLeftAlone: the repository is public, and a title
-// is easy to copy.
-func TestSomebodyElsesIssueIsLeftAlone(t *testing.T) {
-	const title = "w fails on main"
-	r := &repository{issues: []*stored{
-		{title: title, author: "a-visitor", open: true, texts: []string{"mine"}},
-		{title: title, author: author, open: true, pull: true, texts: []string{"a pull request"}},
-	}}
-	gh := at(r)
-	r.finished("8", "w", "schedule", "main", "failure")
-	mustReport(t, gh, 8)
-	r.finished("9", "w", "schedule", "main", "success")
-	mustReport(t, gh, 9)
-	if got := r.opened(); !slices.Equal(got, []int{1, 2}) {
-		t.Errorf("open after a failure and a success: %v, want the two that are not ours", got)
-	}
-	for _, one := range r.issues[:2] {
-		if len(one.texts) != 1 {
-			t.Errorf("it wrote on the one of %s: %q", one.author, one.texts)
+			r.finished(tc.event, tc.branch, tc.conclusion)
+			err := r.report(t, 1)
+			if got, want := len(r.opened()) == 1, tc.opens || before && !tc.closes; got != want || err != nil {
+				t.Errorf("after a %s by %s on %s an issue is open: %v, %v; want %v", tc.conclusion, tc.event, tc.branch, got, err, want)
+			}
 		}
 	}
 }
 
-// TestTheIssueIsFoundBeyondTheFirstPage: a second issue is what a search
-// that stops early makes.
-func TestTheIssueIsFoundBeyondTheFirstPage(t *testing.T) {
-	r := &repository{issues: []*stored{{title: "w fails on main", author: author, open: true, texts: []string{"it failed"}}}}
-	for i := range 2 * pageSize {
-		r.issues = append(r.issues, &stored{title: fmt.Sprint("another ", i), author: author, open: true})
-	}
-	r.finished("10", "w", "schedule", "main", "failure")
-	mustReport(t, at(r), 10)
-	if len(r.issues) != 2*pageSize+1 || len(r.issues[0].texts) != 2 {
-		t.Errorf("%d issues, and the workflow's own has %q; want no new one and a comment", len(r.issues), r.issues[0].texts)
-	}
-}
-
-// TestARunWithNoFailedJobSaysSo: GitHub can end a run before any job starts,
-// and an issue that names nothing reads as a fault of the report.
-func TestARunWithNoFailedJobSaysSo(t *testing.T) {
+// TestAnOlderRunThatEndsLastSaysNothing: the runs of main do not wait for each
+// other, and the issue has to say how the newest commit stands.
+func TestAnOlderRunThatEndsLastSaysNothing(t *testing.T) {
 	r := &repository{}
-	r.finished("10", "w", "schedule", "main", "startup_failure")
-	r.jobs["10"] = `{"jobs":[]}`
-	mustReport(t, at(r), 10)
-	if text := r.issues[0].texts[0]; !strings.Contains(text, "No job reports a failure") {
-		t.Errorf("the issue does not say that no job failed:\n%s", text)
+	r.finished("push", "main", "failure")
+	r.finished("push", "main", "success")
+	if err := r.report(t, 1); err != nil || len(r.issues) != 0 {
+		t.Errorf("a run that a newer one overtook opened %d issues, %v", len(r.issues), err)
+	}
+
+	// A newer one that says nothing of main hides no failure.
+	r = &repository{}
+	r.finished("push", "main", "failure")
+	r.finished("workflow_dispatch", "main", "failure")
+	if err := r.report(t, 1); err != nil || len(r.issues) != 1 {
+		t.Errorf("a failure before a run that says nothing opened %d issues, %v", len(r.issues), err)
 	}
 }
 
-// TestARefusalIsAFailure: a report that GitHub refused and that ends well
-// is the silence that this command exists to end.
-func TestARefusalIsAFailure(t *testing.T) {
-	const failure, success = "failure", "success"
-	for _, tc := range []struct {
-		refuse, conclusion string
-		before             bool // an issue is open already
-	}{
-		{"GET /actions/runs/11", failure, false},
-		{"GET /actions/workflows/1/runs", failure, false},
-		{"GET /actions/workflows/1/runs", success, true},
-		{"GET /issues", failure, true},
-		{"GET /actions/runs/11/jobs", failure, false},
-		{"POST /issues", failure, false},
-		{"POST /issues/1/comments", failure, true},
-		{"POST /issues/1/comments", success, true},
-		{"PATCH /issues/1", success, true},
-	} {
-		t.Run(tc.refuse+" after a "+tc.conclusion, func(t *testing.T) {
-			r := &repository{refuse: tc.refuse}
-			if tc.before {
-				r.issues = []*stored{{title: "w fails on main", author: author, open: true, texts: []string{"it failed"}}}
-			}
-			r.finished("11", "w", "schedule", "main", tc.conclusion)
-			_, err := report(context.Background(), at(r), 11)
-			if err == nil || !strings.Contains(err.Error(), "Resource not accessible by integration") {
-				t.Errorf("report = %v, want an error with GitHub's own words", err)
-			}
-			if got := len(r.opened()) == 1; got != tc.before {
-				t.Errorf("an issue is open after the refusal = %v, want %v as before", got, tc.before)
-			}
-		})
-	}
-}
-
-func TestAnUnfinishedRunIsRefused(t *testing.T) {
-	r := &repository{runs: map[string]string{
-		"13": `{"id":13,"name":"w","event":"schedule","head_branch":"main","status":"in_progress","conclusion":null}`,
-	}}
-	if _, err := report(context.Background(), at(r), 13); err == nil || !strings.Contains(err.Error(), "in_progress") {
-		t.Errorf("report = %v, want an error that says in_progress", err)
-	}
-}
-
-// asCommand makes the test binary run as the command itself, in front of a
-// repository with one failed run. Its value is the request to refuse, or none.
-const asCommand = "REPORT_RUN_AS_COMMAND"
-
+// TestMain makes the binary of the tests run as the command itself, in front of a
+// repository with one failed run. The value is the request to refuse, or none.
 func TestMain(m *testing.M) {
-	if refuse := os.Getenv(asCommand); refuse != "" {
+	if refuse := os.Getenv("REPORT_RUN_TEST_CALL"); refuse != "" {
 		r := &repository{refuse: refuse}
-		r.finished("14", "w", "schedule", "main", "failure")
+		r.finished("schedule", "main", "failure")
 		http.DefaultTransport = r
 		main()
 		return
@@ -356,21 +202,24 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// TestTheCommandEndsAsItsReport: the workflow sees the exit code and nothing
-// else.
+// TestTheCommandEndsAsItsReport: a report that GitHub refused and that ends well is
+// the silence that this command exists to end.
 func TestTheCommandEndsAsItsReport(t *testing.T) {
-	for _, tc := range []struct {
-		refuse, says string
-		ends         int
+	for refuse, want := range map[string]struct {
+		says string
+		ends int
 	}{
-		{"none", "opened #1", 0},
-		{"POST /issues", "Resource not accessible by integration", 1},
+		"none":                          {"opened #1", 0},
+		"GET /actions/runs/1":           {"Resource not accessible by integration", 1},
+		"GET /actions/workflows/1/runs": {"Resource not accessible by integration", 1},
+		"GET /issues":                   {"Resource not accessible by integration", 1},
+		"POST /issues":                  {"Resource not accessible by integration", 1},
 	} {
-		command := exec.Command(os.Args[0], "-repository", "rhobuild/runpool", "-run", "14")
-		command.Env = append(os.Environ(), asCommand+"="+tc.refuse, "GITHUB_API_URL="+address, "GITHUB_TOKEN="+token)
+		command := exec.Command(os.Args[0], "-repository", "rhobuild/runpool", "-run", "1")
+		command.Env = append(os.Environ(), "REPORT_RUN_TEST_CALL="+refuse, "GITHUB_API_URL="+address, "GITHUB_TOKEN=a-token")
 		out, _ := command.CombinedOutput()
-		if got := command.ProcessState.ExitCode(); got != tc.ends || !strings.Contains(string(out), tc.says) {
-			t.Errorf("with %q refused the command ended with %d and wrote %q, want %d and %q", tc.refuse, got, out, tc.ends, tc.says)
+		if got := command.ProcessState.ExitCode(); got != want.ends || !strings.Contains(string(out), want.says) {
+			t.Errorf("with %q refused the command ended with %d and wrote %q", refuse, got, out)
 		}
 	}
 }

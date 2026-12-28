@@ -14,7 +14,6 @@ import (
 	"net"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path"
 	"path/filepath"
 	"slices"
@@ -48,14 +47,23 @@ func refuse(code int, why ...any) int {
 	return code
 }
 
-// realGo is the variable that has the path of the true command, for a test whose check
-// runs one of its suites.
+// ends gives the code of a program that did its work, or did not.
+func ends(err error) int {
+	if err != nil {
+		return refuse(1, err)
+	}
+	return 0
+}
+
+// realGo is the variable that has the path of the true command, for the suites that a
+// check runs.
 const realGo = "STANDS_FOR_GO"
 
-// standForGo compiles the two programs, as `go run ./tools/build` does.
+// standForGo compiles the two programs, as `go run ./tools/build` does, and gives all else
+// to the true command. A clone has the image of its tree, unless another one is planted.
 func standForGo(args []string) int {
-	if real := os.Getenv(realGo); real != "" && args[0] != "run" {
-		c := exec.Command(real, args...)
+	if args[0] != "run" {
+		c := exec.Command(os.Getenv(realGo), args...)
 		c.Stdout, c.Stderr = os.Stdout, os.Stderr
 		var ended *exec.ExitError
 		if err := c.Run(); err != nil && !errors.As(err, &ended) {
@@ -63,28 +71,22 @@ func standForGo(args []string) int {
 		}
 		return c.ProcessState.ExitCode()
 	}
+	if why, fails := here(host + "go.fails"); fails {
+		return refuse(1, why)
+	}
 	if strings.Join(args, " ") == "run ./tools/build image" {
 		cache := os.Getenv("GOCACHE")
 		if _, err := os.Stat(cache); cache == "" || !errors.Is(err, fs.ErrNotExist) {
 			return refuse(2, "the build cache is not a new one:", cache)
 		}
-		if mark, waits := here(host + "remade.waits"); waits {
-			return untilAsked(mark)
+		if _, err := os.Stat("dist/other"); err == nil {
+			return ends(errors.Join(os.RemoveAll(built), os.Rename("dist/other", built)))
 		}
-		if why, fails := here(host + "remade.fails"); fails {
-			return refuse(1, why)
-		}
-		if other, ok := here(host + "remade.other"); ok { // the folder of another one
-			return map[bool]int{true: 0, false: 1}[os.RemoveAll(built) == nil && os.Rename(other, built) == nil]
-		}
-		return 0 // the clone has the image of the tree
+		return 0
 	}
 	platform, ok := strings.CutPrefix(strings.Join(args, " "), "run ./tools/build -platform ")
 	if !ok {
 		return refuse(2, "other orders:", args)
-	}
-	if why, fails := here(host + "go.fails"); fails {
-		return refuse(1, why)
 	}
 	for _, name := range []string{"runpool", "capsule-supervisor"} {
 		keep("dist/"+platform+"/"+name, "\x7fELF "+name+" of "+platform)
@@ -93,35 +95,14 @@ func standForGo(args []string) int {
 	return 0
 }
 
-// untilAsked makes a builder, which is a file here, and takes it away once it is asked to
-// end, as the making of an image does. It is the child of one that does as go run does,
-// which waits for it and tells it nothing.
-func untilAsked(builder string) int {
-	asked := make(chan os.Signal, 1)
-	signal.Notify(asked, os.Interrupt)
-	if _, child := os.LookupEnv("CHECK_TEST_CHILD"); !child {
-		makes := exec.Command(os.Args[0], os.Args[1:]...)
-		makes.Env = append(os.Environ(), "CHECK_TEST_CHILD=1")
-		return map[bool]int{true: 0, false: 1}[makes.Run() == nil]
-	}
-	if err := os.WriteFile(builder, nil, 0o600); err != nil {
-		return refuse(2, err)
-	}
-	<-asked
-	return map[bool]int{true: 1, false: 2}[os.Remove(builder) == nil]
-}
-
-// standForGit knows the commit of the planted tree, unless it is no checkout. What it
-// clones has what git ignores too.
+// standForGit knows the commit of the planted tree. What it clones has what git ignores
+// too, but for what the check brings itself.
 func standForGit(args []string) int {
 	if len(args) == 5 && slices.Equal(args[:3], []string{"clone", "--quiet", "--no-local"}) {
-		if err := os.CopyFS(args[4], os.DirFS(args[3])); err != nil {
-			return refuse(128, err)
-		}
-		return map[bool]int{true: 0, false: 1}[os.RemoveAll(filepath.Join(args[4], "dist", "linux")) == nil] // the check brings it
+		return ends(errors.Join(os.CopyFS(args[4], os.DirFS(args[3])), os.RemoveAll(filepath.Join(args[4], "dist", "linux"))))
 	}
-	if why, fails := here(host + "git.fails"); fails || strings.Join(args, " ") != "rev-parse HEAD" {
-		return refuse(128, why, args)
+	if strings.Join(args, " ") != "rev-parse HEAD" {
+		return refuse(128, args)
 	}
 	fmt.Println(thisCommit)
 	return 0
@@ -136,8 +117,6 @@ func brought(image string) (name string, there bool) {
 }
 
 func standForDocker(args []string) int {
-	made, _ := here(host + "calls")
-	keep(host+"calls", made+args[0]+"\n")
 	if os.Getenv("DOCKER_DEFAULT_PLATFORM") != "" {
 		return refuse(1, "it was asked for the platform of a person")
 	}
@@ -151,11 +130,12 @@ func standForDocker(args []string) int {
 		if args[0] == "ps" && !slices.Contains(args, "--all") {
 			return 0 // none of a test is still running
 		}
-		return standForList(map[string]string{"ps": "containers", "network": "networks", "volume": "volumes"}[args[0]])
-	case "tag":
-		if why, fails := here(host + "tag.fails"); fails {
-			return refuse(1, why)
+		entries, err := os.ReadDir(host + map[string]string{"ps": "containers", "network": "networks", "volume": "volumes"}[args[0]])
+		for _, entry := range entries {
+			fmt.Println(entry.Name())
 		}
+		return map[bool]int{true: 0, false: 1}[err == nil || errors.Is(err, fs.ErrNotExist)]
+	case "tag":
 		_, loaded := here(host + "loaded/" + strings.TrimPrefix(args[1], tagOf("")))
 		if _, pulled := brought(args[1]); !loaded && !pulled {
 			return refuse(1, "no such image:", args[1])
@@ -163,24 +143,19 @@ func standForDocker(args []string) int {
 		keep(host+"tags/"+args[2], args[1])
 		return 0
 	case "pull":
-		return standForPull(args[len(args)-1])
+		keep(host+"bases/"+args[len(args)-1], "")
+		return 0
 	case "load":
 		return standForLoad(args[1:])
 	case "build":
 		return standForBuild(args[1:])
 	case "run":
 		return standForRun(args[1:])
-	case "kill": // it ends one that runs, and refuses one that has not begun
-		container := host + "containers/" + args[1]
-		if state, _ := here(container); state != "running" {
-			return refuse(1, args[1], "is not running")
-		}
-		return map[bool]int{true: 0, false: 1}[os.Remove(container) == nil]
 	case "rm":
 		if len(args) != 4 || !slices.Equal(args[1:3], []string{"--force", "--volumes"}) {
 			return refuse(125, "other orders:", args)
 		}
-		return map[bool]int{true: 0, false: 1}[os.Remove(host+"containers/"+args[3]) == nil]
+		return ends(os.Remove(host + "containers/" + args[3]))
 	}
 	return refuse(125, "unknown order", args)
 }
@@ -192,40 +167,15 @@ func standForFacts(args []string) int {
 		return refuse(1, "no daemon")
 	}
 	_, architecture, _ := strings.Cut(platform, "/")
-	said := ""
-	switch strings.Join(args, " ") {
-	case "version --format {{.Server.Os}}/{{.Server.Arch}}":
-		said = platform
-	case "version --format {{json .}}":
-		said = fmt.Sprintf(`{"Server": {"Version": "29.10.1", "Arch": %q}}`, architecture)
-	case "info --format {{json .}}":
-		said = `{"Driver": "overlay2", "OSVersion": "24.04"}`
-		if other, ok := here(host + "info"); ok {
-			said = other
-		}
-	default:
+	said, known := map[string]string{
+		"version --format {{.Server.Os}}/{{.Server.Arch}}": platform,
+		"version --format {{json .}}":                      fmt.Sprintf(`{"Server": {"Version": "29.10.1", "Arch": %q}}`, architecture),
+		"info --format {{json .}}":                         `{"Driver": "overlay2", "OSVersion": "24.04"}`,
+	}[strings.Join(args, " ")]
+	if !known {
 		return refuse(125, "other orders:", args)
 	}
 	fmt.Println(said)
-	return 0
-}
-
-// standForList names what the engine has of one kind.
-func standForList(kind string) int {
-	entries, err := os.ReadDir(host + kind)
-	for _, entry := range entries {
-		fmt.Println(entry.Name())
-	}
-	return map[bool]int{true: 0, false: 1}[err == nil || errors.Is(err, fs.ErrNotExist)]
-}
-
-// standForPull fails once for each letter of a file.
-func standForPull(base string) int {
-	if down, _ := here(host + "down"); down != "" {
-		keep(host+"down", down[1:])
-		return refuse(1, "the registry is down")
-	}
-	keep(host+"bases/"+base, "")
 	return 0
 }
 
@@ -356,18 +306,13 @@ func standForRun(args []string) int {
 	if *removes {
 		defer os.Remove(container)
 	}
-	if other, ok := here(host + "beside"); ok { // what another program makes meanwhile
-		keep(host+"networks/"+other, "")
-	}
-	for _, state := range []string{"created", "running"} {
-		keep(container, state)
-		if address, hangs := here(host + image + "." + state); hangs {
-			call, err := net.Dial("tcp", address)
-			if err == nil {
-				_, err = io.ReadAll(call) // until the end of this program closes it
-			}
-			return refuse(1, err)
+	keep(container, "created")
+	if address, hangs := here(host + image + ".hangs"); hangs {
+		call, err := net.Dial("tcp", address)
+		if err == nil {
+			_, err = io.ReadAll(call) // until the end of this program closes it
 		}
+		return refuse(1, err)
 	}
 	if text, ends := here(host + image + ".ends"); ends {
 		code, err := strconv.Atoi(text)

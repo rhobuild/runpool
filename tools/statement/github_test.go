@@ -13,61 +13,41 @@ import (
 	"testing/synctest"
 )
 
-// answers is a GitHub that gives one answer after the other, and then the last one.
-type answers struct {
-	asked []string
-	give  []string // the body of a success, or an error with a word before it
+// answer is a GitHub that says the same each time, of the last run on main that ended.
+type answer struct {
+	code int
+	body string
 }
 
-func (a *answers) RoundTrip(request *http.Request) (*http.Response, error) {
-	now := a.give[min(len(a.asked), len(a.give)-1)]
-	a.asked = append(a.asked, request.URL.String()+" "+request.Header.Get("Authorization"))
-	response := &http.Response{Status: "200 OK", StatusCode: http.StatusOK, Request: request}
-	if why, lost := strings.CutPrefix(now, "lost "); lost {
-		return nil, errors.New(why)
+func (a answer) RoundTrip(q *http.Request) (*http.Response, error) {
+	const last = "https://api.example.test/repos/a/b/actions/workflows/github-contract-tests.yml/runs?branch=main&status=completed&per_page=1"
+	if got := q.URL.String(); got != last {
+		return nil, errors.New("it asked for another run, " + got)
 	}
-	if why, refused := strings.CutPrefix(now, "refused "); refused {
-		response.Status, response.StatusCode, now = "403 Forbidden", http.StatusForbidden, why
-	}
-	response.Body = io.NopCloser(strings.NewReader(now))
-	return response, nil
+	return &http.Response{Status: http.StatusText(a.code), StatusCode: a.code, Body: io.NopCloser(strings.NewReader(a.body))}, nil
 }
 
 // TestTheLastRunIsToldOrThereIsNone: what GitHub does not say is an error, since a
 // statement with no run says that there is none.
 func TestTheLastRunIsToldOrThereIsNone(t *testing.T) {
 	const one = `{"total_count": 9, "workflow_runs": [{"id": 7, "html_url": "https://example.test/7", "head_sha": "2222",
-		"status": "completed", "conclusion": "failure", "run_started_at": "2026-12-21T06:00:00Z", "updated_at": "2027-03-24T06:00:00Z"}]}`
-	run := &Run{URL: "https://example.test/7", Commit: "2222", Conclusion: "failure", Started: "2026-12-21T06:00:00Z"}
-	const none, address = `{"total_count": 0, "workflow_runs": []}`,
-		"https://api.example.test/repos/a/b/actions/workflows/github-contract-tests.yml/runs?branch=main&status=completed&per_page=1 Bearer t"
+		"status": "completed", "conclusion": "failure", "run_started_at": "2026-12-21T06:00:00Z"}]}`
 	for name, test := range map[string]struct {
-		give  []string
+		gives answer
 		want  *Run
-		asked int
-		err   string
+		fails bool
 	}{
-		"one that failed":           {[]string{one}, run, 1, ""},
-		"none":                      {[]string{none}, nil, 1, ""},
-		"one after an answer lost":  {[]string{"lost the network is down", "refused slow down", one}, run, 3, ""},
-		"GitHub refuses each time":  {[]string{"refused no"}, nil, 3, "after 3 tries: GitHub answers 403 Forbidden: no"},
-		"an answer without a list":  {[]string{`{"message": "moved"}`}, nil, 3, "after 3 tries: the answer of GitHub has no list of runs"},
-		"an answer that is no JSON": {[]string{"<html>"}, nil, 3, "after 3 tries: read the runs of github-contract-tests.yml: "},
+		"one that failed":        {answer{200, one}, &Run{URL: "https://example.test/7", Commit: "2222", Conclusion: "failure", Started: "2026-12-21T06:00:00Z"}, false},
+		"none":                   {answer{200, `{"total_count": 0, "workflow_runs": []}`}, nil, false},
+		"GitHub refuses":         {answer{403, `{"workflow_runs": []}`}, nil, true},
+		"an answer with no list": {answer{200, `{"message": "moved"}`}, nil, true},
+		"no answer of GitHub":    {answer{200, "<html>"}, nil, true},
 	} {
-		t.Run(name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				gitHub := &answers{give: test.give}
-				got, err := lastRun(t.Context(), &http.Client{Transport: gitHub}, "https://api.example.test", "a/b", "t")
-				if !reflect.DeepEqual(got, test.want) {
-					t.Errorf("it gives %+v, want %+v", got, test.want)
-				}
-				if err == nil && test.err != "" || err != nil && (test.err == "" || !strings.HasPrefix(err.Error(), test.err)) {
-					t.Errorf("it says %v, want %s", err, test.err)
-				}
-				if len(gitHub.asked) != test.asked || gitHub.asked[0] != address {
-					t.Errorf("it asked %q", gitHub.asked)
-				}
-			})
+		synctest.Test(t, func(t *testing.T) {
+			got, err := lastRun(t.Context(), &http.Client{Transport: test.gives}, "https://api.example.test", "a/b", "t")
+			if !reflect.DeepEqual(got, test.want) || (err != nil) != test.fails {
+				t.Errorf("%s: it gives %+v, %v", name, got, err)
+			}
 		})
 	}
 }

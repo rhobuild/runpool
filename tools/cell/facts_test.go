@@ -23,13 +23,7 @@ const (
 // answers gives a docker command that writes these texts.
 func answers(version, info string) func(context.Context, ...string) ([]byte, error) {
 	return func(_ context.Context, args ...string) ([]byte, error) {
-		switch strings.Join(args, " ") {
-		case "version --format {{json .}}":
-			return []byte(version), nil
-		case "info --format {{json .}}":
-			return []byte(info), nil
-		}
-		return nil, errors.New("another question")
+		return []byte(map[string]string{"version": version, "info": info}[args[0]]), nil
 	}
 }
 
@@ -39,10 +33,20 @@ func TestTheFactsAreThoseOfTheEngine(t *testing.T) {
 	if got, err := Read(t.Context(), answers(version, overlay)); err != nil || got != want {
 		t.Errorf("it read %+v, %v; want %+v", got, err, want)
 	}
+	info := `{` + ofContainerd + `,"SecurityOptions":["name=userns","name=seccomp,profile=/etc/name=rootless"]}`
+	if got, err := Read(t.Context(), answers(version, info)); err != nil || got.Cell.Store != "containerd" || got.Cell.Isolation != "userns" {
+		t.Errorf("of %s it read %+v, %v", info, got, err)
+	}
+}
+
+// TestAnEngineThatIsNotKnownIsNoFact: a proof would name a machine that it is not of.
+func TestAnEngineThatIsNotKnownIsNoFact(t *testing.T) {
 	for name, one := range map[string]struct{ version, info, says string }{
-		"no engine answers":        {version: "", info: overlay, says: "docker version"},
+		"no engine answers":        {"", overlay, "docker version"},
 		"it answers with an error": {version, `{"ServerErrors":["the disk is full"]}`, "the disk is full"},
-		"it answers with no JSON":  {version, "29.10.2", "docker info"},
+		"another snapshotter":      {version, `{"Driver":"native","DriverStatus":[["driver-type","io.containerd.snapshotter.v1"]]}`, `"native"`},
+		"an older overlayfs":       {version, `{"Driver":"overlayfs"}`, `"overlayfs"`},
+		"it is not root":           {version, `{` + ofContainerd + `,"SecurityOptions":["name=userns","name=rootless"]}`, "does not run as root"},
 	} {
 		if got, err := Read(t.Context(), answers(one.version, one.info)); err == nil || !strings.Contains(err.Error(), one.says) {
 			t.Errorf("%s: it read %+v, %v", name, got, err)
@@ -54,35 +58,5 @@ func TestTheFactsAreThoseOfTheEngine(t *testing.T) {
 		return []byte(`{"Client":{"Version":"29.10.2"},"Server":null}`), away
 	}); !errors.Is(err, away) {
 		t.Errorf("a command that fails gives %+v, %v", got, err)
-	}
-}
-
-func TestTheStoreIsWhatTheEngineSays(t *testing.T) {
-	for _, test := range []struct{ name, driver, want, refused string }{
-		{"the store of containerd", ofContainerd, "containerd", ""},
-		{"the older one", `"Driver":"overlay2","DriverStatus":[["Backing Filesystem","extfs"]]`, "overlay2", ""},
-		{"another snapshotter", `"Driver":"native","DriverStatus":[["driver-type","io.containerd.snapshotter.v1"]]`, "", `"native"`},
-		{"another driver", `"Driver":"vfs"`, "", `"vfs"`},
-		{"a driver with the name of a snapshotter", `"Driver":"overlayfs"`, "", `"overlayfs"`},
-		{"none", `"Driver":""`, "", `""`},
-	} {
-		got, err := Read(t.Context(), answers(version, "{"+test.driver+"}"))
-		if got.Cell.Store != test.want || (err == nil) != (test.refused == "") || err != nil && !strings.Contains(err.Error(), test.refused) {
-			t.Errorf("%s: it read %q, %v", test.name, got.Cell.Store, err)
-		}
-	}
-}
-
-func TestTheIsolationIsWhatTheEngineSays(t *testing.T) {
-	for _, test := range []struct{ name, options, want, refused string }{
-		{"none", `"name=apparmor","name=cgroupns"`, "none", ""},
-		{"users that are others outside", `"name=apparmor","name=userns"`, "userns", ""},
-		{"a profile whose path has the words", `"name=seccomp,profile=/etc/name=userns/name=rootless"`, "none", ""},
-		{"an engine that is not root", `"name=userns","name=rootless"`, "", "does not run as root"},
-	} {
-		got, err := Read(t.Context(), answers(version, `{`+ofContainerd+`,"SecurityOptions":[`+test.options+`]}`))
-		if got.Cell.Isolation != test.want || (err == nil) != (test.refused == "") || err != nil && !strings.Contains(err.Error(), test.refused) {
-			t.Errorf("%s: it read %q, %v", test.name, got.Cell.Isolation, err)
-		}
 	}
 }

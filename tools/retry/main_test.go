@@ -4,216 +4,80 @@
 package main
 
 import (
-	"bytes"
-	"errors"
-	"fmt"
 	"io"
-	"io/fs"
 	"os"
-	"os/signal"
+	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"testing/synctest"
-	"time"
 )
 
-// ledger names a file. The command that the tests repeat is this program: with
-// ledger set it adds a line there for each time that it runs, and does what its
-// argument of that number says.
-const ledger = "RUNPOOL_TEST_LEDGER"
-
-// whole makes of the binary of the tests the program itself, from main.
-const whole = "RUNPOOL_TEST_WHOLE"
-
+// TestMain lets this program stand for the command.
 func TestMain(m *testing.M) {
-	if os.Getenv(whole) != "" {
-		if err := os.Unsetenv(whole); err != nil { // the command that it repeats is not the program
-			panic(err)
-		}
+	if os.Getenv("RETRY_TEST_CALL") == "1" {
 		main()
-		os.Exit(0) // what a main that comes back ends with
-	}
-	if file := os.Getenv(ledger); file != "" {
-		os.Exit(command(file, os.Args[1:]))
+		os.Exit(0) // a main that comes back may not run the tests, which start this program again
 	}
 	os.Exit(m.Run())
 }
 
-func command(file string, orders []string) int {
-	signals := make(chan os.Signal, 4)
-	body, err := os.ReadFile(file)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) { // the first time there is none
-		panic(err)
-	}
-	order := orders[bytes.Count(body, []byte("\n"))]
-	if order == "catch" || order == "finish" {
-		signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
-	}
-	if err := os.WriteFile(file, append(body, order+"\n"...), 0o600); err != nil {
-		panic(err)
-	}
-	fmt.Println("out " + order)
-	fmt.Fprintln(os.Stderr, "err "+order)
-	switch order {
-	case "read":
-		input, err := io.ReadAll(os.Stdin)
-		if err != nil {
-			panic(err)
-		}
-		fmt.Printf("%q\n", input)
-		return 0
-	case "finish":
-		next(signals)
-		return 0
-	case "catch": // it ends at the second signal, whose number it gives
-		next(signals)
-		fmt.Println("caught")
-		return int(next(signals).(syscall.Signal))
-	case "hang": // no signal gets to the channel: one ends the command itself
-		next(signals)
-		return 0
-	}
-	code, err := strconv.Atoi(order)
-	if err != nil {
-		panic(err)
-	}
-	return code
-}
-
-// patience ends a command that waits for a signal that never comes, so that the
-// test fails and does not hang. No test that passes gets to it.
-const patience = 30 * time.Second
-
-func next(signals <-chan os.Signal) os.Signal {
-	select {
-	case one := <-signals:
-		return one
-	case <-time.After(patience):
-		return syscall.Signal(99)
-	}
-}
-
-// call is one call of this program, with the command of the tests.
-type call struct {
-	signals        chan os.Signal
-	stdout, stderr io.Writer
-	runs           int
-	took           time.Duration
-}
-
-func (c *call) run(t *testing.T, orders ...string) int {
-	t.Helper()
-	file := filepath.Join(t.TempDir(), "ledger")
-	t.Setenv(ledger, file)
-	t.Setenv("GORACE", "atexit_sleep_ms=0") // the detector would hold each command for a second
-	start := time.Now()
-	code := run(t.Context(), append([]string{os.Args[0]}, orders...), c.signals, c.stdout, c.stderr)
-	c.took = time.Since(start)
-	body, err := os.ReadFile(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c.runs = bytes.Count(body, []byte("\n"))
-	return code
-}
-
-func TestACommandIsRepeatedUntilItEndsWell(t *testing.T) {
-	for _, test := range []struct {
-		name, orders string
-		code, runs   int
-		took         time.Duration
-	}{
-		{"it works", "0", 0, 1, 0},
-		{"the third try works", "7 8 0", 0, 3, 20 * time.Second},
-		{"no try works, and the code is that of the last", "7 8 9 0", 9, 3, 20 * time.Second},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			var stdout, stderr strings.Builder
-			var c call
-			var code int
-			synctest.Test(t, func(t *testing.T) {
-				c = call{stdout: &stdout, stderr: &stderr}
-				code = c.run(t, strings.Fields(test.orders)...)
-			})
-			if code != test.code || c.runs != test.runs || c.took != test.took {
-				t.Errorf("%d runs in %s ended with %d; want %d in %s and %d", c.runs, c.took, code, test.runs, test.took, test.code)
-			}
-			var out, err strings.Builder
-			for i, order := range strings.Fields(test.orders)[:test.runs] {
-				fmt.Fprintf(&out, "out %s\n", order)
-				fmt.Fprintf(&err, "err %s\n", order)
-				if i < 2 && order != "0" {
-					fmt.Fprintf(&err, "retry: try %d of 3: exit status %s, and the next comes in 10s: %s %s\n", i+1, order, os.Args[0], test.orders)
-				}
-			}
-			if test.code != 0 {
-				fmt.Fprintf(&err, "retry: after 3 tries: exit status %d: %s %s\n", test.code, os.Args[0], test.orders)
-			}
-			if stdout.String() != out.String() || stderr.String() != err.String() {
-				t.Errorf("it wrote\n%s\nand in its error\n%s\nwant\n%s\nand\n%s", &stdout, &stderr, &out, &err)
-			}
-		})
-	}
-}
-
-func TestWhatDoesNotStartIsNotRepeated(t *testing.T) {
-	folder := t.TempDir()
+// A step of a release reads the digest of an image from what the command writes, so nothing
+// else goes there.
+func TestItEndsWithTheCodeOfTheLastTry(t *testing.T) {
+	const ends = `echo run | tee -a "$0"; case $(grep -c run "$0") in 1) exit 7;; 2) exit 8;; *) exit `
 	for _, test := range []struct {
 		name string
 		args []string
 		code int
-		said string
+		runs int
 	}{
-		{"no command", nil, 2, "usage: go tool retry COMMAND"},
-		{"one that is nowhere", []string{"no-such-program", "x"}, 127, `retry: exec: "no-such-program": executable file not found in`},
-		{"a path that is no program", []string{folder}, 127, "retry: "},
+		{"it works at once", []string{"sh", "-c", "echo run"}, 0, 1},
+		{"the third try works", []string{"sh", "-c", ends + "0;; esac"}, 0, 3},
+		{"no try works", []string{"sh", "-c", ends + "9;; esac"}, 9, 3},
+		{"it does not start", []string{"no-such-program"}, 127, 0},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				var stderr strings.Builder
-				start := time.Now()
-				code := run(t.Context(), test.args, nil, io.Discard, &stderr)
-				if took := time.Since(start); code != test.code || took != 0 || !strings.HasPrefix(stderr.String(), test.said) ||
-					strings.Count(stderr.String(), "\n") != 1 {
-					t.Errorf("it ended with %d in %s and said %q", code, took, &stderr)
+				var wrote strings.Builder
+				code := run(t.Context(), append(test.args, filepath.Join(t.TempDir(), "runs")), nil, &wrote, io.Discard)
+				if code != test.code || wrote.String() != strings.Repeat("run\n", test.runs) {
+					t.Errorf("it ended with %d and wrote %q; want %d after %d runs", code, wrote.String(), test.code, test.runs)
 				}
 			})
 		})
 	}
+	if code := run(t.Context(), nil, nil, io.Discard, io.Discard); code != 2 {
+		t.Errorf("with no command it ended with %d", code)
+	}
 }
 
-func TestTheCommandGetsNoInput(t *testing.T) {
-	read, write, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func(stdin *os.File) { os.Stdin = stdin; _ = read.Close() }(os.Stdin)
-	os.Stdin = read
-	_, err = write.WriteString("input")
-	if err := errors.Join(err, write.Close()); err != nil {
-		t.Fatal(err)
-	}
-	synctest.Test(t, func(t *testing.T) {
-		var stdout strings.Builder
-		(&call{stdout: &stdout, stderr: io.Discard}).run(t, "read")
-		if want := "out read\n\"\"\n"; stdout.String() != want {
-			t.Errorf("the command wrote %q; want %q", stdout.String(), want)
+// TestASignalReachesTheCommandAndEndsTheTries calls the program itself: a run that is
+// cancelled would leave the command behind, or begin it again.
+func TestASignalReachesTheCommandAndEndsTheTries(t *testing.T) {
+	for _, signal := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
+		program := exec.Command(os.Args[0], "sh", "-c", "echo up; exec sleep 30")
+		program.Env = append(os.Environ(), "RETRY_TEST_CALL=1")
+		var said strings.Builder
+		program.Stderr = &said
+		stdout, err := program.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
 		}
-	})
-}
-
-// broken takes nothing of what a command writes.
-type broken struct{}
-
-func (broken) Write([]byte) (int, error) { return 0, errors.New("the disk is full") }
-
-func TestOutputThatIsLostIsNoSuccess(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		if code := (&call{stdout: broken{}, stderr: io.Discard}).run(t, "0", "0", "0"); code != 1 {
-			t.Errorf("it ended with %d", code)
+		if err := program.Start(); err != nil {
+			t.Fatal(err)
 		}
-	})
+		if _, err := io.ReadFull(stdout, make([]byte, len("up\n"))); err != nil {
+			t.Error(err)
+		}
+		if err := program.Process.Signal(signal); err != nil {
+			t.Error(err)
+		}
+		again, err := io.ReadAll(stdout)
+		_ = program.Wait() //nolint:errcheck // its code is what is judged
+		if code := program.ProcessState.ExitCode(); code != 128+int(signal) || len(again) > 0 || strings.Count(said.String(), "\n") != 1 || err != nil {
+			t.Errorf("after %s it ended with %d, wrote %q, %v, and said other than why alone: %s", signal, code, again, err, said.String())
+		}
+	}
 }

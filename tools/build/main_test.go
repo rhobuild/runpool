@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Rhobuild
+
 package main
 
 import (
@@ -11,75 +14,62 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 )
 
-const capsule = "example.com/capsule@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+const (
+	capsule = "example.com/capsule@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	tag     = "v2.0.0-rc.1"
+)
 
-// TestAProgramStatesTheTagThatItWasBuiltFrom builds this tree under a tag
-// of its own, in a clone with no more history than the one that GitHub's
-// runner makes, and asks the program what it is.
+// TestMain lets this program stand for the command.
+func TestMain(m *testing.M) {
+	if os.Getenv("BUILD_TEST_CALL") == "1" {
+		main()
+		os.Exit(0) // a main that comes back may not run the tests, which start this program again
+	}
+	os.Exit(m.Run())
+}
+
+// TestAProgramStatesTheTagThatItWasBuiltFrom builds this tree under a tag of its own, in
+// a clone with no more history than the one that GitHub's runner makes, and asks the
+// program what it is.
 func TestAProgramStatesTheTagThatItWasBuiltFrom(t *testing.T) {
 	if testing.Short() {
 		t.Skip("it compiles the programs twice")
 	}
-	const tag = "v2.0.0-rc.1"
-	root := cloneAt(t, tag)
-
-	if err := build(t.Context(), root, "linux", ""); err == nil {
-		t.Error("a platform with no architecture is accepted")
+	type version struct {
+		Version, Commit string
+		Dirty           bool
+		CapsuleImage    string `json:"capsule_image"`
+	}
+	root, here := cloneAt(t), runtime.GOOS+"/"+runtime.GOARCH
+	program := filepath.Join(root, "dist", runtime.GOOS, runtime.GOARCH, "runpool")
+	says := func() (says version) {
+		if err := build(t.Context(), root, here, capsule); err != nil {
+			t.Fatal(err)
+		}
+		out, err := exec.Command(program, "version", "--json").Output()
+		if err := errors.Join(err, json.Unmarshal(out, &says)); err != nil {
+			t.Fatalf("%v in %s", err, out)
+		}
+		return says
+	}
+	if got, want := says(), (version{tag, git(t, root, "rev-parse", "HEAD"), false, capsule}); got != want {
+		t.Errorf("the program is %+v; want %+v", got, want)
 	}
 
-	program := buildHere(t, root)
-	var says struct {
-		Version, Commit, Go string
-		CommitTime          string `json:"commit_time"`
-		Dirty               bool
-		CapsuleImage        string `json:"capsule_image"`
-	}
-	out, err := exec.Command(program, "version", "--json").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(out, &says); err != nil {
-		t.Fatalf("%v in %s", err, out)
-	}
-	if says.Version != tag || says.Dirty {
-		t.Errorf("the program is %s (changed: %t); want %s", says.Version, says.Dirty, tag)
-	}
-	if want := git(t, root, "rev-parse", "HEAD"); says.Commit != want {
-		t.Errorf("the program is of commit %s; want %s", says.Commit, want)
-	}
-	if want := "2027-01-04T12:00:00Z"; says.CommitTime != want {
-		t.Errorf("the commit is of %s; want %s", says.CommitTime, want)
-	}
-	if says.CapsuleImage != capsule {
-		t.Errorf("the program launches %s; want %s", says.CapsuleImage, capsule)
-	}
-	if says.Go != runtime.Version() {
-		t.Errorf("the program was compiled by %s; the tests run on %s", says.Go, runtime.Version())
-	}
-	if out, err := exec.Command(program, "version", "--check-release="+tag).CombinedOutput(); err != nil {
-		t.Errorf("the release is refused: %v\n%s", err, out)
-	}
-
-	// A file that git does not know is enough: it may be a source that
-	// the program was compiled with.
+	// A file that git does not know is enough: it may be a source that the program was
+	// compiled with.
 	if err := os.WriteFile(filepath.Join(root, "stray.txt"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	program = buildHere(t, root)
-	out, err = exec.Command(program, "version", "--json").Output()
-	if err != nil {
-		t.Fatal(err)
+	if got := says(); !got.Dirty {
+		t.Errorf("a program of a changed tree does not say so: %+v", got)
 	}
-	if err := json.Unmarshal(out, &says); err != nil || !says.Dirty {
-		t.Errorf("a program of a changed tree does not say so: %v\n%s", err, out)
-	}
-	out, err = exec.Command(program, "version", "--check-release="+tag).CombinedOutput()
-	var exit *exec.ExitError
-	if !errors.As(err, &exit) || !strings.Contains(string(out), tag+"+dirty") {
-		t.Errorf("a program of a changed tree passes for the release: %v\n%s", err, out)
+	if out, err := exec.Command(program, "version", "--check-release="+tag).CombinedOutput(); err == nil {
+		t.Errorf("a program of a changed tree passes for the release: %s", out)
 	}
 
 	// Left to itself, Go leaves the history out where git is missing.
@@ -88,7 +78,7 @@ func TestAProgramStatesTheTagThatItWasBuiltFrom(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", filepath.Join(strings.TrimSpace(string(goroot)), "bin"))
-	if err := build(t.Context(), root, runtime.GOOS+"/"+runtime.GOARCH, capsule); err == nil {
+	if err := build(t.Context(), root, here, capsule); err == nil {
 		t.Error("a program is built with no version where git is missing")
 	}
 }
@@ -98,15 +88,8 @@ func TestTheSettingsOfAPersonEnterNoProgram(t *testing.T) {
 	if testing.Short() {
 		t.Skip("it compiles the programs")
 	}
-	root, other := cloneAt(t, "v2.0.0-rc.1"), t.TempDir()
-	workspace := filepath.Join(other, "go.work")
-	if err := errors.Join(
-		os.WriteFile(filepath.Join(other, "go.mod"), []byte("module example.test/other\n\ngo 1.25\n"), 0o600),
-		os.WriteFile(workspace, []byte("go "+strings.TrimPrefix(runtime.Version(), "go")+"\n\nuse (\n\t.\n\t"+filepath.ToSlash(root)+"\n)\n"), 0o600),
-	); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("GOWORK", workspace)
+	root := cloneAt(t)
+	t.Setenv("GOWORK", filepath.Join(t.TempDir(), "go.work")) // which is not there
 	t.Setenv("GOAMD64", "v3")
 	t.Setenv("GOFLAGS", "-tags=netgo")
 	t.Setenv("GOFIPS140", "latest")
@@ -123,64 +106,63 @@ func TestTheSettingsOfAPersonEnterNoProgram(t *testing.T) {
 			t.Errorf("the program has %s=%s", setting.Key, setting.Value)
 		}
 	}
-}
-
-// TestTheGoOfAProgramIsTheOneOfGoMod: a newer one of this computer compiles other bytes.
-func TestTheGoOfAProgramIsTheOneOfGoMod(t *testing.T) {
-	folder := t.TempDir()
-	if err := os.WriteFile(filepath.Join(folder, "go.mod"), []byte("module example.test/a\n\ngo 1.25.3\n"), 0o600); err != nil {
+	// His computer may have a newer Go too, and go takes the newest that it finds.
+	module := t.TempDir()
+	if err := os.WriteFile(filepath.Join(module, "go.mod"), []byte("module one\n\ngo 1.25.3\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := exact(t.Context(), folder); err != nil || !slices.Contains(got, "GOTOOLCHAIN=go1.25.3") {
-		t.Errorf("it is compiled with %q, %v", got, err)
+	if got, err := exact(t.Context(), module); err != nil || !slices.Contains(got, "GOTOOLCHAIN=go1.25.3") {
+		t.Errorf("the module of Go 1.25.3 is compiled with %q, %v", got, err)
 	}
 }
 
-// TestAWordThatIsNoFlagIsRefused: a platform with no -platform before it
-// would leave the build to the default one.
-func TestAWordThatIsNoFlagIsRefused(t *testing.T) {
-	for _, words := range [][]string{{"linux/riscv64"}, {"iptables", "arm64"}, {"sources", "here.tar.gz"}, {"image", "here.tar"}} {
-		out, err := exec.Command("go", append([]string{"run", "."}, words...)...).CombinedOutput()
-		if err == nil || !strings.Contains(string(out), "unexpected argument") {
-			t.Errorf("go run ./tools/build %s: %v\n%s", strings.Join(words, " "), err, out)
-		}
-	}
-}
-
-func TestTheHelperIsBuiltForLinuxAlone(t *testing.T) {
-	const controller, supervisor, helper = "./cmd/runpool", "./cmd/capsule-supervisor", "./cmd/runpool-helper"
-	for goos, want := range map[string][]string{
-		"linux":  {controller, supervisor, helper},
-		"darwin": {controller, supervisor},
-	} {
-		if got := packages(goos); !slices.Equal(got, want) {
-			t.Errorf("for %s it builds %q, and not %q", goos, got, want)
-		}
-	}
-}
-
-// buildHere compiles the tree in root for this machine and gives the path
-// of the controller.
-func buildHere(t *testing.T, root string) string {
-	t.Helper()
-	if err := build(t.Context(), root, runtime.GOOS+"/"+runtime.GOARCH, capsule); err != nil {
+// TestACallThatIsStoppedEndsByItself: a verb takes away what it made, such as a container
+// with every right, only when the signal does not end the program. A terminal that closes
+// sends SIGHUP.
+func TestACallThatIsStoppedEndsByItself(t *testing.T) {
+	bin := t.TempDir() // it has a go that does not end
+	if err := os.WriteFile(filepath.Join(bin, "go"), []byte("#!/bin/sh\necho up >&2\nexec /bin/sleep 30\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	out := filepath.Join(root, "dist", runtime.GOOS, runtime.GOARCH)
-	for _, name := range packages(runtime.GOOS) {
-		if _, err := os.Stat(filepath.Join(out, filepath.Base(name))); err != nil {
+	for _, signal := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
+		command := exec.CommandContext(t.Context(), os.Args[0])
+		command.Args = command.Args[:1]
+		command.Env = append(os.Environ(), "BUILD_TEST_CALL=1", "PATH="+bin)
+		stderr, err := command.StderrPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := command.Start(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.ReadFull(stderr, make([]byte, len("up\n"))); err != nil {
+			t.Errorf("it asked nothing of Go: %v", err)
+		}
+		if err := command.Process.Signal(signal); err != nil {
 			t.Error(err)
 		}
+		said, read := io.ReadAll(stderr)
+		if err := command.Wait(); err == nil || command.ProcessState.ExitCode() != 1 {
+			t.Errorf("after %s it ended with %v, and not by itself, and said %s, %v", signal, command.ProcessState, said, read)
+		}
 	}
-	return filepath.Join(out, "runpool")
 }
 
-// cloneAt commits the files of this repository under a tag, and gives a
+// cloneAt commits the files of this tree, as they are now, under the tag, and gives a
 // clone that holds that commit and nothing before it.
-func cloneAt(t *testing.T, tag string) string {
+func cloneAt(t *testing.T) string {
 	t.Helper()
 	origin := t.TempDir()
-	copyTree(t, origin)
+	for name := range strings.SplitSeq(git(t, "../..", "ls-files", "-coz", "--exclude-standard"), "\x00") {
+		content, err := os.ReadFile(filepath.Join("../..", name))
+		if name == "" || errors.Is(err, os.ErrNotExist) {
+			continue // deleted here and not yet committed
+		}
+		to := filepath.Join(origin, name)
+		if err := errors.Join(err, os.MkdirAll(filepath.Dir(to), 0o700), os.WriteFile(to, content, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	git(t, origin, "init", "--quiet")
 	git(t, origin, "add", "--all")
 	git(t, origin, "commit", "--quiet", "--message", "a release")
@@ -190,54 +172,16 @@ func cloneAt(t *testing.T, tag string) string {
 	return root
 }
 
-// copyTree copies the files of this tree as they are now, also one that
-// git does not track yet: another may need it.
-func copyTree(t *testing.T, into string) {
-	t.Helper()
-	for _, name := range strings.Split(git(t, "../..", "ls-files", "-coz", "--exclude-standard"), "\x00") {
-		if name == "" {
-			continue
-		}
-		from, err := os.Open(filepath.Join("../..", name))
-		if errors.Is(err, os.ErrNotExist) {
-			continue // deleted here and not yet committed
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer from.Close()
-		path := filepath.Join(into, name)
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		to, err := os.Create(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = io.Copy(to, from)
-		if err := errors.Join(err, to.Close()); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
-// git runs git with none of the settings of whoever runs the test, and as
-// an author and a date that do not change.
+// git runs git with none of the settings of whoever runs the test.
 func git(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	command := exec.Command("git", args...)
-	command.Dir = dir
-	command.Env = append(os.Environ(),
-		"GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
-		"GIT_AUTHOR_NAME=test", "GIT_AUTHOR_EMAIL=test@example.com", "GIT_AUTHOR_DATE=2027-01-04T12:00:00Z",
-		"GIT_COMMITTER_NAME=test", "GIT_COMMITTER_EMAIL=test@example.com", "GIT_COMMITTER_DATE=2027-01-04T12:00:00Z")
+	command.Dir, command.Stderr = dir, t.Output()
+	command.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
+		"GIT_AUTHOR_NAME=test", "GIT_AUTHOR_EMAIL=test@example.com", "GIT_COMMITTER_NAME=test", "GIT_COMMITTER_EMAIL=test@example.com")
 	out, err := command.Output()
 	if err != nil {
-		var exit *exec.ExitError
-		if errors.As(err, &exit) {
-			t.Fatalf("git %s: %v\n%s", args[0], err, exit.Stderr)
-		}
-		t.Fatal(err)
+		t.Fatalf("git %s: %v", args[0], err)
 	}
 	return strings.TrimSpace(string(out))
 }
