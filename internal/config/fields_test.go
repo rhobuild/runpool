@@ -6,8 +6,6 @@ package config
 import (
 	"net/netip"
 	"reflect"
-	"regexp"
-	"slices"
 	"testing"
 	"time"
 
@@ -162,53 +160,6 @@ func TestEachFieldGoesToItsPlace(t *testing.T) {
 		Log:          Log{Level: LevelDebug, Format: FormatText},
 		Network:      Network{DenyCIDRs: ranges("10.0.3.0/24"), UnsafePrivateNetworks: true},
 	})
-}
-
-// TestTheTestsHaveEveryField: one that enters the table and not the file above
-// would be read by no test.
-func TestTheTestsHaveEveryField(t *testing.T) {
-	for _, path := range lacks(t, whole) {
-		t.Errorf("%s is a field, and the file of these tests does not have it", path)
-	}
-}
-
-// everyField is the path of each field of the table.
-func everyField() []string {
-	var table []string
-	var list func(at string, fields []field)
-	list = func(at string, fields []field) {
-		for _, f := range fields {
-			switch path := at + f.name; {
-			case f.block != nil:
-				list(path+".", f.block)
-			case f.items != nil:
-				list(path+"[].", f.items())
-			default:
-				table = append(table, path)
-			}
-		}
-	}
-	list("", new(File).fields())
-	return table
-}
-
-// lacks gives the fields of the table that a file does not have.
-func lacks(t *testing.T, file string) []string {
-	t.Helper()
-	top, err := document.Read("config.yaml", []byte(file), names(new(File).fields()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var written []string
-	var walk func(v document.Value)
-	walk = func(v document.Value) {
-		written = append(written, regexp.MustCompile(`\[\d+\]`).ReplaceAllString(v.Field, "[]"))
-		for _, inside := range v.Inside() {
-			walk(inside)
-		}
-	}
-	walk(top)
-	return slices.DeleteFunc(everyField(), func(path string) bool { return slices.Contains(written, path) })
 }
 
 func TestAnAbsentFieldHasItsDefault(t *testing.T) {

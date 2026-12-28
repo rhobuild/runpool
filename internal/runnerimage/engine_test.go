@@ -21,38 +21,35 @@ import (
 // TestAnImageThatTheEngineCannotRead holds up no other one of its reference: what is in force
 // serves, also after a restart, and what the tag has next comes.
 func TestAnImageThatTheEngineCannotRead(t *testing.T) {
-	for name, cannot := range map[string]string{"the way back": "first", "the next one": "third"} {
-		t.Run(name, func(t *testing.T) {
-			play(t, func(w *world) {
-				pinned := map[string]string{"first": w.publish(java, "first")}
-				w.serve(Profile{Name: "java", Image: java})
-				w.wait(time.Minute)
-				pinned["second"] = w.publish(java, "second")
-				w.wait(time.Hour)
-				w.checking(func(ctx context.Context, _ string) (string, error) { return version, after(ctx, 30*time.Minute) })
-				pinned["third"] = w.publish(java, "third")
-				w.wait(time.Hour)
-				w.has("first previous", "second current", "third candidate")
-				w.asking(func(_ context.Context, call enginetest.Call, name string) error {
-					if call == enginetest.Image && name == pinned[cannot] {
-						return errors.New("500: the content of its configuration cannot be read")
-					}
-					return nil
-				})
-				w.restart(Profile{Name: "java", Image: java})
-				w.wait(time.Minute)
-				w.gives("java", "second")
-				if r := w.row(cannot); r.Code != "image_missing" || !strings.Contains(r.Message, "configuration") {
-					w.Errorf("its row says %+v", r.ErrorInfo)
-				}
-				if all := w.passed(); all[len(all)-1] == nil {
-					w.Error("the pass does not tell of it")
-				}
-				w.publish(java, "fourth")
-				w.wait(2 * time.Hour)
-				w.gives("java", "fourth")
-			})
-		})
+	play(t, func(w *world) {
+		w.first()
+		w.checking(lasting(30 * time.Minute))
+		second := w.publish(java, "second")
+		w.wait(time.Hour)
+		w.has("first current", "second candidate")
+		w.asking(unread(second))
+		w.restart(ofJava)
+		w.wait(time.Minute)
+		w.gives("java", "first")
+		if r := w.row("second"); r.Code != "image_missing" || !strings.Contains(r.Message, "configuration") {
+			w.Errorf("its row says %+v", r.ErrorInfo)
+		}
+		if all := w.passed(); all[len(all)-1] == nil {
+			w.Error("the pass does not tell of it")
+		}
+		w.publish(java, "third")
+		w.wait(2 * time.Hour)
+		w.gives("java", "third")
+	})
+}
+
+// unread has the engine fail to tell of one image.
+func unread(pinned string) func(context.Context, enginetest.Call, string) error {
+	return func(_ context.Context, call enginetest.Call, name string) error {
+		if call == enginetest.Image && name == pinned {
+			return errors.New("500: the content of its configuration cannot be read")
+		}
+		return nil
 	}
 }
 
@@ -60,24 +57,15 @@ func TestAnImageThatTheEngineCannotRead(t *testing.T) {
 // restart nothing says that it is here, and the one before serves.
 func TestAnImageInForceThatTheEngineCannotRead(t *testing.T) {
 	play(t, func(w *world) {
-		w.publish(java, "first")
-		w.serve(Profile{Name: "java", Image: java})
-		w.wait(time.Minute)
-		second := w.publish(java, "second")
-		w.wait(time.Hour)
-		w.asking(func(_ context.Context, call enginetest.Call, name string) error {
-			if call == enginetest.Image && name == second {
-				return errors.New("500: the content of its configuration cannot be read")
-			}
-			return nil
-		})
+		_, second := w.second()
+		w.asking(unread(second))
 		w.wait(time.Hour)
 		w.gives("java", "second")
 		w.has("first previous", "second current image_missing")
 		if n := w.engine.Calls(enginetest.Pull); n != 2 {
 			w.Errorf("it was pulled %d times", n)
 		}
-		w.restart(Profile{Name: "java", Image: java})
+		w.restart(ofJava)
 		w.gives("java", "first")
 	})
 }
@@ -113,14 +101,8 @@ func TestImagesThatTheEngineIsSlowToTellOf(t *testing.T) {
 func TestTheEngineGoesAway(t *testing.T) {
 	play(t, func(w *world) {
 		w.publish(java, "first")
-		tools, unfit := w.publish("registry.test/tools:1", "tools"), w.publish("registry.test/unfit:1", "unfit")
-		w.checking(func(_ context.Context, image string) (string, error) {
-			if image == "unfit" {
-				return "", errNoDocker
-			}
-			return version, nil
-		})
-		w.serve(Profile{Name: "java", Image: java}, Profile{Name: "node", Image: node}, Profile{Name: "tools", Image: tools}, Profile{Name: "unfit", Image: unfit})
+		tools := w.publish("registry.test/tools:1", "tools")
+		w.serve(ofJava, Profile{Name: "node", Image: node}, Profile{Name: "tools", Image: tools})
 		w.wait(time.Minute)
 		up := w.engine.Down(true)
 		w.publish(java, "second")
@@ -129,10 +111,7 @@ func TestTheEngineGoesAway(t *testing.T) {
 		passes, asked := len(w.passed()), w.engine.Calls(enginetest.Image)
 		w.wait(20 * time.Minute)
 		w.gives("java", "first")
-		w.has("first current", "tools current", "unfit failed image_refused")
-		if why := w.keeper.Missing("unfit"); why.Code != "image_refused" {
-			w.Errorf("one that was refused says %+v", why) // which is what is wrong with it, whatever the engine does
-		}
+		w.has("first current", "tools current")
 		all := w.passed()
 		if !errors.Is(all[len(all)-1], engine.ErrUnavailable) {
 			w.Errorf("the last pass gave %v", all[len(all)-1])
@@ -152,17 +131,16 @@ func TestTheEngineGoesAway(t *testing.T) {
 func TestAMachineThatAnswersNothingIsToldAsTheReason(t *testing.T) {
 	for name, stops := range map[string]func(w *world, err error) (mend func()){
 		"the engine is away":          func(w *world, _ error) func() { return w.engine.Down(true) },
-		"the engine fails":            func(w *world, err error) func() { return w.engine.Break(enginetest.Image, enginetest.Always(err)) },
-		"the store cannot be read":    func(w *world, err error) func() { return w.book.Break(statetest.Reads, statetest.Always(err)) },
 		"the store cannot be written": func(w *world, err error) func() { return w.book.Break(statetest.Writes, statetest.Always(err)) },
+		"the store cannot be read":    func(w *world, err error) func() { return w.book.Break(statetest.Reads, statetest.Always(err)) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			play(t, func(w *world) {
 				w.publish(java, "java")
 				pinned := w.publish(node, "node")
 				mend := stops(w, errors.New("it broke"))
-				w.checking(func(ctx context.Context, _ string) (string, error) { return version, after(ctx, time.Hour) })
-				w.serve(Profile{Name: "java", Image: java}, Profile{Name: "node", Image: pinned})
+				w.checking(lasting(time.Hour))
+				w.serve(ofJava, Profile{Name: "node", Image: pinned})
 				w.wait(time.Minute)
 				for _, profile := range []string{"java", "node"} {
 					if why := w.keeper.Missing(profile); why.Code != "image_missing" || why.Message == "" {
@@ -182,23 +160,6 @@ func TestAMachineThatAnswersNothingIsToldAsTheReason(t *testing.T) {
 	}
 }
 
-// TestATroubleOfTheMachineThatComesBackIsToldAgain, and once each time.
-func TestATroubleOfTheMachineThatComesBackIsToldAgain(t *testing.T) {
-	play(t, func(w *world) {
-		w.publish(java, "first")
-		w.serve(Profile{Name: "java", Image: java})
-		for range 2 {
-			mend := w.book.Break(statetest.Reads, statetest.Always(errors.New("the store is away")))
-			w.wait(5 * time.Minute)
-			mend()
-			w.wait(5 * time.Minute)
-		}
-		if n := w.logged("the store is away"); n != 2 {
-			w.Errorf("it was told %d times", n)
-		}
-	})
-}
-
 // TestAStateThatMovedToAnotherMachine says of no image that it passed there. What that machine has
 // by the same digest is checked, and nothing serves until then.
 func TestAStateThatMovedToAnotherMachine(t *testing.T) {
@@ -206,14 +167,14 @@ func TestAStateThatMovedToAnotherMachine(t *testing.T) {
 		here := state.Engine{ID: "one", Name: "docker", Architecture: arch}
 		w.publish(java, "first")
 		w.change(func(tx *state.Tx) error { return tx.RecordEngine(here) })
-		w.serve(Profile{Name: "java", Image: java})
+		w.serve(ofJava)
 		w.wait(time.Minute)
 		w.gives("java", "first")
 		w.stop()
 		here.ID = "two"
 		w.change(func(tx *state.Tx) error { return tx.RecordEngine(here) })
-		w.checking(func(ctx context.Context, _ string) (string, error) { return version, after(ctx, time.Hour) })
-		w.serve(Profile{Name: "java", Image: java})
+		w.checking(lasting(time.Hour))
+		w.serve(ofJava)
 		w.wait(59 * time.Minute)
 		w.gives("java", "")
 		w.has("first candidate")

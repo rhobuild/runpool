@@ -47,7 +47,6 @@ type world struct {
 	log    bytes.Buffer
 	names  map[string]string // what a test calls each digest
 	checks []string          // those that began: which image, and for which profile
-	given  []Image           // to each of them
 	logins []string          // that were asked for: the credential and the registry
 	passes []error
 	low    bool
@@ -214,7 +213,7 @@ func (w *world) login(_ context.Context, credential, registry string) (*engine.L
 func (w *world) checked(ctx context.Context, profile string, of Image, found engine.Image) (says string, err error) {
 	called := w.called(found.Digest)
 	w.mu.Lock()
-	w.checks, w.given = append(w.checks, called+" for "+profile), append(w.given, of)
+	w.checks = append(w.checks, called+" for "+profile)
 	check := w.check
 	w.mu.Unlock()
 	if of.Digest == "" || of.Digest != found.Digest {
@@ -262,6 +261,14 @@ func (w *world) serve(profiles ...Profile) {
 	go func() {
 		defer close(ended)
 		w.keeper.Run(ctx)
+	}()
+	go func() { // whoever begins a runner asks beside the loop, at any moment
+		for after(ctx, time.Minute) == nil {
+			for _, one := range profiles {
+				w.keeper.Of(one.Name)
+				w.keeper.Missing(one.Name)
+			}
+		}
 	}()
 	w.stop = func() {
 		cancel()
@@ -367,25 +374,5 @@ func (w *world) must(err error) {
 	w.Helper()
 	if err != nil {
 		w.Fatal(err)
-	}
-}
-
-// slow holds up each call of a kind.
-func slow(call enginetest.Call, long time.Duration) func(context.Context, enginetest.Call, string) error {
-	return func(ctx context.Context, asked enginetest.Call, _ string) error {
-		if asked != call {
-			return nil
-		}
-		return after(ctx, long)
-	}
-}
-
-// after waits, or gives why the context ended first.
-func after(ctx context.Context, long time.Duration) error {
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-time.After(long):
-		return nil
 	}
 }

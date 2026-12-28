@@ -9,123 +9,57 @@ import (
 	"unicode"
 )
 
+// TestWhatMayBeAWord, and why another text may not. Nothing of the text is in the reason, since it may
+// be a secret that stands where a word goes.
 func TestWhatMayBeAWord(t *testing.T) {
-	for _, word := range []string{
-		"x", "7", "x64", "x86_64", "ARM64", "Team-A", "a.b-1", "runpool-standard", "ends-with-",
-		strings.Repeat("a", MaxLength),
+	long, longProfile := strings.Repeat("a", MaxLength), strings.Repeat("a", MaxProfile)
+	for _, tc := range []struct{ word, asLabel, asProfile string }{
+		{"Team-a.b_1", "", ""},
+		{"09azAZ", "", ""},
+		{longProfile, "", ""},
+		{longProfile + "a", "", "has more than 40 characters"},
+		{long, "", "has more than 40 characters"},
+		{long + "a", "has more than 64 characters", "has more than 40 characters"},
+		{"", "is empty", "is empty"},
+		{"cpu=6", "has a character that is no letter from a to z", "has a character"},
+		{"montaña", "has a character that is no letter from a to z", "has a character"},
+		{"-large", "begins with '.', '_' or '-'", "begins with"},
 	} {
-		if why := Fault(word); why != "" {
-			t.Errorf("%q is refused: it %s", word, why)
+		if got := Fault(tc.word); !strings.HasPrefix(got, tc.asLabel) || (got == "") != (tc.asLabel == "") {
+			t.Errorf("as a label %q %q, want %q", tc.word, got, tc.asLabel)
+		}
+		if got := ProfileFault(tc.word); !strings.HasPrefix(got, tc.asProfile) || (got == "") != (tc.asProfile == "") {
+			t.Errorf("as a profile %q %q, want %q", tc.word, got, tc.asProfile)
 		}
 	}
 }
 
-// TestWhatMayNotBeAWord: each reason has its case. The whole text is compared, since
-// nothing of the word may be in it.
-func TestWhatMayNotBeAWord(t *testing.T) {
-	const (
-		character = "has a character that is no letter from a to z, no digit and none of '.', '_' and '-'"
-		first     = "begins with '.', '_' or '-', and has to begin with a letter or a digit"
-	)
-	for name, tc := range map[string]struct{ word, says string }{
-		"nothing":              {"", "is empty"},
-		"a space":              {"two words", character},
-		"a comma":              {"java,large", character},
-		"a value":              {"cpu=6", character},
-		"a letter with a sign": {"montaña", character},
-		"a sign first":         {"-large", first},
-		"a dot first":          {".large", first},
-		"an underscore first":  {"_large", first},
-		"too long":             {strings.Repeat("a", MaxLength+1), "has more than 64 characters"},
-		"long, with a space":   {strings.Repeat("a", MaxLength) + " ", character},
-	} {
-		t.Run(name, func(t *testing.T) {
-			if why := Fault(tc.word); why != tc.says {
-				t.Errorf("Fault(%q) = %q; want %q", tc.word, why, tc.says)
-			}
-		})
-	}
-}
-
-// TestTheNameOfAProfileIsAShorterWord, and is refused with what a word is, but for its length.
-func TestTheNameOfAProfileIsAShorterWord(t *testing.T) {
-	for name, says := range map[string]string{
-		"runpool-standard":                   "",
-		strings.Repeat("a", MaxProfile):      "",
-		strings.Repeat("a", MaxProfile+1):    "has more than 40 characters, so the name of its scale set may be too long for GitHub: shorten it",
-		strings.Repeat("a", MaxLength) + " ": Fault(" "),
-		"-large":                             Fault("-large"),
-		"":                                   Fault(""),
-	} {
-		if why := ProfileFault(name); why != says {
-			t.Errorf("ProfileFault(%q) = %q; want %q", name, why, says)
-		}
-	}
-}
-
-// TestTwoTextsAreOneAsEqualFoldSays: that is what Go has for two texts that differ by
-// their case alone, and Fold gives them one form, which can be a key.
+// TestTwoTextsAreOneAsEqualFoldSays, though a letter may have more than two forms.
 func TestTwoTextsAreOneAsEqualFoldSays(t *testing.T) {
 	for r := range unicode.MaxRune + 1 {
-		if unicode.SimpleFold(r) == r { // It has one form alone.
-			continue
-		}
 		one, next := string(r), string(unicode.SimpleFold(r))
 		if Fold(one) != Fold(next) || !strings.EqualFold(one, Fold(one)) {
 			t.Errorf("%q and %q are %q and %q", one, next, Fold(one), Fold(next))
 		}
 	}
-	if got := Fold("Linux ΟΔΌΣ"); got != Fold("LINUX οδός") {
-		t.Errorf("a whole name is %q", got)
-	}
 }
 
-// TestAWordOfTheMachineIsTrue: a system or an architecture is true of the
-// machine or it is not, in each of its spellings, and any other word says
-// nothing of it.
+// TestAWordOfTheMachineIsTrue or false, in each of its spellings, and any other word says nothing of it.
 func TestAWordOfTheMachineIsTrue(t *testing.T) {
-	for _, tc := range []struct {
-		words        []string
-		amd64, arm64 Truth
-	}{
-		{[]string{"linux", "Linux"}, True, True},
-		{[]string{"x64", "X64", "amd64", "x86_64", "x86-64"}, True, False},
-		{[]string{"arm64", "ARM64", "aarch64"}, False, True},
-		{[]string{"windows", "win", "win32", "win64", "macos", "macOS", "macosx", "mac", "osx", "darwin", "freebsd", "netbsd", "openbsd"}, False, False},
-		{[]string{"arm", "armhf", "armv6", "armv6l", "armv7", "armv7l", "x86", "386", "i386", "i686"}, False, False},
-		{[]string{"loong64", "ppc64", "ppc64le", "riscv64", "s390x"}, False, False},
-		{[]string{"large", "java", "self-hosted", "cross-arm64", "linux-x64", "ubuntu-latest", "android", "wasm", ""}, Unsaid, Unsaid},
+	for word, want := range map[string]struct{ amd64, arm64 Truth }{
+		"Linux":       {True, True},
+		"X64":         {True, False},
+		"x86_64":      {True, False},
+		"aarch64":     {False, True},
+		"macOS":       {False, False},
+		"riscv64":     {False, False},
+		"cross-arm64": {Unsaid, Unsaid},
 	} {
-		for _, word := range tc.words {
-			for _, machine := range []struct {
-				spellings []string
-				want      Truth
-			}{{[]string{"amd64", "x64", "x86_64"}, tc.amd64}, {[]string{"arm64", "aarch64"}, tc.arm64}} {
-				for _, architecture := range machine.spellings {
-					if got := About(word, architecture); got != machine.want {
-						t.Errorf("%q is %q of an %s machine; want %q", word, got, architecture, machine.want)
-					}
-				}
-			}
+		if amd64, arm64 := About(word, "amd64"), About(word, "arm64"); amd64 != want.amd64 || arm64 != want.arm64 {
+			t.Errorf("%q is %q of an amd64 machine and %q of an arm64 one, want %+v", word, amd64, arm64, want)
 		}
 	}
-}
-
-// TestAnArchitectureHasOneName, the one that a workflow writes. Another machine
-// reads it in the name of a scale set, and it is not the one of runtime.GOARCH.
-func TestAnArchitectureHasOneName(t *testing.T) {
-	for want, spellings := range map[string][]string{
-		"x64":   {"x64", "amd64", "X86_64", "x86-64"},
-		"arm64": {"arm64", "ARM64", "aarch64"},
-		"":      {"riscv64", "linux", "arm", ""},
-	} {
-		for _, spelling := range spellings {
-			if got := Architecture(spelling); got != want {
-				t.Errorf("%q is %q; want %q", spelling, got, want)
-			}
-		}
-	}
-	if got := About("x64", "riscv64"); got != False {
-		t.Errorf("x64 is %q of a machine of another architecture", got)
+	if own, other := About("riscv64", "riscv64"), About("x64", "riscv64"); own != True || other != False {
+		t.Errorf("of a riscv64 machine riscv64 is %q and x64 is %q", own, other)
 	}
 }

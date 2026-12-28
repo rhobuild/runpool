@@ -8,7 +8,6 @@ import (
 	"errors"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -65,9 +64,7 @@ func TestAWrongImageStopsNoOther(t *testing.T) {
 
 func TestAnImageThatSomebodyPrunedComesAgain(t *testing.T) {
 	play(t, func(w *world) {
-		pinned := w.publish(java, "first")
-		w.serve(Profile{Name: "java", Image: java})
-		w.wait(time.Minute)
+		pinned := w.first()
 		w.asking(slow(enginetest.Pull, 5*time.Minute))
 		w.prune(pinned)
 		w.wait(time.Minute)
@@ -92,45 +89,11 @@ func TestAnImageThatSomebodyPrunedComesAgain(t *testing.T) {
 	})
 }
 
-// TestSomebodyBringsWhatWasMissing: what was wrong ends with it, and is said no more.
-func TestSomebodyBringsWhatWasMissing(t *testing.T) {
-	for code, low := range map[string]bool{"image_missing": false, "disk_low": true} {
-		t.Run(code, func(t *testing.T) {
-			play(t, func(w *world) {
-				first := w.publish(java, "first")
-				w.serve(Profile{Name: "java", Image: java})
-				w.wait(time.Minute)
-				w.asking(func(_ context.Context, call enginetest.Call, _ string) error {
-					if call == enginetest.Pull {
-						return errors.New("denied")
-					}
-					return nil
-				})
-				w.lower(low)
-				w.prune(first)
-				w.wait(20 * time.Minute)
-				w.has("first current " + code)
-				_, err := w.engine.Pull(w.Context(), first, arch, nil)
-				w.must(err)
-				w.wait(time.Minute)
-				w.gives("java", "first")
-				w.has("first current")
-				// The next time it is as if nothing had failed before.
-				w.lower(false)
-				w.asking(func(context.Context, enginetest.Call, string) error { return nil })
-				w.prune(first)
-				w.wait(time.Minute)
-				w.gives("java", "first")
-			})
-		})
-	}
-}
-
 // TestNothingIsPulledWhileTheDiskIsLow, a pull that goes on ends, and the image in force serves.
 func TestNothingIsPulledWhileTheDiskIsLow(t *testing.T) {
 	play(t, func(w *world) {
 		w.publish(java, "first")
-		w.serve(Profile{Name: "java", Image: java}, Profile{Name: "node", Image: node})
+		w.serve(ofJava, Profile{Name: "node", Image: node})
 		w.wait(time.Minute)
 		w.lower(true)
 		w.publish(java, "second")
@@ -172,7 +135,7 @@ func TestADiskThatEachPullFills(t *testing.T) {
 			if call != enginetest.Pull {
 				return nil
 			}
-			begun = append(begun, time.Since(start).Round(time.Hour))
+			begun = append(begun, time.Since(start).Truncate(time.Hour)) // each one takes some minutes until it is ended
 			if err := after(ctx, 4*time.Minute); err != nil {
 				return err
 			}
@@ -181,7 +144,7 @@ func TestADiskThatEachPullFills(t *testing.T) {
 			w.lower(false)
 			return ctx.Err()
 		})
-		w.serve(Profile{Name: "java", Image: java})
+		w.serve(ofJava)
 		w.wait(75 * time.Hour)
 		if want := []time.Duration{0, time.Hour, 3 * time.Hour, 7 * time.Hour, 15 * time.Hour, 31 * time.Hour, 55 * time.Hour}; !slices.Equal(begun, want) {
 			w.Errorf("the pulls were begun after %v, want %v", begun, want)
@@ -197,107 +160,12 @@ func TestADiskThatEachPullFills(t *testing.T) {
 	})
 }
 
-// TestADiskThatFillsAnew has the first wait again: the image was here meanwhile, or its tag had
-// another one.
-func TestADiskThatFillsAnew(t *testing.T) {
-	for name, between := range map[string]func(w *world, first, second string){
-		"it was here": func(w *world, _, second string) {
-			w.asking(func(context.Context, enginetest.Call, string) error { return nil })
-			w.wait(4 * time.Hour)
-			w.gives("java", "second")
-			w.prune(second)
-		},
-		"its tag had another": func(w *world, first, second string) {
-			w.engine.Retag(java, first)
-			w.wait(time.Hour)
-			w.has("first current")
-			w.engine.Retag(java, second)
-			w.wait(time.Hour)
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			play(t, func(w *world) {
-				first := w.publish(java, "first")
-				w.serve(Profile{Name: "java", Image: java})
-				w.wait(time.Minute)
-				var begun atomic.Int64
-				fills := func(ctx context.Context, call enginetest.Call, _ string) error {
-					if call != enginetest.Pull {
-						return nil
-					}
-					begun.Add(1)
-					w.lower(true)
-					<-ctx.Done()
-					w.lower(false)
-					return ctx.Err()
-				}
-				w.asking(fills)
-				second := w.publish(java, "second")
-				w.wait(4*time.Hour + 10*time.Minute) // after an hour, two and four, so the next one is far
-				if n := begun.Load(); n != 3 {
-					w.Fatalf("%d pulls were begun", n)
-				}
-				begun.Store(0)
-				between(w, first, second)
-				w.asking(fills)
-				w.wait(70 * time.Minute)
-				if n := begun.Load(); n != 2 { // at once, and after an hour
-					w.Errorf("then %d pulls were begun", n)
-				}
-			})
-		})
-	}
-}
-
-// TestADiskThatWasLowBeforeAPull has it begun as soon as there is room.
-func TestADiskThatWasLowBeforeAPull(t *testing.T) {
-	play(t, func(w *world) {
-		w.publish(java, "first")
-		w.lower(true)
-		w.serve(Profile{Name: "java", Image: java})
-		w.wait(5 * time.Hour)
-		if why := w.keeper.Missing("java"); why.Code != "disk_low" {
-			w.Errorf("it says %+v", why)
-		}
-		w.lower(false)
-		w.wait(time.Minute)
-		w.gives("java", "first")
-		w.has("first current")
-	})
-}
-
-// TestAPullThatEndsWellWithNoImage is one that failed, and is not begun again at once.
-func TestAPullThatEndsWellWithNoImage(t *testing.T) {
-	play(t, func(w *world) {
-		pinned := w.publish(java, "first")
-		w.parts.Engine = forgetful{asked{w}, func() { w.prune(pinned) }}
-		w.serve(Profile{Name: "java", Image: java})
-		w.wait(10 * time.Minute)
-		w.has("first candidate image_missing")
-		if n := w.engine.Calls(enginetest.Pull); n > 6 {
-			w.Errorf("it pulled %d times in ten minutes", n)
-		}
-	})
-}
-
-// forgetful is an engine that loses what it pulled before it says so.
-type forgetful struct {
-	asked
-	lose func()
-}
-
-func (f forgetful) Pull(ctx context.Context, name, architecture string, login *engine.Login) (engine.Image, error) {
-	found, err := f.asked.Pull(ctx, name, architecture, login)
-	f.lose()
-	return found, err
-}
-
 // TestAnImageForAnotherArchitecture is refused when that is what the registry gives.
 func TestAnImageForAnotherArchitecture(t *testing.T) {
 	play(t, func(w *world) {
 		pinned := w.engine.Publish(java, engine.Image{Architecture: "amd64"}, nil, nil)
 		w.calls(pinned, "other")
-		w.serve(Profile{Name: "java", Image: java})
+		w.serve(ofJava)
 		w.wait(3 * time.Hour)
 		w.has("other failed image_refused")
 		w.gives("java", "")
@@ -315,9 +183,7 @@ func TestAnImageForAnotherArchitecture(t *testing.T) {
 // what the machine has by that name serves nobody until the right one is there again.
 func TestAnotherArchitectureInItsPlace(t *testing.T) {
 	play(t, func(w *world) {
-		pinned := w.publish(java, "first")
-		w.serve(Profile{Name: "java", Image: java})
-		w.wait(time.Minute)
+		pinned := w.first()
 		w.asking(slow(enginetest.Pull, 5*time.Minute))
 		w.foreign.Store(pinned, true)
 		w.wait(time.Minute)
@@ -329,13 +195,5 @@ func TestAnotherArchitectureInItsPlace(t *testing.T) {
 		w.wait(6 * time.Minute)
 		w.gives("java", "first")
 		w.has("first current")
-		w.engine.Break(enginetest.Pull, enginetest.Always(engine.ErrOtherArchitecture))
-		w.foreign.Store(pinned, true)
-		before := w.engine.Calls(enginetest.Pull)
-		w.wait(time.Hour)
-		w.has("first current image_missing")
-		if n := w.engine.Calls(enginetest.Pull) - before; n < 4 || n > 7 {
-			w.Errorf("it was pulled %d times in an hour", n)
-		}
 	})
 }

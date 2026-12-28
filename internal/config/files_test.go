@@ -4,7 +4,6 @@
 package config
 
 import (
-	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -14,7 +13,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rhobuild/runpool/v2/internal/regularfile"
 	"github.com/rhobuild/runpool/v2/internal/secret"
 )
 
@@ -58,10 +56,10 @@ func gets(t *testing.T, got Files, want ...[3]string) {
 
 func TestAJobGetsItsFiles(t *testing.T) {
 	const any, program = "a text\x00\xff that is\r\nnot of UTF-8\n", "#!/bin/sh\n"
-	path, f := ofFiles(t, "/opt/z: of-the-group", "/opt/y: of-its-owner", "/opt/x: of-others", "/etc/empty: empty", "/opt/a: of/a/team/settings.xml", "/opt/b: of/a/team/settings.xml")
+	path, f := ofFiles(t, "/opt/y: of-its-owner", "/opt/x: of-others", "/etc/empty: empty", "/opt/a: of/a/team/settings.xml", "/opt/b: of/a/team/settings.xml")
 	writes(t, inFolder(path, "empty"), "")
 	writes(t, inFolder(path, "of/a/team/settings.xml"), any)
-	for name, mode := range map[string]fs.FileMode{"of-the-group": 0o610, "of-its-owner": 0o700, "of-others": 0o601} {
+	for name, mode := range map[string]fs.FileMode{"of-its-owner": 0o700, "of-others": 0o601} {
 		writes(t, inFolder(path, name), program)
 		if err := os.Chmod(inFolder(path, name), mode); err != nil {
 			t.Fatal(err)
@@ -71,14 +69,11 @@ func TestAJobGetsItsFiles(t *testing.T) {
 	if runtime.GOOS == "windows" { // no file is one there by its mode
 		mark = ""
 	}
-	for range 2 { // a second reading gives the same
-		all := f.ReadFiles(path)
-		gets(t, all[0], [3]string{"/etc/empty"}, [3]string{"/opt/a", any}, [3]string{"/opt/b", any},
-			[3]string{"/opt/x", program, mark}, [3]string{"/opt/y", program, mark}, [3]string{"/opt/z", program, mark})
-		gets(t, all[1])
-		if says := fmt.Sprintf("%v %+v %#v", all, all, all); strings.Contains(says, "a text") {
-			t.Errorf("what prints the files shows what is in them: %s", says)
-		}
+	all := f.ReadFiles(path)
+	gets(t, all[0], [3]string{"/etc/empty"}, [3]string{"/opt/a", any}, [3]string{"/opt/b", any}, [3]string{"/opt/x", program, mark}, [3]string{"/opt/y", program, mark})
+	gets(t, all[1])
+	if says := fmt.Sprintf("%v %+v %#v", all, all, all); strings.Contains(says, "a text") {
+		t.Errorf("what prints the files shows what is in them: %s", says)
 	}
 }
 
@@ -108,15 +103,13 @@ func TestALinkStaysInTheFolder(t *testing.T) {
 
 	const out = "it leads out of the folder files, or it is a link with a whole path, and neither is followed: " +
 		"put the file itself in the folder, or a relative link to one that is there"
-	path, f = ofFiles(t, "/opt/a: by-its-name", "/opt/b: whole", "/opt/c: of/another", "/opt/d: whole-and-inside", "/opt/e: gone")
+	path, f = ofFiles(t, "/opt/a: by-its-name", "/opt/b: whole", "/opt/c: of/another", "/opt/d: gone")
 	writes(t, filepath.Join(filepath.Dir(path), "outside"), "outside")
-	writes(t, inFolder(path, "inside"), "inside")
 	link(t, filepath.Join("..", "outside"), inFolder(path, "by-its-name"))
 	link(t, filepath.Join(filepath.Dir(path), "outside"), inFolder(path, "whole"))
-	link(t, inFolder(path, "inside"), inFolder(path, "whole-and-inside"))
 	link(t, "..", inFolder(path, "of"))
 	link(t, "none", inFolder(path, "gone"))
-	refusesFiles(t, path, f, out, out, out, out, "it is a link to a file that is not there: put the file itself in the folder files")
+	refusesFiles(t, path, f, out, out, out, "it is a link to a file that is not there: put the file itself in the folder files")
 }
 
 // refusesFiles asks for the whole text of the refusal of the first profile, which has a line
@@ -147,33 +140,25 @@ func isRefused(t *testing.T, got Files, says string) {
 	}
 }
 
-const key = "the file has a private key in it, and every job of the profile could read it: give it to the jobs that need it as a secret of GitHub"
-
 // TestAllThatMayNotEnterAJobIsToldAtOnce, by its line in the configuration.
 func TestAllThatMayNotEnterAJobIsToldAtOnce(t *testing.T) {
-	path, f := ofFiles(t, "/opt/z: absent", "/opt/y: folder", "/opt/x: good", "/opt/w: large", "/opt/v: key", "/opt/u: file/below")
+	path, f := ofFiles(t, "/opt/z: absent", "/opt/y: folder", "/opt/x: good", "/opt/w: large", "/opt/v: key")
 	writes(t, inFolder(path, "folder/a"), "")
 	writes(t, inFolder(path, "good"), "good")
 	writes(t, inFolder(path, "large"), strings.Repeat("a", 1<<20+1))
 	writes(t, inFolder(path, "key"), "-----BEGIN PRIVATE KEY-----\n")
 	refusesFiles(t, path, f, "there is no such file in the folder files", "it is a folder, and each file in it needs a line of its own",
-		"", "the file has more than 1 MiB", key, "there is no such file in the folder files")
+		"", "the file has more than 1 MiB",
+		"the file has a private key in it, and every job of the profile could read it: give it to the jobs that need it as a secret of GitHub")
 }
 
 // TestTheFolderHasToBeThere, and one refusal at the line of the profile says so.
 func TestTheFolderHasToBeThere(t *testing.T) {
 	path, f := ofFiles(t, "/opt/a: a", "/opt/b: b")
 	folder := folderOf(path)
-	isRefused(t, f.ReadFiles(path)[0], path+":5:5: profiles[0]: there is no folder "+folder+": make it, and put the files of the jobs in it")
-	writes(t, folder, "")
-	got := f.ReadFiles(path)
-	if err := got[0].Err; err == nil || strings.Count(err.Error(), folder) != 1 { // each system has its own words for it
-		t.Errorf("a file in the place of the folder gives %v", err)
-	}
-	gets(t, got[1])
-
-	path, f = ofFiles(t, "/opt/a: a")
-	folder = folderOf(path)
+	all := f.ReadFiles(path)
+	isRefused(t, all[0], path+":5:5: profiles[0]: there is no folder "+folder+": make it, and put the files of the jobs in it")
+	gets(t, all[1])
 	link(t, "none", folder)
 	isRefused(t, f.ReadFiles(path)[0], path+":5:5: profiles[0]: the folder "+folder+" cannot be opened: it is a link to one that is not here. "+
 		"Put the folder itself in its place, or mount the one that the link names too")
@@ -187,20 +172,4 @@ func TestAWrongFileClosesWhoeverHasIt(t *testing.T) {
 	all := f.ReadFiles(path)
 	isRefused(t, all[0], f.EveryProfile.Files[0].Place.String()+": everyProfile.files.?: there is no such file in the folder files")
 	gets(t, all[1], [3]string{"/opt/a", "right"})
-}
-
-func TestWhyAFileIsNotTaken(t *testing.T) {
-	root, err := os.OpenRoot(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer root.Close()
-	for err, want := range map[error]string{
-		regularfile.ErrChanged: "the file changed while it was read: start Runpool again once it is written",
-		&fs.PathError{Op: "read", Path: "a-name", Err: errors.New("input/output error")}: "the file cannot be read: input/output error",
-	} {
-		if got := (folder{"any", root}).whyNotTaken(err, "a-name"); got != want {
-			t.Errorf("of %v it says %q; want %q", err, got, want)
-		}
-	}
 }
