@@ -27,8 +27,10 @@ paths:
 
   # Nor does it know the machines of Ubuntu 26.04 that GitHub hosts.
   .github/workflows/ci.yml:
-    ignore:
+    ignore: &newest
       - 'label "ubuntu-26\.04(-arm)?" is unknown'
+  .github/workflows/image.yml:
+    ignore: *newest
 
   # Nor `$/`, by which a workflow takes an action of its own repository.
   test/contract/githubactions/place/live/jobs.yml:
