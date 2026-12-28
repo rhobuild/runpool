@@ -22,12 +22,7 @@ import (
 const usage = "usage: runpool-helper capsule | gateway | policy | probe"
 
 func main() {
-	os.Exit(run(os.Args[1:], syscall.Exec, map[string]life{
-		"capsule": helper.NewCapsule(os.Stdin, os.Stdout, os.Stderr),
-		"gateway": gateway.New(os.Stdin, os.Stdout, os.Stderr),
-		"policy":  gateway.NewRenewal(os.Stdin, os.Stderr),
-		"probe":   probe.New(os.Stdin, os.Stdout, os.Stderr),
-	}))
+	os.Exit(run(strings.Join(os.Args[1:], " ")))
 }
 
 // life is what one word starts, from its order, its policy or its plan to its exit code.
@@ -36,12 +31,18 @@ type life interface {
 	Refuse(why error) int
 }
 
-func run(arguments []string, again func(program string, arguments, environment []string) error, lives map[string]life) int {
-	asked, known := lives[strings.Join(arguments, " ")]
+func run(word string) int {
+	capsule := helper.NewCapsule(os.Stdin, os.Stdout, os.Stderr)
+	asked, known := map[string]life{
+		"capsule": capsule,
+		"gateway": gateway.New(os.Stdin, os.Stdout, os.Stderr),
+		"policy":  gateway.NewRenewal(os.Stdin, os.Stderr),
+		"probe":   probe.New(os.Stdin, os.Stdout, os.Stderr),
+	}[word]
 	if !known {
-		asked = lives["capsule"]
+		asked = capsule
 	}
-	if err := helper.WithoutEnvironment(os.Environ(), again); err != nil {
+	if err := helper.WithoutEnvironment(); err != nil {
 		return asked.Refuse(err)
 	}
 	if !known {

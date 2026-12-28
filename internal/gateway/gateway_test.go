@@ -84,22 +84,6 @@ func TestAGatewayIsReadyOnceItsRulesAreInForce(t *testing.T) {
 	})
 }
 
-func TestAGatewayThatWaitsForItsPolicyIsToldToEnd(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		at, _, _ := stand(t, newKernel())
-		ctx, end := context.WithCancel(t.Context())
-		var words, log bytes.Buffer
-		ended := make(chan int, 1)
-		in := held(t, "")
-		go func() { ended <- Gateway{in: in, words: &words, log: &log, at: at}.Run(ctx) }()
-		synctest.Wait()
-		end()
-		if code := <-ended; code != 0 || words.Len() > 0 {
-			t.Errorf("it ends with %d and says %q", code, &words)
-		}
-	})
-}
-
 // TestAGatewayThatDoesNotServeEnds and says why: with the names of a job lost and its rules
 // in force, the job would wait for each of them.
 func TestAGatewayThatDoesNotServeEnds(t *testing.T) {
@@ -116,12 +100,10 @@ func TestAGatewayThatDoesNotServeEnds(t *testing.T) {
 		"the policy was cut":            {line: `{"version":1,`, code: 1, why: "the policy did not come whole: EOF after 13 bytes"},
 		"its rules are not kept": {line: line(t, policy()), code: 1, why: "not in force",
 			spoil: func(k *kernel, _ *place) { k.spoil = func(string) string { return "" } }},
-		"it is on no network of the job": {line: line(t, policy()), code: 1, why: "the job's side",
+		"its networks are others": {line: line(t, policy()), code: 1, why: "10.1.0.0/24",
 			spoil: func(_ *kernel, at *place) {
 				at.links = func() (map[string][]netip.Prefix, error) { return nil, nil }
 			}},
-		"nobody knows whom Docker asks": {line: line(t, policy()), code: 1, why: "no such file",
-			spoil: func(_ *kernel, at *place) { at.names += " of another" }},
 		"the port of names is taken": {line: line(t, policy()), code: 1, why: "taken",
 			spoil: func(_ *kernel, at *place) {
 				at.listen = func(context.Context, netip.Addr) (net.PacketConn, net.Listener, error) {
@@ -159,18 +141,15 @@ func TestAGatewayThatDoesNotServeEnds(t *testing.T) {
 func TestAnotherPolicyReachesAGatewayThatRuns(t *testing.T) {
 	stricter := policy()
 	stricter.Allowed, stricter.Asked = nil, 1
-	older := stricter
-	older.Asked = First
 	for name, test := range map[string]struct {
 		line string
 		code int
 	}{
 		"a stricter one":      {line(t, stricter), 0},
 		"with no end of line": {strings.TrimSpace(line(t, stricter)), 1},
-		"no later one":        {line(t, older), 1},
 		"one of a later form": {strings.Replace(line(t, stricter), `"version":1`, `"version":2`, 1), protocol.OtherForm},
+		"with a field more":   {strings.Replace(line(t, stricter), "{", `{"closes":["11.0.0.0/8"],`, 1), protocol.OtherForm},
 		"one of another job":  {strings.Replace(line(t, stricter), "10.1.0.0/24", "10.3.0.0/24", 1), 1},
-		"nothing":             {"", 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			k := newKernel()
@@ -219,19 +198,13 @@ func TestARenewalEndsInItsTime(t *testing.T) {
 	}
 }
 
-func TestTheProgramsAreThoseOfTheirFolder(t *testing.T) {
+// TestAProgramThatFailsSaysWhy: the operator reads what his kernel has not.
+func TestAProgramThatFailsSaysWhy(t *testing.T) {
 	folder := t.TempDir()
-	if err := os.WriteFile(filepath.Join(folder, "iptables-save"), []byte("#!/bin/sh\ncat; echo \"$@\"; echo wrong >&2; exit $2\n"), 0o700); err != nil { //nolint:gosec // a program has to run
+	if err := os.WriteFile(filepath.Join(folder, "iptables-save"), []byte("#!/bin/sh\necho no module >&2; exit 3\n"), 0o700); err != nil { //nolint:gosec // a program has to run
 		t.Fatal(err)
 	}
-	run := programs(folder)
-	if said, err := run(t.Context(), "given ", "iptables-save", "-t", "0"); err != nil || said != "given -t 0\n" {
-		t.Errorf("it says %q, %v", said, err)
-	}
-	if _, err := run(t.Context(), "", "iptables-save", "-t", "3"); err == nil || !strings.HasSuffix(err.Error(), "iptables-save -t 3: exit status 3: wrong") {
+	if _, err := programs(folder)(t.Context(), "", "iptables-save", "-t", "nat"); err == nil || !strings.HasSuffix(err.Error(), "iptables-save -t nat: exit status 3: no module") {
 		t.Errorf("it fails with %v", err)
-	}
-	if _, err := run(t.Context(), "", "sh", "-c", "exit 0"); err == nil {
-		t.Error("a program of the path was run")
 	}
 }

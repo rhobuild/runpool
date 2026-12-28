@@ -5,13 +5,10 @@ package capsule
 
 import (
 	"context"
-	"reflect"
-	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
-	"github.com/rhobuild/runpool/v2/internal/egress"
 	"github.com/rhobuild/runpool/v2/internal/engine"
 	"github.com/rhobuild/runpool/v2/internal/engine/enginetest"
 	"github.com/rhobuild/runpool/v2/internal/gateway"
@@ -24,29 +21,10 @@ func lead(t *testing.T, g *gatewaytest.Gateways, body func(t *testing.T, s *stag
 	play(t, g.Program, nil, body)
 }
 
-// first has the first of the later policies take some time to come to its gateway, and no other.
-func first(long time.Duration) func(context.Context, enginetest.Process, gateway.Policy) int {
-	var came atomic.Bool
-	return func(context.Context, enginetest.Process, gateway.Policy) int {
-		if !came.Swap(true) {
-			<-time.After(long)
-		}
-		return 0
-	}
-}
-
 // policy gives the one that the gateway of a runner holds.
 func (s *stage) policy(t *testing.T, g *gatewaytest.Gateways, instance, runner string) gateway.Policy {
 	t.Helper()
 	return g.Of(s.its(t, instance, runner, engine.PartNetwork).Range)
-}
-
-// holds holds the gateway of the runner r1 of the instance "one" to a reach.
-func (s *stage) holds(t *testing.T, g *gatewaytest.Gateways, want egress.Reach) {
-	t.Helper()
-	if got := s.policy(t, g, "one", "r1").Reach; !reflect.DeepEqual(got, want) {
-		t.Errorf("its gateway holds %+v, want %+v", got, want)
-	}
 }
 
 // its is one thing of a runner.
@@ -96,13 +74,31 @@ func (b began) goesOn(t *testing.T) {
 	b.leaves()
 }
 
-// between is an engine to which something happens once it said what there is.
-type between struct {
-	*enginetest.Engine
-	then func()
-}
-
-func (e between) Owned(ctx context.Context, of engine.Owner) ([]engine.Object, error) {
-	defer e.then()
-	return e.Engine.Owned(ctx, of)
+// TestOneGatewayIsEndedAndNoOther, at once though it does not hear, and its job goes on.
+func TestOneGatewayIsEndedAndNoOther(t *testing.T) {
+	lead(t, &gatewaytest.Gateways{}, func(t *testing.T, s *stage) {
+		jobs := []began{s.begin(t, "one", "r1"), s.begin(t, "one", "r2"), s.begin(t, "two", "r1")}
+		began := time.Now()
+		for _, one := range []struct {
+			runner string
+			ends   bool
+		}{{"r1", true}, {"r1", false}, {"", false}} {
+			if ended, err := s.maker.EndGateway(t.Context(), "one", one.runner); err != nil || ended != one.ends {
+				t.Errorf("of the runner %q it says %t, %v", one.runner, ended, err)
+			}
+		}
+		if long := time.Since(began); long != 0 {
+			t.Errorf("it took %s", long)
+		}
+		s.its(t, "one", "r2", engine.PartGateway)
+		s.its(t, "two", "r1", engine.PartGateway)
+		for _, job := range jobs {
+			job.goesOn(t)
+		}
+		s.Break(enginetest.Remove, enginetest.Never())
+		began = time.Now()
+		if ended, err := s.maker.EndGateway(t.Context(), "one", "r2"); ended || err == nil || time.Since(began) != findTime {
+			t.Errorf("with no answer of the engine it says %t, %v after %s", ended, err, time.Since(began))
+		}
+	})
 }

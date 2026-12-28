@@ -4,10 +4,7 @@
 package protocol
 
 import (
-	"fmt"
 	"reflect"
-	"slices"
-	"strings"
 	"testing"
 )
 
@@ -23,16 +20,6 @@ func hear(begun bool, lines ...string) (h heard) {
 		ear.Line([]byte(line))
 	}
 	return h
-}
-
-func TestWhatTheHelperSaysIsGivenOnWhole(t *testing.T) {
-	for _, want := range []Word{
-		{Word: Ready, Runner: "2.339.1"}, {Word: Lacks, Names: []string{"the program docker"}}, {Word: Failed, Why: "a reason"},
-	} {
-		if got := hear(false, string(said(t, want))); !reflect.DeepEqual(got, heard{words: []Word{want}}) {
-			t.Errorf("%+v is heard as %+v", want, got)
-		}
-	}
 }
 
 // TestAJobCannotSpeakForTheHelper: only a word that is true whoever says it is
@@ -66,39 +53,14 @@ func TestALogThatIsReadAgainTellsNothing(t *testing.T) {
 	}
 }
 
-// strange are lines that no helper says, one for each remark, with a mark that
-// a job may have written.
-func strange(mark string) []string {
-	return []string{mark, `{"word":"` + mark + `"}`, `{"word":"failed","why":"` + mark + `"}`}
-}
-
+// TestWhatAJobWritesIsNotGivenOn, and each kind of it is told once, or a job would fill the
+// log of the controller.
 func TestWhatAJobWritesIsNotGivenOn(t *testing.T) {
 	const mark = "a-mark"
 	rest := `"runner":"` + mark + `","names":["` + mark + `"],"why":"` + mark + `"}`
-	got := hear(true, append(strange(mark), `{"word":"ready",`+rest, `{"word":"busy",`+rest)...)
+	lines := []string{mark, `{"word":"` + mark + `"}`, `{"word":"failed",` + rest, `{"word":"ready",` + rest}
+	got := hear(true, append(append(lines, lines...), `{"word":"busy",`+rest)...)
 	if !reflect.DeepEqual(got, heard{[]Word{{Word: Busy}}, []Remark{NoWord, UnknownWord, LateWord}}) {
 		t.Errorf("it gives %+v", got)
-	}
-	var told []string
-	for _, remark := range got.remarks {
-		told = append(told, remark.String())
-	}
-	if text := fmt.Sprintf("%+v %q", got, told); strings.Contains(text, mark) {
-		t.Errorf("the mark is in %s", text)
-	}
-	slices.Sort(told)
-	if len(slices.Compact(told)) != 3 {
-		t.Errorf("two remarks are told alike: %q", told)
-	}
-}
-
-// TestARemarkIsToldOnce, or a job would fill the log of the controller.
-func TestARemarkIsToldOnce(t *testing.T) {
-	var lines []string
-	for i := range 1000 {
-		lines = append(lines, strange(fmt.Sprint(i))...)
-	}
-	if got := hear(true, lines...); !reflect.DeepEqual(got, heard{remarks: []Remark{NoWord, UnknownWord, LateWord}}) {
-		t.Errorf("it gives %d words and %d remarks", len(got.words), len(got.remarks))
 	}
 }

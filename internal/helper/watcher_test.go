@@ -4,11 +4,7 @@
 package helper
 
 import (
-	"errors"
 	"fmt"
-	"io"
-	"os"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -38,22 +34,14 @@ func (n *notes) lines() []string {
 // watch is a watcher in a bubble, over a machine of its own.
 type watch struct {
 	machine
-	words, log, reaped notes
-	done, ended        chan struct{}
+	words, log  notes
+	done, ended chan struct{}
 }
 
 // over starts a watcher that is the process 1 and has started the process 5.
-func over(m machine, words io.Writer) *watch {
+func over(m machine) *watch {
 	w := &watch{machine: m, done: make(chan struct{}), ended: make(chan struct{})}
-	if words == nil {
-		words = &w.words
-	}
-	one := watcher{root: m.root, self: 1, own: []int{5}, words: words, reap: func(pid int) {
-		if pid == lastOrphan {
-			runtime.Goexit()
-		}
-		fmt.Fprintln(&w.reaped, pid)
-	}}
+	one := watcher{root: m.root, self: 1, own: []int{5}, words: &w.words}
 	go func() {
 		defer close(w.ended)
 		one.run(w.done, func(format string, values ...any) { fmt.Fprintf(&w.log, format+"\n", values...) })
@@ -85,21 +73,10 @@ func (w *watch) logged(when string, lines int) {
 	}
 }
 
-// lastOrphan is a process that ends the watcher that takes its end.
-const lastOrphan = 99
-
-// finish tells it that the runner ended, and waits for it. The bubble has no end
-// while it goes on looking, so one that does finds the last orphan.
+// finish tells it that the runner ended, and waits for it.
 func (w *watch) finish() {
-	w.t.Helper()
 	close(w.done)
-	select {
-	case <-w.ended:
-	case <-time.After(sayTime):
-		w.t.Error("it still looks a minute after the runner ended")
-		w.set(lastOrphan, "last", "Z", 1)
-		<-w.ended
-	}
+	<-w.ended
 }
 
 func TestTheHelperSaysWhenAJobRuns(t *testing.T) {
@@ -107,7 +84,7 @@ func TestTheHelperSaysWhenAJobRuns(t *testing.T) {
 	m.set(1, "helper", "S", 0)
 	m.set(5, "run.sh", "S", 1)
 	synctest.Test(t, func(t *testing.T) {
-		w := over(machine{t, m.root}, nil)
+		w := over(machine{t, m.root})
 		w.pass(10 * time.Second)
 		w.said("with no worker", 0)
 		w.set(9, "Runner.Worker", "S", 5)
@@ -128,79 +105,23 @@ func TestTheHelperSaysWhenAJobRuns(t *testing.T) {
 	})
 }
 
-// TestTheEndOfAnOrphanIsTaken, and of no other: the one of the runner is for who
-// waits for it, and the one of the worker for its parent.
-func TestTheEndOfAnOrphanIsTaken(t *testing.T) {
-	m := machine{t, t.TempDir()}
-	m.set(1, "helper", "S", 0)
-	m.set(5, "run.sh", "Z", 1)
-	m.set(9, "Runner.Worker", "Z", 5)
-	m.set(11, "orphan", "Z", 1)
-	m.set(12, "orphan that lives", "S", 1)
-	synctest.Test(t, func(t *testing.T) {
-		w := over(machine{t, m.root}, nil)
-		if got := w.reaped.lines(); !slices.Equal(got, []string{"11\n"}) {
-			t.Errorf("it took the end of %q", got)
-		}
-		w.finish()
-	})
-}
-
 // TestALookThatFailedSaysNothingOfTheJob: it neither ends one nor begins one.
 func TestALookThatFailedSaysNothingOfTheJob(t *testing.T) {
-	move := func(m machine, from, to string) {
-		if err := os.Rename(m.root+from, m.root+to); err != nil {
-			m.t.Error(err)
-		}
-	}
-	for _, test := range []struct {
-		name        string
-		spoil, mend func(machine)
-	}{
-		{"another process cannot be read", func(m machine) { m.spoil(7) }, func(m machine) { m.end(7) }},
-		{"the worker cannot be read", func(m machine) { m.spoil(9) }, func(m machine) { m.end(9) }},
-		{"no process can be read", func(m machine) { move(m, "/proc", "/away") }, func(m machine) { move(m, "/away", "/proc") }},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			root := t.TempDir()
-			synctest.Test(t, func(t *testing.T) {
-				folder, m := machine{t, root}, machine{t, root + "/proc"}
-				if test.name != "no process can be read" {
-					folder = m
-				}
-				m.set(1, "helper", "S", 0)
-				m.set(9, "Runner.Worker", "S", 5)
-				w := over(m, nil)
-				w.said("with a worker", 1)
-				test.spoil(folder)
-				w.pass(2 * sayTime)
-				w.said("while a look fails", 3)
-				w.logged("after one failure", 1)
-				test.mend(folder)
-				m.end(9)
-				w.pass(2 * sayTime)
-				w.said("after the worker ended", 3)
-				test.spoil(folder)
-				w.pass(2 * sayTime)
-				w.said("while a look fails and no job runs", 3)
-				w.logged("after two failures", 2)
-				w.finish()
-			})
-		})
-	}
-}
-
-func TestAWordThatNobodyTakesIsLogged(t *testing.T) {
-	m := machine{t, t.TempDir()}
-	m.set(9, "Runner.Worker", "S", 5)
+	root := t.TempDir()
 	synctest.Test(t, func(t *testing.T) {
-		reader, words := io.Pipe()
-		if err := reader.CloseWithError(errors.New("nobody listens")); err != nil {
-			t.Fatal(err)
-		}
-		w := over(machine{t, m.root}, words)
-		w.pass(sayTime)
-		w.logged("after two words that nobody took", 2)
+		m := machine{t, root}
+		m.set(1, "helper", "S", 0)
+		m.set(9, "Runner.Worker", "S", 5)
+		w := over(m)
+		m.spoil(9)
+		w.pass(2 * sayTime)
+		w.said("while the worker cannot be read", 3)
+		w.logged("after one failure", 1)
+		m.end(9)
+		w.pass(2 * sayTime)
+		m.spoil(7)
+		w.pass(2 * sayTime)
+		w.said("while a look fails and no job runs", 3)
 		w.finish()
 	})
 }

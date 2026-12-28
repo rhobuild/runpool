@@ -20,13 +20,9 @@ const (
 	betweenPulls = 2 * time.Second
 )
 
-// pullWithRetry is apart from the wire, so that a test sees how often it tries
-// with no registry that fails.
-func pullWithRetry(ctx context.Context, ref string, pause time.Duration,
-	once func(context.Context, string) error) error {
-
+func pull(ctx context.Context, cli *client.Client, ref string, options client.ImagePullOptions) error {
 	for attempt := 1; ; attempt++ {
-		err := once(ctx, ref)
+		err := pullOnce(ctx, cli, ref, options)
 		if err == nil || attempt == pullAttempts || !worthPullingAgain(err) {
 			return err
 		}
@@ -38,22 +34,20 @@ func pullWithRetry(ctx context.Context, ref string, pause time.Duration,
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(pause):
+		case <-time.After(betweenPulls):
 		}
 	}
 }
 
 // pullOnce waits for the end of a pull, since an error may come in the news of
 // its progress, after Docker answered that it goes well.
-func pullOnce(cli *client.Client, options client.ImagePullOptions) func(context.Context, string) error {
-	return func(ctx context.Context, ref string) error {
-		news, err := cli.ImagePull(ctx, ref, options)
-		if err != nil {
-			return err
-		}
-		defer news.Close()
-		return news.Wait(ctx)
+func pullOnce(ctx context.Context, cli *client.Client, ref string, options client.ImagePullOptions) error {
+	news, err := cli.ImagePull(ctx, ref, options)
+	if err != nil {
+		return err
 	}
+	defer news.Close()
+	return news.Wait(ctx)
 }
 
 // worthPullingAgain says whether another try may end in another way. It knows by

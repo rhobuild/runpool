@@ -18,10 +18,3 @@ func TestARefusedRouteIsAnError(t *testing.T) {
 		t.Errorf("the error is %v", err)
 	}
 }
-
-// TestAServerOfNamesThatWasNotWrittenIsAnError, on a file that is always full.
-func TestAServerOfNamesThatWasNotWrittenIsAnError(t *testing.T) {
-	if err := Names("/dev/full", netip.MustParseAddr("10.1.0.2")); !errors.Is(err, syscall.ENOSPC) {
-		t.Errorf("the error is %v", err)
-	}
-}

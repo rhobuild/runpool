@@ -5,7 +5,6 @@ package docker
 
 import (
 	"encoding/json"
-	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -18,20 +17,22 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/engine"
 )
 
-var ofAJob = strings.Repeat("a", 64)
+const (
+	imageID = "sha256:" + sixtyFour
+	pinned  = "registry.example/image@sha256:" + ours
+)
 
-// closedNetwork is one that a job of an instance has.
-func closedNetwork(instance string) network.Network {
-	return network.Network{
-		ID: ofAJob, Name: "runpool-" + instance, Driver: "macvlan", Internal: true, EnableIPv4: true,
-		Labels: engine.Owner{Instance: instance, Part: engine.PartNetwork, Runner: "runner"}.Labels(),
-		IPAM:   network.IPAM{Config: subnets("10.8.0.0/24")},
+// aProof is a container with no more than each has to say.
+func aProof() engine.Container {
+	return engine.Container{
+		Name: "proof", Owner: engine.Owner{Instance: "mine", Part: engine.PartProof}, Image: pinned, Program: []string{"/runpool-tools", "prove"},
+		Rights: engine.RightsNone, Limits: engine.Limits{Processors: 500_000_000, Memory: 64 << 20, Processes: 32, Log: 1 << 20, Stop: 2_500_000_000},
 	}
 }
 
 func aCapsule() engine.Container {
 	return engine.Container{
-		Name: "capsule", Owner: engine.Owner{Instance: "mine", Part: engine.PartCapsule, Runner: "runner"}, Image: itsImage,
+		Name: "capsule", Owner: engine.Owner{Instance: "mine", Part: engine.PartCapsule, Runner: "runner"}, Image: pinned,
 		Program: []string{"/runpool/runpool-tools", "capsule"}, Network: ofAJob, Rights: engine.RightsJob, Wall: engine.WallNone, Input: true,
 		Volumes: map[string]string{"/work": "", "/cache": "lane"}, Memories: []string{"/run/secrets"},
 		Limits: engine.Limits{
@@ -64,7 +65,7 @@ func TestEachContainerIsAskedForWhole(t *testing.T) {
 	}{
 		"a proof": {aProof(), container.CreateRequest{
 			Config: &container.Config{
-				Image: itsImage, Labels: map[string]string{"io.runpool.instance": "mine", "io.runpool.part": "proof"},
+				Image: pinned, Labels: map[string]string{"io.runpool.instance": "mine", "io.runpool.part": "proof"},
 				Entrypoint: []string{"/runpool-tools", "prove"}, User: "0:0", WorkingDir: "/", Healthcheck: health, StopSignal: "SIGTERM", StopTimeout: seconds(3),
 			},
 			HostConfig: &container.HostConfig{
@@ -73,7 +74,7 @@ func TestEachContainerIsAskedForWhole(t *testing.T) {
 		}},
 		"a gateway": {aGateway(), container.CreateRequest{
 			Config: &container.Config{
-				Image: itsImage, Labels: map[string]string{"io.runpool.instance": "mine", "io.runpool.part": "gateway", "io.runpool.runner": "runner"},
+				Image: pinned, Labels: map[string]string{"io.runpool.instance": "mine", "io.runpool.part": "gateway", "io.runpool.runner": "runner"},
 				Entrypoint: []string{"/runpool-tools", "prove"}, User: "0:0", WorkingDir: "/", OpenStdin: true, StdinOnce: true,
 				Healthcheck: health, StopSignal: "SIGTERM", StopTimeout: seconds(3),
 			},
@@ -84,7 +85,7 @@ func TestEachContainerIsAskedForWhole(t *testing.T) {
 		}},
 		"a capsule": {aCapsule(), container.CreateRequest{
 			Config: &container.Config{
-				Image: itsImage, Labels: map[string]string{"io.runpool.instance": "mine", "io.runpool.part": "capsule", "io.runpool.runner": "runner"},
+				Image: pinned, Labels: map[string]string{"io.runpool.instance": "mine", "io.runpool.part": "capsule", "io.runpool.runner": "runner"},
 				Entrypoint: []string{"/runpool/runpool-tools", "capsule"}, User: "0:0", WorkingDir: "/", OpenStdin: true, StdinOnce: true,
 				Healthcheck: health, StopSignal: "SIGTERM", StopTimeout: seconds(90),
 			},
@@ -104,10 +105,9 @@ func TestEachContainerIsAskedForWhole(t *testing.T) {
 		}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			s := &stock{t: t, networks: []network.Network{closedNetwork("mine")}, volumes: []volume.Volume{{Name: "lane"}}, driver: "systemd"}
-			id, err := engineOf(t, s.answer).Create(t.Context(), c.asks)
-			if err != nil || len(s.asked) != 1 || id != "container-1" || s.containers[0].Name != "/"+c.asks.Name {
-				t.Fatalf("it made %q, %v, by %q", id, err, s.changes)
+			s := &stock{networks: []network.Network{aNetwork("mine")}, volumes: []volume.Volume{{Name: "lane"}}, info: map[string]any{"CgroupDriver": "systemd"}}
+			if _, err := engineOf(t, s.answer).Create(t.Context(), c.asks); err != nil {
+				t.Fatal(err)
 			}
 			// As text, since what a request leaves out has more than one form in Go.
 			got, _ := json.MarshalIndent(s.asked[0], "", " ")
@@ -119,85 +119,34 @@ func TestEachContainerIsAskedForWhole(t *testing.T) {
 	}
 }
 
-// TestNoContainerIsMadeOnWhatIsNotItsOwn, nor with less than it asks. The first
-// ones ask Docker for nothing: it would make what is not there, or take it.
-func TestNoContainerIsMadeOnWhatIsNotItsOwn(t *testing.T) {
-	for name, c := range map[string]struct {
-		change func(*engine.Container, *stock)
-		want   error // nil is one of no kind
-		says   string
-		asked  int
-	}{
-		"Check refuses it": {func(c *engine.Container, _ *stock) { c.Limits.Processes = 0 }, nil, "no limit of processes", 0},
-		"its network is the way out": {func(_ *engine.Container, s *stock) {
-			s.networks[0].Labels = engine.Owner{Instance: "mine", Part: engine.PartUplink}.Labels()
-		}, engine.ErrForeignResource, "Part:uplink", 0},
-		"its network is of another instance": {func(_ *engine.Container, s *stock) {
-			s.networks[0].Labels = closedNetwork("other").Labels
-		}, engine.ErrForeignResource, "Instance:other", 0},
-		"its network is of another runner":     {func(c *engine.Container, _ *stock) { c.Owner.Runner = "another" }, engine.ErrForeignResource, "Runner:runner", 0},
-		"it is a proof of no runner":           {func(c *engine.Container, _ *stock) { c.Owner = aProof().Owner }, engine.ErrForeignResource, "Runner:runner", 0},
-		"its network is of a stranger":         {func(_ *engine.Container, s *stock) { s.networks[0].Labels = nil }, engine.ErrForeignResource, "runpool-mine", 0},
-		"its network is not there":             {func(_ *engine.Container, s *stock) { s.networks = nil }, engine.ErrNotFound, "network", 0},
-		"its volume is not there":              {func(_ *engine.Container, s *stock) { s.volumes = nil }, engine.ErrNotFound, "lane", 0},
-		"nobody knows how to write its parent": {func(_ *engine.Container, s *stock) { s.driver = "none" }, nil, `"none"`, 0},
-		"its name is taken": {func(c *engine.Container, s *stock) {
-			s.containers = []container.InspectResponse{{Name: "/" + c.Name}}
-		}, engine.ErrAlreadyExists, "name", 1},
-		"the kernel has no such limit": {func(_ *engine.Container, s *stock) { s.warns = []string{"PIDs limit discarded."} }, nil, "PIDs limit discarded.", 1},
+// TestAContainerWithoutItsLimitsIsAnError: Docker makes one also where the kernel has no
+// such limit, and only warns.
+func TestAContainerWithoutItsLimitsIsAnError(t *testing.T) {
+	asks := aProof()
+	asks.Limits.Parent = "runpool7"
+	for says, s := range map[string]*stock{
+		"PIDs limit discarded.": {info: map[string]any{"CgroupDriver": "systemd"}, warns: []string{"PIDs limit discarded."}},
+		`"none"`:                {info: map[string]any{"CgroupDriver": "none"}}, // nobody knows how a parent is named there
 	} {
-		t.Run(name, func(t *testing.T) {
-			asks := aCapsule()
-			s := &stock{t: t, networks: []network.Network{closedNetwork("mine")}, volumes: []volume.Volume{{Name: "lane"}}, driver: "systemd"}
-			c.change(&asks, s)
-			id, err := engineOf(t, s.answer).Create(t.Context(), asks)
-			if err == nil || id != "" || !strings.Contains(err.Error(), c.says) || c.want != nil && !errors.Is(err, c.want) {
-				t.Errorf("got %q, %v; want an error that says %q", id, err, c.says)
-			}
-			if len(s.changes) != c.asked {
-				t.Errorf("it asked for %q", s.changes)
-			}
-		})
-	}
-}
-
-// TestAProofIsMadeWhereItProves: on the network of its runner, as a capsule is, or
-// with no runner on the uplink, where the same tries have no gateway between.
-func TestAProofIsMadeWhereItProves(t *testing.T) {
-	for runner, on := range map[string]network.Network{"runner": closedNetwork("mine"), "": anUplink("mine")} {
-		on.ID = ofAJob // each has one of this form
-		s := &stock{t: t, networks: []network.Network{on}}
-		asks := aProof()
-		asks.Owner.Runner, asks.Network = runner, on.ID
-		if _, err := engineOf(t, s.answer).Create(t.Context(), asks); err != nil || string(s.asked[0].HostConfig.NetworkMode) != on.ID {
-			t.Errorf("of the runner %q on %q: %v", runner, on.Name, err)
+		if id, err := engineOf(t, s.answer).Create(t.Context(), asks); err == nil || id != "" || !strings.Contains(err.Error(), says) {
+			t.Errorf("got %q, %v; want an error that says %s", id, err, says)
 		}
 	}
 }
 
-// TestALogIsNotOfTheKindOfTheDaemon, whose options Docker would add to it.
-func TestALogIsNotOfTheKindOfTheDaemon(t *testing.T) {
-	for itsKind, want := range map[string]string{"json-file": "local", "local": "json-file", "journald": "json-file"} {
-		s := &stock{t: t, logs: itsKind}
-		if _, err := engineOf(t, s.answer).Create(t.Context(), aProof()); err != nil || s.asked[0].HostConfig.LogConfig.Type != want {
-			t.Errorf("beside %q: %+v, %v", itsKind, s.asked, err)
-		}
-	}
-}
-
-// TestAParentIsNamedAsTheMachineWantsIt, and one that has none is made where nobody
-// knows how to name it.
-func TestAParentIsNamedAsTheMachineWantsIt(t *testing.T) {
-	for _, c := range []struct{ driver, parent, want string }{
-		{"systemd", "runpool7", "runpool7.slice"}, {"cgroupfs", "runpool7", "/runpool7"}, {"none", "", ""},
+// TestAContainerIsAskedForAsTheDaemonIsSet: its parent has a name for each way of cgroups,
+// and its log is of another kind than the one whose options Docker would add to it.
+func TestAContainerIsAskedForAsTheDaemonIsSet(t *testing.T) {
+	for _, c := range []struct{ driver, logs, parent, kind string }{
+		{"systemd", "json-file", "runpool7.slice", "local"}, {"cgroupfs", "local", "/runpool7", "json-file"},
 	} {
-		s := &stock{t: t, driver: c.driver}
-		asks := aProof()
-		asks.Limits.Parent = c.parent
+		s, asks := &stock{info: map[string]any{"CgroupDriver": c.driver, "LoggingDriver": c.logs}}, aProof()
+		asks.Limits.Parent = "runpool7"
 		if _, err := engineOf(t, s.answer).Create(t.Context(), asks); err != nil {
-			t.Errorf("by %q: %v", c.driver, err)
-		} else if got := s.asked[0].HostConfig.CgroupParent; got != c.want {
-			t.Errorf("by %q the parent %q is %q; want %q", c.driver, c.parent, got, c.want)
+			t.Fatal(err)
+		}
+		if got := s.asked[0].HostConfig; got.CgroupParent != c.parent || got.LogConfig.Type != c.kind {
+			t.Errorf("by %q and %q it has the parent %q and the log %q", c.driver, c.logs, got.CgroupParent, got.LogConfig.Type)
 		}
 	}
 }

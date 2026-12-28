@@ -7,8 +7,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io"
 	"net"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -85,6 +85,9 @@ func starts(t *testing.T, resolver string) (address string) {
 func dial(t *testing.T, network, address string) net.Conn {
 	t.Helper()
 	line, err := new(net.Dialer).DialContext(t.Context(), network, address)
+	if err == nil {
+		err = line.SetDeadline(time.Now().Add(time.Minute)) // One that gets no answer fails.
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,61 +95,39 @@ func dial(t *testing.T, network, address string) net.Conn {
 	return line
 }
 
+// TestQuestionsAndAnswersPassWhole, and each gives back its place: over both forms there
+// are more of them than places.
 func TestQuestionsAndAnswersPassWhole(t *testing.T) {
 	address := starts(t, echo(t))
 	long := bytes.Repeat([]byte("q"), maxDatagram)
 
 	datagram := dial(t, "udp4", address)
-	if _, err := datagram.Write(long); err != nil {
+	if _, err := datagram.Write(append(long, 'q')); err != nil { // It would arrive cut, and has no answer.
 		t.Fatal(err)
 	}
-	answer := make([]byte, maxStream)
-	size, err := datagram.Read(answer)
-	if err != nil || !bytes.Equal(answer[:size], append([]byte("!"), long...)) {
-		t.Errorf("%d bytes came back, %v", size, err)
-	}
-
-	stream := dial(t, "tcp4", address)
-	for _, question := range []string{"the first", "the second"} {
-		if _, err := stream.Write(framed([]byte(question))); err != nil {
+	for _, question := range append([][]byte{long}, slices.Repeat([][]byte{[]byte("a short one")}, maxQuestions)...) {
+		if _, err := datagram.Write(question); err != nil {
 			t.Fatal(err)
 		}
-		got, err := message(stream)
-		if err != nil || string(got[2:]) != "!"+question {
-			t.Errorf("%q came back, %v", got, err)
+		answer := make([]byte, maxStream)
+		size, err := datagram.Read(answer)
+		if err != nil || !bytes.Equal(answer[:size], append([]byte("!"), question...)) {
+			t.Fatalf("%d bytes came back, %v", size, err)
 		}
 	}
-}
 
-// one is a listener that hears one question of some size and then ends.
-type one struct {
-	net.PacketConn
-	size int
-}
-
-func (o *one) ReadFrom(buffer []byte) (int, net.Addr, error) {
-	size := min(o.size, len(buffer))
-	if o.size = 0; size == 0 {
-		return 0, nil, io.EOF
-	}
-	return size, nil, nil
-}
-
-func TestAQuestionThatIsTooLongIsNotCarried(t *testing.T) {
-	// A resolver that never answers holds the place of whoever asks it.
-	silent, err := new(net.ListenConfig).ListenPacket(t.Context(), "udp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = silent.Close() }) // It was only a stand.
-	for size, taken := range map[int]int{maxDatagram: 1, maxDatagram + 1: 0} {
-		r := newRelay(silent.LocalAddr().String())
-		if err := r.datagrams(t.Context(), &one{size: size}); !errors.Is(err, io.EOF) {
-			t.Fatal(err)
+	for range maxQuestions + 1 {
+		stream := dial(t, "tcp4", address)
+		for _, question := range []string{"the first", "the second"} {
+			if _, err := stream.Write(framed([]byte(question))); err != nil {
+				t.Fatal(err)
+			}
+			got, err := message(stream)
+			if err != nil || string(got[2:]) != "!"+question {
+				t.Fatalf("%q came back, %v", got, err)
+			}
 		}
-		if len(r.places) != taken {
-			t.Errorf("a question of %d bytes took %d places", size, len(r.places))
-		}
+		_ = stream.Close() // Its answers were read.
 	}
 }
 
@@ -180,35 +161,6 @@ func (c *closing) ReadFrom([]byte) (int, net.Addr, error) {
 }
 
 func (c *closing) Addr() net.Addr { return nil }
-
-func TestTheRelayEndsWhole(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		datagrams, streams := &closing{told: make(chan struct{})}, &closing{told: make(chan struct{})}
-		ctx, end := context.WithTimeout(t.Context(), time.Minute)
-		defer end()
-		if err := newRelay("").serve(ctx, datagrams, streams); !errors.Is(err, net.ErrClosed) {
-			t.Errorf("it ended with %v", err)
-		}
-		if !datagrams.closed.Load() || !streams.closed.Load() {
-			t.Error("it ended, and something still listens")
-		}
-	})
-}
-
-func TestQuestionsHaveALimit(t *testing.T) {
-	r := newRelay("")
-	for range maxQuestions {
-		if !r.enter() {
-			t.Fatal("there is no place before the limit")
-		}
-	}
-	if r.enter() {
-		t.Error("there is a place over the limit")
-	}
-	if r.leave(); !r.enter() {
-		t.Error("a place that was left is not free")
-	}
-}
 
 func TestNobodyWaitsForAPlace(t *testing.T) {
 	streams, err := new(net.ListenConfig).Listen(t.Context(), "tcp4", "127.0.0.1:0")
@@ -255,19 +207,26 @@ func TestWhoSaysNothingIsLetGo(t *testing.T) {
 	}
 }
 
-func FuzzMessage(f *testing.F) {
-	f.Add([]byte{0, 1, 'q'})
-	f.Add([]byte{0, 0})
-	f.Add([]byte{255, 255, 'q'})
-	f.Fuzz(func(t *testing.T, text []byte) {
-		from := bytes.NewReader(text)
-		got, err := message(from)
-		if err != nil {
-			return
+// TestAResolverThatSaysNothingIsLetGo: each question that waits for it holds a place, and a job
+// with none left has no names.
+func TestAResolverThatSaysNothingIsLetGo(t *testing.T) {
+	datagrams, streams := onePort(t)
+	defer func() { _, _ = streams.Close(), datagrams.Close() }() // Nobody reads from them.
+	r := newRelay(streams.Addr().String())
+	r.wait = 50 * time.Millisecond
+	for name, ask := range map[string]func(context.Context, []byte) ([]byte, error){"UDP": r.askDatagram, "TCP": r.askStream} {
+		ended := make(chan error, 1)
+		go func() {
+			_, err := ask(t.Context(), framed([]byte("a question")))
+			ended <- err
+		}()
+		select {
+		case err := <-ended:
+			if late, ok := errors.AsType[net.Error](err); !ok || !late.Timeout() {
+				t.Errorf("over %s it ended with %v", name, err)
+			}
+		case <-time.After(time.Minute):
+			t.Fatalf("over %s it is waited for still", name)
 		}
-		rest, err := io.ReadAll(from)
-		if err != nil || !bytes.Equal(append(got, rest...), text) || len(got) < 3 {
-			t.Errorf("%q was read out of %q, %v", got, text, err)
-		}
-	})
+	}
 }

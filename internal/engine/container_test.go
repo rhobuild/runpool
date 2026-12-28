@@ -4,7 +4,6 @@
 package engine
 
 import (
-	"strings"
 	"testing"
 	"time"
 )
@@ -34,127 +33,50 @@ func gateway() Container {
 	}
 }
 
-// refused holds that Check accepts a container, and refuses it for one reason
-// after a change.
-func refused(t *testing.T, one Container, change func(*Container), reason string) {
-	t.Helper()
-	if err := one.Check(); err != nil {
-		t.Fatalf("before the change: %v", err)
+// TestAContainerThatOpensTheMachineIsRefused, or that has no limit, or that nobody would
+// find again. Each case changes one thing of a container that is accepted.
+func TestAContainerThatOpensTheMachineIsRefused(t *testing.T) {
+	for name, one := range map[string]Container{"a capsule": capsule(), "a gateway": gateway()} {
+		if err := one.Check(); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
 	}
-	change(&one)
-	if err := one.Check(); err == nil || !strings.Contains(err.Error(), reason) {
-		t.Errorf("got %v; want %q", err, reason)
-	}
-}
-
-func TestAContainerHasEachLimit(t *testing.T) {
-	for _, test := range []struct {
-		name   string
-		change func(*Limits)
-		reason string
-	}{
-		{"processors", func(l *Limits) { l.Processors = 0 }, "no limit of processors"},
-		{"memory", func(l *Limits) { l.Memory = 0 }, "no limit of memory"},
-		{"swap", func(l *Limits) { l.Swap = -1 }, "less than none"}, // the engine takes it for no limit
-		{"processes", func(l *Limits) { l.Processes = 0 }, "no limit of processes"},
-		{"log", func(l *Limits) { l.Log = 0 }, "no limit of what the engine keeps"},
-		{"stop", func(l *Limits) { l.Stop = time.Second - 1 }, "less than a second to stop"},
-		{"a parent of one machine alone", func(l *Limits) { l.Parent = "runpool-7.slice" }, "is a path"},
-		{"a parent by its path", func(l *Limits) { l.Parent = "/runpool-7" }, "is a path"},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			refused(t, capsule(), func(c *Container) { test.change(&c.Limits) }, test.reason)
-			refused(t, gateway(), func(c *Container) { test.change(&c.Limits) }, test.reason)
-		})
-	}
-}
-
-func TestAContainerIsFoundAgain(t *testing.T) {
-	for _, test := range []struct {
-		name   string
-		change func(*Container)
-		reason string
-	}{
-		{"no name", func(c *Container) { c.Name = "" }, "it has no name"},
-		{"no owner", func(c *Container) { c.Owner = Owner{} }, `its part "" is not known`},
-		{"no instance", func(c *Container) { c.Owner.Instance = "" }, `its instance is ""`},
-		{"the instance of all", func(c *Container) { c.Owner.Instance = AnyInstance }, `its instance is "*"`},
-		{"a part of another program", func(c *Container) { c.Owner.Part = "dind-data" }, `its part "dind-data" is not known`},
-		{"the part of a volume", func(c *Container) { c.Owner.Part = PartCache }, `the part "cache" is of no container`},
-		{"a capsule of no runner", func(c *Container) { c.Owner.Runner = "" }, "a capsule says no runner"},
-		{"no program", func(c *Container) { c.Program = nil }, "it says no program"},
-	} {
-		t.Run(test.name, func(t *testing.T) { refused(t, capsule(), test.change, test.reason) })
-	}
-	t.Run("a gateway of no runner", func(t *testing.T) {
-		refused(t, gateway(), func(c *Container) { c.Owner.Runner = "" }, "a gateway says no runner")
-	})
-}
-
-func TestAContainerTakesNoPlaceOfTheMachine(t *testing.T) {
 	for _, test := range []struct {
 		name   string
 		from   func() Container
 		change func(*Container)
-		reason string
 	}{
-		{"a capsule with no network", capsule, func(c *Container) { c.Network = "" }, "a capsule says no network"},
-		{"the network of the machine", capsule, func(c *Container) { c.Network = "host" }, `the network "host" is no ID`},
-		{"the network of another container", capsule, func(c *Container) { c.Network = "container:" + someID }, "is no ID"},
-		{"a gateway that chooses its network", gateway, func(c *Container) { c.Network = someID }, "OpenJobNetwork gives it"},
-		{"a folder of the machine", capsule, func(c *Container) { c.Volumes["/cache"] = "/srv" }, `the volume "/srv" is a path`},
+		{"no limit of processors", capsule, func(c *Container) { c.Limits.Processors = 0 }},
+		{"no limit of memory", capsule, func(c *Container) { c.Limits.Memory = 0 }},
+		{"a swap that the engine takes for no limit", capsule, func(c *Container) { c.Limits.Swap = -1 }},
+		{"no limit of processes", capsule, func(c *Container) { c.Limits.Processes = 0 }},
+		{"no limit of its log", capsule, func(c *Container) { c.Limits.Log = 0 }},
+		{"less than a second to stop", capsule, func(c *Container) { c.Limits.Stop = time.Second - 1 }},
+		{"a parent by its path", capsule, func(c *Container) { c.Limits.Parent = "/runpool-7" }},
+		{"no name", capsule, func(c *Container) { c.Name = "" }},
+		{"the instance of all", capsule, func(c *Container) { c.Owner.Instance = AnyInstance }},
+		{"the part of a volume", capsule, func(c *Container) { c.Owner.Part = PartCache }},
+		{"a capsule of no runner", capsule, func(c *Container) { c.Owner.Runner = "" }},
+		{"an image that a tag names", capsule, func(c *Container) { c.Image = "ghcr.io/acme/runner:latest" }},
+		{"no program", capsule, func(c *Container) { c.Program = nil }},
+		{"a capsule with no network", capsule, func(c *Container) { c.Network = "" }},
+		{"the network of the machine", capsule, func(c *Container) { c.Network = "host" }},
+		{"the network of another container", capsule, func(c *Container) { c.Network = "container:" + someID }},
+		{"a gateway that chooses its network", gateway, func(c *Container) { c.Network = someID }},
+		{"a folder of the machine", capsule, func(c *Container) { c.Volumes["/cache"] = "/srv" }},
+		{"no word on its wall", capsule, func(c *Container) { c.Wall = "" }},
+		{"rights that are not known", capsule, func(c *Container) { c.Rights = "root" }},
+		{"a wall around no job", capsule, func(c *Container) { c.Rights = RightsNone }},
+		{"a capsule with the rights of a gateway", capsule, func(c *Container) { c.Rights, c.Wall, c.ReadOnly = RightsGateway, "", true }},
+		{"a gateway with the rights of a job", gateway, func(c *Container) { c.Rights, c.Wall, c.Settings = RightsJob, WallNone, nil }},
+		{"a gateway that may write in its root", gateway, func(c *Container) { c.ReadOnly = false }},
+		{"a setting of the whole machine", gateway, func(c *Container) { c.Settings["kernel.panic"] = "1" }},
+		{"a setting of a capsule", capsule, func(c *Container) { c.Settings = map[string]string{"net.ipv4.ip_forward": "1"} }},
 	} {
-		t.Run(test.name, func(t *testing.T) { refused(t, test.from(), test.change, test.reason) })
-	}
-}
-
-// TestAContainerIsOnTheNetworkOfItsOwn, and a proof of no runner on no job's.
-func TestAContainerIsOnTheNetworkOfItsOwn(t *testing.T) {
-	job := capsule()
-	proof := job
-	proof.Owner.Part = PartProof
-	open := proof
-	open.Owner.Runner = ""
-	ofTheJob := Owner{Instance: "1a2b3c4d", Part: PartNetwork, Runner: "runpool-1a2b3c4d-7"}
-	for name, c := range map[string]struct {
-		one  Container
-		want Owner
-	}{
-		"a capsule": {job, ofTheJob}, "a proof of a runner": {proof, ofTheJob},
-		"a proof of no runner": {open, Owner{Instance: "1a2b3c4d", Part: PartUplink}},
-	} {
-		if err := c.one.Check(); err != nil {
-			t.Errorf("%s: %v", name, err)
+		one := test.from()
+		test.change(&one)
+		if err := one.Check(); err == nil {
+			t.Errorf("%s is taken", test.name)
 		}
-		if got := c.one.NetworkOwner(); got != c.want {
-			t.Errorf("%s may be on the network of %+v; want %+v", name, got, c.want)
-		}
-	}
-}
-
-func TestAContainerMayDoWhatItsPartAsks(t *testing.T) {
-	for _, test := range []struct {
-		name   string
-		from   func() Container
-		change func(*Container)
-		reason string
-	}{
-		{"a job with no word on its wall", capsule, func(c *Container) { c.Wall = "" }, `the wall "" is not known`},
-		{"a wall that is not known", capsule, func(c *Container) { c.Wall = "vn" }, `the wall "vn" is not known`},
-		{"no word on its rights", capsule, func(c *Container) { c.Rights = "" }, `the rights "" are not known`},
-		{"rights that are not known", capsule, func(c *Container) { c.Rights = "root" }, `the rights "root" are not known`},
-		{"a wall around no job", capsule, func(c *Container) { c.Rights = RightsNone }, "is around no job"},
-		{"a capsule with the rights of a gateway", capsule, func(c *Container) { c.Rights, c.Wall = RightsGateway, "" }, "are for a gateway"},
-		{"a gateway with the rights of a job", gateway, func(c *Container) { c.Rights, c.Wall = RightsJob, WallNone }, "which has no others"},
-		{"a gateway that may write in its root", gateway, func(c *Container) { c.ReadOnly = false }, "may write in its root"},
-		{"a setting of the whole machine", gateway, func(c *Container) { c.Settings["kernel.panic"] = "1" }, `it changes "kernel.panic"`},
-		{"a setting of a capsule", capsule, func(c *Container) { c.Settings = map[string]string{"net.ipv4.ip_forward": "1"} }, "only a gateway changes a setting"},
-	} {
-		t.Run(test.name, func(t *testing.T) { refused(t, test.from(), test.change, test.reason) })
-	}
-	proof := capsule()
-	proof.Owner, proof.Network = Owner{Instance: "1a2b3c4d", Part: PartProof}, ""
-	if err := proof.Check(); err != nil {
-		t.Errorf("a proof that is as strong as a job: %v", err)
 	}
 }

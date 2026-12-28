@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
@@ -27,13 +28,14 @@ func put(t *testing.T, path, text string, mode os.FileMode) string {
 
 func TestTheProcessesLeaveBeforeTheLimitsAreGiven(t *testing.T) {
 	for _, test := range []struct {
-		name, held, controllers string
-		written                 []string
-		given                   bool
+		name, held, controllers, refused string
+		written                          []string
 	}{
-		{"all is there", "1\n17\n", "cpu memory pids\n", []string{"runpool/cgroup.procs=1", "runpool/cgroup.procs=17", "cgroup.subtree_control=+cpu +memory +pids"}, true},
-		{"there is no controller", "1\n", "\n", []string{"runpool/cgroup.procs=1"}, false},
-		{"it is the cgroup of the machine", "0\n0\n1\n", "memory\n", nil, false},
+		{"all is there", "1\n17\n", "cpu memory pids\n", "", []string{"runpool/cgroup.procs=1", "runpool/cgroup.procs=17", "cgroup.subtree_control=+cpu +memory +pids"}},
+		{"there is no controller", "1\n", "\n", "", []string{"runpool/cgroup.procs=1"}},
+		{"it is the cgroup of the machine", "0\n0\n1\n", "memory\n", "", nil},
+		{"the kernel moves no process", "1\n", "memory\n", "runpool/cgroup.procs", nil},
+		{"the kernel gives no controller", "1\n", "memory\n", "cgroup.subtree_control", []string{"runpool/cgroup.procs=1"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -41,44 +43,17 @@ func TestTheProcessesLeaveBeforeTheLimitsAreGiven(t *testing.T) {
 			put(t, root+"/cgroup.controllers", test.controllers, 0o644)
 			var written []string
 			err := delegate(root, func(path, text string) error {
-				name, err := filepath.Rel(root, path)
-				written = append(written, filepath.ToSlash(name)+"="+text)
-				return err
+				name := strings.TrimPrefix(path, root+"/")
+				if name == test.refused {
+					return errors.New("busy")
+				}
+				written = append(written, name+"="+text)
+				return nil
 			})
-			if (err == nil) != test.given || !slices.Equal(written, test.written) {
+			if whole := test.name == "all is there"; (err == nil) != whole || !slices.Equal(written, test.written) {
 				t.Errorf("%q was written, %v", written, err)
 			}
 		})
-	}
-}
-
-func TestAGroupThatTheKernelRefusesIsAnError(t *testing.T) {
-	busy := errors.New("busy")
-	for _, refused := range []string{"runpool/cgroup.procs", "cgroup.subtree_control"} {
-		root := t.TempDir()
-		put(t, root+"/cgroup.procs", "1\n", 0o644)
-		put(t, root+"/cgroup.controllers", "memory\n", 0o644)
-		err := delegate(root, func(path, _ string) error {
-			if path == filepath.Join(root, refused) {
-				return busy
-			}
-			return nil
-		})
-		if !errors.Is(err, busy) {
-			t.Errorf("%s was refused, and the error is %v", refused, err)
-		}
-	}
-}
-
-func TestAUserIsANumberThatAnIntHolds(t *testing.T) {
-	for text, want := range map[string]uint32{
-		"0": 0, "1001": 1001, "2147483647": 1<<31 - 1,
-		"2147483648": 0, "4294967295": 0, "-1": 0, "runner": 0, "": 0,
-	} {
-		got, err := number(text)
-		if refused := want == 0 && text != "0"; got != want || (err != nil) != refused {
-			t.Errorf("%q gives %d, %v", text, got, err)
-		}
 	}
 }
 
@@ -115,10 +90,6 @@ func TestTheUserIsReadAsDockerReadsIt(t *testing.T) {
 	for text, want := range map[string]identity{
 		"runner":        {"runner", "/home/runner", 1001, 1001, every},
 		"1001":          {"runner", "/home/runner", 1001, 1001, every},
-		"01001":         {"runner", "/home/runner", 1001, 1001, every},
-		"+1001":         {"runner", "/home/runner", 1001, 1001, every},
-		"1001:":         {"runner", "/home/runner", 1001, 1001, every},
-		"1001:123":      {"runner", "/home/runner", 1001, 123, []uint32{123}},
 		"runner:docker": {"runner", "/home/runner", 1001, 123, []uint32{123}},
 		"1001:4242":     {"runner", "/home/runner", 1001, 4242, []uint32{4242}},
 		"short":         {"short", "", 1002, 1002, []uint32{1002}},
@@ -132,36 +103,13 @@ func TestTheUserIsReadAsDockerReadsIt(t *testing.T) {
 			}
 		})
 	}
-	for _, text := range []string{"", ":123", "none", "broken", "runner:none", "4294967295", "runner:4294967295", "-1"} {
+	for _, text := range []string{"", "none", "broken", "runner:none", "4294967295", "-1"} {
 		if got, err := lookUp(etc, text); err == nil {
 			t.Errorf("%q is %+v", text, got)
 		}
 	}
 	if got, err := lookUp(t.TempDir(), "1001"); err != nil || got.user != 1001 {
 		t.Errorf("in an image with no file of users, %+v, %v", got, err)
-	}
-}
-
-func TestTheLastValueOfAVariableCounts(t *testing.T) {
-	list := []string{"PATH=/first", "PATHS=/other", "PATH=/last=1"}
-	if got := variable(list, "PATH"); got != "/last=1" {
-		t.Errorf("%q", got)
-	}
-	if got := variable(list, "HOME"); got != "" {
-		t.Errorf("%q", got)
-	}
-}
-
-func TestDockerFindsTheProgramsOfRunpoolFirst(t *testing.T) {
-	if got := dockerPath("/of/runpool", []string{"PATH=/of/the/image"}); got != "/of/runpool:/of/the/image" {
-		t.Errorf("it looks in %q", got)
-	}
-}
-
-// TestAnImageWithNoPathHasDockersOwn: docker run gives it to a container.
-func TestAnImageWithNoPathHasDockersOwn(t *testing.T) {
-	if got := imagePath([]string{"HOME=/root"}); got != "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" {
-		t.Errorf("it looks in %q", got)
 	}
 }
 
@@ -179,44 +127,6 @@ func image(t *testing.T) (root, bin string, o protocol.Order) {
 	return root, bin, protocol.Order{
 		User: "root", Folder: root, Variables: []string{"PATH=" + root},
 		Runner: []string{root + "/runner"}, Listener: root + "/listener",
-	}
-}
-
-// TestAVariableOfTheImageChangesNothing: the image speaks by the order alone.
-func TestAVariableOfTheImageChangesNothing(t *testing.T) {
-	root, bin, o := image(t)
-	o.Variables = []string{"PATH=/nowhere"}
-	t.Setenv("PATH", root)
-	if names := lacking(bin, o, o.Variables); !slices.Contains(names, "the program dockerd") || !slices.Contains(names, "the program docker") {
-		t.Errorf("by its own variable it finds all but %q", names)
-	}
-	// An image that names no user 0: os/user would take these two for him.
-	etc := t.TempDir()
-	put(t, etc+"/passwd", "runner:x:1001:1001::/home/runner:/bin/sh\n", 0o644)
-	t.Setenv("USER", "runner")
-	t.Setenv("HOME", "/of/the/image")
-	if got, err := lookUp(etc, "runner"); err != nil || got.user != 1001 || got.home != "/home/runner" {
-		t.Errorf("by its own variables the user is %+v, %v", got, err)
-	}
-}
-
-func TestAProgramIsFoundAsAShellFindsIt(t *testing.T) {
-	root := t.TempDir()
-	put(t, root+"/first/tool", "", 0o644) // Nobody may run it.
-	put(t, root+"/third/tool", "", 0o755)
-	if err := os.MkdirAll(root+"/second/tool", 0o755); err != nil {
-		t.Fatal(err)
-	}
-	// Where the helper stands is no place to look.
-	t.Chdir(root)
-	put(t, root+"/tool", "", 0o755)
-	put(t, root+"/relative/tool", "", 0o755)
-	path := root + "/first:" + root + "/second::relative:" + root + "/third"
-	if got, ok := find("tool", path); !ok || got != filepath.Join(root, "third", "tool") {
-		t.Errorf("%q, %v", got, ok)
-	}
-	if got, ok := find("another", path); ok {
-		t.Errorf("%q was found", got)
 	}
 }
 

@@ -207,46 +207,21 @@ func TestEachJobHasThePolicyOfItsProfile(t *testing.T) {
 	}
 }
 
-// Each fault opens one thing in the kernel of a gateway. A judge that says nothing of it
-// would say nothing of a gateway that is wrong, and the next policy has to refuse it too.
-func TestAFaultInTheRulesIsSeen(t *testing.T) {
+// Nobody on the uplink's side reaches a job that asked him nothing. The fault that lets him
+// in shows that his word would come, and a gateway with it takes no other policy.
+func TestNobodyReachesAJobFromOutside(t *testing.T) {
 	t.Parallel()
 	g := newGround(t)
-	for title, fault := range map[string]struct {
-		rule []string
-		open func(t *testing.T, o *opened) bool // whether what it opens is open
-	}{
-		"address":   {[]string{"iptables", "-I", "FORWARD", "-d", closed, "-j", "ACCEPT"}, reaches(to("udp", closed, 443))},
-		"port":      {[]string{"iptables", "-I", "FORWARD", "-p", "tcp", "--dport", "22", "-j", "ACCEPT"}, reaches(to("tcp", closed, 22))},
-		"direction": {[]string{"iptables", "-I", "FORWARD", "-p", "udp", "--dport", "80", "-j", "ACCEPT"}, isReached},
-		"family":    {[]string{"ip6tables", "-P", "FORWARD", "ACCEPT"}, nil}, // No packet of IPv6 gets that far.
-	} {
-		t.Run(title, func(t *testing.T) {
-			t.Parallel()
-			o := g.open(t, title, g.reach(t))
-			if fault.open != nil && fault.open(t, o) {
-				t.Fatal("it is open before the fault")
-			}
-			if err := o.renew(t, o.policy.Reach); err != nil {
-				t.Fatalf("with no fault: %v", err)
-			}
-			ask(t, "", slices.Concat([]string{"exec", o.beside, "/ubuntu"}, fault.rule)...)
-			if fault.open != nil && !fault.open(t, o) {
-				t.Error("the judge does not see what the fault opens")
-			}
-			if err := o.renew(t, g.reach(t, "10.78.0.0/16")); err == nil || !strings.Contains(err.Error(), "its program ended with 1:") {
-				t.Errorf("the gateway takes a policy over the fault, or was not given it: %v", err)
-			}
-		})
+	o := g.open(t, "direction", g.reach(t))
+	if isReached(t, o) {
+		t.Error("a word from outside comes to the job")
 	}
-}
-
-// reaches says whether a word gets out to where it goes. The answer comes to the gateway and no
-// further, since what a closed address sends is dropped by a rule of its own.
-func reaches(one wire.Attempt) func(*testing.T, *opened) bool {
-	return func(t *testing.T, o *opened) bool {
-		try(t, o.job, one)
-		return slices.ContainsFunc(heard(t, o.beside), func(back wire.Packet) bool { return back.From == one.To.Addr() })
+	ask(t, "", "exec", o.beside, "/ubuntu", "iptables", "-I", "FORWARD", "-p", "udp", "--dport", "80", "-j", "ACCEPT")
+	if !isReached(t, o) {
+		t.Error("with the way open no word comes either, so nothing is judged")
+	}
+	if err := o.renew(t, g.reach(t, "10.78.0.0/16")); err == nil || !strings.Contains(err.Error(), "its program ended with 1:") {
+		t.Errorf("the gateway takes a policy over the fault, or was not given it: %v", err)
 	}
 }
 

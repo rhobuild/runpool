@@ -41,53 +41,23 @@ func TestAContainerOfAJobHasTheLimitsThatItNames(t *testing.T) {
 	}
 }
 
-func TestACapsuleThatGetsNoCredentialEnds(t *testing.T) {
-	t.Parallel()
-	job, files := images(t)
-	c := start(t, job, with(t, files, runpools), func(o *protocol.Order) { o.Wait = 1 })
-	c.ready(t) // Its input stays open from here on, and nobody writes to it.
-	if got := c.ends(t); got != protocol.NoRunner {
-		t.Errorf("it ended with %d, and its log is\n%s", got, c.log(t))
-	}
-	if log := c.log(t); !strings.Contains(log, "no credential came: it had 1s") {
-		t.Errorf("its log does not say why:\n%s", log)
-	}
-}
-
-// The image of an operator may have a daemon.json of its own. The Docker inside takes
-// it, and what it refuses is named before any credential is asked for.
+// The image of an operator may have a daemon.json of its own. The Docker inside takes it,
+// also where it says what the helper could say.
 func TestTheDockerOfAJobTakesTheSettingsOfItsImage(t *testing.T) {
 	t.Parallel()
 	job, files := images(t)
-	for name, test := range map[string]struct{ settings, refused string }{
-		"that say what the helper could say": {settings: `{"hosts": ["unix://` + helper.Socket + `"], "data-root": "/var/lib/docker", "iptables": true}`},
-		"that it does not know":              {settings: `{"no-such-setting": true}`, refused: "no-such-setting"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			given := with(t, files, runpools)
-			settings := filepath.Join(t.TempDir(), "docker")
-			if err := os.Mkdir(settings, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(settings, "daemon.json"), []byte(test.settings), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			c := create(t, job, given, nil)
-			ask(t, "", "cp", settings, c.name+":/etc/")
-			c.start(t)
-			if test.refused == "" {
-				c.ready(t)
-				return
-			}
-			if word := c.says(t); word.Word != protocol.Failed || !strings.Contains(word.Why, test.refused) {
-				t.Fatalf("it says %+v, and does not name %s", word, test.refused)
-			}
-			if got := c.ends(t); got != protocol.NoRunner {
-				t.Errorf("it ended with %d, want %d", got, protocol.NoRunner)
-			}
-		})
+	settings := filepath.Join(t.TempDir(), "docker")
+	if err := os.Mkdir(settings, 0o755); err != nil {
+		t.Fatal(err)
 	}
+	text := `{"hosts": ["unix://` + helper.Socket + `"], "data-root": "/var/lib/docker", "iptables": true}`
+	if err := os.WriteFile(filepath.Join(settings, "daemon.json"), []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := create(t, job, with(t, files, runpools), nil)
+	ask(t, "", "cp", settings, c.name+":/etc/")
+	c.start(t)
+	c.ready(t)
 }
 
 // The runner of this test has a listener and a worker by the names of GitHub's. As

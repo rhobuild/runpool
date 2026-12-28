@@ -111,7 +111,7 @@ func (e *Engine) Pull(ctx context.Context, name, architecture string, login *eng
 	}
 	pinned := reference.TrimNamed(named).String() + "@" + digested.Digest().String()
 	options := client.ImagePullOptions{RegistryAuth: sent, Platforms: []ocispec.Platform{{OS: "linux", Architecture: architecture}}}
-	if err := pullWithRetry(ctx, pinned, betweenPulls, pullOnce(e.cli, options)); err != nil {
+	if err := pull(ctx, e.cli, pinned, options); err != nil {
 		return engine.Image{}, fmt.Errorf("pull %s: %w", pinned, ofRegistry(ctx, err, login))
 	}
 	brought, err := e.Image(ctx, pinned)

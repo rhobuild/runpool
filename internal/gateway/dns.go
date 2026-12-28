@@ -29,11 +29,13 @@ type relay struct {
 	resolver string
 	// places holds one token for each question under way, over both forms.
 	places chan struct{}
+	// wait is how long whoever asks and the resolver may each take over one question.
+	wait time.Duration
 }
 
 // newRelay makes a relay to a resolver.
 func newRelay(resolver string) *relay {
-	return &relay{resolver: resolver, places: make(chan struct{}, maxQuestions)}
+	return &relay{resolver: resolver, places: make(chan struct{}, maxQuestions), wait: answerTime}
 }
 
 // serve answers on both listeners until one of them ends, and then ends the
@@ -117,7 +119,7 @@ func (r *relay) streams(ctx context.Context, listener net.Listener) error {
 // its own limit of time.
 func (r *relay) carry(ctx context.Context, down net.Conn) error {
 	for {
-		if err := down.SetDeadline(time.Now().Add(answerTime)); err != nil {
+		if err := down.SetDeadline(time.Now().Add(r.wait)); err != nil {
 			return err
 		}
 		question, err := message(down)
@@ -164,12 +166,12 @@ func message(from io.Reader) ([]byte, error) {
 }
 
 func (r *relay) dial(ctx context.Context, network string) (net.Conn, error) {
-	dialer := net.Dialer{Timeout: answerTime}
+	dialer := net.Dialer{Timeout: r.wait}
 	up, err := dialer.DialContext(ctx, network, r.resolver)
 	if err != nil {
 		return nil, err
 	}
-	if err := up.SetDeadline(time.Now().Add(answerTime)); err != nil {
+	if err := up.SetDeadline(time.Now().Add(r.wait)); err != nil {
 		_ = up.Close() // It was never used.
 		return nil, err
 	}

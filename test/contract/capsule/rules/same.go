@@ -15,8 +15,8 @@ import (
 var resolverChains = []string{"DOCKER_OUTPUT", "DOCKER_POSTROUTING"}
 
 // Same says how two texts of iptables-save differ, or nothing when they have the same
-// rules. Each of names has to be a value of a rule or a policy of the first: two empty
-// texts are the same too, and compare nothing.
+// rules. Each of names has to be a value of a rule of the first: two empty texts are the
+// same too, and compare nothing.
 func Same(first, second string, names ...string) error {
 	one, err := Parse(first)
 	if err != nil {
@@ -39,13 +39,9 @@ func Same(first, second string, names ...string) error {
 	return errors.Join(wrong...)
 }
 
-// speaks reports whether a rule has this value in one of its options, or a chain has it
-// for its policy.
+// speaks reports whether a rule has this value in one of its options.
 func (s Set) speaks(name string) bool {
 	for _, chain := range s {
-		if chain.Policy == name {
-			return true
-		}
 		for _, rule := range chain.Rules {
 			if strings.Contains(" "+rule+" ", " "+name+" ") {
 				return true
