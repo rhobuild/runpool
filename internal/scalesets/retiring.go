@@ -84,10 +84,9 @@ func (k *Keeper) end(ctx context.Context, r Row, stays bool, wanted []Wanted) er
 	if ctx.Err() != nil {
 		return nil
 	}
-	// One that GitHub only fails to tell of may still be there.
-	untold := errors.Is(err, errUnreached) || errorInfoOf(err, githubFailing).Code == credentialRefused
+	untold := unreachable(err)
 	if untold && !there && over && r.ErrorInfo.Code == setOrphaned && time.Since(r.ErrorInfo.Since) >= lapses {
-		k.Log.Warn("a scale set is given up, and GitHub may still have it", "address", r.Target.URL, "name", r.Name, "error", err)
+		k.Log.Warn("a scale set is given up, and GitHub may still have it", append(logged(err), "address", r.Target.URL, "name", r.Name)...)
 		err = nil
 	}
 	if err == nil {
@@ -126,13 +125,13 @@ func (k *Keeper) reach(ctx context.Context, r Row, wanted []Wanted) (GitHub, Row
 			ways = append(ways, way{credential: w.Credential, url: r.Target.URL})
 		}
 	}
-	err := fmt.Errorf("%w: the configuration has no credential for its server", errUnreached)
+	why := fmt.Errorf("%w: the configuration has no credential for its server", errUnreached)
 	for i, w := range ways {
 		if slices.Contains(ways[:i], w) || k.silent[r.Target.Server] {
 			continue
 		}
-		var g GitHub
-		if g, err = k.ask(w.credential, w.url); err == nil {
+		g, err := k.ask(ctx, w.credential, w.url)
+		if err == nil {
 			err = isAt(ctx, g, r.Target)
 			k.hears(r.Target.Server, w.credential, err)
 		}
@@ -140,8 +139,17 @@ func (k *Keeper) reach(ctx context.Context, r Row, wanted []Wanted) (GitHub, Row
 			r.Credential, r.Target.URL = w.credential, w.url
 			return g, r, nil
 		}
+		if unreachable(why) { // One that only failed may reach it later, whatever is said to another one.
+			why = err
+		}
 	}
-	return nil, r, err
+	return nil, r, why
+}
+
+// unreachable says whether an error is of a target that nobody can ask about by a credential. One
+// that GitHub only fails to tell of may still be there.
+func unreachable(err error) bool {
+	return errors.Is(err, errUnreached) || errorInfoOf(err, githubFailing).Code == credentialRefused
 }
 
 // isAt gives an error unless GitHub says that a target is still the one that it was.

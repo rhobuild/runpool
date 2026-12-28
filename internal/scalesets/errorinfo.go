@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rhobuild/runpool/v2/internal/causes"
 	"github.com/rhobuild/runpool/v2/internal/runners"
 )
 
@@ -43,15 +44,20 @@ func errorInfoOf(err error, other string) ErrorInfo {
 	return info
 }
 
-// note keeps what is wrong with a set, or that nothing is any more. One that failed has its own
-// reason. What another part of the program said stays too, but for a set that is retiring, which
-// is ended by the time of what is said here.
-func (k *Keeper) note(ctx context.Context, r Row, info ErrorInfo) (err error) {
+// takes says whether a row takes what is found wrong here. One that failed has its own reason.
+// What another part of the program said stays too, but for a set that is retiring, which is ended
+// by the time of what is said here.
+func (r Row) takes() bool {
 	ours := slices.Contains([]string{"", credentialRefused, groupMissing, githubFailing, setOrphaned}, r.ErrorInfo.Code)
+	return r.State == Retiring || r.State != Failed && ours
+}
+
+// note keeps what is wrong with a set, or that nothing is any more.
+func (k *Keeper) note(ctx context.Context, r Row, info ErrorInfo) (err error) {
 	// The book may keep no more than the beginning of a long message.
 	told := r.ErrorInfo.Code == info.Code && strings.HasPrefix(info.Message, r.ErrorInfo.Message)
 	switch {
-	case told, r.State == Failed, r.State != Retiring && !ours:
+	case told, !r.takes():
 		return nil
 	case info.Code == "":
 		err = k.Book.ClearScaleSetError(ctx, r.ID)
@@ -71,10 +77,8 @@ func (k *Keeper) note(ctx context.Context, r Row, info ErrorInfo) (err error) {
 func (k *Keeper) tellUnserved(ctx context.Context, plan Plan) error {
 	var inRow, unserved []UnservedTarget
 	for _, l := range plan.Retire {
-		for _, w := range l.After {
-			if w.at(l.Target) {
-				inRow = append(inRow, UnservedTarget{URL: w.Target.URL, RunnerGroup: w.RunnerGroup.Name})
-			}
+		if w, is := l.unread(); is && l.takes() {
+			inRow = append(inRow, UnservedTarget{URL: w.Target.URL, RunnerGroup: w.RunnerGroup.Name})
 		}
 	}
 	if slices.ContainsFunc(k.pairs, func(p *pair) bool { return p.asked.IsZero() }) {
@@ -108,6 +112,21 @@ func (k *Keeper) tell(about string, err error) {
 	}
 	if said := err.Error(); said != k.told[about] {
 		k.told[about] = said
-		k.Log.Warn("the scale sets are not as the configuration asks", "at", about, "error", err)
+		k.Log.Warn("the scale sets are not as the configuration asks", append(logged(err), "at", about)...)
 	}
+}
+
+// logged is an error for the log, with GitHub's ids of the calls that it is of. They are not in its
+// text, since the same failure has others each time.
+func logged(err error) []any {
+	var requests []string
+	for _, failure := range causes.All[*Failure](err) {
+		if failure.Request != "" {
+			requests = append(requests, failure.Request)
+		}
+	}
+	if len(requests) == 0 {
+		return []any{"error", err}
+	}
+	return []any{"error", err, "requests", requests}
 }

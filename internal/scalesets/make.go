@@ -115,19 +115,28 @@ func (k *Keeper) create(ctx context.Context, g GitHub, r Row) error {
 	if err != nil && set.GitHubID == 0 {
 		failure, failed := errors.AsType[*Failure](err)
 		_, rests := errors.AsType[*runners.Limited](err)
-		if failed && failure.Status >= 400 && failure.Status < 500 && !rests {
+		switch {
+		case rests:
+			return k.fails(ctx, r, err)
+		case failed && failure.Status == 404:
+			// GitHub has just looked for the set by this credential, so what is not there is the
+			// group. The groups are read again before the next try.
+			return errors.Join(err, k.note(ctx, r, ErrorInfo{Code: groupMissing, Message: err.Error()}))
+		case failed && failure.Status >= 400 && failure.Status < 500:
 			info := errorInfoOf(err, setRefused)
 			if err := k.Book.FailScaleSet(ctx, r.ID, info.Code, info.Message); err != nil {
 				return fmt.Errorf("write down that the scale set %s failed: %w", r.Name, err)
 			}
 			return err
 		}
-		if rests {
-			return k.fails(ctx, r, err)
+		again, found, untold := g.SetNamed(ctx, r.RunnerGroup.GitHubID, r.Name)
+		if untold != nil {
+			// What holds now is what this one says. It does not begin the text, or a row that has it
+			// from before would never say how the making failed.
+			return k.fails(ctx, r, fmt.Errorf("the making said: %s; and then: %w", err.Error(), untold))
 		}
-		again, found, lost := g.SetNamed(ctx, r.RunnerGroup.GitHubID, r.Name)
-		if lost != nil || !found {
-			return k.fails(ctx, r, errors.Join(err, lost))
+		if !found {
+			return k.fails(ctx, r, err)
 		}
 		set, err = again, nil
 	}

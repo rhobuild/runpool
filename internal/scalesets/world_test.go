@@ -94,7 +94,7 @@ func (w *world) run(lasts time.Duration) (died bool) {
 	k := New(Parts{
 		Entries: w.entries, Architecture: labels.X64, Book: &w.book, Pool: w.pool,
 		Log: slog.New(slog.NewTextHandler(&w.log, nil)),
-		GitHub: func(credential, url string) (GitHub, error) {
+		GitHub: func(_ context.Context, credential, url string) (GitHub, error) {
 			return client{w, credential, url}, w.fails(call{"credential", credential, url, ""})
 		},
 		Hold: func(credential string) *runners.Hold {

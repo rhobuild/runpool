@@ -4,6 +4,7 @@
 package scalesets
 
 import (
+	"errors"
 	"maps"
 	"strings"
 	"testing"
@@ -11,11 +12,13 @@ import (
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/labels"
+	"github.com/rhobuild/runpool/v2/internal/runners"
 )
 
 // TestALostAnswerMakesOneSet: GitHub makes the set and its answer is lost, in each way that says
 // nothing of whether it was made. It is found by its name, at once or once GitHub is back.
 func TestALostAnswerMakesOneSet(t *testing.T) {
+	busy := &Failure{Status: 503, Err: &runners.Limited{For: 5 * time.Minute, Err: errors.New("back soon")}}
 	for name, tc := range map[string]struct {
 		err   error
 		stays time.Duration // for how long GitHub answers nothing after it
@@ -23,6 +26,7 @@ func TestALostAnswerMakesOneSet(t *testing.T) {
 		"nobody answers":         {silence(), 0},
 		"an error of its own":    {status(500), 0},
 		"a gateway":              {status(502), 0},
+		"it asks to wait":        {busy, 0},
 		"nobody answers for 5 m": {silence(), 5 * time.Minute},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -63,6 +67,8 @@ func TestARefusalIsNotLookedFor(t *testing.T) {
 		"400":            {status(400), 1, Failed, "scale_set_refused"},
 		"403":            {status(403), 1, Failed, "credential_refused"},
 		"422":            {status(422), 1, Failed, "scale_set_refused"},
+		"404":            {status(404), 1, Creating, "runner_group_missing"},
+		"200":            {status(200), 2, Creating, "github_failing"},
 		"500":            {status(500), 2, Creating, "github_failing"},
 		"nobody answers": {silence(), 2, Creating, "github_failing"},
 	} {
@@ -82,6 +88,69 @@ func TestARefusalIsNotLookedFor(t *testing.T) {
 			})
 		})
 	}
+}
+
+// TestAGroupThatGoesIsSaid, also of a set that GitHub refused before: its row keeps that reason, so
+// the target says it. The set is made once the group is back.
+func TestAGroupThatGoesIsSaid(t *testing.T) {
+	for name, tc := range map[string]struct {
+		refused error
+		want    map[string]string
+	}{
+		"while its set is made": {nil, map[string]string{"201/CI/small": "runner_group_missing"}},
+		"after its set was refused": {status(422), map[string]string{
+			"201/CI/small": "scale_set_refused", org + "/ci": "runner_group_missing"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				w := newWorld(t, entry(org, "ci", small))
+				groups := w.targets[org].groups
+				w.fails = func(c call) error {
+					if c.what != "make" {
+						return nil
+					}
+					w.targets[org].groups = groups[:1]
+					if err := tc.refused; err != nil {
+						return err
+					}
+					return status(404)
+				}
+				if w.run(time.Hour); !maps.Equal(w.codes(), tc.want) || len(w.sets) != 0 {
+					t.Errorf("the state says %v; want %v", w.codes(), tc.want)
+				}
+				w.targets[org].groups = groups
+				w.fails = func(call) error { return nil }
+				w.run(time.Hour)
+				if w.is(org, "2: small"); len(w.codes()) > 0 {
+					t.Errorf("once the group is back the state says %v", w.codes())
+				}
+			})
+		})
+	}
+}
+
+// TestASilenceAfterAFailedMakingIsHeard: the server is asked for no other set in that pass.
+func TestASilenceAfterAFailedMakingIsHeard(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(t, entry(one, "", small, big))
+		made := false
+		w.fails = func(c call) error {
+			switch {
+			case c.what == "make":
+				made = true
+				return status(501)
+			case c.what == "by name" && made:
+				return silence()
+			}
+			return nil
+		}
+		if w.run(20 * time.Second); w.count("make") != 1 || w.count("by name") != 2 {
+			t.Errorf("it is asked %s", steps(w.calls))
+		}
+		if r := w.book.rows[0]; r.State != Creating || !strings.Contains(r.ErrorInfo.Message, "status 501") {
+			t.Errorf("the row does not say how the making failed: %+v", r)
+		}
+	})
 }
 
 // TestASetThatIsNotAsAskedIsDeleted: GitHub keeps one label of three, or lets the runners update

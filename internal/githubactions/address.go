@@ -6,16 +6,15 @@ package githubactions
 import (
 	"context"
 	"fmt"
-	"strconv"
 
 	"github.com/rhobuild/runpool/v2/internal/address"
 )
 
 // Address is what GitHub says of the address of a client.
 type Address struct {
-	// Number is GitHub's own, which stays when the address gets another name. It is empty for
+	// Number is GitHub's own, which stays when the address gets another name. It is 0 for
 	// an enterprise, whose number is not read.
-	Number string
+	Number int64
 	// Public says that it is a repository that everybody reads. An organization and an
 	// enterprise are never Public: each of their groups says whether it is.
 	Public bool
@@ -59,7 +58,7 @@ func (c *Client) Address(ctx context.Context) (Address, error) {
 		if said.ID == 0 || repository && said.Private == nil {
 			return Address{}, lacking("id, or does not say whether it is private")
 		}
-		return Address{Number: strconv.FormatInt(said.ID, 10), Public: repository && !*said.Private}, nil
+		return Address{Number: said.ID, Public: repository && !*said.Private}, nil
 	})
 }
 
@@ -105,8 +104,7 @@ func (c *Client) Admitted(ctx context.Context, group int) ([]int64, error) {
 		if err != nil {
 			return nil, err
 		}
-		only, err := strconv.ParseInt(at.Number, 10, 64)
-		return []int64{only}, err
+		return []int64{at.Number}, nil
 	case address.Organization:
 	}
 	said, err := list(ctx, c, op, fmt.Sprintf("/actions/runner-groups/%d/repositories", group), func(p page) []repositorySaid { return p.Repositories })
