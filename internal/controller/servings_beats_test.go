@@ -17,6 +17,7 @@ import (
 
 // TestAControllerWithNoSetIsAlive: it has its signs, and none says that something fails.
 func TestAControllerWithNoSetIsAlive(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		b := s.begin().keep()
 		b.signs.Go(func() { b.Beats.Run(b.inside) })
@@ -34,6 +35,7 @@ func TestAControllerWithNoSetIsAlive(t *testing.T) {
 
 // TestTheSignOfTheSessionsSaysWhatGitHubRefuses and of which sets, until it does no more.
 func TestTheSignOfTheSessionsSaysWhatGitHubRefuses(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		b, linux, java := s.begin(sized("linux", 1), sized("java", 1)), s.serving("linux"), s.serving("java")
 		b.signs.Go(func() { b.Beats.Run(b.inside) })
@@ -58,6 +60,7 @@ func TestTheSignOfTheSessionsSaysWhatGitHubRefuses(t *testing.T) {
 // TestAListenerWhoHangsEndsTheController, or his set would get no job until somebody looks. The line of
 // the log that never ends is named beside him, since it may as well be of somebody who has no passes.
 func TestAListenerWhoHangsEndsTheController(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		mended := make(chan struct{})
 		s.log = slog.New(slow{s.log.Handler(), make(chan string), mended})

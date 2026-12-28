@@ -30,6 +30,7 @@ func (s *stand) errorOf(r scalesets.Row) scalesets.ErrorInfo {
 // TestAProfileThatNeverFitsIsSaid in the row of its set and once in the log, while the others serve.
 // The next controller has another size for it and takes that away.
 func TestAProfileThatNeverFitsIsSaid(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		b := s.begin(sized("large", 2), sized("linux", 1)).keep()
 		s.pass(5 * time.Minute)
@@ -68,6 +69,7 @@ func TestAProfileThatNeverFitsIsSaid(t *testing.T) {
 // what is wrong of the size of the same profile is told beside it. The row has the name of the profile
 // in the capitals of before.
 func TestAWrongFileClosesItsProfileAlone(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		places int64 // of the profile
 		says   []string
@@ -111,6 +113,7 @@ func TestAWrongFileClosesItsProfileAlone(t *testing.T) {
 // TestAReasonIsThatOfNow, also when it begins as the one of the last controller, and a set beside it
 // serves. The reason has the name of the profile as the file has it now.
 func TestAReasonIsThatOfNow(t *testing.T) {
+	t.Parallel()
 	wide := config.Profile{Name: "large", CPU: 32e9, Memory: 1}
 	for name, tc := range map[string]struct {
 		rooms         [2]int64
@@ -146,6 +149,7 @@ func TestAReasonIsThatOfNow(t *testing.T) {
 
 // TestALongReasonIsWrittenOnce, though the store keeps no more than its beginning.
 func TestALongReasonIsWrittenOnce(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		long := strings.Repeat("large", 300)
 		b, r := s.begin(sized(long, 2)), s.serving("linux")
@@ -168,6 +172,7 @@ func TestALongReasonIsWrittenOnce(t *testing.T) {
 
 // TestASetThatRetiresHasNoReason, though it was served as the row still said.
 func TestASetThatRetiresHasNoReason(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		b, r := s.begin(sized("linux", 2)), s.serving("linux")
 		s.must(SetBook{s.store.Store}.RetireScaleSet(s.Context(), r.ID))
@@ -183,6 +188,7 @@ func TestASetThatRetiresHasNoReason(t *testing.T) {
 // TestWhatSomebodyElseFoundStays in the row until he takes it away, also when it came after the row
 // was read.
 func TestWhatSomebodyElseFoundStays(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		b, r, book := s.begin(sized("linux", 2)), s.serving("linux"), SetBook{s.store.Store}
 		s.must(book.SetScaleSetError(s.Context(), r.ID, "github_failing", "it failed"))
@@ -217,6 +223,7 @@ func TestWhatSomebodyElseFoundStays(t *testing.T) {
 
 // TestWhatTheStoreRefusesIsWrittenLater, and the log says once that it does not take it.
 func TestWhatTheStoreRefusesIsWrittenLater(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		b, one, two := s.begin(sized("linux", 2), sized("java", 2)), s.serving("linux"), s.serving("java")
 		mend := s.store.Break(statetest.Writes, statetest.Always(errors.New("the disk is full")))
@@ -241,6 +248,7 @@ func TestWhatTheStoreRefusesIsWrittenLater(t *testing.T) {
 
 // TestAWriteThatAStopCutsIsNoTrouble of the store.
 func TestAWriteThatAStopCutsIsNoTrouble(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		b, r := s.begin(sized("linux", 2)), s.serving("linux")
 		mend := s.store.Break(statetest.Writes, statetest.Never())
@@ -259,6 +267,7 @@ func TestAWriteThatAStopCutsIsNoTrouble(t *testing.T) {
 // TestAStopWithACauseIsNoTrouble of the store either, which gives that cause for a change that the stop
 // ended before it was kept.
 func TestAStopWithACauseIsNoTrouble(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		b := s.begin(sized("linux", 1))
 		cut := s.store.Update(b.servings.inside, func(*state.Tx) error {

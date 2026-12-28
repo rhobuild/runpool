@@ -17,6 +17,7 @@ import (
 
 // TestTheRowHasTheMomentOfTheLastTrouble, also when the state took no word of the end of the one before.
 func TestTheRowHasTheMomentOfTheLastTrouble(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		r := o.begins("r1", "plain")
 		o.breaks(errMachine)
@@ -38,6 +39,7 @@ func TestTheRowHasTheMomentOfTheLastTrouble(t *testing.T) {
 
 // TestAWordOfBeforeIsTakenBack by the next controller, also when the state did not take that at once.
 func TestAWordOfBeforeIsTakenBack(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		r := o.begins("r1", "plain")
 		o.breaks(errMachine)
@@ -61,6 +63,7 @@ func TestAWordOfBeforeIsTakenBack(t *testing.T) {
 
 // TestAReasonThatIsOver is not that of what comes later.
 func TestAReasonThatIsOver(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		r := o.begins("r1", "plain")
 		o.breaks(errMachine)
@@ -87,6 +90,7 @@ func TestAReasonThatIsOver(t *testing.T) {
 // TestTheRowSaysThatAGatewayIsGone, and why, whatever was lost on the way there. No later
 // controller says anything else, or says it again.
 func TestTheRowSaysThatAGatewayIsGone(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		goes func(o *office) runners.Runner
 		says string

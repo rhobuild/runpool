@@ -78,6 +78,7 @@ var jobEnded = state.Job{Repository: repository, Name: "test", RunID: 12, Labels
 // TestAMessageIsKeptWhole or not at all, whichever of its writes fails. With half of it the
 // number of jobs would be of another moment than the runners that have them.
 func TestAMessageIsKeptWhole(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		s.adds(of, "one", "two")
@@ -124,6 +125,7 @@ func TestAMessageIsKeptWhole(t *testing.T) {
 
 // TestAMessageWithNoNumberKeepsTheLast, with the moment at which it was told.
 func TestAMessageWithNoNumberKeepsTheLast(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		s.must(s.keeps(of, githubactions.Update{ID: 1, Assigned: 2, Counted: true}))
@@ -139,6 +141,7 @@ func TestAMessageWithNoNumberKeepsTheLast(t *testing.T) {
 // TestAMessageMayComeAgain: a controller that is killed before GitHub forgets a message hears it
 // once more. A runner that had its job then is stopped as long after the first time.
 func TestAMessageMayComeAgain(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		s.adds(of, "one", "two")
@@ -156,6 +159,7 @@ func TestAMessageMayComeAgain(t *testing.T) {
 
 // TestWhatTheStoreRefusesOfAMessageIsTold, and the rest of it is kept.
 func TestWhatTheStoreRefusesOfAMessageIsTold(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		s.adds(of, "one")
@@ -178,6 +182,7 @@ func TestWhatTheStoreRefusesOfAMessageIsTold(t *testing.T) {
 // TestOnlyAnAnswerOfGitHubIsAContact, whatever failed after it: an operator reads there since when
 // a set is not heard.
 func TestOnlyAnAnswerOfGitHubIsAContact(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		of, messages, broken := s.set("linux"), Messages{s.store.Store}, errors.New("the disk fails")
 		s.must(messages.Beat(s.Context(), of.id, listen.Pass{Open: true, Heard: true, Failed: broken}))
@@ -232,6 +237,7 @@ func tells(b *simulator.Behavior) { b.Started, b.Completed = simulator.AtOnce, s
 // TestTheStoreFollowsAJobOfGitHub from its start to its end, and the runner that goes on after
 // it is stopped in its time.
 func TestTheStoreFollowsAJobOfGitHub(t *testing.T) {
+	t.Parallel()
 	play(t, tells, func(s *stand) {
 		s.stays = time.Hour
 		of := s.set("linux")
@@ -268,6 +274,7 @@ func TestTheStoreFollowsAJobOfGitHub(t *testing.T) {
 // TestTheLogSaysWhoKeepsTheStore from a message. The store waits for another program and then
 // tells of it, so whoever listens has to wait longer.
 func TestTheLogSaysWhoKeepsTheStore(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		leave := s.listens(of)

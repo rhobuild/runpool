@@ -35,6 +35,7 @@ func whole(name string, words ...string) config.Profile {
 
 // TestEachProfileGivesItsOwn: what one of them hides never comes to a job of another.
 func TestEachProfileGivesItsOwn(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		var all []config.Profile
 		s.files = map[string]config.Files{}
@@ -59,6 +60,7 @@ func TestEachProfileGivesItsOwn(t *testing.T) {
 // TestTheJobsOfAnInstanceAreOneGroup for the kernel, whatever their profiles are, and those of
 // another instance of the machine are another. What each one says takes little of the disk of all.
 func TestTheJobsOfAnInstanceAreOneGroup(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		group := func(instance string, r runners.Runner) string {
 			j := s.jobs(whole("linux"), whole("java"))
@@ -81,6 +83,7 @@ func TestTheJobsOfAnInstanceAreOneGroup(t *testing.T) {
 // TestTheImageIsThatOfTheRow, though another one came into force since the runner was written down,
 // and so is its size. The profile may be there in other capitals than the configuration has.
 func TestTheImageIsThatOfTheRow(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		first := runners.Image{Reference: "java", Digest: "1", RunnerVersion: "2.339.1"}
 		s.force("2")
@@ -100,6 +103,7 @@ func TestTheImageIsThatOfTheRow(t *testing.T) {
 // the image. No start waits for ever for an engine that hangs. The networks are asked last: from then
 // on somebody keeps a gateway up to date.
 func TestAJobThatCannotBeMadeSaysWhy(t *testing.T) {
+	t.Parallel()
 	broken := errors.New("somebody pulled its plug")
 	images := func(s *stand, j *jobs) {
 		j.Image = func(ctx context.Context, _ runners.Image) (engine.Image, error) {
@@ -196,6 +200,7 @@ var wrong = config.Files{Err: document.Problems{{Place: document.Place{File: "ru
 // the cache volume that they get. One of no scale set tries an image for a profile, and is of no
 // repository that has any.
 func TestAProbeIsMadeAsAJobOfItsProfile(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		s.room = 16 << 30
 		of := s.set("linux")
@@ -222,6 +227,7 @@ func TestAProbeIsMadeAsAJobOfItsProfile(t *testing.T) {
 // capsule, and stand in no line of the log, no error, no row and nothing that the engine shows of a
 // container, whether the runner has its job or cannot begin.
 func TestWhatAProfileHidesIsToldByNobody(t *testing.T) {
+	t.Parallel()
 	const value, content = "the-value-of-a-variable", "the-content-of-a-file"
 	for name, call := range map[string]enginetest.Call{"it has its job": "", "its files are refused": enginetest.Copy, "it does not start": enginetest.Start} {
 		t.Run(name, func(t *testing.T) {
@@ -255,6 +261,7 @@ func TestWhatAProfileHidesIsToldByNobody(t *testing.T) {
 // TestAStoppedJobHasTheTimeToEnd: its runner tells GitHub how it ended, which may take most of a
 // minute. One that never ends is ended by the engine, before whoever stops it gives up.
 func TestAStoppedJobHasTheTimeToEnd(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		cancels, ends time.Duration
 		code          int

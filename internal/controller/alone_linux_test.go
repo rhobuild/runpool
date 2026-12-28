@@ -21,6 +21,7 @@ import (
 )
 
 func TestOneProgramHasTheNameOfAnInstance(t *testing.T) {
+	t.Parallel()
 	// The names are of the whole machine, where another run of this test may go on.
 	one, another := rand.Text(), rand.Text()
 	has := func(instance string) io.Closer {
@@ -46,6 +47,7 @@ func TestOneProgramHasTheNameOfAnInstance(t *testing.T) {
 // TestAnOpenStateHasTheNameOfItsInstance, for a controller and for a command in its place,
 // until it is closed.
 func TestAnOpenStateHasTheNameOfItsInstance(t *testing.T) {
+	t.Parallel()
 	e := enginetest.New(t, enginetest.Machine())
 	e.Inside(engine.Self{Container: "ours", OnMachine: true})
 	dir, instance := t.TempDir(), ""
@@ -76,6 +78,7 @@ func TestAnOpenStateHasTheNameOfItsInstance(t *testing.T) {
 // TestTheNameOfAnInstanceIsThatOfEachVersion: with another name, or another kind of socket, a
 // controller finds none of an earlier version, and removes what that one leads.
 func TestTheNameOfAnInstanceIsThatOfEachVersion(t *testing.T) {
+	t.Parallel()
 	instance := rand.Text()
 	earlier, err := new(net.ListenConfig).Listen(t.Context(), "unix", "@runpool-controller-"+instance)
 	if err != nil {
@@ -88,7 +91,8 @@ func TestTheNameOfAnInstanceIsThatOfEachVersion(t *testing.T) {
 }
 
 // TestAKilledControllerLeavesItsName runs again as a process of its own, which has the name
-// until it is killed.
+// until it is killed. No other test runs beside it: a program that was just started has a copy of
+// each open file for a moment, and with it the name that another test gives back and takes again.
 func TestAKilledControllerLeavesItsName(t *testing.T) {
 	const variable = "CONTROLLER_TEST_INSTANCE"
 	if instance := os.Getenv(variable); instance != "" {
@@ -98,7 +102,10 @@ func TestAKilledControllerLeavesItsName(t *testing.T) {
 		}
 		defer name.Close() // Without this the name goes when nobody refers to it any more.
 		fmt.Println("it has the name")
-		<-t.Context().Done()
+		// Nothing comes. Go ends a program by itself once nothing in it can go on.
+		if _, err := io.Copy(io.Discard, os.Stdin); err != nil {
+			t.Error(err)
+		}
 		return
 	}
 	self, err := os.Executable()
@@ -108,6 +115,9 @@ func TestAKilledControllerLeavesItsName(t *testing.T) {
 	instance := rand.Text()
 	child := exec.CommandContext(t.Context(), self, "-test.run=^"+t.Name()+"$")
 	child.Env = append(os.Environ(), variable+"="+instance)
+	if _, err := child.StdinPipe(); err != nil { // which stays open until the child has ended
+		t.Fatal(err)
+	}
 	said, err := child.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)

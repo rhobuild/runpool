@@ -10,12 +10,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rhobuild/runpool/v2/internal/engine/enginetest"
 	"github.com/rhobuild/runpool/v2/internal/state"
 	"github.com/rhobuild/runpool/v2/internal/state/statetest"
 )
 
 // TestTheStoreHasTheNetworksOnceEachJobIsKeptOut of them, and those of the engine are not among them.
 func TestTheStoreHasTheNetworksOnceEachJobIsKeptOut(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		has := func(when string, want ...netip.Prefix) time.Time {
 			o.Helper()
@@ -54,6 +56,7 @@ func TestTheStoreHasTheNetworksOnceEachJobIsKeptOut(t *testing.T) {
 
 // TestNewsThatChangeNothingAreNotWritten: a machine whose containers come and go has them all day.
 func TestNewsThatChangeNothingAreNotWritten(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		o.begins("r1", "plain")
 		before, writes := o.judged.row().HostCIDRsAppliedAt, o.store.Calls(statetest.Writes)
@@ -72,6 +75,7 @@ func TestNewsThatChangeNothingAreNotWritten(t *testing.T) {
 
 // TestTheNetworksWaitForTheRows: before those are read nobody knows whether every gateway goes by them.
 func TestTheNetworksWaitForTheRows(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		r := o.begins("r1", "plain")
 		o.stop()
@@ -95,6 +99,7 @@ func TestTheNetworksWaitForTheRows(t *testing.T) {
 
 // TestAGatewayThatIsGoneHoldsNoNetworkBack, since its job reaches none.
 func TestAGatewayThatIsGoneHoldsNoNetworkBack(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		r := o.begins("r1", "plain")
 		o.breaks(errMachine)
@@ -113,6 +118,7 @@ func TestAGatewayThatIsGoneHoldsNoNetworkBack(t *testing.T) {
 
 // TestARunnerThatComesWhileTheRowsAreRead is in none of them, and is not over.
 func TestARunnerThatComesWhileTheRowsAreRead(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		r := o.adds("r1", "plain")
 		o.must(o.store.Update(o.Context(), func(tx *state.Tx) error { return tx.MarkRunnerFinished(r.ID, state.End{}) }))
@@ -139,6 +145,7 @@ func TestARunnerThatComesWhileTheRowsAreRead(t *testing.T) {
 
 // TestAStoreThatRefuses keeps no gateway from its networks, and has each word once it takes it.
 func TestAStoreThatRefuses(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		r, ends := o.begins("r1", "plain"), o.begins("r2", "plain")
 		mend := o.store.Break(statetest.Writes, statetest.Always(errDisk))
@@ -168,6 +175,7 @@ func TestAStoreThatRefuses(t *testing.T) {
 // TestADiskThatHangsHoldsNobody: a change waits for it as long as it hangs, and meanwhile the
 // networks are read, the gateways follow or end, and jobs start.
 func TestADiskThatHangsHoldsNobody(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		r, ends := o.begins("r1", "plain"), o.begins("r2", "plain")
 		o.meets("r2", refuses(1))
@@ -195,6 +203,7 @@ func TestADiskThatHangsHoldsNobody(t *testing.T) {
 // TestAHeartbeatIsNoLaterThanTheWords that come with it, though the disk hangs for minutes: the next
 // controller gives no more time to a gateway whose trouble began meanwhile.
 func TestAHeartbeatIsNoLaterThanTheWords(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		o.begins("r1", "plain")
 		r := o.begins("r2", "plain")
@@ -216,6 +225,7 @@ func TestAHeartbeatIsNoLaterThanTheWords(t *testing.T) {
 // TestTheHeartbeatIsOfTheReading, also of one that failed. By then the row of each gateway that is
 // without the networks says so, also while it is being told.
 func TestTheHeartbeatIsOfTheReading(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		beats := func() (found state.Loop) {
 			o.must(o.store.View(o.Context(), func(v *state.View) error {
@@ -264,6 +274,7 @@ func TestTheHeartbeatIsOfTheReading(t *testing.T) {
 
 // TestARunnerThatIsOver keeps no word from the row of another, though nobody could read yet that it is.
 func TestARunnerThatIsOver(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		r, over := o.begins("r1", "plain"), o.begins("r2", "plain")
 		mend := o.store.Break(statetest.Reads, statetest.Always(errDisk))
@@ -274,6 +285,35 @@ func TestARunnerThatIsOver(t *testing.T) {
 		mend()
 		if o.written(r).GatewayError == "" {
 			o.Error("its row says nothing")
+		}
+	})
+}
+
+// TestAStopIsTheEndOfAllThatFollows: nothing is asked or said after it. It cuts what waits for the
+// engine, and waits for what it began.
+func TestAStopIsTheEndOfAllThatFollows(t *testing.T) {
+	t.Parallel()
+	open(t, nil, func(o *office) {
+		r := o.begins("r1", "plain")
+		o.meets("r1", takes(time.Hour))
+		o.moves(lan, branch)
+		o.told()
+		o.engine.Break(enginetest.Uplink, enginetest.Never())
+		o.told() // so it stops in the middle of a look and of a call
+		o.lingers = time.Second
+		began := time.Now()
+		o.stop()
+		if long := time.Since(began); long != o.lingers {
+			o.Errorf("the stop took %s, and who hears the news ended after %s", long, o.lingers)
+		}
+		o.is("after the stop", "")
+		if why := o.written(r).GatewayError; why != "" || o.logged("level=WARN") != 0 {
+			o.Errorf("the stop is told as %q, and in the log %s", why, o.said.String())
+		}
+		asked := o.engine.Calls(enginetest.Everything)
+		passes(time.Hour)
+		if now := o.engine.Calls(enginetest.Everything); now != asked {
+			o.Errorf("the engine is asked %d times more", now-asked)
 		}
 	})
 }

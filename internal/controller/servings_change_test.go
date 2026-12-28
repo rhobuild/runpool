@@ -14,6 +14,7 @@ import (
 // TestALabelIsNeverWithoutASession: another label makes another set, and the one of before is heard
 // until that one is.
 func TestALabelIsNeverWithoutASession(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		first := s.begin(sized("linux", 1, "gpu")).keep()
 		s.pass(5 * time.Minute)
@@ -44,6 +45,7 @@ func TestALabelIsNeverWithoutASession(t *testing.T) {
 // TestASetThatTakesNoJobsReplacesNone: a label goes to a profile that has no image yet, or that can
 // never run here. Whoever had it serves its jobs until the new one can.
 func TestASetThatTakesNoJobsReplacesNone(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		places int64 // of the new profile, on a machine that has one
 		image  bool
@@ -88,6 +90,7 @@ func TestASetThatTakesNoJobsReplacesNone(t *testing.T) {
 // TestASetThatGitHubLostKeepsItsRunners, and the set that takes its place has a runner for each of its
 // own jobs beside them. A restart changes none of it.
 func TestASetThatGitHubLostKeepsItsRunners(t *testing.T) {
+	t.Parallel()
 	for name, restarts := range map[string]bool{"goes on": false, "restarts": true} {
 		t.Run(name, func(t *testing.T) {
 			play(t, nil, func(s *stand) {
@@ -131,6 +134,7 @@ func TestASetThatGitHubLostKeepsItsRunners(t *testing.T) {
 // it no other job, though it knows the set until then, and gives that one to the set that comes when
 // the profile is back.
 func TestASetThatLeavesTheFileEndsItsJobFirst(t *testing.T) {
+	t.Parallel()
 	for _, after := range []time.Duration{time.Millisecond, 30 * time.Second, 5 * time.Minute, 61 * time.Minute, 62*time.Minute + time.Second, 63 * time.Minute} {
 		t.Run(after.String(), func(t *testing.T) {
 			play(t, nil, func(s *stand) {
@@ -167,6 +171,7 @@ func TestASetThatLeavesTheFileEndsItsJobFirst(t *testing.T) {
 
 // TestASetServedAgainAsItsSessionCloses has another one as soon as the first is closed.
 func TestASetServedAgainAsItsSessionCloses(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		b, r := s.begin(sized("linux", 1)), s.serving("linux")
 		b.Serve(r)

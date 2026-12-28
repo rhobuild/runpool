@@ -18,6 +18,7 @@ import (
 
 // TestAGatewayThatIsToldInTimeStays, and its row is clear again.
 func TestAGatewayThatIsToldInTimeStays(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct{ breaks, mends func(o *office) }{
 		"the list is read again": {func(o *office) { o.breaks(errMachine) }, func(o *office) { o.breaks(nil) }},
 		"it takes it again":      {func(o *office) { o.meets("r1", refuses(1)) }, func(o *office) { o.meets("r1", nil) }},
@@ -52,6 +53,7 @@ func TestAGatewayThatIsToldInTimeStays(t *testing.T) {
 
 // TestAGatewayThatHangsHoldsNoOther, and no job that starts.
 func TestAGatewayThatHangsHoldsNoOther(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		o.begins("r1", "plain")
 		other := o.begins("r2", "plain")
@@ -70,6 +72,7 @@ func TestAGatewayThatHangsHoldsNoOther(t *testing.T) {
 // TestAGatewayThatRefusesIsAskedSeldom, since each time costs a program: also when its row cannot be
 // written, and while another list comes each second.
 func TestAGatewayThatRefusesIsAskedSeldom(t *testing.T) {
+	t.Parallel()
 	for name, comes := range map[string]func(o *office, i int){
 		"the state refuses":            func(*office, int) {},
 		"a list comes with each piece": func(o *office, i int) { o.moves([][]netip.Prefix{{lan, branch}, {lan, depot}}[i%2]...) },
@@ -99,6 +102,7 @@ func TestAGatewayThatRefusesIsAskedSeldom(t *testing.T) {
 // TestALostAnswerIsNoAnswer: the gateway may hold either policy, so it is given the last one,
 // also when that is the one that it had before.
 func TestALostAnswerIsNoAnswer(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		r := o.begins("r1", "plain")
 		mend := o.engine.Break(enginetest.Run, enginetest.Done(1<<20, engine.ErrUnavailable))
@@ -114,6 +118,7 @@ func TestALostAnswerIsNoAnswer(t *testing.T) {
 
 // TestEachTroubleBeginsWithAShortWait, however long the one before went on.
 func TestEachTroubleBeginsWithAShortWait(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		r := o.begins("r1", "plain")
 		o.meets("r1", refuses(1))
@@ -132,6 +137,7 @@ func TestEachTroubleBeginsWithAShortWait(t *testing.T) {
 // TestAfterARestartEachGatewayIsToldOnce, since nobody knows what it holds, and wherever in the
 // work the restart falls it ends up with the last list.
 func TestAfterARestartEachGatewayIsToldOnce(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		all := []runners.Runner{o.begins("r1", "plain"), o.begins("r2", "opens")}
 		for _, others := range [][]netip.Prefix{{lan}, {lan, branch}} {
@@ -165,6 +171,7 @@ func TestAfterARestartEachGatewayIsToldOnce(t *testing.T) {
 
 // TestAnEndThatFailsIsAskedAgain until the gateway is gone, or has the networks after all.
 func TestAnEndThatFailsIsAskedAgain(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		r := o.begins("r1", "plain")
 		mend := o.engine.Break(enginetest.Remove, enginetest.Always(engine.ErrUnavailable))
@@ -197,6 +204,7 @@ func TestAnEndThatFailsIsAskedAgain(t *testing.T) {
 // TestARunnerThatEndsWhileItsGatewayIsTold is no trouble, and nothing more is asked for it, though
 // its gateway may be there for a while.
 func TestARunnerThatEndsWhileItsGatewayIsTold(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		r := o.begins("r1", "plain")
 		o.meets("r1", silent)
@@ -219,6 +227,7 @@ func TestARunnerThatEndsWhileItsGatewayIsTold(t *testing.T) {
 
 // TestARunnerThatBeginsAgainHasOneWhoTendsIt.
 func TestARunnerThatBeginsAgainHasOneWhoTendsIt(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		r := o.adds("r1", "plain")
 		_, _, err := o.networks.Reach(r)
@@ -248,6 +257,7 @@ func TestARunnerThatBeginsAgainHasOneWhoTendsIt(t *testing.T) {
 // TestATroubleAfterAListThatWasTaken has a short wait and its own reason, though another list came
 // while the gateway took that one.
 func TestATroubleAfterAListThatWasTaken(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		r := o.begins("r1", "plain")
 		takesOne := func(next netip.Prefix) { // after it refused for a while

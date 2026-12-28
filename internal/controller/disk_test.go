@@ -85,6 +85,7 @@ func (l *looked) then(answer measure) {
 }
 
 func TestALowDiskStartsNothing(t *testing.T) {
+	t.Parallel()
 	few, large := space(90*gib, root), space(19*gib, root, inDir)
 	few.Inodes = &disk.Inodes{Free: 99_999, Total: 6_553_600}
 	large.TotalBytes = 3<<40 + 1<<39
@@ -125,6 +126,7 @@ func TestALowDiskStartsNothing(t *testing.T) {
 // TestOneLookThatFailsSaysNothing, since the next one may have its answer: the machine stays open,
 // or closed for the same reason. The store has that it failed.
 func TestOneLookThatFailsSaysNothing(t *testing.T) {
+	t.Parallel()
 	for code, whole := range map[string]measure{"": gives(nil, space(90*gib, root)), diskLow: gives(nil, space(gib, root))} {
 		for how, fails := range map[string]measure{"no answer": nothing, "an answer of one disk": gives(errUnread, space(90*gib, inDir))} {
 			t.Run(how+" after "+code, func(t *testing.T) {
@@ -157,6 +159,7 @@ func TestOneLookThatFailsSaysNothing(t *testing.T) {
 
 // TestTheSecondLookThatFailsIsTold, also when the first one found another disk low.
 func TestTheSecondLookThatFailsIsTold(t *testing.T) {
+	t.Parallel()
 	watch(t, 20*gib, gives(nil, space(90*gib, root)), func(l *looked) {
 		l.then(gives(errUnread, space(gib, root)))
 		l.is("a disk that is low beside one that gave no answer", diskLow)
@@ -167,6 +170,7 @@ func TestTheSecondLookThatFailsIsTold(t *testing.T) {
 
 // TestADiskHasItsTimeToAnswer, and one that takes longer has given none.
 func TestADiskHasItsTimeToAnswer(t *testing.T) {
+	t.Parallel()
 	takes := func(d time.Duration) measure {
 		return func(ctx context.Context) ([]disk.Space, error) {
 			select {
@@ -191,6 +195,7 @@ func TestADiskHasItsTimeToAnswer(t *testing.T) {
 
 // TestAnOldMeasureStartsNothing: the loop itself stands still, so nobody else says so.
 func TestAnOldMeasureStartsNothing(t *testing.T) {
+	t.Parallel()
 	watch(t, 20*gib, gives(nil, space(90*gib, root)), func(l *looked) {
 		let := make(chan struct{})
 		still := measure(func(context.Context) ([]disk.Space, error) { <-let; return []disk.Space{space(90*gib, root)}, nil })
@@ -215,6 +220,7 @@ func TestAnOldMeasureStartsNothing(t *testing.T) {
 // TestWhatTheDisksSayIsInTheStore, whether or not jobs may start, and a measure that fails leaves
 // the last one with its moment.
 func TestWhatTheDisksSayIsInTheStore(t *testing.T) {
+	t.Parallel()
 	watch(t, 20*gib, gives(nil, space(90*gib, root), space(gib, inDir)), func(l *looked) {
 		first := time.Now().UTC().Truncate(time.Millisecond)
 		all := []state.Disk{{Holds: []string{"images"}, FreeBytes: 90 * gib}, {Holds: []string{"volumes", "state"}, FreeBytes: gib}}
@@ -239,6 +245,7 @@ func TestWhatTheDisksSayIsInTheStore(t *testing.T) {
 
 // TestTheDisksAreLookedAtWhileTheStoreRefuses, which is told once.
 func TestTheDisksAreLookedAtWhileTheStoreRefuses(t *testing.T) {
+	t.Parallel()
 	watch(t, 20*gib, gives(nil, space(90*gib, root)), func(l *looked) {
 		before := l.looks.Load()
 		mend := l.store.Break(statetest.Everything, statetest.Never())
@@ -268,6 +275,7 @@ func TestTheDisksAreLookedAtWhileTheStoreRefuses(t *testing.T) {
 // TestAStopDuringALook ends it at once, in a question to a disk or to the store, and says nothing
 // of either. The question is the second one with no answer, which would close the machine.
 func TestAStopDuringALook(t *testing.T) {
+	t.Parallel()
 	for name, hang := range map[string]func(l *looked){
 		"of the disks": func(l *looked) { l.then(nothing); passes(looks) },
 		"in the store": func(l *looked) { l.store.Break(statetest.Writes, statetest.Never()); passes(looks) },
@@ -291,6 +299,7 @@ func TestAStopDuringALook(t *testing.T) {
 
 // TestTheDisksOfThisMachine are measured by the product, with nothing between.
 func TestTheDisksOfThisMachine(t *testing.T) {
+	t.Parallel()
 	judge(t, func(j *judged) {
 		folder := j.TempDir()
 		d := newDisks(folder, 0, j.store.Store, j.admission, j.log)

@@ -34,6 +34,7 @@ func (s *stand) endsBy(ends <-chan error, since time.Time, who string) {
 // TestALoopThatStandsStillEndsTheController, though the others go on. The error says who it is, and
 // what he last failed with.
 func TestALoopThatStandsStillEndsTheController(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		b, ends := s.lives()
 		other, hangs := b.begins(state.LoopSessions, "the other"), b.begins(state.LoopSessions, "the one that hangs")
@@ -53,6 +54,7 @@ func TestALoopThatStandsStillEndsTheController(t *testing.T) {
 // TestADiskThatHangsEndsTheController, whoever made the call that waits for it: he may be one who has
 // no passes. A read that hangs holds the only connection as a change does.
 func TestADiskThatHangsEndsTheController(t *testing.T) {
+	t.Parallel()
 	for what, hangs := range map[string]func(s *stand, mended <-chan struct{}) error{
 		"change": func(s *stand, _ <-chan struct{}) error {
 			return s.store.Update(s.Context(), func(*state.Tx) error { return nil })
@@ -79,6 +81,7 @@ func TestADiskThatHangsEndsTheController(t *testing.T) {
 // on. Once the state takes the signs again, each has the moment of its pass, and who hangs since then
 // does not look alive.
 func TestAStateThatGivesNoAnswerEndsNoController(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		b := s.begin(sized("linux", 1)).keep()
 		b.signs.Go(func() { b.Beats.Run(b.inside) })
@@ -116,6 +119,7 @@ func (a asleep) Done() <-chan struct{} {
 
 // TestAMachineThatSleptEndsNoController: the clock went on for a night in which nobody could work.
 func TestAMachineThatSleptEndsNoController(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		b := newBeats(s.store.Store, s.log)
 		b.begins(state.LoopCount, "the count")

@@ -43,6 +43,7 @@ var floors = map[string]struct {
 // TestADiskAboutItsLimit neither opens and closes the machine at each look, nor keeps it closed
 // when it has some more. What was never under its limit does not wait for that.
 func TestADiskAboutItsLimit(t *testing.T) {
+	t.Parallel()
 	for name, tc := range floors {
 		t.Run(name, func(t *testing.T) {
 			other := tc.of(tc.stop, inDir)
@@ -76,6 +77,7 @@ func TestADiskAboutItsLimit(t *testing.T) {
 // TestADiskThatNeverHasMuchMoreServesAgain once it was over its limit for long enough. It may have
 // no more in all, and a machine that stayed closed would wait for ever.
 func TestADiskThatNeverHasMuchMoreServesAgain(t *testing.T) {
+	t.Parallel()
 	for name, tc := range floors {
 		t.Run(name, func(t *testing.T) {
 			under, over := gives(nil, tc.of(tc.stop-1, root)), gives(nil, tc.of(tc.stop, root))
@@ -103,6 +105,7 @@ func TestADiskThatNeverHasMuchMoreServesAgain(t *testing.T) {
 // TestTheFloorOfInodesIsOfTheDisk: a small one never has as many as a large one keeps free, and
 // some count none.
 func TestTheFloorOfInodesIsOfTheDisk(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		inodes *disk.Inodes
 		code   string

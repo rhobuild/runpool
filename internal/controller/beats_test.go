@@ -43,6 +43,7 @@ func (s *stand) sign(of state.LoopName) (found state.Loop) {
 // he has never ended a pass. One who works no more holds it back no longer. There is none before one of
 // them has ended a pass, or a controller that has done nothing would look alive.
 func TestASignIsOfWhoIsFurthestBehind(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		b, _ := s.lives()
 		one, other := b.begins(state.LoopSessions, "one"), b.begins(state.LoopSessions, "other")
@@ -75,6 +76,7 @@ func TestASignIsOfWhoIsFurthestBehind(t *testing.T) {
 // TestASignSaysWhoFails and since when, though the state keeps only the beginning of a long text, and
 // the sign itself is of somebody who passed before.
 func TestASignSaysWhoFails(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		b, _ := s.lives()
 		behind, one, other := b.begins(state.LoopSessions, "the one behind"), b.begins(state.LoopSessions, "java"), b.begins(state.LoopSessions, "linux")
@@ -102,6 +104,7 @@ func TestASignSaysWhoFails(t *testing.T) {
 // TestASignGoesByTheClockOfItsReader: once somebody has set it, the sign that is there says another age
 // than it did. After a clock that was set back it would look fresh for hours, whoever hangs.
 func TestASignGoesByTheClockOfItsReader(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		b := newBeats(s.store.Store, s.log)
 		b.begins(state.LoopCount, "the count").passed(nil)
@@ -118,6 +121,7 @@ func TestASignGoesByTheClockOfItsReader(t *testing.T) {
 // TestASignIsNeverOldWhileItsLoopPasses, though its passes are as far apart as those of a listener may
 // be. A pass each second is no write each second.
 func TestASignIsNeverOldWhileItsLoopPasses(t *testing.T) {
+	t.Parallel()
 	const longest = 3*60 + 45 // seconds
 	play(t, nil, func(s *stand) {
 		b, _ := s.lives()
