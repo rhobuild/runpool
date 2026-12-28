@@ -72,6 +72,7 @@ type remote struct {
 	silent  bool               // it tells no end of a job
 	seen    time.Duration      // how long a runner goes on after its job
 	limit   time.Duration      // it asks to wait this long, once
+	hears   time.Duration      // how long after the pool it has another room
 	refuses bool               // it lets no runner go
 	away    bool               // it does not answer who asks it to let one go
 	asked   int                // how often it was asked to let one go

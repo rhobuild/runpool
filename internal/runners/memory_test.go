@@ -158,8 +158,12 @@ func (m *memory) heard(set int64, assigned int, completed []string) {
 	})
 }
 
-func (m *memory) RecordAssignedJobs(_ context.Context, scaleSetID int64, assigned int) error {
-	return m.keep("assigned", func() { m.said[scaleSetID] = Number{AssignedJobs: assigned, CountedAt: stamp()} })
+func (m *memory) RecordAssignedJobs(_ context.Context, scaleSetID int64, shown Number) error {
+	return m.keep("assigned", func() {
+		if shown.CountedAt = shown.CountedAt.Truncate(tick); !m.said[scaleSetID].CountedAt.After(shown.CountedAt) {
+			m.said[scaleSetID] = shown
+		}
+	})
 }
 
 func (m *memory) RecordStartFailure(_ context.Context, scaleSetID int64, wait time.Duration) error {

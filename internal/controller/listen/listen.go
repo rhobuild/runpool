@@ -17,11 +17,12 @@ import (
 
 const (
 	// opens is how long an opening has, with all that it asks before: more, and nobody
-	// could tell it from a loop that stands still. The close before it has its own time, so
-	// two signs of life are up to three minutes and a half apart.
+	// could tell it from a loop that stands still. The close before it and the store after it
+	// have their own time, so two signs of life are up to three minutes and three quarters apart.
 	opens = 3 * time.Minute
-	// stores is how long the store has for what is written down at one time.
-	stores = 5 * time.Second
+	// stores is how long the store has for what is written down at one time. It is longer than
+	// the store itself waits, whose error says who keeps it waiting, and that of this limit does not.
+	stores = 6 * time.Second
 	// grace is how long what was going on when the stop came may still take. An opening that
 	// is cut may have been done, and that session would keep the set from the next controller.
 	grace = 5 * time.Second
@@ -48,8 +49,9 @@ type Loop struct {
 	// Taken is told how many jobs the set has, as a session opens or in a message of it. It
 	// comes before the message is written down, and may not wait.
 	Taken func(assigned int, opening bool)
-	// Keep writes down what a message says, in some seconds. Its error stops no message: one
-	// that the store refuses each time would hide all that come after it.
+	// Keep writes down what a message says, in some seconds, or how many jobs an opening says,
+	// since no message has to come after it. Its error stops no message: one that the store
+	// refuses each time would hide all that come after it.
 	Keep func(ctx context.Context, u githubactions.Update) error
 	// Beat is the sign of life. It is told how each pass went once its work is over, and
 	// again each minute and at the end while the loop rests after it. It has some seconds too.

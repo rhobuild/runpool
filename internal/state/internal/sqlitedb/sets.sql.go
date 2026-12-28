@@ -215,17 +215,26 @@ func (q *Queries) ScaleSets(ctx context.Context) ([]ScaleSetsRow, error) {
 }
 
 const setAssignedJobs = `-- name: SetAssignedJobs :execrows
-UPDATE scale_sets SET assigned_jobs = ?1, assigned_jobs_counted_at = ?2 WHERE id = ?3 AND state <> 'retired'
+UPDATE scale_sets SET assigned_jobs = ?1, assigned_jobs_counted_at = ?2
+WHERE id = ?3 AND state <> 'retired'
+  AND ((assigned_jobs_counted_at, assigned_jobs) < (?2, ?1) OR assigned_jobs_counted_at > ?4)
 `
 
 type SetAssignedJobsParams struct {
 	AssignedJobs int64
-	Now          int64
+	CountedAt    int64
 	ID           int64
+	Now          int64
 }
 
+// A later count stays, unless its moment is to come: that is of a clock that was put back.
 func (q *Queries) SetAssignedJobs(ctx context.Context, arg SetAssignedJobsParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setAssignedJobs, arg.AssignedJobs, arg.Now, arg.ID)
+	result, err := q.db.ExecContext(ctx, setAssignedJobs,
+		arg.AssignedJobs,
+		arg.CountedAt,
+		arg.ID,
+		arg.Now,
+	)
 	if err != nil {
 		return 0, err
 	}

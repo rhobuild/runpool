@@ -16,9 +16,9 @@ import (
 )
 
 // completes keeps that GitHub completed the job of a runner, as whoever reads its messages does.
-func (s *stand) completes(runner string) error {
+func (s *stand) completes(scaleSetID int64, runner string) error {
 	return s.store.Update(s.Context(), func(tx *state.Tx) error {
-		return tx.RecordJobCompleted(runner, state.Job{Name: "test", Result: simulator.Failed})
+		return tx.RecordJobCompleted(scaleSetID, runner, state.Job{Name: "test", Result: simulator.Failed})
 	})
 }
 
@@ -33,7 +33,7 @@ func (s *stand) outlived(by, lasts time.Duration) (c *controlled, r state.Runner
 	c.keep()
 	id := c.start(runners.Job)
 	s.pass(11 * time.Minute)
-	s.must(s.completes("runner-1"))
+	s.must(s.completes(of.id, "runner-1"))
 	return c, s.rows()[id]
 }
 
@@ -61,7 +61,7 @@ func TestARunnerThatOutlivesItsJobIsStopped(t *testing.T) {
 		}},
 		"the message comes twice": {0, func(s *stand, _ *controlled, r state.Runner) {
 			s.pass(5 * time.Minute)
-			s.must(s.completes(r.Name))
+			s.must(s.completes(r.ScaleSetID, r.Name))
 			s.pass(4*time.Minute + 30*time.Second)
 		}},
 		"it never said that it had a job": {day, func(s *stand, c *controlled, r state.Runner) {
@@ -177,7 +177,7 @@ func TestARunnerThatEndsAfterItsJobWasCompleted(t *testing.T) {
 					c.restarts(away)
 				}
 				s.pass(6 * time.Minute)
-				s.must(s.completes(r.Name))
+				s.must(s.completes(r.ScaleSetID, r.Name))
 				s.pass(time.Hour)
 				if end := s.end(r.ID); end.ExitCode == nil || *end.ExitCode != 0 || end.StopReason != "" || end.NoJob {
 					s.Errorf("it finished with %+v", end)
@@ -205,7 +205,7 @@ func TestARunnerThatIsScaledDownAsItsJobCompletes(t *testing.T) {
 		mend := s.engine.Break(enginetest.Stop, enginetest.Always(engine.ErrUnavailable))
 		c.ScaleDown(id)
 		s.pass(10 * time.Second)
-		s.must(s.completes("runner-1"))
+		s.must(s.completes(of.id, "runner-1"))
 		s.pass(2 * time.Minute)
 		mend()
 		s.pass(10 * time.Second)
@@ -255,7 +255,7 @@ func TestAJobThatWasTakenBackStopsNobody(t *testing.T) {
 		c.keep()
 		c.start(runners.Job)
 		s.pass(time.Minute)
-		if err := s.completes(""); !errors.Is(err, state.ErrNotFound) {
+		if err := s.completes(of.id, ""); !errors.Is(err, state.ErrNotFound) {
 			s.Errorf("the store says %v", err)
 		}
 		s.pass(2 * time.Hour)

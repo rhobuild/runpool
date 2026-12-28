@@ -296,7 +296,7 @@ func (p *Pool) keep(ctx context.Context, one *counted) error {
 	if !one.shown {
 		return nil
 	}
-	if err := p.Book.RecordAssignedJobs(ctx, one.ScaleSetID, one.number.AssignedJobs); err != nil && !errors.Is(err, ErrOver) {
+	if err := p.Book.RecordAssignedJobs(ctx, one.ScaleSetID, one.number); err != nil && !errors.Is(err, ErrOver) {
 		return fmt.Errorf("write down how many jobs the profile %s has: %w", one.Profile, err)
 	}
 	p.mu.Lock()

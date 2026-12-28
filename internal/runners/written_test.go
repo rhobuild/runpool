@@ -164,9 +164,7 @@ func TestASlowBookHasEachEndBeforeTheContainersGo(t *testing.T) {
 		b.Book = halting{b.book, 1500 * time.Millisecond, make(chan struct{}, 1)}
 		of := b.set(1, 1)
 		b.run()
-		for range all {
-			b.queue(of, 5*time.Minute)
-		}
+		b.queues(of, all, 5*time.Minute)
 		b.pass(boot + 5*time.Minute - time.Second)
 		for range 5 * 60 {
 			b.pass(time.Second)
@@ -230,9 +228,7 @@ func TestAStopWaitsForNoBook(t *testing.T) {
 				of := b.set(1, 1)
 				of.silent = true
 				b.run()
-				for range tc.runners {
-					b.queue(of, time.Minute)
-				}
+				b.queues(of, tc.runners, time.Minute)
 				b.pass(boot + time.Minute) // They finished just now.
 				began := time.Now()
 				b.stop()

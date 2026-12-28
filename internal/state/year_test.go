@@ -130,7 +130,7 @@ func (y *year) sets(tx *Tx) error {
 		return err
 	}
 	return errors.Join(tx.MarkScaleSetServing(stays.ID, 7), tx.MarkScaleSetServing(y.serves.ID, 100+y.day),
-		tx.RecordRequestedLabels(stays.ID, []string{"gpu", word}), tx.RecordRequestedLabels(y.serves.ID, []string{"gpu", word}))
+		tx.RecordRequestedLabels(stays.ID, []string{"gpu", word}, tx.now), tx.RecordRequestedLabels(y.serves.ID, []string{"gpu", word}, tx.now))
 }
 
 // name is of the next runner. They come in no order, as if they were drawn.
@@ -162,7 +162,7 @@ func (y *year) runners(tx *Tx) error {
 	case 0: // GitHub never says that its job is over, and a later number has it no more
 		return lives(tx, n, provisions, registers, says, finishesWith(End{}), removes, isAbsent)
 	case 1:
-		return errors.Join(tx.RecordContact(n.ScaleSetID), tx.RecordAssignedJobs(n.ScaleSetID, 1), tx.RecordJobsUncounted(n.ScaleSetID, tx.now),
+		return errors.Join(tx.RecordContact(n.ScaleSetID), tx.RecordAssignedJobs(n.ScaleSetID, 1, tx.now), tx.RecordJobsUncounted(n.ScaleSetID, tx.now),
 			lives(tx, n, finishesWith(End{}), removes))
 	case 2:
 		return lives(tx, n, provisions, registers, finishesWith(End{NoJob: true}), removes, isAbsent)
@@ -175,8 +175,11 @@ func (y *year) runners(tx *Tx) error {
 		func(id int64) func(*Tx) error {
 			return func(tx *Tx) error { return tx.SetGatewayError(id, "no answer") }
 		},
-		func(int64) func(*Tx) error { return func(tx *Tx) error { return tx.RecordJobStarted(n.Name, job) } },
-		func(int64) func(*Tx) error { return completes(n.Name, job) },
+		func(int64) func(*Tx) error {
+			return func(tx *Tx) error {
+				return errors.Join(tx.RecordJobStarted(n.ScaleSetID, n.Name, job), tx.RecordJobCompleted(n.ScaleSetID, n.Name, job))
+			}
+		},
 		finishesWith(End{ExitCode: &code, StopReason: "job_timeout"}), removes, isAbsent)
 }
 

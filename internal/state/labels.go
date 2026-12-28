@@ -44,9 +44,13 @@ func labelsOf(row sqlitedb.ScaleSet) (all []Label, err error) {
 	return all, nil
 }
 
-// RecordRequestedLabels keeps which labels of a set a job requested. It passes over a
-// word that is none of them.
-func (tx *Tx) RecordRequestedLabels(id int64, words []string) error {
+// RecordRequestedLabels keeps which labels of a set a job requested, and when. The last
+// request stays, since GitHub tells of a job again as it ends. With no moment, or with
+// one that is to come, it was now. A word that is none of the labels is passed over.
+func (tx *Tx) RecordRequestedLabels(id int64, words []string, at time.Time) error {
+	if at = moment(stamp(at)); at.IsZero() || at.After(tx.now) {
+		at = tx.now
+	}
 	return tx.changeScaleSet(id, func(row *sqlitedb.ScaleSet) error {
 		all, err := labelsOf(*row)
 		if err != nil {
@@ -54,8 +58,8 @@ func (tx *Tx) RecordRequestedLabels(id int64, words []string) error {
 		}
 		requested := map[string]time.Time{}
 		for _, label := range all {
-			if slices.ContainsFunc(words, func(word string) bool { return labels.Fold(word) == labels.Fold(label.Name) }) {
-				label.LastRequestedAt = tx.now
+			if at.After(label.LastRequestedAt) && slices.ContainsFunc(words, func(word string) bool { return labels.Fold(word) == labels.Fold(label.Name) }) {
+				label.LastRequestedAt = at
 			}
 			if !label.LastRequestedAt.IsZero() {
 				requested[label.Name] = label.LastRequestedAt

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -287,6 +288,45 @@ func TestWhoOpensIsToldTheLastFailure(t *testing.T) {
 		}
 		w.sound()
 	})
+}
+
+// TestTheNumberOfAnOpeningIsWrittenDown, since no message has to come after it. None is no number:
+// GitHub may say so of a set with jobs. It is taken first, since the store may be slow. What the
+// store refuses is told, and the session serves.
+func TestTheNumberOfAnOpeningIsWrittenDown(t *testing.T) {
+	for name, says := range map[string]struct {
+		none bool
+		kept []githubactions.Update
+	}{"one": {false, []githubactions.Update{{Assigned: 1, Counted: true}}}, "none": {true, nil}} {
+		t.Run(name, func(t *testing.T) {
+			play(t, func(b *simulator.Behavior) { b.OpensAtZero = says.none }, func(w *world) {
+				full := errors.New("the disk is full")
+				var kept []githubactions.Update // of the openings, which are no message
+				w.loop.Keep = func(_ context.Context, u githubactions.Update) error {
+					if u.ID != 0 {
+						return nil
+					}
+					kept = append(kept, u)
+					if taken := w.told().taken; taken[len(taken)-1] != (number{u.Assigned, true}) {
+						w.Errorf("before the number of an opening was written down only %+v were taken", taken)
+					}
+					return full
+				}
+				w.run() // Its set has no job yet.
+				w.queue()
+				w.github.Break(simulator.Poll, simulator.Times(1, http.StatusForbidden))
+				w.changes(2)
+				w.pass(again)
+				if n := len(w.asked(simulator.Open)); n != 2 || !reflect.DeepEqual(kept, says.kept) {
+					w.Errorf("%d openings had %+v written down; want %+v by two", n, kept, says.kept)
+				}
+				if b := w.last(); !b.Open || errors.Is(b.Failed, full) == says.none {
+					w.Errorf("the second opening says %+v", b)
+				}
+				w.sound()
+			})
+		})
+	}
 }
 
 // slow is a session that takes long to close.

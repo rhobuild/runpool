@@ -193,13 +193,13 @@ func TestASignOfLifeThatHangsHasSomeSeconds(t *testing.T) {
 		w.github.Break(simulator.Acknowledge, simulator.Never())
 		w.loop.Beat = func(ctx context.Context, _ Pass) { <-ctx.Done() }
 		w.run()
-		w.pass(5*time.Second - 1)
+		w.pass(6*time.Second - 1)
 		if n := len(w.asked(simulator.Poll)); n != 0 {
 			w.Errorf("GitHub was asked %d times before the sign of the opening ended", n)
 		}
 		w.pass(time.Second) // The message is there, and GitHub does not forget it.
 		if n := len(w.asked(simulator.Poll)); n != 1 {
-			w.Errorf("GitHub was asked %d times once it had its 5s; want 1", n)
+			w.Errorf("GitHub was asked %d times once it had its 6s; want 1", n)
 		}
 		w.github.Break(simulator.Everything, simulator.Never())
 		if took, err := w.ends(); took != 15*time.Second || !errors.Is(err, githubactions.ErrNoAnswer) {

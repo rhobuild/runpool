@@ -127,9 +127,7 @@ func TestAProbeHasItsTurnOnAFullMachine(t *testing.T) {
 		j := b.queue(of, time.Minute)
 		b.pass(3 * time.Minute)
 		b.queue(busy, 5*time.Minute)
-		for range 60 {
-			b.queue(busy, 10*time.Minute)
-		}
+		b.queues(busy, 60, 10*time.Minute)
 		b.hub.is(func() { b.engine.broken = 0 })
 		b.pass(2 * time.Hour)
 		if j.over.IsZero() || of.lost > 0 || b.book.stands(1).Failures > 0 {
@@ -181,9 +179,7 @@ func TestABookThatTakesNoRowSpendsNoJob(t *testing.T) {
 		b.run()
 		b.book.breaks("add", errDisk)
 		first := b.queue(of, time.Minute)
-		for range 5 {
-			b.queue(of, time.Minute)
-		}
+		b.queues(of, 5, time.Minute)
 		b.pass(again)
 		for range 60 {
 			if room, _ := b.Room(1); room != 0 {
@@ -274,9 +270,7 @@ func TestARunnerThatCannotBeRemovedStopsNobody(t *testing.T) {
 		b.pass(90 * time.Second)
 		whole := b.queue(large, time.Minute)
 		b.pass(time.Minute)
-		for range 20 {
-			b.queue(small, 5*time.Minute)
-		}
+		b.queues(small, 20, 5*time.Minute)
 		b.pass(2 * time.Hour)
 		if small.done != 21 {
 			t.Errorf("%d jobs that fit ran, of 21", small.done)

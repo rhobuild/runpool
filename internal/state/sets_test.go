@@ -91,10 +91,10 @@ func TestWhatIsKnownOfASetIsGivenBack(t *testing.T) {
 		update(t.T, s, func(tx *Tx) error { return tx.RecordContact(1) })
 		want.LastContactAt = now()
 		t.pass(time.Minute)
-		update(t.T, s, func(tx *Tx) error { return tx.RecordAssignedJobs(1, 4) })
+		update(t.T, s, func(tx *Tx) error { return tx.RecordAssignedJobs(1, 4, now()) })
 		want.AssignedJobs, want.AssignedJobsCountedAt = 4, now()
 		t.pass(time.Minute)
-		update(t.T, s, func(tx *Tx) error { return tx.RecordRequestedLabels(1, []string{"gpu"}) })
+		update(t.T, s, func(tx *Tx) error { return tx.RecordRequestedLabels(1, []string{"gpu"}, now()) })
 		want.Labels[1].LastRequestedAt = now()
 		t.pass(time.Minute)
 		update(t.T, s, func(tx *Tx) error { _, err := tx.RecordStartFailure(1, time.Hour); return err })
@@ -206,10 +206,10 @@ func TestASetHasANameThatIsRead(t *testing.T) {
 func TestACountIsNoContact(t *testing.T) {
 	inBubble(t, func(t bubble) {
 		s := enter(t.T, Open, t.TempDir())
-		update(t.T, s, inOrder(adds(wanted), made(7), func(tx *Tx) error { return errors.Join(tx.RecordContact(1), tx.RecordAssignedJobs(1, 5)) }))
+		update(t.T, s, inOrder(adds(wanted), made(7), func(tx *Tx) error { return errors.Join(tx.RecordContact(1), tx.RecordAssignedJobs(1, 5, now())) }))
 		want := sets(t.T, s)[0]
 		t.pass(time.Minute)
-		update(t.T, s, func(tx *Tx) error { return tx.RecordAssignedJobs(1, 0) })
+		update(t.T, s, func(tx *Tx) error { return tx.RecordAssignedJobs(1, 0, now()) })
 		want.AssignedJobs, want.AssignedJobsCountedAt = 0, now()
 		same(t.T, "a count", sets(t.T, s)[0], want)
 		t.pass(time.Minute)
@@ -217,12 +217,46 @@ func TestACountIsNoContact(t *testing.T) {
 		want.LastContactAt = now()
 		same(t.T, "a contact", sets(t.T, s)[0], want)
 		update(t.T, s, func(tx *Tx) error { // the change goes on
-			if tx.RecordAssignedJobs(1, -1) == nil {
+			if tx.RecordAssignedJobs(1, -1, now()) == nil {
 				t.Error("it has less than no jobs")
+			}
+			if tx.RecordAssignedJobs(1, 2, time.Time{}) == nil {
+				t.Error("it has jobs that were counted at no moment")
 			}
 			return nil
 		})
-		same(t.T, "a count of less than none", sets(t.T, s)[0], want)
+		same(t.T, "a count of less than none, or of no moment", sets(t.T, s)[0], want)
+	})
+}
+
+// TestTheLaterCountStays, whichever is written last: a message may come while what the runners
+// showed is still to be written. A count that is to come would else hide each one until then.
+func TestTheLaterCountStays(t *testing.T) {
+	inBubble(t, func(t bubble) {
+		s := enter(t.T, Open, t.TempDir())
+		update(t.T, s, adds(wanted))
+		t.pass(time.Hour)
+		for _, count := range []struct {
+			what  string
+			jobs  int
+			at    time.Duration // from now on
+			stays bool
+		}{
+			{"the first", 3, -time.Minute, true},
+			{"one of before it", 0, -time.Minute - time.Millisecond, false},
+			{"a greater one of its moment", 4, -time.Minute, true},
+			{"a lower one of its moment", 2, -time.Minute, false},
+			{"a later one", 0, -time.Second, true},
+			{"one of a clock that is put back then", 5, time.Hour, true},
+			{"one of now", 2, 0, true},
+		} {
+			want := sets(t.T, s)[0]
+			if count.stays {
+				want.AssignedJobs, want.AssignedJobsCountedAt = count.jobs, now().Add(count.at)
+			}
+			update(t.T, s, func(tx *Tx) error { return tx.RecordAssignedJobs(1, count.jobs, now().Add(count.at)) })
+			same(t.T, count.what, sets(t.T, s)[0], want)
+		}
 	})
 }
 
@@ -257,17 +291,27 @@ func TestTheStartsThatFailInARowAreCounted(t *testing.T) {
 	})
 }
 
-// TestTheLabelsOfASetSayWhenTheyWereRequested: a job has labels of its own too, which
-// would be in the row for ever.
+// TestTheLabelsOfASetSayWhenTheyWereRequested for the last time: by them an operator knows
+// whether anybody still asks for a word. A job has labels of its own too, which would be in the
+// row for ever.
 func TestTheLabelsOfASetSayWhenTheyWereRequested(t *testing.T) {
 	inBubble(t, func(t bubble) {
 		s := enter(t.T, Open, t.TempDir())
 		update(t.T, s, adds(wanted))
-		began := now()
-		update(t.T, s, func(tx *Tx) error { return tx.RecordRequestedLabels(1, []string{"GPU", "standard"}) })
+		requests := func(what string, at time.Time, words []string, standard, gpu time.Time) {
+			t.Helper()
+			update(t.T, s, func(tx *Tx) error { return tx.RecordRequestedLabels(1, words, at) })
+			same(t.T, what, sets(t.T, s)[0].Labels, []Label{{"standard", standard}, {"gpu", gpu}, {Name: "linux"}})
+		}
+		t.pass(time.Hour)
+		first := now().Add(-time.Minute)
+		requests("a job", first.Add(time.Microsecond).Local(), []string{"GPU", "standard"}, first, first)
+		requests("one of before it", first.Add(-time.Minute), []string{"gpu", "standard"}, first, first)
+		requests("one that has labels of its own", now(), []string{"self-hosted", "Standard"}, now(), first)
 		t.pass(time.Minute)
-		update(t.T, s, func(tx *Tx) error { return tx.RecordRequestedLabels(1, []string{"self-hosted", "Standard"}) })
-		same(t.T, "the labels", sets(t.T, s)[0].Labels, []Label{{"standard", now()}, {"gpu", began}, {Name: "linux"}})
+		requests("one with no moment", time.Time{}, []string{"standard"}, now(), first)
+		t.pass(time.Minute)
+		requests("one that is to come", now().Add(time.Hour), []string{"standard"}, now(), first)
 		if err := s.View(t.Context(), func(v *View) error {
 			row, err := v.q.ScaleSet(v.ctx, 1)
 			if strings.Contains(row.LabelsLastRequestedAtJSON, "self-hosted") {

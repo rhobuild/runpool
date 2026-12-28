@@ -110,8 +110,8 @@ func (b *bench) retire(r *remote) {
 	b.hub.is(func() { delete(b.hub.sets, r.set) })
 }
 
-// listen stands for the loop that polls GitHub. A message is written down a moment after its
-// number was told.
+// listen stands for the loop that polls GitHub. What a message says is written down a moment after
+// its number was told, and so is the number of an opening, but for none.
 func (b *bench) listen(ctx context.Context, r *remote) {
 	ctx, r.end = context.WithCancel(ctx)
 	pool := b.Pool
@@ -119,6 +119,10 @@ func (b *bench) listen(ctx context.Context, r *remote) {
 		assigned, works := r.opening()
 		if works {
 			pool.Heard(r.set, assigned, true)
+			if assigned > 0 {
+				<-time.After(50 * time.Millisecond)
+				b.book.heard(r.set, assigned, nil)
+			}
 		}
 		for ctx.Err() == nil {
 			room, changed := pool.Room(r.set)
@@ -133,6 +137,7 @@ func (b *bench) listen(ctx context.Context, r *remote) {
 			select {
 			case <-ctx.Done():
 			case <-changed:
+				<-time.After(r.hears)
 			case <-r.news:
 			case <-time.After(50 * time.Second):
 			}
@@ -188,13 +193,19 @@ func (b *bench) pass(d time.Duration) {
 }
 
 // queue adds a job of a set at GitHub.
-func (b *bench) queue(r *remote, lasts time.Duration) *task {
+func (b *bench) queue(r *remote, lasts time.Duration) *task { return b.queues(r, 1, lasts)[0] }
+
+// queues adds so many jobs at once. One after the other, whoever listens may hear of some alone, and
+// their runners would start before the rest.
+func (b *bench) queues(r *remote, n int64, lasts time.Duration) (all []*task) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	j := &task{set: r, lasts: lasts, queued: time.Now()}
-	r.queue = append(r.queue, j)
+	for range n {
+		all = append(all, &task{set: r, lasts: lasts, queued: time.Now()})
+	}
+	r.queue = append(r.queue, all...)
 	r.move()
-	return j
+	return all
 }
 
 // open are the runners that are not over, as the book has them.

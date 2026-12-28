@@ -74,6 +74,7 @@ type Store struct {
 	instance string
 	running  sync.RWMutex // each call reads it, and Close writes it
 	undone   atomic.Bool  // SQLite undid a transaction since the last one began
+	keeper   keeper
 }
 
 // door is what a way in may do, before it gives the store and after.

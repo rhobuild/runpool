@@ -144,14 +144,25 @@ func (tx *Tx) RecordContact(id int64) error {
 	return scaleSetError(id, found, err)
 }
 
-// RecordAssignedJobs keeps how many jobs a set has. It is no contact, since the
-// number may come from what its runners showed and not from a message.
-func (tx *Tx) RecordAssignedJobs(id int64, assigned int) error {
+// RecordAssignedJobs keeps how many jobs a set had when they were counted. The later
+// count stays, whichever is written last: a message may come while what the runners
+// showed before it is still to be written. Of two of one millisecond the greater stays,
+// since a runner in vain ends by itself, and a job that nobody counts waits for ever. It
+// is no contact, since the number may be of those runners and not of a message.
+func (tx *Tx) RecordAssignedJobs(id int64, assigned int, countedAt time.Time) error {
 	if assigned < 0 {
 		return fmt.Errorf("a scale set has %d assigned jobs, which are never less than none", assigned)
 	}
-	found, err := tx.q.SetAssignedJobs(tx.ctx, sqlitedb.SetAssignedJobsParams{AssignedJobs: int64(assigned), Now: stamp(tx.now), ID: id})
-	return scaleSetError(id, found, err)
+	if countedAt.IsZero() {
+		return errors.New("the assigned jobs of a scale set have no moment, so nobody could tell a later count")
+	}
+	written, err := tx.q.SetAssignedJobs(tx.ctx, sqlitedb.SetAssignedJobsParams{
+		AssignedJobs: int64(assigned), CountedAt: stamp(countedAt), Now: stamp(tx.now), ID: id})
+	if err != nil || written > 0 {
+		return err
+	}
+	_, err = tx.scaleSet(id) // It has a later count, or there is no such set.
+	return err
 }
 
 // RecordStartFailure counts a start of a runner that failed, and gives how many

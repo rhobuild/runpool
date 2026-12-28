@@ -64,7 +64,7 @@ func TestALifeHasNoOtherSteps(t *testing.T) {
 			"absent":          {isAbsent(1), [5]RunnerState{refused, refused, RunnerRegistered, RunnerFinished, RunnerRemoved}, none},
 			"gateway error":   {func(tx *Tx) error { return tx.SetGatewayError(1, "no answer") }, living, none},
 			"gateway cleared": {func(tx *Tx) error { return tx.ClearGatewayError(1) }, living, none},
-			"job started":     {func(tx *Tx) error { return tx.RecordJobStarted("a runner", Job{RunID: 1}) }, every, none},
+			"job started":     {func(tx *Tx) error { return tx.RecordJobStarted(1, "a runner", Job{RunID: 1}) }, every, none},
 			"job completed":   {completes("a runner", Job{RunID: 1}), every, none},
 		} {
 			for i, state := range life {
@@ -144,7 +144,7 @@ func TestOnlyARegisteredRunnerMayStillBeCounted(t *testing.T) {
 		"one that was heard to have no job": {runner: forJob("a runner"), steps: []func(*Tx) error{provisions(1), registers(1)}, end: End{NoJob: true}, uncounted: true},
 		"one that said that it has a job":   {runner: forJob("a runner"), steps: []func(*Tx) error{provisions(1), registers(1), says(1)}, end: End{NoJob: true}},
 		"one that GitHub said that has a job": {runner: forJob("a runner"), end: End{NoJob: true},
-			steps: []func(*Tx) error{provisions(1), registers(1), func(tx *Tx) error { return tx.RecordJobStarted("a runner", Job{Name: "short"}) }}},
+			steps: []func(*Tx) error{provisions(1), registers(1), func(tx *Tx) error { return tx.RecordJobStarted(1, "a runner", Job{Name: "short"}) }}},
 	} {
 		s := serving(t)
 		update(t, s, inOrder(append([]func(*Tx) error{starts(one.runner)}, one.steps...)...))

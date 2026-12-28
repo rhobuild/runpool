@@ -47,8 +47,8 @@ func TestAStepOfASetOutOfItsPlaceChangesNothing(t *testing.T) {
 			"retiring":         {retires, wantedStill},
 			"retired":          {isRetired, []ScaleSetState{ScaleSetRetiring}},
 			"contact":          {func(tx *Tx) error { return tx.RecordContact(1) }, known},
-			"assigned jobs":    {func(tx *Tx) error { return tx.RecordAssignedJobs(1, 2) }, known},
-			"requested labels": {func(tx *Tx) error { return tx.RecordRequestedLabels(1, []string{"gpu"}) }, known},
+			"assigned jobs":    {func(tx *Tx) error { return tx.RecordAssignedJobs(1, 2, now()) }, known},
+			"requested labels": {func(tx *Tx) error { return tx.RecordRequestedLabels(1, []string{"gpu"}, now()) }, known},
 			"start failed":     {func(tx *Tx) error { _, err := tx.RecordStartFailure(1, time.Hour); return err }, known},
 			"started":          {func(tx *Tx) error { return tx.RecordStart(1) }, known},
 		} {

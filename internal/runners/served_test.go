@@ -64,8 +64,7 @@ func TestAPassStartsByTheSetThatItCounted(t *testing.T) {
 				t.Error(err)
 			}
 		}
-		b.queue(of, time.Hour)
-		b.queue(of, time.Hour)
+		b.queues(of, 2, time.Hour)
 		b.pass(time.Minute)
 		if all := b.open(); len(all) != 2 || all[1].Size != cores(1) || all[1].StopDueAt.Sub(all[1].RegisteredAt) != 8*time.Hour || b.logged() != "" {
 			t.Errorf("the book has %+v, and the log %q", all, b.logged())

@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/state/internal/sqlitedb"
@@ -62,24 +63,23 @@ func (s *Store) transact(caller context.Context, readOnly bool, do func(View) er
 	defer s.running.RUnlock()
 	ctx, cancel := context.WithTimeout(caller, limit)
 	defer cancel()
-	// The connection is of this program alone, so who waits for it waits for another
-	// call, and who has it waits for other programs.
+	asked := time.Now()
 	conn, err := s.db.Conn(ctx)
-	if errors.Is(err, context.DeadlineExceeded) && caller.Err() == nil {
-		err = fmt.Errorf("another call of this program has held the state for %s: %w", limit, err)
-	}
 	if err != nil {
-		return fmt.Errorf("begin a transaction: %w", err)
+		return fmt.Errorf("begin a transaction: %w", s.keeper.blamed(caller, asked, err))
 	}
 	defer conn.Close()
-	asked := time.Now()
-	tx, err := conn.BeginTx(ctx, &sql.TxOptions{ReadOnly: readOnly})
 	if !readOnly {
-		err = outwaited(caller, asked, err)
+		s.keeper.asks()
+	}
+	tx, err := conn.BeginTx(ctx, &sql.TxOptions{ReadOnly: readOnly})
+	if err != nil && !readOnly {
+		err = s.keeper.blamed(caller, asked, err)
 	}
 	if err != nil {
 		return fmt.Errorf("begin a transaction: %w", err)
 	}
+	s.keeper.begins()
 	// Before the answer, also after a panic: the end of the context would do it
 	// too, but a moment later.
 	defer tx.Rollback() //nolint:errcheck // after a commit there is nothing to undo, and that is its error
@@ -109,12 +109,62 @@ func (s *Store) transact(caller context.Context, readOnly bool, do func(View) er
 	return nil
 }
 
-// outwaited says of a change that could not begin that another program writes, and
-// for how long it waited. The wait of SQLite is as long as the limit of a call, so
-// either may end first. One that its caller left sooner says nothing of others.
-func outwaited(caller context.Context, asked time.Time, err error) error {
+// keeper is who keeps a call from its beginning. The connection is of this program alone,
+// so who waits for it waits for another call. That one has it while it waits for another
+// program to write no more, and then all of them wait for that program.
+type keeper struct {
+	mu     sync.Mutex
+	waits  time.Time // since when whoever has the connection waits for another program to write no more, or none
+	theirs time.Time // since when another program kept it waiting, the last time that one did
+	ours   time.Time // and since when none does
+}
+
+// shortest is the least time that the error of a call that could not begin tells apart. Each
+// change asks whether another program writes, and an answer that comes sooner was no wait:
+// after many short changes a call would else blame the last of them alone, for no time at all.
+const shortest = time.Second / 10
+
+// asks is of whoever has the connection, before it may write. One that waited in vain leaves
+// the wait to the next one.
+func (k *keeper) asks() {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.waits.IsZero() {
+		k.waits = time.Now()
+	}
+}
+
+// begins is of whoever has the connection, once it has its transaction.
+func (k *keeper) begins() {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.another() {
+		k.theirs, k.ours = k.waits, time.Now()
+	}
+	k.waits = time.Time{}
+}
+
+func (k *keeper) another() bool { return !k.waits.IsZero() && time.Since(k.waits) >= shortest }
+
+// blamed says of a call that could not begin who keeps it now, and for how long of its wait.
+// That of SQLite is as long as the limit of a call, so either may end first. One that its
+// caller left sooner says nothing of others.
+func (k *keeper) blamed(caller context.Context, asked time.Time, err error) error {
 	if !busy(err) && (caller.Err() != nil || !errors.Is(err, context.DeadlineExceeded)) {
 		return err
 	}
-	return fmt.Errorf("another program has been writing in the state for %s: %w", time.Since(asked).Round(time.Second/10), err)
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	const program = "another program has been writing in the state"
+	who, since := "another call of this program has held the state", k.ours
+	switch {
+	case k.another() || busy(err):
+		who, since = program, k.waits
+	case time.Since(k.ours) < shortest: // The other program has only just let it go.
+		who, since = program, k.theirs
+	}
+	if since.After(asked) {
+		asked = since
+	}
+	return fmt.Errorf("%s for %s: %w", who, time.Since(asked).Round(shortest), err)
 }

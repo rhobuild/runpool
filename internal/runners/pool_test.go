@@ -135,17 +135,67 @@ func TestAJobThatComesAsARunnerFinishes(t *testing.T) {
 	})
 }
 
-// TestAMessageIsNewerThanWhatARunnerShowed: it comes while that number is written, and its job
-// has a runner. The message alone says that the set has a session.
+// overtaken is a book that a message reaches before what the runners showed.
+type overtaken struct {
+	*memory
+	by func()
+}
+
+func (o overtaken) RecordAssignedJobs(ctx context.Context, scaleSetID int64, shown Number) error {
+	o.by()
+	return o.memory.RecordAssignedJobs(ctx, scaleSetID, shown)
+}
+
+// TestAMessageIsNewerThanWhatARunnerShowed: it comes while that number is written, sooner or
+// later, and its job has a runner. The book has the job too, for the next controller. The message
+// alone says that the set has a session.
 func TestAMessageIsNewerThanWhatARunnerShowed(t *testing.T) {
-	play(t, 1, func(b *bench) {
-		b.book.after["assigned"] = func() { b.Heard(1, 1, false) }
+	for _, order := range []string{"before it", "after it"} {
+		t.Run(order, func(t *testing.T) {
+			play(t, 1, func(b *bench) {
+				comes := func() {
+					<-time.After(tick)
+					b.Heard(1, 1, false)
+					b.book.heard(1, 1, nil)
+				}
+				if order == "before it" {
+					b.Book = overtaken{b.book, comes}
+				} else {
+					b.book.after["assigned"] = comes
+				}
+				b.run()
+				b.set(1, 1) // Nobody listens to it, but for what comes next.
+				b.Heard(1, 1, false)
+				b.pass(4 * time.Minute)
+				if b.book.last != 2 || b.book.said[1].AssignedJobs != 1 {
+					t.Errorf("%d runners were started for two jobs, and the book has %+v; want one job", b.book.last, b.book.said[1])
+				}
+			})
+		})
+	}
+}
+
+// TestWhatARunnerShowedIsOfThatMoment, and not of when it is written: a message of its set comes
+// while the pass still writes that of another set, and the book has the job for the next controller.
+func TestWhatARunnerShowedIsOfThatMoment(t *testing.T) {
+	play(t, 2, func(b *bench) {
+		b.book.after["runners"] = func() { <-time.After(time.Second) } // So one pass finds both.
+		written := 0
+		b.book.after["assigned"] = func() {
+			if written++; written == 1 {
+				b.Heard(2, 1, false)
+				b.book.heard(2, 1, nil)
+				<-time.After(tick)
+			}
+		}
 		b.run()
-		b.set(1, 1) // Nobody listens to it, but for what comes next.
-		b.Heard(1, 1, false)
-		b.pass(4 * time.Minute)
-		if b.book.last != 2 {
-			t.Errorf("%d runners were started for two jobs", b.book.last)
+		for id := range int64(2) {
+			b.set(id+1, 1) // Nobody listens to it.
+			b.Heard(id+1, 1, false)
+		}
+		b.pass(150 * time.Second)
+		if said := b.book.said[2]; written != 2 || said.AssignedJobs != 1 {
+			t.Errorf("after %d numbers that were shown the book has %+v; want one job, and two numbers", written, said)
 		}
 	})
 }
@@ -180,9 +230,7 @@ func TestNoSetIsServedTwiceWhileOneWaits(t *testing.T) {
 		play(t, 2, func(b *bench) {
 			busy, one, two := b.set(1, 1), b.set(2, 1), b.set(3, 1)
 			b.run()
-			for range 40 {
-				b.queue(busy, 5*time.Minute)
-			}
+			b.queues(busy, 40, 5*time.Minute)
 			b.pass(boot + 5*time.Minute - 10*time.Second)
 			for _, of := range []*remote{one, two, one, two} {
 				time.AfterFunc(time.Duration(draw.IntN(20_000))*time.Millisecond, func() { b.queue(of, 5*time.Minute) })
