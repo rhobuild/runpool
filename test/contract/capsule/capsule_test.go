@@ -204,7 +204,14 @@ func (c *capsule) ready(t *testing.T) {
 // log is all that the capsule has written, its words too.
 func (c *capsule) log(t *testing.T) string {
 	t.Helper()
-	text, err := exec.Command("docker", "logs", c.name).CombinedOutput()
+	return written(t, c.name)
+}
+
+// written is all that a container has written, on both of its outputs: a program tells on the
+// second one why it ended.
+func written(t *testing.T, container string) string {
+	t.Helper()
+	text, err := exec.Command("docker", "logs", container).CombinedOutput()
 	if err != nil {
 		t.Fatalf("docker logs: %v: %s", err, text)
 	}

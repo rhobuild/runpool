@@ -58,8 +58,9 @@ starts a BuildKit in a container with every right on the engine, and removes it.
 `capsules` runs `test/contract/capsule` with that image. It starts capsules, with every right
 too: it holds the helper to what it promises, compares the rules that the `iptables` writes
 with those of Ubuntu's, tries from inside a job every way around its gateway, and runs whole
-jobs. It also starts Docker again beside a job, so only a machine that GitHub hosts runs it,
-with the engine that `NAME` says.
+jobs. It also starts Docker again beside a job, moves its volumes to a small disk that a job
+fills and adds a network to the machine, so only a machine that GitHub hosts runs it, with
+the engine that `NAME` says.
 
 `docker` runs the suites that need a real engine, one after the other, and fails when
 one leaves a container, a network or a volume. No test may skip there. The suites make
@@ -150,6 +151,8 @@ for and are proved hermetically. What still needs a daemon:
 | What `internal/isolation/probe` says of the walls around a job: that what it sends is heard where no wall stands, by each way that it has and over both families, and that it tells the refusal of the gateway from that of anybody else and from a silence | `test/contract/capsule` (`probe_test.go`), by `go tool check capsules` for each change |
 | What `internal/isolation` promises: that a machine whose Docker keeps a job in passes its check, by what the kernel has and not by what a test supposes of it, and that nothing of the check stays | `test/contract/capsule` (`machine_test.go`), by `go tool check capsules` for each change |
 | What `internal/capsule` promises of a job: that it runs to its end and gives its code, also when another controller takes it up, that it has the variables and the files of its profile, that one that cannot start says why, that nothing of either stays, that the network of the machine is then what it was, and that the end of a job is known when Docker starts again beside it | `test/contract/capsule` (`jobs_test.go`, `restart_test.go`), by `go tool check capsules` for each change |
+| That a controller on the network of its machine, with no right there, reaches GitHub, and hears when an address, a route or a rule comes and when a link goes down | `test/contract/capsule` (`news_test.go`), by `go tool check capsules` for each change |
+| That a controller starts again on a disk that a job filled, once the job has ended, and removes nothing of one that runs | `test/contract/capsule` (`room_test.go`), by `go tool check capsules` for each change: the state and the volumes of the jobs are on one small disk |
 | Egress relay, DNS, firewall, bypass attempts | `internal/legacy/test/contract/capsule` (`bypass_test.go`, `budget_test.go`) |
 | Installing a policy into the kernel: `gateway.installPolicy`, `ApplyFirewall`, `ClassifyLegs` | `internal/legacy/test/contract/capsule/bypass_test.go` — these shell out to `iptables-restore` and read the container's own interfaces, so faking them would be simulating the platform rather than isolating a dependency. What is decidable without one — `RenderIPTables`, `Policy.Validate`, `ClassifyPolicy` — is tested hermetically. |
 | GitHub Actions adapter, scale sets, sessions, acquisition | `test/contract/githubactions`, by `go tool check contract` each week |
