@@ -54,8 +54,9 @@ func writes(change func(set map[string]any, labels []string) []string) func(*tes
 	})
 }
 
-// makesNone answers a status for each set that has a label with these letters.
-func makesNone(with string, status int) func(*testing.T) place.Place {
+// makes answers a status in place of making a set, by its name and by the whole of the
+// request, or makes it when that is 0.
+func makes(status func(name, body string) int) func(*testing.T) place.Place {
 	return changed(func(via http.RoundTripper) by {
 		return func(r *http.Request) (*http.Response, error) {
 			if r.Method != http.MethodPost || !strings.HasSuffix(r.URL.Path, "/runnerscalesets") {
@@ -65,13 +66,51 @@ func makesNone(with string, status int) func(*testing.T) place.Place {
 			if err != nil {
 				return nil, err
 			}
-			if strings.Contains(string(body), with) {
+			var set struct{ Name string }
+			if err := json.Unmarshal(body, &set); err != nil {
+				return nil, err
+			}
+			if status := status(set.Name, string(body)); status != 0 {
 				return refusal(r, status), nil
 			}
 			r = r.Clone(r.Context())
 			r.Body = io.NopCloser(bytes.NewReader(body))
 			return via.RoundTrip(r)
 		}
+	})
+}
+
+// makesNone answers a status for each set that has a label with these letters.
+func makesNone(with string, status int) func(*testing.T) place.Place {
+	return makes(func(_, body string) int {
+		if strings.Contains(body, with) {
+			return status
+		}
+		return 0
+	})
+}
+
+// takesNames refuses each set whose name has more characters.
+func takesNames(most int) func(*testing.T) place.Place {
+	return makes(func(name, _ string) int {
+		if len(name) > most {
+			return http.StatusBadRequest
+		}
+		return 0
+	})
+}
+
+// takesNoDot refuses the name of 90 characters, and gives a status for each other one with a
+// dot. No set has one but those that are named as Runpool names them.
+func takesNoDot(status int) func(*testing.T) place.Place {
+	return makes(func(name, _ string) int {
+		switch {
+		case !strings.Contains(name, "."):
+			return 0
+		case len(name) == 90:
+			return http.StatusBadRequest
+		}
+		return status
 	})
 }
 
@@ -145,7 +184,8 @@ func TestEachFormIsAsked(t *testing.T) {
 		return func(t *testing.T) place.Place { return named{simulated.New(t, simulator.Measured()), as} }
 	}
 	answers(t, map[string]asked{
-		"it takes them all": {question, 1, measured(as), yes, "20 labels: it was taken, and given back as it was, and 20 of its 20 jobs went to its set"},
+		"it has the sets of a round before": {question, 2, measured(as), yes, ""},
+		"it takes them all":                 {question, 1, measured(as), yes, "20 labels: it was taken, and given back as it was, and 20 of its 20 jobs went to its set"},
 		"it writes them small": {question, 1, writes(func(set map[string]any, labels []string) []string {
 			set["name"] = strings.ToLower(set["name"].(string))
 			for i := range labels {
@@ -174,6 +214,11 @@ func TestEachFormIsAsked(t *testing.T) {
 			}
 			return asks
 		})), no, "as arm64: it was taken, and given back as it was, and 1 of its 2"},
+		"it takes names of 89": {question, 1, takesNames(89), no,
+			"a set with a name of 90 characters: GitHub refused it, and the longest that it takes has 89\na runner"},
+		"it takes names of 64":      {question, 1, takesNames(64), no, "GitHub refused it, and the longest that it takes has 64\na runner"},
+		"it takes names of 34":      {question, 1, takesNames(34), no, "GitHub refused it, and the longest that it takes has 34\na runner"},
+		"it takes no dot in a name": {question, 1, takesNoDot(http.StatusBadRequest), no, "GitHub refused it, and one of 27 too\na runner"},
 		"it refuses an underscore":  {question, 1, makesNone("_a", http.StatusBadRequest), no, "a label with an underscore: GitHub refused it\na label of 64"},
 		"it refuses it as a 422":    {question, 1, makesNone("_a", http.StatusUnprocessableEntity), no, "a label with an underscore: GitHub refused it"},
 		"it refuses a dot":          {question, 1, makesNone(`.5"`, http.StatusBadRequest), no, "a label with a dot: GitHub refused it"},
@@ -198,4 +243,33 @@ func TestEachFormIsAsked(t *testing.T) {
 		"it writes that name large":  {question, 1, runner(strings.ToUpper), yes, "a runner with a name of 64 characters: it was taken, and given back as it was"},
 		"it lists no such runner":    {question, 1, runner(nil), no, "a runner with a name of 64 characters: it was taken, and GitHub lists none of that name"},
 	})
+}
+
+// TestWhatGitHubSaysOfARefusalStays, beside the answer: it may be the limit itself.
+func TestWhatGitHubSaysOfARefusalStays(t *testing.T) {
+	for of, at := range map[string]func(*testing.T) place.Place{
+		"a label with an underscore": makesNone("_a", http.StatusBadRequest),
+		"a runner with a name of 64 characters": func(t *testing.T) place.Place {
+			at := simulated.New(t, simulator.Measured())
+			at.GitHub.Break(simulator.JIT, simulator.Always(http.StatusBadRequest))
+			return at
+		},
+	} {
+		t.Run(of, func(t *testing.T) {
+			answer, err := ask(t, "forms-of-a-label", 1, at)
+			if err != nil || answer.Holds || len(answer.Amiss) != 1 || !errors.Is(answer.Amiss[0], place.ErrRefused) ||
+				!strings.HasPrefix(answer.Amiss[0].Error(), of+": ") {
+				t.Errorf("it gave %+v and %v; want a no, with the refusal of %s beside it", answer, err, of)
+			}
+		})
+	}
+}
+
+// TestALookThatIsCutShortSaysNothingOfTheLength, and tells why it ended.
+func TestALookThatIsCutShortSaysNothingOfTheLength(t *testing.T) {
+	answer, err := ask(t, "forms-of-a-label", 1, takesNoDot(http.StatusNotImplemented))
+	saw := []string{"a set with a name of 90 characters: GitHub refused it"}
+	if err != nil || answer.Holds || !slices.Equal(answer.Saw, saw) || len(answer.Amiss) != 2 || errors.Is(answer.Amiss[1], place.ErrRefused) {
+		t.Errorf("it gave %+v and %v; want a no with %q, and why the look ended", answer, err, saw)
+	}
 }

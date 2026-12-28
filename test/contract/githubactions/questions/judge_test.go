@@ -185,7 +185,7 @@ func TestAWordOfGitHubStays(t *testing.T) {
 // TestALabelComesBackAsItWasGiven: every form of a round, or the answer is a no that names
 // the one that does not.
 func TestALabelComesBackAsItWasGiven(t *testing.T) {
-	right := []shape{{"one", equal, 2, 2}, {"two", equal, 1, 1}, {"three", equal, 0, 0}}
+	right := []shape{{told: "one", is: equal, jobs: 2, reached: 2}, {told: "two", is: equal, jobs: 1, reached: 1}, {told: "three", is: equal}}
 	but := func(form int, other shape) []shape {
 		all := slices.Clone(right)
 		all[form] = other
@@ -197,11 +197,11 @@ func TestALabelComesBackAsItWasGiven(t *testing.T) {
 		says  string
 	}{
 		"all of them":             {[][]shape{right}, true, "2 of its 2 jobs"},
-		"one is refused":          {[][]shape{but(1, shape{"two", refused, 0, 0})}, false, "two: GitHub refused it"},
-		"one comes back as other": {[][]shape{but(1, shape{"two", altered, 1, 1})}, false, "two: it was taken, and given back as another"},
-		"one is listed nowhere":   {[][]shape{but(2, shape{"three", unlisted, 0, 0})}, false, "three: it was taken, and GitHub lists none of that name"},
-		"one job of two arrives":  {[][]shape{but(0, shape{"one", equal, 2, 1})}, false, "1 of its 2 jobs"},
-		"the second round of two": {[][]shape{right, but(1, shape{"two", refused, 0, 0})}, false, "refused"},
+		"one is refused":          {[][]shape{but(1, shape{told: "two", is: refused})}, false, "two: GitHub refused it"},
+		"one comes back as other": {[][]shape{but(1, shape{told: "two", is: altered, jobs: 1, reached: 1})}, false, "two: it was taken, and given back as another"},
+		"one is listed nowhere":   {[][]shape{but(2, shape{told: "three", is: unlisted})}, false, "three: it was taken, and GitHub lists none of that name"},
+		"one job of two arrives":  {[][]shape{but(0, shape{told: "one", is: equal, jobs: 2, reached: 1})}, false, "1 of its 2 jobs"},
+		"the second round of two": {[][]shape{right, but(1, shape{told: "two", is: refused})}, false, "refused"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			answer := judgeForms(test.all)

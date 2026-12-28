@@ -6,9 +6,11 @@ package questions
 import (
 	"context"
 	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"slices"
+	"sort"
 	"strings"
 
 	"github.com/actions/scaleset"
@@ -21,7 +23,8 @@ var formsOfALabel = Question{
 	Name: "forms-of-a-label",
 	Asks: "GitHub takes each form of a label and of a name that the configuration and Runpool may write, gives it back equal but for its " +
 		"case, and sends a job by each label.",
-	Else:  "The configuration refuses the form that GitHub does not take, or that a job does not reach.",
+	Else: "The configuration refuses the form that GitHub does not take, or that a job does not reach. A name of a set that is too long " +
+		"has a shorter profile in it.",
 	Whole: 1, Short: 1, Lanes: 1,
 	ask: func(ctx context.Context, at place.Place, rounds, lanes int) (Answer, error) {
 		return judged(ctx, at, rounds, lanes, func(ctx context.Context, r *round) ([]shape, error) {
@@ -40,13 +43,14 @@ type form struct {
 	name   string
 	labels []string
 	jobs   [][]string
+	parts  labels.Name // of a name that Runpool makes of them
 }
 
 // everyForm has a set for each form, so that one which GitHub refuses says nothing of the
 // others. A word that others may use has one beside it that nobody else has.
 func everyForm() []form {
 	alone := func(told, label string) form {
-		return form{told, word(), []string{label}, [][]string{{label}}}
+		return form{told: told, name: word(), labels: []string{label}, jobs: [][]string{{label}}}
 	}
 	long := word()
 	long += strings.Repeat("a", labels.MaxLength-len(long))
@@ -56,17 +60,25 @@ func everyForm() []form {
 		label := word()
 		most.labels, most.jobs = append(most.labels, label), append(most.jobs, []string{label})
 	}
-	name := labels.Name{Profile: long, Architecture: "ARM64", Instance: "0123abcd", Number: 9_999_999_999}.String()
+	parts := labels.Name{Profile: strings.Repeat("a", labels.MaxLength), Architecture: labels.ARM64, Instance: digits(), Number: 9_999_999_999}
+	name := parts.String()
 	return []form{
 		alone("a label with capitals", "Runpool-A"+word()),
 		alone("a label with a dot", word()+".5"),
 		alone("a label with an underscore", word()+"_a"),
 		alone(fmt.Sprintf("a label of %d characters", len(long)), long),
-		{"ARM64, asked for as ARM64 and as arm64", word(), []string{arm, "ARM64"}, [][]string{{arm, "ARM64"}, {arm, "arm64"}}},
-		{labels.SelfHosted, word(), []string{own, labels.SelfHosted}, [][]string{{own, labels.SelfHosted}}},
+		{told: "ARM64, asked for as ARM64 and as arm64", name: word(), labels: []string{arm, "ARM64"}, jobs: [][]string{{arm, "ARM64"}, {arm, "arm64"}}},
+		{told: labels.SelfHosted, name: word(), labels: []string{own, labels.SelfHosted}, jobs: [][]string{{own, labels.SelfHosted}}},
 		most,
-		{fmt.Sprintf("a set with a name of %d characters", len(name)), name, []string{named}, [][]string{{named}}},
+		{told: fmt.Sprintf("a set with a name of %d characters", len(name)), name: name, labels: []string{named}, jobs: [][]string{{named}}, parts: parts},
 	}
+}
+
+// digits are those of an instance that nobody else has.
+func digits() string {
+	var random [4]byte
+	_, _ = rand.Read(random[:]) // it never fails
+	return hex.EncodeToString(random[:])
 }
 
 // outcome is what GitHub made of a form.
@@ -84,6 +96,7 @@ type shape struct {
 	told          string
 	is            outcome
 	jobs, reached int
+	more          string // what else was seen of it
 }
 
 func (s shape) right() bool { return s.is == equal && s.reached == s.jobs }
@@ -109,7 +122,7 @@ func (s shape) say() string {
 	if s.jobs > 0 {
 		said += fmt.Sprintf(", and %d of its %d jobs went to its set", s.reached, s.jobs)
 	}
-	return said
+	return said + s.more
 }
 
 // writeForms makes the set of each form, reads it, and sends its jobs. With an error it gives
@@ -122,7 +135,12 @@ func writeForms(ctx context.Context, r *round, forms []form) ([]shape, error) {
 	for _, one := range forms {
 		l, err := c.add(ctx, offer{at: here, name: one.name, labels: one.labels})
 		if errors.Is(err, place.ErrRefused) {
-			shapes = append(shapes, shape{told: one.told, is: refused})
+			r.amiss = append(r.amiss, fmt.Errorf("%s: %w", one.told, err))
+			more, err := longest(ctx, r, one.parts)
+			shapes = append(shapes, shape{told: one.told, is: refused, more: more})
+			if err != nil {
+				return shapes, fmt.Errorf("%s: %w", one.told, err)
+			}
 			continue
 		}
 		if err != nil {
@@ -161,6 +179,38 @@ func writeForms(ctx context.Context, r *round, forms []form) ([]shape, error) {
 	return shapes, err
 }
 
+// longest looks for the longest name of a set that GitHub takes, once it refused one: the same
+// with a shorter profile. When it takes none, what it refuses is not the length. It has nothing
+// to say of a form that is not such a name.
+func longest(ctx context.Context, r *round, refused labels.Name) (string, error) {
+	profile := refused.Profile
+	if profile == "" {
+		return "", nil
+	}
+	name := func(length int) string {
+		refused.Profile = profile[:length]
+		return refused.String()
+	}
+	var lost error
+	taken := sort.Search(len(profile)-1, func(less int) bool {
+		if lost != nil {
+			return true
+		}
+		_, err := r.Set(ctx, here, place.Set{Name: name(less + 1), Labels: []string{word()}})
+		if err != nil && !errors.Is(err, place.ErrRefused) {
+			lost = err
+		}
+		return err != nil
+	})
+	switch {
+	case lost != nil:
+		return "", lost
+	case taken == 0:
+		return fmt.Sprintf(", and one of %d too", len(name(1))), nil
+	}
+	return fmt.Sprintf(", and the longest that it takes has %d", len(name(taken))), nil
+}
+
 // asWritten says whether GitHub gives a set back as it was asked for, but for the case and
 // the order of its labels.
 func asWritten(asked form, is *scaleset.RunnerScaleSet) bool {
@@ -179,6 +229,7 @@ func nameARunner(ctx context.Context, r *round, set int) (shape, error) {
 	is, err := r.Runner(ctx, here, set, name)
 	switch {
 	case errors.Is(err, place.ErrRefused):
+		r.amiss = append(r.amiss, fmt.Errorf("%s: %w", made.told, err))
 		return made, nil
 	case err != nil:
 		return made, fmt.Errorf("%s: %w", made.told, err)

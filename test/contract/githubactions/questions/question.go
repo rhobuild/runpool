@@ -41,8 +41,9 @@ type Answer struct {
 	Holds bool
 	// Saw has the figures, and no name of anything.
 	Saw []string
-	// Amiss is what went wrong beside the answer: why each lost round gave nothing, and
-	// what GitHub would not end after one. It may tell names.
+	// Amiss is what went wrong beside the answer: why each lost round gave nothing, what
+	// GitHub said of a thing that it refused, and what it would not end after a round. It
+	// may tell names.
 	Amiss []error
 }
 
