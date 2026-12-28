@@ -108,10 +108,14 @@ func (s *servings) served(id int64, profile string, closed bool) runners.Served 
 		profile = of.Name
 	}
 	return runners.Served{
-		ScaleSetID: id, Profile: profile, Closed: closed, Lasts: of.JobTimeout,
-		Size:   runners.Resources{NanoCPUs: int64(of.CPU), MemoryBytes: int64(of.Memory), SwapBytes: int64(of.Swap)},
+		ScaleSetID: id, Profile: profile, Closed: closed, Lasts: of.JobTimeout, Size: sizeOf(of),
 		GitHub: func() (runners.GitHub, *runners.Hold) { return s.access(id) },
 	}
+}
+
+// sizeOf is what a runner of a profile takes of the machine.
+func sizeOf(p config.Profile) runners.Resources {
+	return runners.Resources{NanoCPUs: int64(p.CPU), MemoryBytes: int64(p.Memory), SwapBytes: int64(p.Swap)}
 }
 
 // Serve lets a set take jobs, and has it heard. A set whose profile has no image stays closed until a

@@ -22,6 +22,7 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/egress"
 	"github.com/rhobuild/runpool/v2/internal/engine"
 	"github.com/rhobuild/runpool/v2/internal/engine/enginetest"
+	"github.com/rhobuild/runpool/v2/internal/gateway/gatewaytest"
 	"github.com/rhobuild/runpool/v2/internal/githubactions/simulator"
 	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 	"github.com/rhobuild/runpool/v2/internal/runners"
@@ -46,6 +47,8 @@ type stand struct {
 	maker  capsule.Maker
 	job    capsule.Job
 	log    *slog.Logger
+
+	gateways *gatewaytest.Gateways // of the jobs, once they are guided
 
 	// lag is how late the helper says that its runner has a job, and stays is how long it
 	// goes on when its runner ended. slow is how late it is ready, and broken says that it can start

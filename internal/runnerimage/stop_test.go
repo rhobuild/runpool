@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 Rhobuild
 
-package runnerimage
+package runnerimage_test
 
 import (
 	"cmp"
@@ -14,6 +14,7 @@ import (
 
 	"github.com/rhobuild/runpool/v2/internal/engine"
 	"github.com/rhobuild/runpool/v2/internal/engine/enginetest"
+	. "github.com/rhobuild/runpool/v2/internal/runnerimage"
 )
 
 // TestEachStepMayBeCut: the controller is stopped in it, or it gives an error, and in both cases
@@ -74,7 +75,7 @@ func days(w *world) {
 	w.checking(func(context.Context, string) (string, error) { return "", errNoDocker })
 	goes()
 	w.checking(func(context.Context, string) (string, error) { return version, nil })
-	w.book.put = -rests
+	w.book.put = -day
 	goes()
 	w.book.put = 0
 	w.fails("third", 3)
