@@ -31,9 +31,8 @@ type memory struct {
 	ends  map[string]int
 	asked int
 	fails map[string]error
-	bare  string // the profile that has no image
-	// after has what is done once a call was written, and before it gives its answer.
-	after map[string]func()
+	bare  string            // the profile that has no image
+	after map[string]func() // what then asks for
 }
 
 // stamp is now, as a row has it.
@@ -72,14 +71,21 @@ func (m *memory) started() int64 {
 	return m.last
 }
 
+// then has something done from now on once a call was written, and before it gives its answer.
+func (m *memory) then(call string, do func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.after[call] = do
+}
+
 // keepsIn has the names of these calls kept in the order in which they are written.
 func (m *memory) keepsIn(written *[]string, calls ...string) {
 	for _, call := range calls {
-		m.after[call] = func() {
+		m.then(call, func() {
 			m.mu.Lock()
 			defer m.mu.Unlock()
 			*written = append(*written, call)
-		}
+		})
 	}
 }
 

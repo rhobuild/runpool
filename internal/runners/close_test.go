@@ -48,7 +48,7 @@ func TestAClosedSetServesAgain(t *testing.T) {
 // not over before one has looked.
 func TestAClosedSetHasNoRoomAtOnce(t *testing.T) {
 	play(t, 1, func(b *bench) {
-		b.book.after["runners"] = func() { <-time.After(tick) } // So no pass ends before the clock goes on.
+		b.book.then("runners", func() { <-time.After(tick) }) // So no pass ends before the clock goes on.
 		of := b.set(1, 1)
 		b.run()
 		b.pass(time.Minute)

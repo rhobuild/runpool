@@ -165,9 +165,7 @@ func TestWhoIsTooManyGoesBeforeAnotherIsWrittenDown(t *testing.T) {
 		j := b.queue(of, time.Minute)
 		b.pass(adds + time.Second)
 		var once sync.Once
-		b.book.mu.Lock()
-		b.book.after["runners"] = func() { once.Do(func() { <-time.After(time.Second) }) }
-		b.book.mu.Unlock()
+		b.book.then("runners", func() { once.Do(func() { <-time.After(time.Second) }) })
 		b.wake()
 		b.pass(time.Second / 2)
 		of.cancel(j) // One pass finds this and the job of the other set.
