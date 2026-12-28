@@ -35,6 +35,8 @@ type Fault struct {
 	times int // how many it reaches then, or zero for all until it is mended
 	err   error
 	form  form
+
+	goesOn chan struct{} // closed when a disk that hangs does
 }
 
 type form int
@@ -43,6 +45,7 @@ const (
 	refused form = iota
 	done
 	never
+	hangs
 )
 
 // Times refuses the next n calls with an error. Nothing of their change stays,
@@ -62,9 +65,13 @@ func Done(n int, err error) Fault { return Fault{times: n, err: err, form: done}
 
 // Never gives no answer until the context of the call ends, or the limit that
 // the store sets to each, as when another process writes for long. Commits have no
-// such case: SQLite waits for the disk, however long it takes, and the change is
-// kept.
+// such case, and have Hangs.
 func Never() Fault { return Fault{form: never} }
+
+// Hangs is a disk that does not answer until it is mended. SQLite waits for it in
+// a commit, whatever the context of the call says, and the change is kept. It is of
+// Commits alone, and the others have Never.
+func Hangs() Fault { return Fault{form: hangs, goesOn: make(chan struct{})} }
 
 // After lets n calls pass before the fault, so that a test breaks each one of a
 // long work in its turn.
@@ -101,20 +108,23 @@ type plan struct {
 // what it would learn is of no store.
 func (s *Store) Break(call Call, fault Fault) (mend func()) {
 	s.t.Helper()
-	if fault.form == done && (call == Statements || call == Rows) || fault.form == never && call == Commits {
+	if fault.form == done && (call == Statements || call == Rows) || fault.form == never && call == Commits || fault.form == hangs && call != Commits {
 		s.t.Fatalf("SQLite has no such fault of its %s", call)
 	}
 	p, b := s.plan, &broken{Fault: fault}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.faults[call] = b
-	return func() {
+	return sync.OnceFunc(func() {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		if p.faults[call] == b {
 			delete(p.faults, call)
 		}
-	}
+		if fault.form == hangs {
+			close(fault.goesOn)
+		}
+	})
 }
 
 // Calls is how many times something was asked since the store was opened,

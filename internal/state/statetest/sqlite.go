@@ -107,9 +107,12 @@ func (t *tx) Commit() error {
 			fault = own
 		}
 	}
-	if fault == nil {
+	if fault == nil || fault.form == hangs {
 		if err := t.Tx.Commit(); err != nil || !t.writes {
 			return err
+		}
+		if fault != nil { // It hangs after, since a commit that has not begun hears the end of its context.
+			<-fault.goesOn
 		}
 		return t.conn.plan.keep(t.conn.Serialize)
 	}

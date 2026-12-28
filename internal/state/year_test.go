@@ -173,7 +173,7 @@ func (y *year) runners(tx *Tx) error {
 	job := Job{Repository: "example/app", Name: "test", RunID: 12_345_678_000 + int64(y.day), Labels: []string{"gpu"}, Result: "failed"}
 	return lives(tx, n, provisions, registers, says,
 		func(id int64) func(*Tx) error {
-			return func(tx *Tx) error { return tx.SetGatewayError(id, "no answer") }
+			return func(tx *Tx) error { return tx.SetGatewayError(id, "no answer", tx.now) }
 		},
 		func(int64) func(*Tx) error {
 			return func(tx *Tx) error {

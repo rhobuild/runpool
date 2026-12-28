@@ -63,13 +63,14 @@ everything that Runpool may ask of an engine, by its property and never by the
 name of a driver. `internal/capsule` alone asks through it, and no program runs
 that yet.
 
-The tree above is what hangs off the three binaries. Six things under
+The tree above is what hangs off the three binaries. Seven things under
 `internal/` hang off none, and are not meant to. Two run through `go run`:
 `internal/legacy/command/gen` and `internal/legacy/store/schema/gen`, which
 write generated files. They live beside the packages whose types they drive.
-Tests alone import three more:
+Tests alone import four more:
 `internal/githubactions/simulator`, which answers over HTTP as GitHub does,
-`internal/engine/enginetest`, which is an engine in memory, and
+`internal/engine/enginetest`, which is an engine in memory,
+`internal/gateway/gatewaytest`, which has the gateways of that engine, and
 `internal/state/statetest`, whose store is a real one that fails when a test
 asks for it. The last is `internal/legacy/test`, the live suites and the drills
 of version 1, with the program that seeds the state of a drill.
@@ -87,7 +88,7 @@ What version 2 is made of also stands under `internal/` before a program calls
 it. The comment of each package says what it is for, and its place in the tree
 comes with the change that connects it.
 
-The three that tests alone import stay out of the product: a server that accepts
+The four that tests alone import stay out of the product: a server that accepts
 a known token, or a store that loses what it was told, has no place in a release.
 
 The arrow never points from lifecycle or state domains to a provider: core

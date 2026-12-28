@@ -102,7 +102,7 @@ func (d *disks) look(ctx context.Context) {
 	}
 	failed := ""
 	if err != nil { // It has a line for each path, and a person reads them in one.
-		failed = "in the controller: " + strings.ReplaceAll(err.Error(), "\n", "; ")
+		failed = "in the controller: " + oneLine(err)
 	}
 	// One disk may be low while another does not answer, and the first is what to tell.
 	low := d.short(spaces)

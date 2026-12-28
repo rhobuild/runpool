@@ -8,7 +8,9 @@ package gateway
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/netip"
+	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/egress"
 	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
@@ -50,6 +52,22 @@ func (p Policy) Encode() ([]byte, error) {
 		return nil, fmt.Errorf("the policy takes %d bytes, and a gateway reads %d", len(text)+1, maxPolicy)
 	}
 	return text, err
+}
+
+// CheckReach says why a reach is one that no gateway takes, or nothing: what is wrong with it as a
+// whole, or that it is too long, whatever the networks of the job are.
+func CheckReach(reach egress.Reach) error {
+	_, err := Policy{
+		Version: PolicyVersion, Asked: math.MaxInt64, Reach: reach, // each at its longest
+		Job: netip.MustParsePrefix("255.255.255.254/32"), Uplink: netip.MustParsePrefix("255.255.255.255/32"),
+	}.Encode()
+	return err
+}
+
+// Late reports whether a policy comes too late for a gateway, by when it and the one in force
+// were asked for. An order from after now is of a clock that was set back since, and does not count.
+func Late(asked, inForce int64) bool {
+	return inForce == asked || inForce > asked && inForce <= time.Now().UnixNano()
 }
 
 // DecodePolicy reads a policy. A field that it does not know is an error: passing over one

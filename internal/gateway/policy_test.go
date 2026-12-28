@@ -84,6 +84,23 @@ func TestAPolicyIsNoLongerThanAGatewayReads(t *testing.T) {
 	}
 }
 
+// TestAReachThatSomeJobCouldNotHaveIsRefused, though a job with shorter networks could.
+func TestAReachThatSomeJobCouldNotHaveIsRefused(t *testing.T) {
+	for name, one := range map[string]struct {
+		reach egress.Reach
+		takes bool
+	}{
+		"a short one":                 {policy().Reach, true},
+		"one with room to spare":      {takes(t, maxPolicy-100).Reach, true},
+		"one that has room by a byte": {takes(t, maxPolicy-1).Reach, false},
+		"one that closes nothing":     {egress.Reach{}, false},
+	} {
+		if err := CheckReach(one.reach); (err == nil) != one.takes {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 func TestAPolicyThatIsNotWholeIsRefused(t *testing.T) {
 	for name, spoil := range map[string]func(*Policy){
 		"nothing is closed":        func(p *Policy) { p.Closed = nil },

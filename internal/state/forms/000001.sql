@@ -28,8 +28,9 @@ CREATE TABLE host (
     disks_error              TEXT NOT NULL DEFAULT '',
     disks_error_since        INTEGER NOT NULL DEFAULT 0,
 
-    -- The machine's own networks, which no job may reach, and none of Docker's. The moment
-    -- is when the gateway of every runner was last seen to have the whole list.
+    -- The machine's own networks, and none of Docker's: closed to each job, but for what the
+    -- file opens to it. The moment is when the gateway of every runner was last seen to have
+    -- the whole list.
     host_cidrs_json          TEXT NOT NULL DEFAULT '[]',
     host_cidrs_applied_at    INTEGER NOT NULL DEFAULT 0,
 
@@ -257,7 +258,7 @@ CREATE TABLE runners (
     exit_code                        INTEGER, -- of the runner and not of its gateway. NULL while it is not known, since 0 is a good end
     stop_reason                      TEXT NOT NULL DEFAULT '', -- the code of why Runpool stopped it, and empty when it finished by itself
     gateway_error                    TEXT NOT NULL DEFAULT '', -- why its gateway could not be given the rules that hold now
-    gateway_error_since              INTEGER NOT NULL DEFAULT 0, -- a runner that is over keeps both as they were
+    gateway_error_since              INTEGER NOT NULL DEFAULT 0, -- since when it has not had them. A runner that is over keeps both as they were
     -- The one job that it had, as GitHub named it: its repository, its name, the id of its run,
     -- the labels that it asked for and its result. {} until GitHub says one.
     job_json                         TEXT NOT NULL DEFAULT '{}',

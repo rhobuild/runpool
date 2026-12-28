@@ -97,7 +97,7 @@ func live(t *testing.T, s *Store) {
 		func(tx *Tx) error { _, err := tx.RecordStartFailure(1, time.Minute); return err },
 		func(tx *Tx) error { return tx.SetScaleSetError(1, "credential_refused", "GitHub answers 401") }))
 	code := 137
-	update(t, s, inOrder(works("over but at GitHub", 1), says(1), func(tx *Tx) error { return tx.SetGatewayError(1, "no answer") },
+	update(t, s, inOrder(works("over but at GitHub", 1), says(1), func(tx *Tx) error { return tx.SetGatewayError(1, "no answer", now()) },
 		completes("over but at GitHub", Job{Name: "test"}), finishes(1, End{ExitCode: &code, StopReason: "job_timeout"}), removes(1),
 		works("open", 2), isAbsent(2)))
 	var freed, kept string
