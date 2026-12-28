@@ -17,13 +17,12 @@ import (
 // workFolder is where a runner puts what its jobs check out, in the folder of the runner.
 const workFolder = "_work"
 
-// GitHub is one scale set there, for internal/runners. Its runners are led by the same one for as
-// long as the program runs, so it looks up at each call by what GitHub is asked.
+// GitHub is one scale set there, for internal/runners. Whoever leads a runner looks it up before each
+// question, with the pause of the credential that is in the row. Who asks by that credential is looked
+// up inside each call, since a refusal may bring another secret.
 type GitHub struct {
 	Accounts *account.Accounts
-	// Row gives the scale set as it is now, to several runners at once. It has no credential while
-	// nobody knows by which one GitHub is asked about it.
-	Row func() scalesets.Row
+	Row      scalesets.Row // which has no credential while nobody knows one
 }
 
 func (g GitHub) NewRunner(ctx context.Context, name string) (githubID int64, credential secret.Text, err error) {
@@ -56,10 +55,9 @@ func (g GitHub) RemoveRunner(ctx context.Context, githubID int64) (absent bool, 
 }
 
 func (g GitHub) ask(ctx context.Context, do func(c *githubactions.Client, scaleSetGitHubID int) error) error {
-	row := g.Row()
-	if row.Credential == "" {
-		return fmt.Errorf("nobody knows yet by which credential GitHub is asked about the scale set %s", row.Name)
+	if g.Row.Credential == "" {
+		return fmt.Errorf("nobody knows yet by which credential GitHub is asked about the scale set %s", g.Row.Name)
 	}
-	by := asker{g.Accounts, row.Credential, row.Target.URL}
-	return by.ask(ctx, func(c *githubactions.Client) error { return do(c, row.GitHubID) })
+	by := asker{g.Accounts, g.Row.Credential, g.Row.Target.URL}
+	return by.ask(ctx, func(c *githubactions.Client) error { return do(c, g.Row.GitHubID) })
 }

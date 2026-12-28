@@ -20,7 +20,7 @@ const (
 	// what is due.
 	each = time.Minute
 	// holds is how long what GitHub said of an address is taken for true, and unheard how long
-	// while one of its sets has no open session, since it may be there no more.
+	// while one of its sets takes no jobs, since it may be there no more.
 	holds, unheard = time.Hour, 10 * time.Minute
 )
 
@@ -151,19 +151,13 @@ func (k *Keeper) settle(ctx context.Context) error {
 	return errors.Join(failed...)
 }
 
-// serve tells the pool of a set that is there, and says whether it has an open session.
+// serve has the pool serve a set that GitHub has, and says whether it takes jobs by now. One that
+// failed never served.
 func (k *Keeper) serve(r Row) (open bool) {
-	switch r.State {
-	case Serving:
-		return k.Pool.Serve(r)
-	case Failed:
-		k.Pool.Close(r)
-	case Creating, Retiring:
-	}
-	return false
+	return r.State == Serving && k.Pool.Serve(r)
 }
 
-// doubt has GitHub asked again about a set that serves and still has no open session.
+// doubt has GitHub asked again about a set that serves and still takes no jobs.
 func (k *Keeper) doubt(r Row) {
 	for _, p := range k.pairs {
 		if p.credential == r.Credential && p.address.URL == r.Target.URL && time.Since(p.asked) >= unheard {

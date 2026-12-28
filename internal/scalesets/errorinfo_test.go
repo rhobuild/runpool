@@ -118,6 +118,26 @@ func TestALongReasonIsWrittenOnce(t *testing.T) {
 	})
 }
 
+// TestAReasonThatGoesOnIsWritten: the next one begins as the one that the row has.
+func TestAReasonThatGoesOnIsWritten(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(t, entry(one, "", small))
+		w.run(10 * time.Minute)
+		says := "no answer"
+		w.fails = func(c call) error {
+			if c.what == "by id" {
+				return &Failure{Status: 500, Err: errors.New(says)}
+			}
+			return nil
+		}
+		w.run(time.Hour)
+		says += ", for the third time"
+		if w.run(time.Hour); w.book.rows[0].ErrorInfo.Message != says {
+			t.Errorf("the row says %+v; want %q", w.book.rows[0].ErrorInfo, says)
+		}
+	})
+}
+
 // TestAFailedMakingIsSaidAfterASilence: the row has the silence of a pass before, and says how the
 // making failed though the same silence comes after it.
 func TestAFailedMakingIsSaidAfterASilence(t *testing.T) {

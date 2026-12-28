@@ -78,15 +78,16 @@ func (b *book) change(what string, id int64, states []State, do func(r *Row) err
 	})
 }
 
-// wrong keeps the first KiB of a message.
-func (r *Row) wrong(code, message string) error {
+func (b *book) Kept(message string) string { return message[:min(len(message), 1<<10)] }
+
+func (b *book) wrong(r *Row, code, message string) error {
 	if code == "" {
 		return fmt.Errorf("the set %d has an error with no code", r.ID)
 	}
 	if r.ErrorInfo.Code != code {
 		r.ErrorInfo.Since = time.Now()
 	}
-	r.ErrorInfo.Code, r.ErrorInfo.Message = code, message[:min(len(message), 1<<10)]
+	r.ErrorInfo.Code, r.ErrorInfo.Message = code, b.Kept(message)
 	return nil
 }
 
@@ -101,30 +102,28 @@ func (b *book) identified(r *Row, githubID int) error {
 }
 
 func (b *book) MarkScaleSetServing(_ context.Context, id int64, githubID int) error {
-	return b.change("serving", id, []State{Creating, Serving, Failed}, func(r *Row) error {
-		if r.State != Serving {
-			r.State, r.ErrorInfo = Serving, ErrorInfo{}
-		}
+	return b.change("serving", id, []State{Creating, Failed}, func(r *Row) error {
+		r.State, r.ErrorInfo = Serving, ErrorInfo{}
 		return b.identified(r, githubID)
 	})
 }
 
 func (b *book) FailScaleSet(_ context.Context, id int64, code, message string) error {
-	return b.change("fail", id, []State{Creating, Serving, Failed}, func(r *Row) error {
+	return b.change("fail", id, []State{Creating, Failed}, func(r *Row) error {
 		r.State = Failed
-		return r.wrong(code, message)
+		return b.wrong(r, code, message)
 	})
 }
 
 func (b *book) FailScaleSetMadeOtherwise(_ context.Context, id int64, githubID int, code, message string) error {
-	return b.change("made otherwise", id, []State{Creating, Serving, Failed}, func(r *Row) error {
+	return b.change("made otherwise", id, []State{Creating, Failed}, func(r *Row) error {
 		r.State = Failed
-		return errors.Join(b.identified(r, githubID), r.wrong(code, message))
+		return errors.Join(b.identified(r, githubID), b.wrong(r, code, message))
 	})
 }
 
 func (b *book) SetScaleSetError(_ context.Context, id int64, code, message string) error {
-	return b.change("error", id, []State{Creating, Serving, Retiring}, func(r *Row) error { return r.wrong(code, message) })
+	return b.change("error", id, []State{Creating, Serving, Retiring}, func(r *Row) error { return b.wrong(r, code, message) })
 }
 
 func (b *book) ClearScaleSetError(_ context.Context, id int64) error {

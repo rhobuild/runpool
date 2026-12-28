@@ -32,23 +32,24 @@ func (k *Keeper) ensure(ctx context.Context, g GitHub, w Wanted, rows []Row) err
 		if err != nil {
 			return k.fails(ctx, r, err)
 		}
-		if !found {
-			return k.create(ctx, g, r)
-		}
-		other := differs(set, r)
-		if other == nil {
-			return k.serves(ctx, r, set)
-		}
-		if r.State == Failed && set.GitHubID == r.GitHubID {
-			return k.drop(ctx, g, r) // It could not be deleted when it was made.
-		}
 		// GitHub was asked for a row of before, and may have made this one for it.
 		before := slices.ContainsFunc(rows, func(b Row) bool { return b.ID == r.ID })
-		if before && set.GitHubID != r.GitHubID && madeFor(set, r) {
+		other, same := differs(set, r), set.GitHubID == r.GitHubID
+		switch {
+		case r.State == Serving && !same:
+			// GitHub does not have it any more, and its runners may go on with their jobs. They stay with
+			// this row: held against the number of another set, they would keep its jobs from a runner.
+		case !found:
+			return k.create(ctx, g, r)
+		case other == nil:
+			return k.serves(ctx, r, set)
+		case r.State == Failed && same:
+			return k.drop(ctx, g, r) // It could not be deleted when it was made.
+		case before && !same && madeFor(set, r):
 			return k.undo(ctx, g, r, set, other)
 		}
-		// Somebody changed it. Or it has only the name of the row, as after somebody went back to
-		// a copy of the store, whose names begin again: that one is left as it is, since nothing
+		// Somebody changed it or deleted it. Or it has only the name of the row, as after somebody went
+		// back to a copy of the store, whose names begin again: that one is left as it is, since nothing
 		// here says who has it.
 		if err := k.Book.RetireScaleSet(ctx, r.ID); err != nil {
 			return fmt.Errorf("retire the scale set %s: %w", r.Name, err)
@@ -131,8 +132,7 @@ func (k *Keeper) create(ctx context.Context, g GitHub, r Row) error {
 		}
 		again, found, untold := g.SetNamed(ctx, r.RunnerGroup.GitHubID, r.Name)
 		if untold != nil {
-			// What holds now is what this one says. It does not begin the text, or a row that has it
-			// from before would never say how the making failed.
+			// What holds now is what this one says.
 			return k.fails(ctx, r, fmt.Errorf("the making said: %s; and then: %w", err.Error(), untold))
 		}
 		if !found {
@@ -163,7 +163,7 @@ func (k *Keeper) undo(ctx context.Context, g GitHub, r Row, set Set, why error) 
 
 // serves writes down that GitHub has a set as it is wanted, and has it served.
 func (k *Keeper) serves(ctx context.Context, r Row, set Set) error {
-	if r.State != Serving || r.GitHubID != set.GitHubID {
+	if r.State != Serving {
 		if err := k.Book.MarkScaleSetServing(ctx, r.ID, set.GitHubID); err != nil {
 			return fmt.Errorf("write down that GitHub has the scale set %s: %w", r.Name, err)
 		}

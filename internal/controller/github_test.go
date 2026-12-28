@@ -36,7 +36,7 @@ func rowOf(of set, credential string) scalesets.Row {
 func (s *stand) asks(of set) GitHub {
 	s.Helper()
 	accounts, _ := accountsOf(s.T, s, simulator.Token)
-	return GitHub{Accounts: accounts, Row: func() scalesets.Row { return rowOf(of, "token") }}
+	return GitHub{Accounts: accounts, Row: rowOf(of, "token")}
 }
 
 // TestARunnerIsLetGoWithTheNewSecret: the App gets another key while a job runs. Whoever leads the
@@ -59,7 +59,7 @@ func TestARunnerIsLetGoWithTheNewSecret(t *testing.T) {
 		run := s.queue(of, 20*time.Minute)
 		c := s.control(of, nil, day)
 		c.GitHub = func() (runners.GitHub, *runners.Hold) {
-			return GitHub{Accounts: accounts, Row: func() scalesets.Row { return rowOf(of, "app") }}, accounts.Hold("app")
+			return GitHub{Accounts: accounts, Row: rowOf(of, "app")}, accounts.Hold("app")
 		}
 		id := c.start(runners.Job)
 		s.pass(10 * time.Minute)
@@ -81,12 +81,10 @@ func TestASetIsAskedAboutByItsCredentialOfThatMoment(t *testing.T) {
 	play(t, nil, func(s *stand) {
 		s.set("another")
 		of := s.set("linux")
-		row := rowOf(of, "")
 		g := s.asks(of)
-		g.Row = func() scalesets.Row { return row }
 		before := len(s.github.Calls())
 		for credential, says := range map[string]string{"": "nobody knows yet by which credential", "gone": `no credential "gone"`} {
-			row.Credential = credential
+			g.Row.Credential = credential
 			_, given, made := g.NewRunner(s.Context(), "one")
 			_, found, named := g.RunnerNamed(s.Context(), "one")
 			absent, removed := g.RemoveRunner(s.Context(), 7)
@@ -105,12 +103,12 @@ func TestASetIsAskedAboutByItsCredentialOfThatMoment(t *testing.T) {
 		if asked := s.github.Calls()[before:]; len(asked) != 0 {
 			s.Errorf("GitHub was asked %v", asked)
 		}
-		row.Credential = "token"
+		g.Row.Credential = "token"
 		githubID, given, err := g.NewRunner(s.Context(), "one")
 		if err != nil || githubID == 0 || given.IsZero() {
 			s.Fatalf("by the new credential the runner is %d, with no credential of its own: %t, %v", githubID, given.IsZero(), err)
 		}
-		if all, err := of.client.RunnersOf(s.Context(), row.GitHubID); err != nil || len(all) != 1 || all[0].Name != "one" {
+		if all, err := of.client.RunnersOf(s.Context(), g.Row.GitHubID); err != nil || len(all) != 1 || all[0].Name != "one" {
 			s.Errorf("the set has the runners %+v, %v; want the new one", all, err)
 		}
 		if named, found, err := g.RunnerNamed(s.Context(), "one"); err != nil || !found || named != githubID {

@@ -129,7 +129,10 @@ func (y *year) sets(tx *Tx) error {
 	if y.serves, err = tx.EnsureScaleSet(but(func(n *NewScaleSet) { n.Labels = []string{word} })); err != nil {
 		return err
 	}
-	return errors.Join(tx.MarkScaleSetServing(stays.ID, 7), tx.MarkScaleSetServing(y.serves.ID, 100+y.day),
+	if y.day == 0 {
+		err = tx.MarkScaleSetServing(stays.ID, 7)
+	}
+	return errors.Join(err, tx.MarkScaleSetServing(y.serves.ID, 100+y.day),
 		tx.RecordRequestedLabels(stays.ID, []string{"gpu", word}, tx.now), tx.RecordRequestedLabels(y.serves.ID, []string{"gpu", word}, tx.now))
 }
 
