@@ -29,6 +29,7 @@ type Host struct {
 
 	CheckedIsolationMode  string    // under which isolation the last check of the machine ran
 	IsolationCheckedAt    time.Time // when that was, passed or not
+	IsolationUnheard      []string  // by which ways the machine heard no container at all
 	IsolationFailures     []string  // what failed in it; none has passed since IsolationFailingSince
 	IsolationFailingSince time.Time
 
@@ -113,6 +114,7 @@ func (v *View) Host() (Host, error) {
 		decode("disks_json", row.DisksJSON, &h.Disks),
 		decode("host_cidrs_json", row.HostCIDRsJSON, &h.HostCIDRs),
 		decode("engine_json", row.EngineJSON, &h.Engine),
+		decode("isolation_unheard_json", row.IsolationUnheardJSON, &h.IsolationUnheard),
 		decode("isolation_failures_json", row.IsolationFailuresJSON, &h.IsolationFailures),
 		decode("unserved_targets_json", row.UnservedTargetsJSON, &h.UnservedTargets),
 	); err != nil {
@@ -183,17 +185,23 @@ func (tx *Tx) RecordEngine(engine Engine) error {
 	return tx.q.SetEngine(tx.ctx, text)
 }
 
-// RecordIsolationCheck keeps how a check of the machine ended, and under which
-// isolation it ran: what failed in it, or nothing when it passed.
-func (tx *Tx) RecordIsolationCheck(mode string, failures []string) error {
+// RecordIsolationCheck keeps how a check of the machine ended, and under which isolation it
+// ran: by which ways the machine heard no container at all, and what failed in it. Nothing did
+// when it passed.
+func (tx *Tx) RecordIsolationCheck(mode string, unheard, failures []string) error {
 	if mode == "" {
 		return errors.New("a check of the machine names no isolation, so nobody could tell whether it was of the one that is used")
 	}
-	text, err := encode(failures)
+	silent, err := encode(unheard)
 	if err != nil {
 		return err
 	}
-	check := sqlitedb.SetIsolationCheckParams{CheckedIsolationMode: mode, IsolationCheckedAt: stamp(tx.now), IsolationFailuresJSON: text}
+	failed, err := encode(failures)
+	if err != nil {
+		return err
+	}
+	check := sqlitedb.SetIsolationCheckParams{CheckedIsolationMode: mode, IsolationCheckedAt: stamp(tx.now),
+		IsolationUnheardJSON: silent, IsolationFailuresJSON: failed}
 	if len(failures) > 0 {
 		row, err := tx.q.Host(tx.ctx)
 		if err != nil {

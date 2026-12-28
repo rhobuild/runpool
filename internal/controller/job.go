@@ -98,6 +98,10 @@ func (j *jobs) of(profile string) (one profiled, configured bool) {
 	return one, configured
 }
 
+// parent is where all the jobs of a machine are counted together, so they share its processors with its
+// own programs as one of them, and not each job as one.
+func (j *jobs) parent() string { return "runpool" + j.Instance }
+
 // Wrong says what is wrong with the files of a profile, or nothing. No job of it would begin, so
 // whoever serves its scale sets keeps them closed and says why. The other profiles serve.
 func (j *jobs) Wrong(profile string) error {
@@ -129,9 +133,7 @@ func (j *jobs) For(ctx context.Context, r runners.Runner) (job capsule.Job, err 
 		Wall: engine.Wall(j.Isolation),
 		Limits: engine.Limits{
 			Processors: r.Size.NanoCPUs, Memory: r.Size.MemoryBytes, Swap: r.Size.SwapBytes, Processes: of.PIDs, Log: logs, Stop: runners.Ends,
-			// All the jobs of a machine are counted together, so they share its processors with its own
-			// programs as one of them, and not each job as one.
-			Parent: "runpool" + j.Instance,
+			Parent: j.parent(),
 		},
 		Variables: of.variables, Files: of.files,
 	}

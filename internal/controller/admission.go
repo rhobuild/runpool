@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"math"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -120,6 +121,13 @@ func (a *admission) say(c cause, one word) {
 			a.ends[c].Reset(time.Until(one.until))
 		}
 	})
+}
+
+// says tells whether the last word of a cause is a no with this code, also one of the last controller.
+func (a *admission) says(c cause, code string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.said[c] != nil && a.said[c].code == code
 }
 
 // Leave closes the pool for good, whatever is said after it. A stop begins with it, and not with
@@ -241,6 +249,11 @@ func (a *admission) recall(ctx context.Context) error {
 		if a.said[c] == nil && slices.Contains(everyCause[c].codes, host.Admission.Code) {
 			a.said[c], found = &word{code: host.Admission.Code, text: host.Admission.Message, former: true}, true
 		}
+	}
+	// The disk or the networks may have been shown before it, or why the machine could not be checked.
+	if one := a.said[causeIsolation]; len(host.IsolationFailures) > 0 && (one == nil || one.code == isolationUnchecked) {
+		text := "the last check of this machine found that these do not hold: " + strings.Join(host.IsolationFailures, ", ")
+		a.said[causeIsolation] = &word{code: isolationFailed, text: text, former: true}
 	}
 	a.mu.Unlock()
 	if found { // Whoever speaks meanwhile waits for no log.

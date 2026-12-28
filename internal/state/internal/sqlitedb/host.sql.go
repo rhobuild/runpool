@@ -22,7 +22,7 @@ func (q *Queries) AddHost(ctx context.Context, instance string) error {
 }
 
 const host = `-- name: Host :one
-SELECT id, instance, disks_json, disks_measured_at, disks_error, disks_error_since, host_cidrs_json, host_cidrs_applied_at, engine_json, checked_isolation_mode, isolation_checked_at, isolation_failures_json, isolation_failing_since, admission_state, admission_code, admission_message, admission_changed_at, unserved_targets_json, highest_scale_set_id, highest_runner_id FROM host WHERE id = 1
+SELECT id, instance, disks_json, disks_measured_at, disks_error, disks_error_since, host_cidrs_json, host_cidrs_applied_at, engine_json, checked_isolation_mode, isolation_checked_at, isolation_unheard_json, isolation_failures_json, isolation_failing_since, admission_state, admission_code, admission_message, admission_changed_at, unserved_targets_json, highest_scale_set_id, highest_runner_id FROM host WHERE id = 1
 `
 
 func (q *Queries) Host(ctx context.Context) (Host, error) {
@@ -40,6 +40,7 @@ func (q *Queries) Host(ctx context.Context) (Host, error) {
 		&i.EngineJSON,
 		&i.CheckedIsolationMode,
 		&i.IsolationCheckedAt,
+		&i.IsolationUnheardJSON,
 		&i.IsolationFailuresJSON,
 		&i.IsolationFailingSince,
 		&i.AdmissionState,
@@ -135,13 +136,15 @@ func (q *Queries) SetHostCIDRs(ctx context.Context, arg SetHostCIDRsParams) erro
 
 const setIsolationCheck = `-- name: SetIsolationCheck :exec
 UPDATE host SET checked_isolation_mode = ?1, isolation_checked_at = ?2,
-    isolation_failures_json = ?3, isolation_failing_since = ?4
+    isolation_unheard_json = ?3, isolation_failures_json = ?4,
+    isolation_failing_since = ?5
 WHERE id = 1
 `
 
 type SetIsolationCheckParams struct {
 	CheckedIsolationMode  string
 	IsolationCheckedAt    int64
+	IsolationUnheardJSON  string
 	IsolationFailuresJSON string
 	IsolationFailingSince int64
 }
@@ -150,6 +153,7 @@ func (q *Queries) SetIsolationCheck(ctx context.Context, arg SetIsolationCheckPa
 	_, err := q.db.ExecContext(ctx, setIsolationCheck,
 		arg.CheckedIsolationMode,
 		arg.IsolationCheckedAt,
+		arg.IsolationUnheardJSON,
 		arg.IsolationFailuresJSON,
 		arg.IsolationFailingSince,
 	)

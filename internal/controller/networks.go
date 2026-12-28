@@ -121,6 +121,17 @@ func (n *networks) unknown() error {
 	return nil
 }
 
+// Rules gives what a job of a profile would begin with now, and takes up no gateway. It is an error while
+// the networks are not known.
+func (n *networks) Rules(profile string) (rules, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if err := n.unknown(); err != nil {
+		return rules{}, err
+	}
+	return n.now.of(profile), nil
+}
+
 // Reach gives what a runner begins with, which is for the Job of its capsule, and takes up its
 // gateway from then on. So the row of the runner is there before, and its capsule is made after: a
 // list that changes in between comes to its gateway as to any other, and an equal one does not. It

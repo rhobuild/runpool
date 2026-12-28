@@ -11,11 +11,13 @@ import (
 	"net/http"
 	"os"
 
+	"github.com/rhobuild/runpool/v2/internal/capsule"
 	"github.com/rhobuild/runpool/v2/internal/config"
 	"github.com/rhobuild/runpool/v2/internal/disk"
 	"github.com/rhobuild/runpool/v2/internal/engine"
 	"github.com/rhobuild/runpool/v2/internal/engine/docker"
 	"github.com/rhobuild/runpool/v2/internal/hostnet"
+	"github.com/rhobuild/runpool/v2/internal/isolation"
 	"github.com/rhobuild/runpool/v2/internal/state"
 )
 
@@ -39,9 +41,8 @@ type Parts struct {
 
 	// Via carries the requests to GitHub, or nil for the network of the machine.
 	Via http.RoundTripper
-	// Check says what keeps a job of this machine from being held in, or nothing. With none the machine
-	// takes no job.
-	Check func(ctx context.Context) error
+	// Check finds whether this machine keeps a job in, with what makes the capsules. No job begins before.
+	Check func(ctx context.Context, m capsule.Maker, a isolation.Asked) (isolation.Verdict, error)
 	Log   *slog.Logger
 }
 
@@ -57,5 +58,8 @@ func From(ctx context.Context, f *config.File, dir string, log *slog.Logger) (Pa
 		File: f, Engine: e, Folder: dir, Image: RunnerImage, Root: os.DirFS("/"), Proc: os.DirFS("/proc"),
 		Open:  func(ctx context.Context) (*state.Store, error) { return OpenState(ctx, dir, e, log) },
 		Disks: disk.New(root, dir).Measure, Networks: hostnet.Read, News: hostnet.Hear, Log: log,
+		Check: func(ctx context.Context, m capsule.Maker, a isolation.Asked) (isolation.Verdict, error) {
+			return isolation.New(m).Machine(ctx, a)
+		},
 	}, nil
 }

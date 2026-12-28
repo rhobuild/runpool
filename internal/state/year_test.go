@@ -103,7 +103,8 @@ func (y *year) machine(tx *Tx) error {
 	unserved := []UnservedTarget{{URL: fmt.Sprintf("https://github.com/example/app-%03d", y.day),
 		ErrorInfo: ErrorInfo{Code: "credential_refused", Message: "GitHub answers 401"}}}
 	return errors.Join(tx.RecordDisks(disks), tx.RecordDisksError("the disk does not answer"),
-		tx.RecordHostCIDRs(hostCIDRs), tx.RecordEngine(engine), tx.RecordIsolationCheck("userns", nil), tx.RecordIsolationCheck("userns", []string{"memory"}),
+		tx.RecordHostCIDRs(hostCIDRs), tx.RecordEngine(engine), tx.RecordIsolationCheck("userns", nil, nil),
+		tx.RecordIsolationCheck("userns", []string{"udp over IPv6"}, []string{"memory"}),
 		tx.OpenAdmission(), tx.CloseAdmission("disk_low", "10 GiB are free"),
 		tx.RecordUnservedTargets(nil), tx.RecordUnservedTargets(unserved),
 		tx.RecordHeartbeat(LoopDisk, ""), tx.RecordHeartbeat(LoopDisk, "the disk does not answer"))

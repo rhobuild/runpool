@@ -2,9 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Rhobuild
 
 // Command program is the controller for the test beside it, in the container that an operator
-// would give it. `runpool serve` lacks the check of what holds a job in, with no check a machine
-// takes no job, and no setting passes over it. So this program gives a check that finds nothing.
-// It has no use once `runpool serve` makes the check by itself.
+// would give it.
 //
 // It serves with a configuration and the folder of a state. With that folder alone it tells what
 // the state holds, which belongs to the user of the container and not to the one of the test.
@@ -50,7 +48,6 @@ func serve(ctx context.Context, args []string) error {
 		return err
 	}
 	parts.Files = f.ReadFiles(file)
-	parts.Check = func(context.Context) error { return nil }
 	return controller.Run(ctx, asked.Done(), parts)
 }
 

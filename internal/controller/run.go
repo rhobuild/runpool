@@ -4,6 +4,7 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -22,12 +23,8 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/state"
 )
 
-const (
-	// checking is how long a check of the machine has before it is made again.
-	checking = 5 * time.Minute
-	// cutting is how long the open of the state still has once a stop came.
-	cutting = 5 * time.Second
-)
+// cutting is how long the open of the state still has once a stop came.
+const cutting = 5 * time.Second
 
 // controller is one that has its store. Its parts know each other through it, since two of them may
 // each need the other: an image is checked by a runner, and a runner begins in an image.
@@ -48,6 +45,10 @@ type controller struct {
 	sets            *scalesets.Keeper
 	inside, outside phase
 
+	imaged chan struct{} // some profile has an image that had none, or the other way
+	unseen trouble       // the machine failed its last check, and cannot be checked again
+	other  chan error    // is given once that the engine is another one
+
 	halt   chan struct{} // is closed for the pool to leave the runners
 	pooled chan struct{} // is closed once it has, and then
 	lost   error         // says why, when nobody asked it to
@@ -64,7 +65,7 @@ func (p *phase) begin(ctx context.Context) { p.ctx, p.end = context.WithCancel(c
 
 // Run serves the configuration until stop is closed, and then leaves in order: the jobs that run go
 // on, and the next controller takes them up. It gives nothing then, and an error when it cannot begin
-// or go on, as with an engine that does not answer.
+// or go on, as with an engine that does not answer or that became another one.
 //
 // When ctx ends before that everything stays as a kill leaves it. So it does when something here
 // stands still, and when a stop comes while the disk hangs at the open of the state. The process is
@@ -94,7 +95,8 @@ func serve(ctx context.Context, stop <-chan struct{}, p Parts, stands chan<- err
 		p.Engine.Close()
 		return unless(stop, fmt.Errorf("open the state: %w", err))
 	}
-	c := &controller{Parts: p, store: store, beats: newBeats(store, p.Log), halt: make(chan struct{}), pooled: make(chan struct{})}
+	c := &controller{Parts: p, store: store, beats: newBeats(store, p.Log),
+		imaged: make(chan struct{}, 1), other: make(chan error, 1), halt: make(chan struct{}), pooled: make(chan struct{})}
 	c.Log = c.beats.log
 	watched, seen := context.WithCancel(ctx)
 	defer seen()
@@ -114,17 +116,20 @@ func serve(ctx context.Context, stop <-chan struct{}, p Parts, stands chan<- err
 	c.begin()
 	start.ends()
 	begun()
+	var why error
 	select {
 	case <-stop:
 	case <-c.pooled:
-		if c.lost != nil { // It is said before the stop, since that may hang too.
-			c.Log.Error("this controller cannot go on, and leaves in order", "error", c.lost)
-		}
+		why = c.lost
+	case why = <-c.other:
 	case <-ctx.Done():
+	}
+	if why != nil { // It is said before the stop, since that may hang too.
+		c.Log.Error("this controller cannot go on, and leaves in order", "error", why)
 	}
 	c.beats.begins("", "the stop") // The end of the watch is that of it.
 	c.leave(ctx)
-	return c.lost
+	return cmp.Or(why, c.lost)
 }
 
 // open gives the state. A disk that hangs holds that whatever ctx says. Nothing has begun by then that a
@@ -182,6 +187,9 @@ func (c *controller) prepare(ctx context.Context) error {
 	if len(c.Files) != len(f.Profiles) {
 		return fmt.Errorf("the files of %d profiles were read, and there are %d", len(c.Files), len(f.Profiles))
 	}
+	if c.Check == nil {
+		return errors.New("nothing checks that this machine keeps a job in")
+	}
 	self, whole, noSwap, err := c.meet(ctx)
 	if err != nil {
 		return err
@@ -215,6 +223,10 @@ func (c *controller) prepare(ctx context.Context) error {
 	// fails in these two is told, and their loops look again.
 	c.disks.passed(c.disks.look(ctx))
 	c.networks.look(ctx)
+	// Why the last controller let no job begin is known before the check of the machine says anything.
+	if err := c.admission.keep(ctx); ctx.Err() == nil {
+		c.admission.refused.tell(c.Log, "whether this machine takes jobs", err)
+	}
 	return context.Cause(ctx) // Nothing begins either once a stop came.
 }
 
@@ -232,6 +244,9 @@ func (c *controller) meet(ctx context.Context) (self engine.Self, whole runners.
 	e := c.facts
 	if !e.Supported {
 		c.Log.Warn("this container engine is not one that Runpool supports", "engine", e.Name, "version", e.Version, "oldest", e.Floor)
+	}
+	if !self.Returns {
+		c.Log.Warn(`Docker may leave this container stopped once it ends, and no job begins then until somebody starts it: its restart policy has to be "always"`)
 	}
 	swap, noSwap := runners.ReadSwap(c.Proc)
 	whole = runners.Resources{NanoCPUs: e.Processors, MemoryBytes: e.Memory, SwapBytes: swap}
@@ -265,40 +280,10 @@ func (c *controller) begin() {
 		defer close(c.pooled)
 		c.lost = c.pool.Run(c.inside.ctx, c.halt)
 	}()
-	for _, loop := range []func(context.Context){c.networks.Run, c.disks.Run, c.images.Run, c.admission.Run, c.isolation, c.history, c.beats.Run} {
+	for _, loop := range []func(context.Context){c.networks.Run, c.disks.Run, c.images.Run, c.admission.Run, c.isolation, c.staysTheSame, c.history, c.beats.Run} {
 		c.inside.running.Go(func() { loop(c.inside.ctx) })
 	}
 	c.outside.running.Go(func() { c.sets.Keep(c.outside.ctx) })
-}
-
-// isolation has the check of the machine made until it finds nothing, sooner at first than later.
-func (c *controller) isolation(ctx context.Context) {
-	if c.Check == nil {
-		c.admission.No(causeIsolation, time.Now(), isolationUnchecked, "this controller has no check of what keeps a job in")
-		return
-	}
-	for wait := time.Minute; ; wait = min(5*wait, 10*time.Minute) {
-		asked := time.Now()
-		limited, enough := context.WithTimeoutCause(ctx, checking, fmt.Errorf("the check of what keeps a job in did not end in %s", checking))
-		err := c.Check(limited)
-		if err != nil && limited.Err() != nil {
-			err = context.Cause(limited) // It says only that the time was over.
-		}
-		enough()
-		if ctx.Err() != nil {
-			return
-		}
-		if err == nil {
-			c.admission.Yes(causeIsolation, asked, always)
-			return
-		}
-		c.admission.No(causeIsolation, asked, isolationFailed, oneLine(err))
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(wait):
-		}
-	}
 }
 
 // close lets go of what the controller had, the store last: with it goes the name of its instance,
