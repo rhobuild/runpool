@@ -13,11 +13,12 @@ import (
 // kernel stands for that of Linux: it answers each question for a list with the entries that
 // it has at that moment, and tells its news to whoever asked for their group.
 type kernel struct {
-	addresses, routes, rules, nextHops [][]byte
+	addresses, routes, rules, nextHops, links, addresses6 [][]byte
 	// asked is called before each answer, with the number of the question, from 1.
 	asked func(question int)
-	// say changes what is said for a list, 0 for the addresses, 1 for the routes, 2 for the rules
-	// and 3 for the next hops. Nil says the list and that it has ended.
+	// say changes what is said for a list, 0 for the addresses, 1 for the routes, 2 for the rules,
+	// 3 for the next hops, 4 for the links and 5 for the addresses of IPv6. Nil says the list and
+	// that it has ended.
 	say func(list int, sequence uint32, whole []part) []part
 	// refuses is why it takes no question.
 	refuses error
@@ -32,6 +33,7 @@ type conversation struct {
 	ctx    context.Context
 	groups uint32
 	parts  chan heard
+	given  []byte // the text of the last part, which the next one takes the place of
 	closed bool
 }
 
@@ -57,14 +59,14 @@ func (c *conversation) send(text []byte) error {
 	}
 	// What Linux reads of a question: its header, and the family that follows.
 	asked, sequence := order.Uint16(text[4:]), order.Uint32(text[8:])
-	list := slices.Index([]uint16{22, 26, 34, 106}, asked)
-	if list < 0 || int(order.Uint32(text)) != len(text) || order.Uint16(text[6:]) != 0x301 || text[16] != 2 {
+	list := slices.Index([][2]uint16{{22, 2}, {26, 2}, {34, 2}, {106, 2}, {18, 0}, {22, 10}}, [2]uint16{asked, uint16(text[16])})
+	if list < 0 || int(order.Uint32(text)) != len(text) || order.Uint16(text[6:]) != 0x301 {
 		c.parts <- heard{part: part{text: said(2, 0, sequence, number(-22))}}
 		return nil
 	}
 	var whole []part
-	for _, entry := range [][][]byte{k.addresses, k.routes, k.rules, k.nextHops}[list] {
-		whole = append(whole, part{text: said([]uint16{20, 24, 32, 104}[list], 2, sequence, entry)})
+	for _, entry := range [][][]byte{k.addresses, k.routes, k.rules, k.nextHops, k.links, k.addresses6}[list] {
+		whole = append(whole, part{text: said([]uint16{20, 24, 32, 104, 16, 20}[list], 2, sequence, entry)})
 	}
 	whole = append(whole, part{text: said(3, 2, sequence, number(0))})
 	if k.say != nil {
@@ -79,6 +81,9 @@ func (c *conversation) send(text []byte) error {
 func (c *conversation) receive() (part, error) {
 	select {
 	case one := <-c.parts:
+		clear(c.given)
+		c.given = slices.Clone(one.text)
+		one.text = c.given
 		return one.part, one.err
 	case <-c.ctx.Done():
 		return part{}, os.ErrClosed
@@ -159,6 +164,12 @@ func ruleFrom(from string, table byte) []byte {
 // nextHop is one of IPv4 that routes may share, by its number.
 func nextHop(id uint32, values ...[]byte) []byte {
 	return with([]byte{2, 0, 0, 0, 0, 0, 0, 0}, append([][]byte{value(1, order.AppendUint32(nil, id))}, values...)...)
+}
+
+// link is an interface, by its number and its name.
+func link(index int32, name string, values ...[]byte) []byte {
+	fixed := slices.Concat(make([]byte, 4), number(index), make([]byte, 8))
+	return with(fixed, append([][]byte{value(3, append([]byte(name), 0))}, values...)...)
 }
 
 func way(kind byte, table, flags uint32, to string, values ...[]byte) []byte {

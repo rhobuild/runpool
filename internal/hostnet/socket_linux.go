@@ -70,8 +70,8 @@ func (n *netlink) close() {
 }
 
 // The numbers that every system has are those of Linux: one that is not does not compile.
-// flagInterrupted and those of the next hops are not among them, since syscall has them on some
-// architectures alone.
+// flagInterrupted, infoKind and those of the next hops are not among them, since syscall has
+// them on some architectures alone or on none.
 var (
 	_ = [1]bool{}[sizeOfHeader-syscall.NLMSG_HDRLEN]
 	_ = [1]bool{}[sizeOfAttribute-syscall.SizeofRtAttr]
@@ -81,6 +81,7 @@ var (
 	_ = [1]bool{}[flagRequest-syscall.NLM_F_REQUEST]
 	_ = [1]bool{}[flagWhole-syscall.NLM_F_DUMP]
 	_ = [1]bool{}[familyIPv4-syscall.AF_INET]
+	_ = [1]bool{}[familyIPv6-syscall.AF_INET6]
 	_ = [1]bool{}[askAddresses-syscall.RTM_GETADDR]
 	_ = [1]bool{}[anAddress-syscall.RTM_NEWADDR]
 	_ = [1]bool{}[sizeOfAddress-syscall.SizeofIfAddrmsg]
@@ -100,6 +101,12 @@ var (
 	_ = [1]bool{}[routeLocal-syscall.RTN_LOCAL]
 	_ = [1]bool{}[routeBroadcast-syscall.RTN_BROADCAST]
 	_ = [1]bool{}[routeLearned-syscall.RTM_F_CLONED]
+	_ = [1]bool{}[familyNone-syscall.AF_UNSPEC]
+	_ = [1]bool{}[askLinks-syscall.RTM_GETLINK]
+	_ = [1]bool{}[aLink-syscall.RTM_NEWLINK]
+	_ = [1]bool{}[sizeOfLink-syscall.SizeofIfInfomsg]
+	_ = [1]bool{}[linkName-syscall.IFLA_IFNAME]
+	_ = [1]bool{}[linkInfo-syscall.IFLA_LINKINFO]
 	_ = [1]bool{}[newsOfLinks-syscall.RTNLGRP_LINK]
 	_ = [1]bool{}[newsOfAddresses-syscall.RTNLGRP_IPV4_IFADDR]
 	_ = [1]bool{}[newsOfRoutes-syscall.RTNLGRP_IPV4_ROUTE]

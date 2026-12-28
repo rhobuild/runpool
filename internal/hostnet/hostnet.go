@@ -2,14 +2,17 @@
 // SPDX-FileCopyrightText: 2026 Rhobuild
 
 // Package hostnet reads which networks the machine is on, and hears when they change. What
-// it names is closed to jobs, so an answer is whole or it is an error.
+// it names is closed to jobs, so an answer is whole or it is an error. It also gives the addresses
+// of the machine and of what kind each of its interfaces is, with which it is tried whether a job
+// reaches them.
 //
-// It reads IPv4 alone: the network of a job has no IPv6, and its gateway lets none pass. A
-// network that no address, route, rule or next hop of the machine names is not known here, such
-// as one that only its router knows, one behind a VPN that takes all the traffic and gives it
-// no route of its own, or one behind IPsec that has policies and no route: the kernel tells its
-// policies to CAP_NET_ADMIN alone. The operator denies those himself. Where a tunnel sends its
-// packets is not read either: the machine gets there by its routes, as to any other address.
+// Of the networks it reads those of IPv4 alone: the one of a job has no IPv6, and its gateway
+// lets none pass. A network that no address, route, rule or next hop of the machine names is
+// not known here, such as one that only its router knows, one behind a VPN that takes all the
+// traffic and gives it no route of its own, or one behind IPsec that has policies and no route:
+// the kernel tells its policies to CAP_NET_ADMIN alone. The operator denies those himself.
+// Where a tunnel sends its packets is not read either: the machine gets there by its routes, as
+// to any other address.
 package hostnet
 
 import (

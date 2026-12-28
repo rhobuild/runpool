@@ -10,21 +10,23 @@ import (
 	"slices"
 )
 
-// list is one of the lists of the kernel that name ranges.
-type list struct {
+// list is one of the lists of the kernel, and T is what is read of its entries.
+type list[T any] struct {
 	name     string
 	optional bool   // a kernel may be built without it
 	question uint16 // the kind of the message that asks for it
 	entry    uint16 // the kind of those that answer
+	family   byte   // the one that is asked for. An entry of another is passed over
 	fixed    int    // the bytes of an entry before its attributes
-	read     func(fixed []byte, values map[uint16][]byte) ([]named, error)
+	read     func(fixed []byte, values map[uint16][]byte) ([]T, error)
 }
 
-var lists = []list{
-	{name: "addresses", question: askAddresses, entry: anAddress, fixed: sizeOfAddress, read: ofAddress},
-	{name: "routes", question: askRoutes, entry: aRoute, fixed: sizeOfWay, read: ofRoute},
-	{name: "rules", optional: true, question: askRules, entry: aRule, fixed: sizeOfWay, read: ofRule},
-	{name: "next hops", optional: true, question: askNextHops, entry: aNextHop, fixed: sizeOfNextHop, read: ofNextHop},
+// lists are those that name ranges.
+var lists = []list[named]{
+	{name: "addresses", question: askAddresses, entry: anAddress, family: familyIPv4, fixed: sizeOfAddress, read: ofAddress},
+	{name: "routes", question: askRoutes, entry: aRoute, family: familyIPv4, fixed: sizeOfWay, read: ofRoute},
+	{name: "rules", optional: true, question: askRules, entry: aRule, family: familyIPv4, fixed: sizeOfWay, read: ofRule},
+	{name: "next hops", optional: true, question: askNextHops, entry: aNextHop, family: familyIPv4, fixed: sizeOfNextHop, read: ofNextHop},
 }
 
 const (
@@ -197,13 +199,13 @@ func ipv4(address []byte, bits byte) (netip.Prefix, error) {
 
 // ask is the message that asks for the whole of a list. Its body is an entry that says its
 // family and nothing more.
-func (l list) ask(sequence uint32) []byte {
+func (l list[T]) ask(sequence uint32) []byte {
 	size := sizeOfHeader + l.fixed
 	out := order.AppendUint32(make([]byte, 0, size), uint32(size))
 	out = order.AppendUint16(out, l.question)
 	out = order.AppendUint16(out, flagRequest|flagWhole)
 	out = order.AppendUint32(out, sequence)
 	out = order.AppendUint32(out, 0) // The kernel fills in who asks.
-	out = append(out, familyIPv4)
+	out = append(out, l.family)
 	return out[:size]
 }

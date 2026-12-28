@@ -14,17 +14,17 @@ import (
 var errInterrupted = errors.New("they changed while they were read")
 
 // answer is what comes for one question, in parts.
-type answer struct {
-	list        list
+type answer[T any] struct {
+	list        list[T]
 	sequence    uint32 // the number of the question
-	named       []named
-	begun       bool // an entry came, whether it names a range or not
+	found       []T
+	begun       bool // an entry came, whether something was found in it or not
 	interrupted bool
 }
 
 // take reads one part, and says whether it was the last. Nothing but the word of the kernel
 // that it has ended makes a list whole.
-func (a *answer) take(part []byte) (last bool, err error) {
+func (a *answer[T]) take(part []byte) (last bool, err error) {
 	all, err := messages(part)
 	if err != nil {
 		return false, err
@@ -61,16 +61,16 @@ func (a *answer) take(part []byte) (last bool, err error) {
 }
 
 // absent reports whether the kernel was built without the list, which then names nothing.
-func (a *answer) absent(err error) bool {
+func (a *answer[T]) absent(err error) bool {
 	none := errors.Is(err, syscall.EAFNOSUPPORT) || errors.Is(err, syscall.EOPNOTSUPP)
 	return none && a.list.optional && !a.begun
 }
 
-func (a *answer) add(entry []byte) error {
+func (a *answer[T]) add(entry []byte) error {
 	if len(entry) < a.list.fixed {
 		return fmt.Errorf("one of them has %d bytes", len(entry))
 	}
-	if entry[0] != familyIPv4 {
+	if entry[0] != a.list.family {
 		return nil
 	}
 	values, err := attributes(entry[a.list.fixed:])
@@ -78,6 +78,6 @@ func (a *answer) add(entry []byte) error {
 		return err
 	}
 	found, err := a.list.read(entry[:a.list.fixed], values)
-	a.named = append(a.named, found...)
+	a.found = append(a.found, found...)
 	return err
 }

@@ -24,14 +24,14 @@ func parts() [][]byte {
 func TestACutAnswerIsNeverWhole(t *testing.T) {
 	for i, whole := range parts() {
 		for size := range whole {
-			a := answer{list: lists[i], sequence: 1}
+			a := answer[named]{list: lists[i], sequence: 1}
 			if last, err := a.take(whole[:size]); last {
 				t.Errorf("the first %d bytes of the %d of the %s are taken for the whole, %v", size, len(whole), lists[i].name, err)
 			}
 		}
-		a := answer{list: lists[i], sequence: 1}
-		if last, err := a.take(whole); !last || err != nil || len(a.named) == 0 {
-			t.Errorf("the whole of the %s gives %v, %v, %v", lists[i].name, a.named, last, err)
+		a := answer[named]{list: lists[i], sequence: 1}
+		if last, err := a.take(whole); !last || err != nil || len(a.found) == 0 {
+			t.Errorf("the whole of the %s gives %v, %v, %v", lists[i].name, a.found, last, err)
 		}
 	}
 }
@@ -40,9 +40,9 @@ func TestACutAnswerIsNeverWhole(t *testing.T) {
 func TestTheLastPieceNeedsNoFill(t *testing.T) {
 	address := held("51.15.7.9", "51.15.7.9/24") // It ends with a name of five bytes and three of fill.
 	whole := slices.Concat(said(20, 2, 1, address[:len(address)-3]), said(3, 2, 1, append(number(0), 0)))
-	a := answer{list: lists[0], sequence: 1}
-	if last, err := a.take(whole[:len(whole)-3]); !last || err != nil || len(a.named) != 2 {
-		t.Errorf("it gives %v, %v, %v", a.named, last, err)
+	a := answer[named]{list: lists[0], sequence: 1}
+	if last, err := a.take(whole[:len(whole)-3]); !last || err != nil || len(a.found) != 2 {
+		t.Errorf("it gives %v, %v, %v", a.found, last, err)
 	}
 }
 
@@ -90,9 +90,9 @@ func TestAMessageThatIsNotTrueIsAnError(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			list, text := make()
-			a := answer{list: lists[list], sequence: 1}
+			a := answer[named]{list: lists[list], sequence: 1}
 			if last, err := a.take(text); last || err == nil {
-				t.Errorf("it is taken, and gives %v", a.named)
+				t.Errorf("it is taken, and gives %v", a.found)
 			}
 		})
 	}
@@ -105,11 +105,11 @@ func FuzzAnswer(f *testing.F) {
 		f.Add(uint8(i), whole)
 	}
 	f.Fuzz(func(t *testing.T, list uint8, text []byte) {
-		a := answer{list: lists[int(list)%len(lists)], sequence: 1}
+		a := answer[named]{list: lists[int(list)%len(lists)], sequence: 1}
 		if last, err := a.take(text); !last || err != nil {
 			return
 		}
-		n := gather(a.named)
+		n := gather(a.found)
 		for _, one := range slices.Concat(n.Own, n.Others) {
 			if err := egress.CheckRange(one); err != nil {
 				t.Error(err)
