@@ -6,18 +6,41 @@ package labels
 import (
 	"fmt"
 	"strings"
+	"unicode"
 )
 
 // MaxLength is the longest word, in characters. The number is Runpool's own,
 // since GitHub publishes none.
 const MaxLength = 64
 
-// Fold gives the form in which two words are the same one for GitHub, which
-// does not look at their case.
-func Fold(word string) string { return strings.ToLower(word) }
+// MaxWords is how many words one scale set may have, the name of its profile among
+// them. The number is Runpool's own, for the same reason.
+const MaxWords = 20
+
+// SelfHosted is the word that GitHub gives to every runner that it does not host,
+// whoever it is of, but for those of a scale set.
+const SelfHosted = "self-hosted"
+
+// Fold gives the form in which two words, or two names of a runner group, are the
+// same one for GitHub, which does not look at their case. It is one for all that
+// strings.EqualFold takes for equal: a letter may have more than two forms, as σ
+// has ς and Σ, and no change to small letters makes them one.
+func Fold(word string) string {
+	return strings.Map(func(r rune) rune {
+		first := r
+		for other := unicode.SimpleFold(r); other != r; other = unicode.SimpleFold(other) {
+			first = min(first, other)
+		}
+		if 'A' <= first && first <= 'Z' {
+			first += 'a' - 'A'
+		}
+		return first
+	}, word)
+}
 
 // Fault says why a text cannot be a word of runs-on here, in a form that goes
-// after the text itself. It is empty when it can.
+// after the text itself. It is empty when it can. It repeats no character of the
+// text, which may be a secret that stands where a word goes.
 func Fault(word string) string {
 	if word == "" {
 		return "is empty"
@@ -26,13 +49,13 @@ func Fault(word string) string {
 		switch {
 		case 'a' <= r && r <= 'z', 'A' <= r && r <= 'Z', '0' <= r && r <= '9':
 		case !strings.ContainsRune("._-", r):
-			return fmt.Sprintf("has %q, and only letters from a to z, digits, '.', '_' and '-' may stand in it", r)
+			return "has a character that is no letter from a to z, no digit and none of '.', '_' and '-'"
 		case i == 0:
-			return fmt.Sprintf("begins with %q, and has to begin with a letter or a digit", r)
+			return "begins with '.', '_' or '-', and has to begin with a letter or a digit"
 		}
 	}
 	if len(word) > MaxLength {
-		return fmt.Sprintf("has %d characters, and may have %d", len(word), MaxLength)
+		return fmt.Sprintf("has more than %d characters", MaxLength)
 	}
 	return ""
 }
@@ -70,17 +93,23 @@ func Architecture(word string) string {
 
 // About says whether a word is true of a machine of Runpool, which has Linux
 // and the architecture that is given, in any of its spellings. The words are the
-// systems and architectures that GitHub names on an ordinary runner, the names
-// that Go has for the same ones, and their other spellings.
+// systems and architectures of the machines that jobs are written for, by the names
+// that GitHub, Go and Linux have for them and by their short ones. No android and no
+// wasm is among them: a job makes programs for those, and does not run there.
 //
 // The configuration of 2.0.0 refuses what is false. So no word enters this list,
 // nor the one of Architecture, once that version is out: a file that was
 // accepted would be refused.
 func About(word, architecture string) Truth {
+	if Fold(word) == Fold(architecture) { // which may be one that GitHub has no name for
+		return True
+	}
 	switch Fold(word) {
 	case "linux":
 		return True
-	case "windows", "macos", "osx", "darwin", "arm", "x86", "386", "i386", "i686":
+	case "windows", "win", "win32", "win64", "macos", "macosx", "mac", "osx", "darwin", "freebsd", "netbsd", "openbsd",
+		"arm", "armhf", "armv6", "armv6l", "armv7", "armv7l", "x86", "386", "i386", "i686",
+		"loong64", "ppc64", "ppc64le", "riscv64", "s390x":
 		return False
 	}
 	switch named := Architecture(word); named {

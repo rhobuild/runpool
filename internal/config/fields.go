@@ -10,16 +10,20 @@ import (
 
 	"github.com/rhobuild/runpool/v2/internal/address"
 	"github.com/rhobuild/runpool/v2/internal/config/scalar"
+	"github.com/rhobuild/runpool/v2/internal/egress"
 )
 
 // field is one field of a mapping. The table of them is the one place that says
-// which there are, which have to be there and what the others say when they are
-// not. One of the last five says what is written in it, and takes it.
+// which there are, which have to be there, what the others say when they are not,
+// and what one text may be by itself. One of the last five says what is written in
+// it, and takes it.
 type field struct {
 	name     string
 	required bool   // when its mapping is there
 	preset   string // its default, as a file would say it
 	empty    bool   // a text in it may be ""
+
+	key func(string) error // what a key may be, of those that the operator chooses
 
 	text  func(string) error            // one text
 	texts func(string) error            // a list of them, which it takes one by one
@@ -63,28 +67,22 @@ func (f *File) fields() []field {
 
 func (s *Shared) fields() []field {
 	return []field{
-		{name: "labels", texts: add(&s.Labels, asWritten)},
-		{name: "env", empty: true, pairs: func(name, text string) error {
-			s.Env = append(s.Env, Variable{name, text})
-			return nil
-		}},
-		{name: "files", pairs: func(path, name string) error {
-			s.Files = append(s.Files, Placed{path, name})
-			return nil
-		}},
+		{name: "labels", texts: add(&s.Labels, oneWord)},
+		{name: "env", empty: true, key: variableName, pairs: addNamed(&s.Env, oneVariable)},
+		{name: "files", key: placeInJob, pairs: addNamed(&s.Files, onePlaced)},
 		{name: "allowPrivateCIDRs", texts: add(&s.AllowPrivateCIDRs, ipv4Range)},
 	}
 }
 
 func (p *Profile) fields() []field {
 	return append([]field{
-		{name: "name", required: true, text: put(&p.Name, asWritten)},
-		{name: "cpu", required: true, text: put(&p.CPU, scalar.Positive(scalar.ParseProcessors))},
-		{name: "memory", required: true, text: put(&p.Memory, scalar.Positive(scalar.ParseSize))},
+		{name: "name", required: true, text: put(&p.Name, oneWord)},
+		{name: "cpu", required: true, text: put(&p.CPU, processorsOfJob)},
+		{name: "memory", required: true, text: put(&p.Memory, memoryOfJob)},
 		{name: "swap", preset: "0B", text: put(&p.Swap, scalar.ParseSize)},
-		{name: "pids", preset: "1024", text: put(&p.PIDs, scalar.Positive(scalar.ParseWhole))},
-		{name: "jobTimeout", preset: "8h", text: put(&p.JobTimeout, scalar.Positive(scalar.ParseDuration))},
-		{name: "image", text: put(&p.Image, asWritten)},
+		{name: "pids", preset: "1024", text: put(&p.PIDs, processesOfJob)},
+		{name: "jobTimeout", preset: "8h", text: put(&p.JobTimeout, timeOfJob)},
+		{name: "image", text: put(&p.Image, oneImage)},
 		{name: "imageCredential", text: put(&p.ImageCredential, asWritten)},
 	}, p.Shared.fields()...)
 }
@@ -102,22 +100,23 @@ func (t *Target) fields() []field {
 
 func (c *Credential) fields() []field {
 	return []field{
-		{name: "name", required: true, text: put(&c.Name, asWritten)},
-		{name: "githubTokenFile", text: put(&c.GitHubTokenFile, asWritten)},
+		{name: "name", required: true, text: put(&c.Name, slug)},
+		{name: "githubTokenFile", text: put(&c.GitHubTokenFile, wholePath)},
 		{name: "githubApp", block: []field{
 			{name: "clientID", required: true, text: put(&c.GitHubApp.ClientID, asWritten)},
 			{name: "installationID", required: true, text: put(&c.GitHubApp.InstallationID, scalar.Positive(scalar.ParseWhole))},
-			{name: "privateKeyFile", required: true, text: put(&c.GitHubApp.PrivateKeyFile, asWritten)},
+			{name: "privateKeyFile", required: true, text: put(&c.GitHubApp.PrivateKeyFile, wholePath)},
 		}},
 		{name: "registry", block: []field{
-			{name: "username", required: true, text: put(&c.Registry.Username, asWritten)},
-			{name: "passwordFile", required: true, text: put(&c.Registry.PasswordFile, asWritten)},
+			{name: "username", required: true, text: put(&c.Registry.Username, accountName)},
+			{name: "passwordFile", required: true, text: put(&c.Registry.PasswordFile, wholePath)},
 		}},
 		{name: "unsafeFilePermissions", preset: "false", text: put(&c.UnsafeFilePermissions, scalar.ParseBool)},
 	}
 }
 
-// put takes a text for one value, and add for a list of them.
+// put takes a text for one value, and add for a list of them, which has none for a
+// text that was refused.
 func put[T any](into *T, read func(string) (T, error)) func(string) error {
 	return func(text string) (err error) {
 		*into, err = read(text)
@@ -128,8 +127,17 @@ func put[T any](into *T, read func(string) (T, error)) func(string) error {
 func add[T any](into *[]T, read func(string) (T, error)) func(string) error {
 	return func(text string) error {
 		one, err := read(text)
-		*into = append(*into, one)
+		if err == nil {
+			*into = append(*into, one)
+		}
 		return err
+	}
+}
+
+// addNamed takes a key with its text for one of a list.
+func addNamed[T any](into *[]T, read func(name, text string) (T, error)) func(name, text string) error {
+	return func(name, text string) error {
+		return add(into, func(text string) (T, error) { return read(name, text) })(text)
 	}
 }
 
@@ -157,15 +165,19 @@ func oneOf[T ~string](into *T, all ...T) func(string) error {
 
 func thisVersion(text string) error { return oneOf(new(string), APIVersion)(text) }
 
-func asWritten(text string) (string, error) { return text, nil }
+// asWritten takes a text that others give its form to, such as the name of a runner
+// group. In quotes a space may stand at its end, where nobody sees it.
+func asWritten(text string) (string, error) {
+	if strings.TrimSpace(text) != text {
+		return "", errors.New("it begins or ends with a space")
+	}
+	return text, nil
+}
 
 func ipv4Range(text string) (netip.Prefix, error) {
 	one, err := netip.ParsePrefix(text)
-	switch {
-	case err != nil || !one.Addr().Is4(): // its error has the text
+	if err != nil { // it has the text, which may be anything
 		return netip.Prefix{}, errors.New("it has to be a range of IPv4, as in 10.0.5.0/24, or 10.0.5.10/32 for one address")
-	case one != one.Masked():
-		return netip.Prefix{}, errors.New("a range has to begin with its first address: write that one, or /32 for the address alone")
 	}
-	return one, nil
+	return one, egress.CheckRange(one)
 }

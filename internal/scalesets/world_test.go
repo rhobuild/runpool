@@ -71,7 +71,7 @@ func newWorld(t *testing.T, entries ...Entry) *world {
 			one:   {githubID: 101, groups: []RunnerGroup{{GitHubID: 1, Name: "Default", Default: true}}},
 			other: {githubID: 102, groups: []RunnerGroup{{GitHubID: 1, Name: "Default", Default: true}}},
 			org: {githubID: 201, groups: []RunnerGroup{
-				{GitHubID: 1, Name: "Default", Default: true}, {GitHubID: 2, Name: "ci"}, {GitHubID: 3, Name: "release"}}},
+				{GitHubID: 1, Name: "Default", Default: true}, {GitHubID: 2, Name: "CI"}, {GitHubID: 3, Name: "release"}}},
 		},
 		fails: func(call) error { return nil }, loses: func(call) error { return nil },
 		killed: func(int) (bool, bool) { return false, false }, after: func(call) {}, alters: func(*Set) {},

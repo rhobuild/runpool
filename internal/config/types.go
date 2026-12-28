@@ -5,8 +5,10 @@
 // thing is said in one place of it, a zero is a zero, and a field that is absent
 // has the default that its line in the table of fields says.
 //
-// It judges each field by itself. No refusal repeats a text of the file, since it
-// may be a secret in a field that is not for one.
+// It judges each field by itself, and then what each says against the others. From
+// 2.0.0 on a refusal may leave and none is added, or a file that was read would be
+// refused. No refusal repeats a text of the file but for a range of addresses, since
+// any other may be a secret in a field that is not for one.
 package config
 
 import (
@@ -14,6 +16,7 @@ import (
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/address"
+	"github.com/rhobuild/runpool/v2/internal/config/document"
 	"github.com/rhobuild/runpool/v2/internal/config/scalar"
 )
 
@@ -34,6 +37,8 @@ type File struct {
 	History      History
 	Log          Log
 	Network      Network
+	// Warnings are what the file may say and a person has to know, in its order.
+	Warnings document.Problems
 }
 
 // Isolation is the wall between a job and the machine.
