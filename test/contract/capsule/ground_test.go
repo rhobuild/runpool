@@ -124,7 +124,7 @@ func (g *ground) run(t *testing.T, named, network, first string) {
 			return
 		}
 		if running := ask(t, "", "inspect", "--format", "{{.State.Running}}", named); running != "true" || time.Now().After(limit) {
-			t.Fatalf("%s does not answer: %v: %s", named, err, ask(t, "", "logs", named))
+			t.Fatalf("%s does not answer: %v: %s", named, err, written(t, named))
 		}
 	}
 }
