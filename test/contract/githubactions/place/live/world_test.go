@@ -73,12 +73,12 @@ func bubble(t *testing.T, body func(*github)) {
 			repositories: map[string]int64{"jobs-a": 7, "jobs-b": 8, "jobs-c": 9}, run: `{"status":"queued"}`}
 		g.mux.Handle("/", g.GitHub)
 		g.answer(anApp, func(http.ResponseWriter, *http.Request) any {
-			return []any{map[string]any{"id": 5, "account": map[string]string{"login": "acme"}}}
+			return []any{map[string]any{"id": 5, "account": map[string]any{"login": "acme", "id": 90210077, "node_id": "O_kgDOacme"}}}
 		})
 		g.answer("GET api.github.com/installation/repositories", func(http.ResponseWriter, *http.Request) any {
 			var all []any
 			for name, number := range g.repositories {
-				all = append(all, map[string]any{"id": number, "full_name": "acme/" + name})
+				all = append(all, map[string]any{"id": number, "node_id": "R_kgDO" + name, "full_name": "acme/" + name})
 			}
 			return map[string]any{"total_count": len(all), "repositories": all}
 		})
@@ -206,6 +206,7 @@ func (g *github) open(ctx context.Context) (*live.Place, error) {
 	}
 	g.Install(simulator.App{ClientID: "the-app", Installation: 5, Account: "acme", Key: &private.PublicKey})
 	return live.New(ctx, live.Config{
+		ID:        "the-app",
 		App:       &scaleset.SignerJWTProvider{ClientID: "the-app", Signer: private},
 		Transport: httptest.NewTestServer(g, g).Client().Transport,
 	})

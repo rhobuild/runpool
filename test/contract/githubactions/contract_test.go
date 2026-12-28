@@ -1,11 +1,19 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Rhobuild
+
 // Package githubactions_test is the live contract suite for the pinned
 // github.com/actions/scaleset client. It verifies organization and repository
 // scale sets, JIT runner lifecycle, delivery identity, capacity semantics, and
 // authentication failures against explicitly authorized fixtures.
 //
 // They run against real, explicitly authorized GitHub targets, which the package target
-// reads from the environment. With no target each test is skipped. `go tool check
-// contract` runs them all and lets none be skipped.
+// finds through the App of the environment. With no target each test is skipped. `go tool
+// check contract` runs them all and lets none be skipped.
+//
+// Anybody may read what they say and keep, and the place is private. A test writes a name or
+// an error as it is all the same: all that this program writes goes through a door that hides
+// them, and so does each file of the evidence. A name in another form, such as its digest, is
+// not seen there, so a test writes none.
 //
 // Every created resource has a unique run-scoped name and is deleted by
 // cleanup. An aborted run may leave a scale set at GitHub, tokens that end by
@@ -40,14 +48,13 @@ var opened struct {
 }
 
 func TestMain(m *testing.M) {
-	code := 0
-	err := target.Run(context.Background(), http.DefaultClient, func(of *target.Target, err error) {
+	code, err := target.Run(context.Background(), http.DefaultClient, func(of *target.Target, err error) int {
 		opened.Target, opened.err = of, err
-		code = m.Run()
+		return m.Run()
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		code = 1
+		code = max(code, 1)
 	}
 	os.Exit(code)
 }

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Rhobuild
+
 package githubactions_test
 
 import (
@@ -29,7 +32,7 @@ import (
 //
 //   - a message id is positive and stable across redelivery;
 //   - an unacknowledged message is redelivered with identical content,
-//     compared by a fingerprint over every field the product processes;
+//     compared by every field the product processes;
 //   - an assignment no runner acquires is cancelled, and its job is not
 //     lost: what brings it back, and with which identity, is recorded.
 //
@@ -64,7 +67,8 @@ type identityFixture struct {
 
 // identityEvidence is the artifact: everything the run observed, tied to
 // the inputs that produced it, written on success and on failure alike.
-// It carries ids, digests and timestamps — never tokens.
+// It carries ids, digests and timestamps — never tokens, and of the
+// repository which one it is, and not its name.
 type identityEvidence struct {
 	StartedAt     time.Time         `json:"started_at"`
 	Repo          string            `json:"repo"`
@@ -269,7 +273,7 @@ func (f *identityFixture) writeEvidence(t *testing.T, to evidence.Folder) {
 
 // TestDeliveryIdentityIsStable establishes what the delivery key rests
 // on: a positive message id, and a redelivery that repeats it with an
-// identical fingerprint.
+// identical content.
 func TestDeliveryIdentityIsStable(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
 	defer cancel()
@@ -304,7 +308,7 @@ func TestDeliveryIdentityIsStable(t *testing.T) {
 			"come back under the same id or the ack state machine has no cursor",
 			second[0].MessageID, first[0].MessageID)
 	}
-	if got, want := fingerprints(second), fingerprints(first); got != want {
+	if got, want := contents(second), contents(first); got != want {
 		t.Errorf("redelivery content changed:\n got %s\nwant %s\n"+
 			"the same natural key with different content is contract drift, and the "+
 			"product stops the binding rather than overwriting", got, want)
@@ -317,11 +321,11 @@ func TestDeliveryIdentityIsStable(t *testing.T) {
 	}
 }
 
-func fingerprints(as []observedJob) string {
+func contents(as []observedJob) string {
 	out := make([]string, len(as))
 	for i, a := range as {
-		out[i] = a.Fingerprint
+		out[i] = a.content()
 	}
 	sort.Strings(out)
-	return strings.Join(out, ",")
+	return strings.Join(out, "; ")
 }

@@ -263,10 +263,14 @@ Once its contracts hold, it runs the observations: the tests with the tag
 `github_observation`, of upstream behavior for capabilities that the product does not
 expose. A change there must prompt investigation. In both, a value that is missing or a
 test that did not run is no pass. `test/contract/githubactions/target` reads the values,
-and names every one that lacks.
+and names every one that lacks. It finds the repositories through the App.
 
 What the contracts saw of GitHub is kept with the run, as `upstream-evidence`. It is for
-anybody to read, so the suite writes no file that has a credential.
+anybody to read, as the log is, so the suite writes no file that has a credential, and
+neither of the two says which organization or repository it saw: they say `(organization)`,
+`(repository a)` and `(repository b)`. No test has to see to that. The contracts run in a
+program of their own, and `test/contract/githubactions/door` changes all that it writes
+before it comes out.
 
 Its runs share a fixture as those of `controller-e2e` do, and wait in the same way.
 

@@ -27,8 +27,6 @@ func (g *github) environment(other map[string]string) map[string]string {
 	all := map[string]string{
 		"RUNPOOL_CONTRACT_APP_CLIENT_ID": "an-app",
 		itsKey:                           string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(g.private)})),
-		"RUNPOOL_CONTRACT_REPO_A":        "acme/app",
-		"RUNPOOL_CONTRACT_REPO_B":        "acme/site",
 		"RUNPOOL_CONTRACT_ARTIFACT_DIR":  filepath.Join(g.TempDir(), "kept"),
 	}
 	maps.Copy(all, other)
@@ -38,14 +36,14 @@ func (g *github) environment(other map[string]string) map[string]string {
 	return all
 }
 
-func TestTheTargetIsTheOneOfTheEnvironment(t *testing.T) {
+func TestTheTargetIsWhereTheAppIs(t *testing.T) {
 	g := newGitHub(t)
 	values := g.environment(nil)
 	err := g.run(func(of *target.Target, err error) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if of.RepositoryA != "acme/app" || of.RepositoryB != "acme/site" {
+		if of.RepositoryA != "acme/app-a" || of.RepositoryB != "acme/app-b" {
 			t.Errorf("it is %s and %s", of.RepositoryA, of.RepositoryB)
 		}
 		if left, there := os.LookupEnv(itsKey); there {
@@ -57,7 +55,7 @@ func TestTheTargetIsTheOneOfTheEnvironment(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(values["RUNPOOL_CONTRACT_ARTIFACT_DIR"], "one.json")); err != nil {
 			t.Error(err)
 		}
-		for _, token := range []string{"token-1", "token-2"} {
+		for _, token := range []string{"token-2", "token-3"} {
 			if err := of.Evidence.Keep("two.json", "it said "+token); err == nil {
 				t.Errorf("the evidence has %s", token)
 			}
@@ -109,24 +107,5 @@ func TestNoTargetIsNoFault(t *testing.T) {
 		if !strings.Contains(err.Error(), name) {
 			t.Errorf("it does not name %s: %v", name, err)
 		}
-	}
-}
-
-func TestTheRepositoriesAreTwo(t *testing.T) {
-	for name, pair := range map[string][2]string{
-		"one twice":             {"acme/app", "acme/app"},
-		"no owner":              {"app", "site"},
-		"an address":            {"https://github.com/acme/app", "https://github.com/acme/site"},
-		"a name that is empty":  {"acme/", "acme/site"},
-		"an owner that is none": {"/app", "/site"},
-		"with a space":          {"acme/app ", "acme/site"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			g := newGitHub(t)
-			g.environment(map[string]string{"RUNPOOL_CONTRACT_REPO_A": pair[0], "RUNPOOL_CONTRACT_REPO_B": pair[1]})
-			if err := g.refused(); errors.Is(err, target.ErrNone) || len(g.given) > 0 {
-				t.Errorf("it gave %v, and %d tokens were asked for", err, len(g.given))
-			}
-		})
 	}
 }

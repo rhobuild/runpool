@@ -81,7 +81,7 @@ func (p *Place) Queue(ctx context.Context, in place.Address, jobs ...place.Job) 
 	}
 	batch := place.Batch{In: in}
 	err := p.pace.ask(ctx, func() (err error) {
-		batch.Run, err = p.github.Dispatch(ctx, p.repository(in), file, inputs)
+		batch.Run, err = p.github.Dispatch(ctx, p.Repository(in), file, inputs)
 		if err == nil {
 			return nil
 		}
@@ -123,7 +123,7 @@ func (p *Place) made(ctx context.Context, batch place.Batch, jobs int) error {
 			return nil
 		}
 		if err == nil {
-			err = p.pace.ask(ctx, func() (err error) { run, err = p.github.Run(ctx, p.repository(batch.In), batch.Run); return err })
+			err = p.pace.ask(ctx, func() (err error) { run, err = p.github.Run(ctx, p.Repository(batch.In), batch.Run); return err })
 		}
 		if err == nil && run.Status == "completed" {
 			// It may have made them and ended them since they were read.
@@ -148,7 +148,7 @@ func (p *Place) ended(batch place.Batch) bool {
 // Jobs is a place.Place's.
 func (p *Place) Jobs(ctx context.Context, of place.Batch) ([]place.Record, error) {
 	var all []rest.Job
-	err := p.pace.ask(ctx, func() (err error) { all, err = p.github.Jobs(ctx, p.repository(of.In), of.Run); return err })
+	err := p.pace.ask(ctx, func() (err error) { all, err = p.github.Jobs(ctx, p.Repository(of.In), of.Run); return err })
 	if err != nil {
 		return nil, err
 	}
@@ -179,7 +179,7 @@ func (p *Place) Jobs(ctx context.Context, of place.Batch) ([]place.Record, error
 // Cancel is a place.Place's. What GitHub accepted once is not asked again: with a
 // turn for each run, Clear would have no time left for the sets.
 func (p *Place) Cancel(ctx context.Context, batch place.Batch) error {
-	err := p.pace.ask(ctx, func() error { return p.github.Cancel(ctx, p.repository(batch.In), batch.Run) })
+	err := p.pace.ask(ctx, func() error { return p.github.Cancel(ctx, p.Repository(batch.In), batch.Run) })
 	if err != nil {
 		return err
 	}

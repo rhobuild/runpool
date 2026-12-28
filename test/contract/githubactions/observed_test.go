@@ -5,8 +5,6 @@ package githubactions_test
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"testing"
 	"time"
@@ -41,22 +39,22 @@ type observedJob struct {
 	QueueTime          time.Time `json:"queue_time"`
 	ScaleSetAssignTime time.Time `json:"scale_set_assign_time"`
 	FinishTime         time.Time `json:"finish_time"`
-	Fingerprint        string    `json:"fingerprint"`
 }
 
-// fingerprintOf digests every normalized field the product processes
-// from an assignment — not a subset. A redelivery must repeat the
-// delivery byte-for-byte in these terms; differing content under the
-// same natural key is contract drift, and the product's rule for drift
-// is to stop the binding rather than overwrite.
+// content is every field the product processes from an assignment — not a
+// subset. A redelivery must repeat the delivery in these terms; differing
+// content under the same natural key is contract drift, and the product's
+// rule for drift is to stop the binding rather than overwrite.
 //
-// The fields added for observation are deliberately outside it: the
-// fingerprint is the redelivery contract, and widening it would change
-// what counts as drift.
-func (a observedJob) fingerprintOf() string {
-	sum := sha256.Sum256(fmt.Appendf(nil, "%s|%s|%s|%d|%d",
-		a.Owner, a.Repository, a.JobID, a.RequestID, a.RunID))
-	return hex.EncodeToString(sum[:])
+// The fields added for observation are deliberately outside it: this is
+// the redelivery contract, and widening it would change what counts as
+// drift.
+//
+// The evidence has each field and no digest of them: whoever guesses the
+// name that is hidden there could prove it by the other fields.
+func (a observedJob) content() string {
+	return fmt.Sprintf("owner=%q repository=%q job=%q request=%d run=%d",
+		a.Owner, a.Repository, a.JobID, a.RequestID, a.RunID)
 }
 
 // observedMessage is one broker delivery: its identity, when it was
@@ -86,15 +84,13 @@ func (m observedMessage) assigned() []observedJob {
 func jobsOf(msg *scaleset.RunnerScaleSetMessage) []observedJob {
 	var out []observedJob
 	add := func(kind string, b scaleset.JobMessageBase, result, runner string) {
-		j := observedJob{
+		out = append(out, observedJob{
 			Kind: kind, MessageID: msg.MessageID,
 			Owner: b.OwnerName, Repository: b.RepositoryName,
 			JobID: b.JobID, RequestID: b.RunnerRequestID, RunID: b.WorkflowRunID,
 			Result: result, RunnerName: runner,
 			QueueTime: b.QueueTime, ScaleSetAssignTime: b.ScaleSetAssignTime, FinishTime: b.FinishTime,
-		}
-		j.Fingerprint = j.fingerprintOf()
-		out = append(out, j)
+		})
 	}
 	for _, j := range msg.JobAvailableMessages {
 		add(kindAvailable, j.JobMessageBase, "", "")

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Rhobuild
+
 # Live contracts for the GitHub Actions runner-scale-set API. This workflow
 # never runs on pull requests because it accesses protected fixture resources.
 name: GitHub contract tests
@@ -36,12 +39,10 @@ jobs:
     # takes the other one, which waits for a reviewer.
     environment:
       name: ${{ github.ref == 'refs/heads/main' && 'contract-tests' || 'contract-tests-approval' }}
-    # What the suite runs against, beside the key. It reads all of it in one place, and one
-    # that lacks a value fails with the name of each.
+    # What the suite takes beside the App. It reads all of it in one place, and one that lacks
+    # a value fails with the name of each. The App says where the repositories are. Its ID says
+    # whose it is, so it is a secret as the key is.
     env:
-      RUNPOOL_CONTRACT_APP_CLIENT_ID: ${{ vars.RUNPOOL_CONTRACT_APP_CLIENT_ID }}
-      RUNPOOL_CONTRACT_REPO_A: ${{ vars.RUNPOOL_CONTRACT_REPO_A }}
-      RUNPOOL_CONTRACT_REPO_B: ${{ vars.RUNPOOL_CONTRACT_REPO_B }}
       RUNPOOL_CONTRACT_ARTIFACT_DIR: ${{ github.workspace }}/upstream-evidence
     steps:
       - name: Check out the tree
@@ -63,16 +64,18 @@ jobs:
         # for one that passed, and tells what stays on the engine. The packages below this
         # one that ask GitHub nothing are tested by `CI` on each change.
         env:
+          RUNPOOL_CONTRACT_APP_CLIENT_ID: ${{ secrets.RUNPOOL_CONTRACT_APP_CLIENT_ID }}
           RUNPOOL_CONTRACT_APP_PRIVATE_KEY: ${{ secrets.RUNPOOL_CONTRACT_APP_PRIVATE_KEY }}
         run: go tool check contract
       - name: Observe optional upstream behavior
         # These probes inform capabilities Runpool does not expose, so their
         # drift is told by a step of its own, after the contracts.
         env:
+          RUNPOOL_CONTRACT_APP_CLIENT_ID: ${{ secrets.RUNPOOL_CONTRACT_APP_CLIENT_ID }}
           RUNPOOL_CONTRACT_APP_PRIVATE_KEY: ${{ secrets.RUNPOOL_CONTRACT_APP_PRIVATE_KEY }}
         run: go tool check observations
       - name: Keep the upstream evidence
-        # The suite writes none that has a credential.
+        # The suite writes none that has a credential or a name of the place.
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

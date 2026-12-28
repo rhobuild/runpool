@@ -49,7 +49,7 @@ func (a App) Open(ctx context.Context) (*Place, error) {
 	if err != nil {
 		return nil, err
 	}
-	return New(ctx, Config{App: signer})
+	return New(ctx, Config{ID: a.ID, App: signer})
 }
 
 // REST is the App for GitHub's REST API, whose calls go through h.

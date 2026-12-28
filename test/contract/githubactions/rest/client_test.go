@@ -229,6 +229,39 @@ func TestALostCallNamesNoRepository(t *testing.T) {
 	}
 }
 
+// GitHub sends a call for a repository that changed its name to another address. One that cannot
+// be read or that is not of its API has no place in an error, since it may have that name.
+func TestAnotherAddressIsFollowedAndNeverNamed(t *testing.T) {
+	for to, followed := range map[string]bool{
+		"https://api.github.com/repositories/7/actions/runs/42":     true,
+		"/repositories/7/actions/runs/42":                           true,
+		"https://api.github.com/repos/acme/new/%zz":                 false,
+		"https://acme.invalid/repositories/7/actions/runs/42":       false,
+		"http://api.github.com/repositories/7/actions/runs/42?acme": false,
+	} {
+		t.Run(to, func(t *testing.T) {
+			c := github(t, rest.Fixed("a-token"), func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/repositories/7/actions/runs/42" && r.Host == "api.github.com" && r.TLS != nil {
+					fmt.Fprint(w, `{"status":"queued"}`)
+					return
+				}
+				w.Header().Set("Location", to)
+				w.WriteHeader(http.StatusMovedPermanently)
+			})
+			now, err := c.Run(t.Context(), repository, run)
+			if followed {
+				if err != nil || now.Status != "queued" {
+					t.Errorf("it gave %+v, %v", now, err)
+				}
+				return
+			}
+			if want := "GET /repos/{repository}/actions/runs/{run}: GitHub answered 301 Moved Permanently"; err == nil || err.Error() != want {
+				t.Errorf("it gave %v; want %q", err, want)
+			}
+		})
+	}
+}
+
 func TestAnAnswerThatCannotBeReadIsAnError(t *testing.T) {
 	for name, body := range map[string]string{
 		"a page":   "<title>Unicorn!</title>",
