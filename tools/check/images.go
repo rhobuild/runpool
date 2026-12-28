@@ -107,7 +107,9 @@ func (t *tree) pull(ctx context.Context, image string, flags ...string) error {
 }
 
 // pullBases brings each image that a stage of a Dockerfile begins from. A stage may also
-// begin from an earlier one, which is in no registry.
+// begin from an earlier one, which is in no registry. An image that two stages have comes
+// once, for the platform of the first: the store overlay2 refuses a digest that it has for
+// another platform. The build then brings what the second needs.
 func (t *tree) pullBases(ctx context.Context, file string) error {
 	text, err := os.ReadFile(t.path(file))
 	if err != nil {
@@ -117,15 +119,15 @@ func (t *tree) pullBases(ctx context.Context, file string) error {
 	if lines == nil {
 		return fmt.Errorf("%s names no base", file)
 	}
-	var stages []string
+	var known []string
 	for _, line := range lines {
 		platform, base, stage := strings.Fields(line[1]), line[2], line[3]
-		if !slices.Contains(stages, base) {
+		if !slices.Contains(known, base) {
 			if err := t.pull(ctx, base, platform...); err != nil {
 				return err
 			}
 		}
-		stages = append(stages, stage)
+		known = append(known, stage, base)
 	}
 	return nil
 }
