@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/rhobuild/runpool/v2/internal/regularfile"
 )
 
 // entry is a file or a folder that a test describes, so that it may be of any
@@ -30,26 +32,29 @@ func (e entry) ModTime() time.Time { return time.Time{} }
 func (e entry) IsDir() bool        { return false }
 func (e entry) Sys() any           { return &syscall.Stat_t{Uid: e.owner, Gid: e.group} }
 
-// refused is a user whom the system lets open nothing. What is not among the
-// entries is a folder of root that anybody passes through, and one with no mode
-// is not even described.
-func refused(uid uint32, groups []int, entries map[string]entry) reader {
-	return reader{
-		uid: uid, gid: uint32(groups[0]), groups: groups,
-		open: func(path string) (*os.File, error) {
-			return nil, &fs.PathError{Op: "open", Path: path, Err: syscall.EACCES}
-		},
-		stat: func(path string) (fs.FileInfo, error) {
-			at, ok := entries[path]
-			if !ok {
-				at = entry{mode: 0o755}
-			}
-			if at.mode == 0 {
-				return nil, &fs.PathError{Op: "stat", Path: path, Err: syscall.EACCES}
-			}
-			return at, nil
-		},
+// described is a disk that opens nothing, with these files and folders. What is not among
+// them is one of root that anybody may read and pass through, and one with no mode is not
+// even described.
+type described map[string]entry
+
+func (described) OpenFile(path string, _ int, _ fs.FileMode) (*os.File, error) {
+	return nil, &fs.PathError{Op: "open", Path: path, Err: syscall.EACCES}
+}
+
+func (d described) Stat(path string) (fs.FileInfo, error) {
+	at, ok := d[path]
+	if !ok {
+		at = entry{mode: 0o755}
 	}
+	if at.mode == 0 {
+		return nil, &fs.PathError{Op: "stat", Path: path, Err: syscall.EACCES}
+	}
+	return at, nil
+}
+
+// refused is a user whom the system lets open nothing.
+func refused(uid uint32, groups []int, entries described) reader {
+	return reader{regularfile.Reader{User: uid, Group: uint32(groups[0]), Groups: groups}, entries}
 }
 
 // TestAnUnreadableFileSaysWhatToType: the error of the system is a "permission
@@ -64,28 +69,28 @@ func TestAnUnreadableFileSaysWhatToType(t *testing.T) {
 		says       string
 		typed      []string
 	}{
-		{"a file of another user", file, refused(0, []int{0}, map[string]entry{file: {0o600, 1000, 1000}}),
+		{"a file of another user", file, refused(0, []int{0}, described{file: {0o600, 1000, 1000}}),
 			ClosedFile, "root, with no capability to pass over a mode, cannot open the secret file " + file +
 				": it belongs to user 1000 and has the mode 0600", []string{own, only}},
-		{"a file of the reader", file, refused(0, []int{0}, map[string]entry{file: {0o200, 0, 0}}),
+		{"a file of the reader", file, refused(0, []int{0}, described{file: {0o200, 0, 0}}),
 			ClosedFile, "it belongs to user 0 and has the mode 0200", []string{own, only}},
-		{"a file that is closed to the group of the reader", file, refused(0, []int{0, 7}, map[string]entry{file: {0o604, 1000, 7}}),
+		{"a file that is closed to the group of the reader", file, refused(0, []int{0, 7}, described{file: {0o604, 1000, 7}}),
 			ClosedFile, "it belongs to user 1000 and has the mode 0604", []string{own, only}},
-		{"a reader that is not root", file, refused(1001, []int{1001}, map[string]entry{file: {0o600, 0, 0}}),
+		{"a reader that is not root", file, refused(1001, []int{1001}, described{file: {0o600, 0, 0}}),
 			ClosedFile, "user 1001 cannot open", []string{"sudo chown 1001 " + file, only}},
-		{"a closed folder", file, refused(0, []int{0}, map[string]entry{folder: {0o700, 1000, 1000}}),
+		{"a closed folder", file, refused(0, []int{0}, described{folder: {0o700, 1000, 1000}}),
 			ClosedFolder, "the folder " + folder + " belongs to user 1000 and has the mode 0700",
 			[]string{own, only, "sudo chgrp root " + folder, "sudo chmod ug+x " + folder}},
-		{"a closed folder and a reader that is not root", file, refused(1001, []int{1002, 7}, map[string]entry{folder: {0o700, 0, 0}}),
+		{"a closed folder and a reader that is not root", file, refused(1001, []int{1002, 7}, described{folder: {0o700, 0, 0}}),
 			ClosedFolder, "user 1001 cannot reach", []string{"sudo chown 1001 " + file, only, "sudo chgrp 1002 " + folder, "sudo chmod ug+x " + folder}},
-		{"a closed folder with others below", folder + "/github/token", refused(0, []int{0}, map[string]entry{folder: {0o700, 1000, 1000}}),
+		{"a closed folder with others below", folder + "/github/token", refused(0, []int{0}, described{folder: {0o700, 1000, 1000}}),
 			ClosedFolder, "the folder " + folder + " belongs", []string{
 				"sudo chown root:root " + folder + "/github/token", "sudo chmod 600 " + folder + "/github/token",
 				"sudo chgrp root " + folder + " " + folder + "/github", "sudo chmod ug+x " + folder + " " + folder + "/github"}},
-		{"a path with a space and a quote", "/run/it's a token", refused(0, []int{0}, map[string]entry{"/run/it's a token": {0o600, 1000, 1000}}),
+		{"a path with a space and a quote", "/run/it's a token", refused(0, []int{0}, described{"/run/it's a token": {0o600, 1000, 1000}}),
 			ClosedFile, "the secret file /run/it's a token", []string{`sudo chown root:root '/run/it'\''s a token'`, `sudo chmod 600 '/run/it'\''s a token'`}},
-		{"modes that let it in", file, refused(0, []int{0}, map[string]entry{file: {0o600, 0, 0}}), AnotherRule, "SELinux", nil},
-		{"a link to a closed place", file, refused(0, []int{0}, map[string]entry{file: {}}), AnotherRule, "a link", nil},
+		{"modes that let it in", file, refused(0, []int{0}, described{file: {0o600, 0, 0}}), AnotherRule, "SELinux", nil},
+		{"a link to a closed place", file, refused(0, []int{0}, described{file: {}}), AnotherRule, "a link", nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			_, err := test.by.read(test.path, false)
@@ -107,7 +112,7 @@ func TestAnUnreadableFileSaysWhatToType(t *testing.T) {
 // knows the mounts of the container gives the one of the file.
 func TestTheCommandsHaveThePathOfTheHost(t *testing.T) {
 	const inside = "/run/secrets/runpool/github/token"
-	_, err := refused(0, []int{0}, map[string]entry{"/run/secrets/runpool": {0o700, 1000, 1000}}).read(inside, false)
+	_, err := refused(0, []int{0}, described{"/run/secrets/runpool": {0o700, 1000, 1000}}).read(inside, false)
 	closed, ok := errors.AsType[*Unreadable](err)
 	if !ok {
 		t.Fatalf("got %v", err)

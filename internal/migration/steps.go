@@ -3,6 +3,8 @@
 
 package migration
 
+import "slices"
+
 // Each step says what to do and, in lines of their own, what to type. The
 // names are those of the compose file of 1.x until the step that writes the
 // one of version 2.
@@ -24,7 +26,9 @@ const (
 
        docker ps --filter label=io.runpool.role=capsule --format '{{.Names}}  {{.Status}}'`
 
-	find = `Read the name of the volume, which the next steps call VOLUME:
+	find = `Read the name of the volume, which the next steps call VOLUME. When
+   RUNPOOL_STATE_DIR names a folder, it is what compose.yaml of 1.x mounts there,
+   whatever this prints:
 
        docker volume ls --quiet --filter name=runpool-state`
 
@@ -72,14 +76,23 @@ const (
    from its own state:
 
        docker compose up -d --remove-orphans`
+
+	again = `Make the container again. It keeps the variables that it was made with, so to
+   start the same one once more changes nothing:
+
+       docker compose up -d`
+
+	look = `Correct what keeps Runpool from looking into that folder, and start it again.
+   What is in it decides the rest: when other steps come then, follow those alone.`
 )
 
 // Steps gives, in their order, the steps from 1.x to version 2. Beside is for a
-// volume that has a store of version 2 as well, which has to stay.
-func Steps(beside bool) []string {
+// volume that has a store of version 2 as well, which has to stay. What is to clean
+// comes where 1.x, which may need it, runs no more, and version 2 has not run yet.
+func Steps(beside bool, clean ...string) []string {
 	takeOut := []string{putBack, stop, wait, find, save, uninstall}
 	if beside {
-		return append(takeOut, removeFile, goOn)
+		return slices.Concat(takeOut, []string{removeFile}, clean, []string{goOn})
 	}
-	return append(takeOut, removeVolume, remap, write, start)
+	return slices.Concat(takeOut, []string{removeVolume, remap}, clean, []string{write, start})
 }

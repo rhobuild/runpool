@@ -11,8 +11,16 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rhobuild/runpool/v2/internal/regularfile"
 	"github.com/rhobuild/runpool/v2/internal/secret"
 )
+
+// closed is a disk that opens nothing.
+type closed struct{ regularfile.Machine }
+
+var errClosed = &fs.PathError{Op: "open", Path: "any", Err: fs.ErrPermission}
+
+func (closed) OpenFile(string, int, fs.FileMode) (*os.File, error) { return nil, errClosed }
 
 // TestASystemWithNoModesNeedsAWord: where a mode says nothing, no file passes for one that
 // nobody else may read, and nothing is told of modes, owners or commands.
@@ -22,16 +30,15 @@ func TestASystemWithNoModesNeedsAWord(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := thisProcess()
-	r.modeless = true
+	r.Modeless = true
 	if got, err := r.read(path, false); err == nil || !got.IsZero() || !strings.Contains(err.Error(), "unsafeFilePermissions") {
 		t.Errorf("a file with no word on it: %v; want it refused, and what has it read", err)
 	}
 	if got, err := r.read(path, true); err != nil || !got.Equal(secret.Hide("a-made-up-token")) {
 		t.Errorf("a file that others may read: %v; want its text without its end of line", err)
 	}
-	closed := &fs.PathError{Op: "open", Path: path, Err: fs.ErrPermission}
-	r.open = func(string) (*os.File, error) { return nil, closed }
-	if _, err := r.read(path, true); !errors.Is(err, closed) {
+	r.on = closed{}
+	if _, err := r.read(path, true); !errors.Is(err, errClosed) {
 		t.Errorf("a file that the system closes: %v; want what the system said", err)
 	}
 }

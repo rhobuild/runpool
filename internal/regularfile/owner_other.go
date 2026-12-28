@@ -3,7 +3,7 @@
 
 //go:build !unix
 
-package credential
+package regularfile
 
 import (
 	"io/fs"
@@ -14,4 +14,5 @@ import (
 // list of its own, and Go gives one mode there to every file that may be written.
 const modeless = true
 
-func ownership(fs.FileInfo) (owner, group uint32) { return math.MaxUint32, math.MaxUint32 }
+// Owner gives no user and no group here, each of which is the last number.
+func Owner(fs.FileInfo) (owner, group uint32) { return math.MaxUint32, math.MaxUint32 }

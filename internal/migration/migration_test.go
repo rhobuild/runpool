@@ -12,9 +12,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/rhobuild/runpool/v2/internal/legacy/config"
-	"github.com/rhobuild/runpool/v2/internal/legacy/store"
 )
 
 // volume makes a folder with these files in it.
@@ -82,28 +79,6 @@ func TestAVolumeOfVersionOneIsLeftAsItIs(t *testing.T) {
 	}
 }
 
-// TestWhatVersionOneWritesIsRefused asks the store and the configuration of 1.x
-// themselves, which are still in this tree, so that the names by which version 2
-// refuses them are theirs. It leaves with them.
-func TestWhatVersionOneWritesIsRefused(t *testing.T) {
-	dir := t.TempDir()
-	s, err := store.Open(dir, store.DefaultRetryBudget)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
-	for name, err := range map[string]error{
-		"its volume":        Volume(dir),
-		"its configuration": Config(config.APIVersion, dir),
-	} {
-		if r := (*Refusal)(nil); !errors.As(err, &r) {
-			t.Errorf("%s is not refused: %v", name, err)
-		}
-	}
-}
-
 // The lock and the socket hold nothing to lose, and version 2 has the same lock.
 func TestAnyOtherVolumeIsAccepted(t *testing.T) {
 	for name, dir := range map[string]string{
@@ -120,19 +95,19 @@ func TestAnyOtherVolumeIsAccepted(t *testing.T) {
 	}
 }
 
-// The folder is a path through a file. One with no permission stops no root, and
-// the tests may run as root.
+// No system has a name with a zero in it. A folder with no permission stops no root,
+// and the tests may run as root.
 func TestAFolderThatCannotBeReadIsNoNewOne(t *testing.T) {
-	err := Volume(filepath.Join(volume(t, map[string]string{"file": ""}), "file"))
+	err := Volume(filepath.Join(t.TempDir(), "a\x00b"))
 	if r := (*Refusal)(nil); err == nil || errors.As(err, &r) || errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("it gives %v", err)
 	}
 }
 
 func TestAFileOfVersionOneIsRefused(t *testing.T) {
-	inOrder(t, refused(t, Config("runpool.rhobuild.com/v1", t.TempDir())).Error(), Steps(false)...)
+	inOrder(t, refused(t, Left("runpool.rhobuild.com/v1", t.TempDir(), nil)).Error(), Steps(false)...)
 	for _, other := range []string{"runpool.rhobuild.com/v2", "runpool.rhobuild.com/v10", "v1", ""} {
-		if err := Config(other, t.TempDir()); err != nil {
+		if err := Left(other, t.TempDir(), nil); err != nil {
 			t.Errorf("%q is said to be of 1.x: %v", other, err)
 		}
 	}
@@ -165,7 +140,7 @@ func TestTheHistoryIsSavedBeforeItIsPurged(t *testing.T) {
 func TestAStoreOfVersionTwoIsNeverToldToGo(t *testing.T) {
 	for name, err := range map[string]error{
 		"both stores":              Volume(volume(t, map[string]string{File: "", current: ""})),
-		"both stores and the file": Config(APIVersion, volume(t, map[string]string{File: "", current: ""})),
+		"both stores and the file": Left(APIVersion, volume(t, map[string]string{File: "", current: ""}), nil),
 	} {
 		t.Run(name, func(t *testing.T) {
 			keepsIt(t, refused(t, err), append(slices.Clone(takeOut),
@@ -173,10 +148,11 @@ func TestAStoreOfVersionTwoIsNeverToldToGo(t *testing.T) {
 		})
 	}
 	t.Run("the file alone", func(t *testing.T) {
-		r := refused(t, Config(APIVersion, volume(t, map[string]string{current: ""})))
+		r := refused(t, Left(APIVersion, volume(t, map[string]string{current: ""}), nil))
 		if len(r.Steps) != 1 {
 			t.Errorf("nothing of 1.x is in the volume, and it gives %d steps", len(r.Steps))
 		}
+		inOrder(t, r.Error(), "To go on, do this:\n\n1. ")
 		keepsIt(t, r)
 	})
 }

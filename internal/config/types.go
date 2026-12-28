@@ -66,13 +66,29 @@ type Variable struct{ Name, Value string }
 
 // Placed is a file for a job: where it goes there, and its name in the folder of
 // files that is beside the configuration.
-type Placed struct{ Path, Name string }
+type Placed struct {
+	Path, Name string
+	Where
+}
+
+// Where is the place at which the configuration says something, for what is found wrong
+// only once the machine is looked at. No refusal has another name for it, since a name
+// may be a secret that was written in a wrong place.
+type Where struct {
+	Place document.Place
+	Field string
+}
+
+func (w Where) wrong(what string) document.Problem {
+	return document.Problem{Place: w.Place, Field: w.Field, What: what}
+}
 
 // Profile is the whole description of a job's machine. Its variables and files are
 // in the order of their names, whatever the order of the file. Its labels and ranges
 // are as they were written, and those of every profile come first.
 type Profile struct {
 	Name string
+	Where
 	Shared
 	CPU          scalar.Processors
 	Memory, Swap scalar.Size // the swap is beside the memory and not in it

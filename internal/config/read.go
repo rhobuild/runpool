@@ -17,33 +17,51 @@ import (
 // one of runtime.GOARCH. Its error is document.Problems, with all that is wrong in
 // the order of the file.
 func Parse(name string, data []byte, architecture string) (*File, error) {
+	f, _, err := parse(name, data, architecture)
+	return f, err
+}
+
+// parse gives as well what the file says in apiVersion, when that is of another
+// version.
+func parse(name string, data []byte, architecture string) (f *File, other string, err error) {
 	r := reading{told: map[document.Place]bool{}, taken: map[string][]document.Value{}, refused: map[string]bool{}}
 	top, err := document.Read(name, data, names(new(File).fields()))
 	if err != nil && !errors.As(err, &r.problems) {
-		return nil, err
+		return nil, "", err
 	}
 	if top.Kind() != document.Mapping { // nothing of it can be read
-		return nil, r.problems
+		return nil, "", r.problems
 	}
 	for _, p := range r.problems {
 		r.told[p.Place] = true
 	}
-	if other := r.otherVersion(top); other != nil {
-		return nil, other
+	if other, err := r.otherVersion(top); err != nil {
+		return nil, other, err
 	}
-	f := new(File)
+	f = new(File)
 	r.mapping(top, f.fields())
 	judge{File: f, reading: &r, architecture: architecture}.all()
 	inOrder(r.problems)
 	inOrder(f.Warnings)
 	if len(r.problems) > 0 {
-		return nil, r.problems
+		return nil, "", r.problems
 	}
+	locate(f.EveryProfile.Files, r.taken["everyProfile.files"])
 	every := Shared{}.with(f.EveryProfile)
 	for i := range f.Profiles {
-		f.Profiles[i].Shared = every.with(f.Profiles[i].Shared)
+		p, of := &f.Profiles[i], item("profiles", i)
+		p.Where = Where{r.taken[of][0].Place, of}
+		locate(p.Files, r.taken[of+".files"])
+		p.Shared = every.with(p.Shared)
 	}
-	return f, nil
+	return f, "", nil
+}
+
+// locate gives each file of a list the place of its name, which was taken with it.
+func locate(files []Placed, names []document.Value) {
+	for i, v := range names {
+		files[i].Where = Where{v.Place, v.Field}
+	}
 }
 
 func inOrder(all document.Problems) {
@@ -52,19 +70,19 @@ func inOrder(all document.Problems) {
 	})
 }
 
-// otherVersion refuses a file that says it is of another version, and tells that
-// alone: it has other fields, and each of them would be a problem here. One that
-// says none, or that the document has refused, may well be of this one.
-func (r *reading) otherVersion(top document.Value) error {
+// otherVersion refuses a file that says it is of another version, with what it says,
+// and tells that alone: it has other fields, and each of them would be a problem here.
+// One that says none, or that the document has refused, may well be of this one.
+func (r *reading) otherVersion(top document.Value) (string, error) {
 	for _, v := range top.Inside() {
 		if v.Name() == "apiVersion" && v.Kind() == document.Text && v.Text() != "" && !r.told[v.Place] {
 			if err := thisVersion(v.Text()); err != nil {
-				return document.Problems{{Place: v.Place, Field: v.Field, What: err.Error()}}
+				return v.Text(), document.Problems{{Place: v.Place, Field: v.Field, What: err.Error()}}
 			}
-			return nil
+			return "", nil
 		}
 	}
-	return nil
+	return "", nil
 }
 
 // names gives every name of the format, which are those that a path may show. The

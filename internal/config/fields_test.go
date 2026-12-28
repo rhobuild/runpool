@@ -109,10 +109,16 @@ func same(t *testing.T, got, want *File) {
 // TestEachFieldGoesToItsPlace, and what stands in everyProfile is in each profile
 // too: labels and ranges add up, and its own variable or file wins.
 func TestEachFieldGoesToItsPlace(t *testing.T) {
+	const ofEvery, ofOne = "everyProfile.files.?", "profiles[0].files.?"
+	at := func(line, column int, field string) Where {
+		return Where{document.Place{File: "config.yaml", Line: line, Column: column}, field}
+	}
+	everyB, everyA := Placed{"/opt/b", "every", at(7, 19, ofEvery)}, Placed{"/opt/a", "every", at(7, 34, ofEvery)}
+	ownC, ownB := Placed{"/opt/c", "own", at(11, 44, ofOne)}, Placed{"/opt/b", "own", at(11, 57, ofOne)}
 	every := Shared{
 		Labels:            []string{"every"},
 		Env:               []Variable{{"B", "every"}, {"A", "every"}},
-		Files:             []Placed{{"/opt/b", "every"}, {"/opt/a", "every"}},
+		Files:             []Placed{everyB, everyA},
 		AllowPrivateCIDRs: ranges("10.0.1.0/24"),
 	}
 	same(t, parsed(t, whole), &File{
@@ -120,21 +126,21 @@ func TestEachFieldGoesToItsPlace(t *testing.T) {
 		Reserve:      Reserve{CPU: 1 * core, Memory: 2 * gib, Swap: 3 * gib, FreeDisk: 4 * gib},
 		EveryProfile: every,
 		Profiles: []Profile{{
-			Name: "one",
+			Name: "one", Where: at(10, 5, "profiles[0]"),
 			Shared: Shared{
 				Labels:            []string{"every", "own", "other"},
 				Env:               []Variable{{"A", "every"}, {"B", "own"}, {"C", ""}},
-				Files:             []Placed{{"/opt/a", "every"}, {"/opt/b", "own"}, {"/opt/c", "own"}},
+				Files:             []Placed{everyA, ownB, ownC},
 				AllowPrivateCIDRs: ranges("10.0.1.0/24", "10.0.2.0/24"),
 			},
 			CPU: 1.5 * core, Memory: 5 * gib, Swap: 6 * gib, PIDs: 700, JobTimeout: 8 * time.Minute,
 			Image: "example/ci:9", ImageCredential: "images",
 		}, {
-			Name: "two",
+			Name: "two", Where: at(12, 5, "profiles[1]"),
 			Shared: Shared{
 				Labels:            []string{"every"},
 				Env:               []Variable{{"A", "every"}, {"B", "every"}},
-				Files:             []Placed{{"/opt/a", "every"}, {"/opt/b", "every"}},
+				Files:             []Placed{everyA, everyB},
 				AllowPrivateCIDRs: ranges("10.0.1.0/24"),
 			},
 			CPU: 1 * core, Memory: 1 * gib, PIDs: 1024, JobTimeout: 8 * time.Hour,
@@ -166,9 +172,8 @@ func TestTheTestsHaveEveryField(t *testing.T) {
 	}
 }
 
-// lacks gives the fields of the table that a file does not have.
-func lacks(t *testing.T, file string) []string {
-	t.Helper()
+// everyField is the path of each field of the table.
+func everyField() []string {
 	var table []string
 	var list func(at string, fields []field)
 	list = func(at string, fields []field) {
@@ -184,6 +189,12 @@ func lacks(t *testing.T, file string) []string {
 		}
 	}
 	list("", new(File).fields())
+	return table
+}
+
+// lacks gives the fields of the table that a file does not have.
+func lacks(t *testing.T, file string) []string {
+	t.Helper()
 	top, err := document.Read("config.yaml", []byte(file), names(new(File).fields()))
 	if err != nil {
 		t.Fatal(err)
@@ -197,7 +208,7 @@ func lacks(t *testing.T, file string) []string {
 		}
 	}
 	walk(top)
-	return slices.DeleteFunc(table, func(path string) bool { return slices.Contains(written, path) })
+	return slices.DeleteFunc(everyField(), func(path string) bool { return slices.Contains(written, path) })
 }
 
 func TestAnAbsentFieldHasItsDefault(t *testing.T) {
@@ -205,7 +216,8 @@ func TestAnAbsentFieldHasItsDefault(t *testing.T) {
 		Isolation: None,
 		Reserve:   Reserve{CPU: 1 * core, Memory: 2 * gib, FreeDisk: 20 * gib},
 		Profiles: []Profile{{
-			Name: "runpool-standard", CPU: 1.5 * core, Memory: 6 * gib, PIDs: 1024, JobTimeout: 8 * time.Hour,
+			Name: "runpool-standard", Where: Where{document.Place{File: "config.yaml", Line: 5, Column: 5}, "profiles[0]"},
+			CPU: 1.5 * core, Memory: 6 * gib, PIDs: 1024, JobTimeout: 8 * time.Hour,
 		}},
 		Targets: []Target{{
 			URLs: addresses(t, "https://github.com/example-person/website"), Credential: "github", Profiles: []string{"runpool-standard"},

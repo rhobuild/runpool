@@ -90,7 +90,7 @@ func onePlaced(place, name string) (Placed, error) {
 	if err := tooLong(name); err != nil {
 		return Placed{}, err
 	}
-	return Placed{place, name}, nil
+	return Placed{Path: place, Name: name}, nil
 }
 
 // layout is where the files of one list go.
