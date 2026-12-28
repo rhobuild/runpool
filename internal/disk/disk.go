@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"io/fs"
 	"slices"
+	"sync"
 )
 
 // Space is what one file system has, and what is free of it for a program that is
@@ -64,37 +65,38 @@ func New(path string, others ...string) *Meter {
 	return m
 }
 
-// Measure asks for every path at once and waits for the answers until ctx ends. Its
-// error names each path that gave none, and what is known of the others is given
-// beside it.
+// Measure asks for every path at once and waits for the answers until ctx ends. What it
+// gives is never older than the call. Its error names each path that gave no answer, and
+// what is known of the others is given beside it.
 func (m *Meter) Measure(ctx context.Context) ([]Space, error) {
+	answers := make([]answer, len(m.places))
+	var asking sync.WaitGroup
 	for i := range m.places {
-		m.places[i].begin(m.ask)
+		asking.Go(func() { answers[i] = m.places[i].measure(ctx, m.ask) })
 	}
+	asking.Wait()
 	var all []Space
 	var failed []error
-	for i := range m.places {
-		p := &m.places[i]
-		one, err := p.wait(ctx)
-		if err != nil {
-			failed = append(failed, &fs.PathError{Op: "measure", Path: p.path, Err: err})
+	for i, got := range answers {
+		path := m.places[i].path
+		if got.err != nil {
+			failed = append(failed, &fs.PathError{Op: "measure", Path: path, Err: got.err})
 			continue
 		}
-		one.Paths = []string{p.path}
-		all = add(all, one)
+		got.space.Paths = []string{path}
+		all = add(all, got.space)
 	}
 	return all, errors.Join(failed...)
 }
 
-// begin asks for the path. Nothing ends a question to a disk that hangs, as one on a
-// network that is gone, so while it is open there is no other: each would keep a
-// thread of this program.
-func (p *place) begin(ask func(path string) (Space, error)) {
+// measure asks for the path. Nothing ends a question to a disk that hangs, as one on a
+// network that is gone, so while it is open there is no other: each would keep a thread
+// of this program. The answer to one of an earlier measure is as old as that, and only
+// makes way for the next question.
+func (p *place) measure(ctx context.Context, ask func(path string) (Space, error)) answer {
 	if p.open != nil {
-		select {
-		case <-p.open: // It came after its measure had ended, and is as old as that.
-		default:
-			return
+		if late := p.wait(ctx); p.open != nil {
+			return late // It hangs still.
 		}
 	}
 	open := make(chan answer, 1)
@@ -103,22 +105,18 @@ func (p *place) begin(ask func(path string) (Space, error)) {
 		space, err := ask(p.path)
 		open <- answer{space, err}
 	}()
+	return p.wait(ctx)
 }
 
-func (p *place) wait(ctx context.Context) (Space, error) {
-	var got answer
+// wait takes the answer. The question stays open when none came before ctx ended.
+func (p *place) wait(ctx context.Context) answer {
 	select {
-	case got = <-p.open:
+	case got := <-p.open:
+		p.open = nil
+		return got
 	case <-ctx.Done():
-		// The time may have gone by at another path, while this one had answered.
-		select {
-		case got = <-p.open:
-		default:
-			return Space{}, fmt.Errorf("no answer: %w", context.Cause(ctx))
-		}
+		return answer{err: fmt.Errorf("no answer: %w", context.Cause(ctx))}
 	}
-	p.open = nil
-	return got.space, got.err
 }
 
 // add joins a space with that of the same device, or puts it after the others. The

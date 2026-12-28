@@ -144,8 +144,7 @@ func TestADiskThatHangsHidesNoOther(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := hanging()
 		defer close(h.letGo)
-		// Again and again, since the end of the wait and the answer of the other disk
-		// are there together, and luck may choose between the two.
+		// Again and again, since which of the two is seen first may be luck.
 		for range 10 {
 			began := time.Now()
 			got, err := h.measure(t)
@@ -178,6 +177,7 @@ func TestTheCauseOfTheEndIsTold(t *testing.T) {
 func TestADiskThatHangsIsAskedOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := hanging()
+		defer close(h.letGo)
 		for range 3 {
 			if _, err := h.measure(t); err == nil {
 				t.Error("a disk that hangs was measured")
@@ -186,31 +186,53 @@ func TestADiskThatHangsIsAskedOnce(t *testing.T) {
 		if h.asked != 1 {
 			t.Errorf("it was asked %d times", h.asked)
 		}
-		// The answer comes while the next measure waits for it.
-		time.AfterFunc(time.Millisecond, func() { close(h.letGo) })
-		got, err := h.measure(t)
-		if err != nil {
-			t.Fatal(err)
-		}
-		same(t, got, holds(on(2, 50, 100), "/gone"), holds(on(1, 50, 100), "/"))
 	})
 }
 
 // TestAnAnswerThatCameLateIsNotAMeasure: what is free may be another number by the time
-// of the next one.
+// of the next one, whether the answer comes before that or while it waits.
 func TestAnAnswerThatCameLateIsNotAMeasure(t *testing.T) {
+	for name, during := range map[string]time.Duration{"before the next one": 0, "during the next one": time.Millisecond} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := hanging()
+				if _, err := h.measure(t); err == nil {
+					t.Error("a disk that hangs was measured")
+				}
+				h.free = 3
+				if during == 0 {
+					close(h.letGo)
+					synctest.Wait()
+				} else {
+					time.AfterFunc(during, func() { close(h.letGo) })
+				}
+				began := time.Now()
+				got, err := h.measure(t)
+				if took := time.Since(began); err != nil || took != during {
+					t.Fatalf("it took %s, and gave %v", took, err)
+				}
+				same(t, got, holds(on(2, 3, 100), "/gone"), holds(on(1, 50, 100), "/"))
+			})
+		})
+	}
+}
+
+// TestADiskThatHangsKeepsNoOtherFromItsAnswer: one that hung before answers while another
+// hangs now, and is asked again in the same measure.
+func TestADiskThatHangsKeepsNoOtherFromItsAnswer(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		h := hanging()
-		if _, err := h.measure(t); err == nil {
-			t.Error("a disk that hangs was measured")
+		m, let := New("/gone", "/back"), map[string]chan struct{}{"/gone": make(chan struct{}), "/back": make(chan struct{})}
+		m.ask = func(path string) (Space, error) { <-let[path]; return on(2, 50, 100), nil }
+		defer close(let["/gone"])
+		h := hangs{Meter: m}
+		if got, err := h.measure(t); len(got) != 0 || err == nil {
+			t.Errorf("it gave %+v, %v", got, err)
 		}
-		close(h.letGo)
-		synctest.Wait()
-		h.free = 3
+		time.AfterFunc(time.Millisecond, func() { close(let["/back"]) })
 		got, err := h.measure(t)
-		if err != nil {
-			t.Fatal(err)
+		same(t, got, holds(on(2, 50, 100), "/back"))
+		if err == nil || strings.Contains(err.Error(), "/back") {
+			t.Errorf("the error is %v", err)
 		}
-		same(t, got, holds(on(2, 3, 100), "/gone"), holds(on(1, 50, 100), "/"))
 	})
 }
