@@ -74,13 +74,24 @@ func jobOf(j githubactions.Job) state.Job {
 	return state.Job{Repository: strings.Trim(j.Owner+"/"+j.Repository, "/"), Name: j.Name, RunID: j.Run, Labels: j.Labels, Result: j.Result}
 }
 
-// Beat keeps when GitHub last answered in the session of a set, if it did in this pass.
+// Beat keeps what a pass says of the session of a set: when GitHub last answered, and what is wrong
+// until a pass is answered with nothing wrong. One that says neither, as an opening, changes nothing.
 func (m Messages) Beat(ctx context.Context, scaleSetID int64, p listen.Pass) error {
-	if !p.Heard {
+	if !p.Heard && p.Failed == nil {
 		return nil
 	}
-	if err := m.Store.Update(ctx, func(tx *state.Tx) error { return tx.RecordContact(scaleSetID) }); err != nil {
-		return fmt.Errorf("write down that GitHub answered: %w", err)
+	if err := m.Store.Update(ctx, func(tx *state.Tx) error {
+		if p.Heard {
+			if err := tx.RecordContact(scaleSetID); err != nil {
+				return err
+			}
+		}
+		if p.Failed != nil {
+			return tx.SetSessionError(scaleSetID, p.Failed.Error())
+		}
+		return tx.ClearSessionError(scaleSetID)
+	}); err != nil {
+		return fmt.Errorf("write down how a session goes: %w", err)
 	}
 	return nil
 }

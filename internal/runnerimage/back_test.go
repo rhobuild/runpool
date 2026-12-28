@@ -85,7 +85,7 @@ func TestTheImageBeforeServesWhileTheOneInForceIsMissing(t *testing.T) {
 		w.restart(ofJava)
 		w.wait(3 * time.Hour)
 		w.gives("java", "first")
-		w.has("first previous", "second current image_missing")
+		w.has("first previous", "second current registry_failing")
 		mend()
 		w.wait(time.Hour)
 		w.gives("java", "second")
@@ -109,6 +109,6 @@ func TestTheWayBackComesWhenTheOneInForceCannot(t *testing.T) {
 		w.prune(second)
 		w.wait(3 * time.Minute)
 		w.gives("java", "first")
-		w.has("first previous", "second current image_missing")
+		w.has("first previous", "second current registry_failing")
 	})
 }

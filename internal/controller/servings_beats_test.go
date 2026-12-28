@@ -23,7 +23,7 @@ func TestAControllerWithNoSetIsAlive(t *testing.T) {
 		for range 20 {
 			s.pass(time.Minute)
 			for _, loop := range []state.LoopName{state.LoopSessions, state.LoopCount} {
-				if now := s.sign(loop); time.Since(now.LastHeartbeatAt) >= stopsAt || now.Error != "" {
+				if now := s.sign(loop); time.Since(now.LastHeartbeatAt) >= state.Silence || now.Error != "" {
 					s.Fatalf("the sign of %s is %s old and says %q", loop, time.Since(now.LastHeartbeatAt), now.Error)
 				}
 			}
@@ -32,7 +32,8 @@ func TestAControllerWithNoSetIsAlive(t *testing.T) {
 	})
 }
 
-// TestTheSignOfTheSessionsSaysWhatGitHubRefuses and of which sets, until it does no more.
+// TestTheSignOfTheSessionsSaysWhatGitHubRefuses in no more than the rows of its sets, until it does no
+// more. It would else be told by two names.
 func TestTheSignOfTheSessionsSaysWhatGitHubRefuses(t *testing.T) {
 	play(t, nil, func(s *stand) {
 		b, linux, java := s.begin(sized("linux", 1), sized("java", 1)), s.serving("linux"), s.serving("java")
@@ -42,14 +43,19 @@ func TestTheSignOfTheSessionsSaysWhatGitHubRefuses(t *testing.T) {
 		mend := s.github.Break(simulator.Poll, simulator.Always(http.StatusBadGateway))
 		s.pass(5 * time.Minute)
 		for _, r := range []scalesets.Row{linux, java} {
-			if why := s.sign(state.LoopSessions).Error; !strings.Contains(why, "the scale set "+r.Name+": wait for a message: ") {
-				s.Errorf("while GitHub refuses each poll it says %q", why)
+			if why := s.knows(set{id: r.ID}).Set.SessionError; !strings.HasPrefix(why, "wait for a message: ") {
+				s.Errorf("while GitHub refuses each poll the row of %s says %q", r.Name, why)
 			}
+		}
+		if why := s.sign(state.LoopSessions).Error; why != "" {
+			s.Errorf("a row says what fails, and the sign %q", why)
 		}
 		mend()
 		s.pass(10 * time.Minute)
-		if why := s.sign(state.LoopSessions).Error; why != "" {
-			s.Errorf("after that it says %q", why)
+		for _, r := range []scalesets.Row{linux, java} {
+			if why := s.knows(set{id: r.ID}).Set.SessionError; why != "" {
+				s.Errorf("after that the row of %s says %q", r.Name, why)
+			}
 		}
 		b.leave()
 	})

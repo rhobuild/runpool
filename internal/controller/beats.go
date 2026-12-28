@@ -72,8 +72,9 @@ func (b *beats) counts(who string) (passed func(failed error)) {
 	return b.begins(state.LoopCount, who).passed
 }
 
-// passed says that a pass has ended just now, and what it failed with. A pass that failed is one too:
-// whoever works has not stopped. In a pass that may take minutes it is told after each part of it.
+// passed says that a pass has ended just now, and what failed in it that no row of the state says. A
+// pass that failed is one too: whoever works has not stopped. In a pass that may take minutes it is told
+// after each part of it.
 func (p *pulse) passed(failed error) {
 	why := ""
 	if failed != nil {

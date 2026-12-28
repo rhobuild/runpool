@@ -28,6 +28,9 @@ func nameOf(image string) name {
 	return n
 }
 
+// RegistryOf gives the host of the registry of an image, or nothing when it is no name of one.
+func RegistryOf(image string) string { return nameOf(image).registry }
+
 // ofRelease is the name of the image that a release brings. Its reference is the repository
 // alone, so the image of the release before serves until the one of this release passed.
 func ofRelease(image string) name {

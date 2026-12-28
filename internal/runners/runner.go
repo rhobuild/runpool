@@ -71,3 +71,17 @@ type Runner struct {
 	// job.
 	AbsentFromAssignedJobsSince time.Time
 }
+
+// StopsAt is when a registered runner is stopped, whatever it does then.
+func (r Runner) StopsAt() time.Time {
+	at, _ := r.stops(r.AbsentFromAssignedJobsSince)
+	return at
+}
+
+// stops says when a runner is stopped whose job GitHub completed at a moment, or never, and why.
+func (r Runner) stops(completedAt time.Time) (at time.Time, reason string) {
+	if at = completedAt.Add(outlives); !completedAt.IsZero() && at.Before(r.StopDueAt) {
+		return at, JobCompleted
+	}
+	return r.StopDueAt, JobTimeout
+}

@@ -77,7 +77,7 @@ func told(t *testing.T, dir string) (string, error) {
 func live(t *testing.T, s *Store) {
 	t.Helper()
 	update(t, s, func(tx *Tx) error {
-		return errors.Join(tx.RecordDisks(disks), tx.RecordDisksError("the disk does not answer"),
+		return errors.Join(tx.RecordControllerStarted(), tx.RecordDisks(disks), tx.RecordDisksError("the disk does not answer"),
 			tx.RecordHostCIDRs(hostCIDRs), tx.RecordEngine(engine), tx.RecordIsolationCheck("userns", []string{"udp over IPv6"}, []string{"memory"}),
 			tx.CloseAdmission("disk_low", "10 GiB are free"),
 			tx.RecordUnservedTargets([]UnservedTarget{{URL: "https://github.com/example", ErrorInfo: ErrorInfo{Code: "credential_refused"}}}))
@@ -95,6 +95,9 @@ func live(t *testing.T, s *Store) {
 			return errors.Join(tx.RecordContact(1), tx.RecordAssignedJobs(1, 2, now()), tx.RecordRequestedLabels(1, []string{"gpu"}, now()))
 		},
 		func(tx *Tx) error { _, err := tx.RecordStartFailure(1, time.Minute); return err },
+		func(tx *Tx) error {
+			return errors.Join(tx.SetSessionError(1, "no answer came"), tx.SetRunnerError(1, "GitHub answers 500", time.Minute))
+		},
 		func(tx *Tx) error { return tx.SetScaleSetError(1, "credential_refused", "GitHub answers 401") }))
 	code := 137
 	update(t, s, inOrder(works("over but at GitHub", 1), says(1), func(tx *Tx) error { return tx.SetGatewayError(1, "no answer", now()) },

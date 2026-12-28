@@ -113,7 +113,7 @@ func TestATagThatGoesBack(t *testing.T) {
 		w.engine.Break(enginetest.Pull, enginetest.Always(engine.ErrNotFound))
 		w.publish(java, "third")
 		w.wait(time.Hour)
-		w.has("first current", "third candidate image_missing")
+		w.has("first current", "third candidate registry_failing")
 		w.engine.Retag(java, first)
 		w.wait(time.Hour)
 		w.has("first current")

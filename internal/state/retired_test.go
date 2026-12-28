@@ -113,12 +113,22 @@ func TestAnUnreachableSetIsGivenUp(t *testing.T) {
 // they say. One that was under way may still fail while the set is retiring.
 func TestTheStartsOfASetEndWithIt(t *testing.T) {
 	s := serving(t)
-	fails := func(tx *Tx) error { _, err := tx.RecordStartFailure(1, time.Hour); return err }
+	fails := func(tx *Tx) error {
+		_, err := tx.RecordStartFailure(1, time.Hour)
+		return errors.Join(err, tx.SetRunnerError(1, "GitHub answers 500", time.Hour), tx.SetSessionError(1, "no answer came"))
+	}
 	for _, step := range []func(*Tx) error{retires, isRetired} {
 		update(t, s, inOrder(fails, step))
 		have := sets(t, s)[0]
 		if have.ConsecutiveStartFailures != 0 || !have.StartFailingSince.IsZero() || !have.StartRetryAt.IsZero() {
 			t.Errorf("the set, %s, says %d failures since %s, and to wait until %s", have.State, have.ConsecutiveStartFailures, have.StartFailingSince, have.StartRetryAt)
+		}
+		if have.RunnerError != "" || !have.RunnerErrorSince.IsZero() || !have.RunnerErrorUntil.IsZero() {
+			t.Errorf("the set, %s, says of its runners %q since %s until %s", have.State, have.RunnerError, have.RunnerErrorSince, have.RunnerErrorUntil)
+		}
+		// A session goes on until the last runner is over, to say that the set takes no more.
+		if have.SessionError != "" && have.State == ScaleSetRetired {
+			t.Errorf("the set, %s, says of its session %q", have.State, have.SessionError)
 		}
 	}
 }

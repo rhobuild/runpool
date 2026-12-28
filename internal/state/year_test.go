@@ -167,6 +167,7 @@ func (y *year) runners(tx *Tx) error {
 		return lives(tx, n, provisions, registers, says, finishesWith(End{}), removes, isAbsent)
 	case 1:
 		return errors.Join(tx.RecordContact(n.ScaleSetID), tx.RecordAssignedJobs(n.ScaleSetID, 1, tx.now), tx.RecordJobsUncounted(n.ScaleSetID, tx.now),
+			tx.SetSessionError(n.ScaleSetID, "no answer came"), tx.SetRunnerError(n.ScaleSetID, "GitHub answers 500", time.Minute),
 			lives(tx, n, finishesWith(End{}), removes))
 	case 2:
 		return lives(tx, n, provisions, registers, finishesWith(End{NoJob: true}), removes, isAbsent)

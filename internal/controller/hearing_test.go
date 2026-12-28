@@ -45,7 +45,7 @@ func TestAStoreThatRefusesTheSignOfLifeIsSaidOnce(t *testing.T) {
 			s.github.Break(simulator.Poll, simulator.Times(1, http.StatusNotImplemented))
 			s.pass(3 * time.Minute)
 		}
-		if n := strings.Count(s.logged(), "the state does not take when GitHub last answered"); n != 1 {
+		if n := strings.Count(s.logged(), "the state does not take how the sessions go"); n != 1 {
 			s.Errorf("the log says it %d times: %s", n, s.logged())
 		}
 		mend()

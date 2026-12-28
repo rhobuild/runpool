@@ -16,11 +16,11 @@ import (
 
 // Why a set or a target is not as it is wanted, for a program that reads the state.
 const (
-	credentialRefused = "credential_refused"
-	groupMissing      = "runner_group_missing"
+	CredentialRefused = "credential_refused"
+	GroupMissing      = "runner_group_missing"
 	setRefused        = "scale_set_refused" // GitHub refused to make the set, or made it otherwise than asked
 	setOrphaned       = "scale_set_orphaned"
-	githubFailing     = "github_failing"
+	GitHubFailing     = "github_failing"
 )
 
 var (
@@ -39,7 +39,7 @@ func errorInfoOf(err error, other string) ErrorInfo {
 	_, rests := errors.AsType[*runners.Limited](err)
 	failure, failed := errors.AsType[*Failure](err)
 	if errors.Is(err, errUnusable) || failed && !rests && slices.Contains([]int{401, 403, 404}, failure.Status) {
-		info.Code = credentialRefused
+		info.Code = CredentialRefused
 	}
 	return info
 }
@@ -48,7 +48,7 @@ func errorInfoOf(err error, other string) ErrorInfo {
 // What another part of the program said stays too, but for a set that is retiring, which is ended
 // by the time of what is said here.
 func (r Row) takes() bool {
-	ours := slices.Contains([]string{"", credentialRefused, groupMissing, githubFailing, setOrphaned}, r.ErrorInfo.Code)
+	ours := slices.Contains([]string{"", CredentialRefused, GroupMissing, GitHubFailing, setOrphaned}, r.ErrorInfo.Code)
 	return r.State == Retiring || r.State != Failed && ours
 }
 
@@ -64,7 +64,7 @@ func (k *Keeper) note(ctx context.Context, r Row, info ErrorInfo) (err error) {
 		err = k.Book.SetScaleSetError(ctx, r.ID, info.Code, info.Message)
 	}
 	if err != nil {
-		return fmt.Errorf("write down what is wrong with the scale set %s: %w", r.Name, err)
+		return unsaid{fmt.Errorf("write down what is wrong with the scale set %s: %w", r.Name, err)}
 	}
 	return nil
 }
@@ -97,7 +97,7 @@ func (k *Keeper) tellUnserved(ctx context.Context, plan Plan) error {
 		return nil
 	}
 	if err := k.Book.RecordUnservedTargets(ctx, unserved); err != nil {
-		return fmt.Errorf("write down the targets that no scale set serves: %w", err)
+		return unsaid{fmt.Errorf("write down the targets that no scale set serves: %w", err)}
 	}
 	k.unserved, k.wrote = unserved, true
 	return nil
@@ -123,8 +123,18 @@ func (k *Keeper) tellDoubles(wanted []Wanted) {
 	}
 }
 
+// unsaid is of what no row can say: the book did not take something, or gives a set no name that is
+// free. What GitHub fails with is written in the row that it is about.
+type unsaid struct{ error }
+
+func (u unsaid) Unwrap() error { return u.error }
+
 // tell logs what fails of something, once for as long as it is the same.
 func (k *Keeper) tell(about string, err error) {
+	delete(k.unsaid, about)
+	if lost, is := errors.AsType[unsaid](err); is {
+		k.unsaid[about] = lost
+	}
 	if err == nil {
 		delete(k.told, about)
 		return

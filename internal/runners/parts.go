@@ -73,12 +73,21 @@ type End struct {
 	// Of a runner that an earlier controller made neither is known.
 	Started bool
 	Failed  *StartFailure
+	// Vain says that it started and took no job, though nobody let it go for want of one. It is nil
+	// also when nobody knows, as of a runner that had its credential from an earlier controller.
+	Vain *Vain
 }
 
 // StartFailure is what a start that failed says of the next one.
 type StartFailure struct {
 	Wait    time.Duration // how long its scale set starts nobody
 	OfImage bool          // what is wrong is in its image, as ErrUnfit says
+}
+
+// Vain is what a runner that took no job says of the next one.
+type Vain struct {
+	Why  string
+	Wait time.Duration // how long its scale set starts nobody
 }
 
 // LogValue is what the log says of an end.

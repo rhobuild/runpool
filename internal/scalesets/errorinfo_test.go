@@ -254,7 +254,7 @@ func TestEachGroupOfAnAddressIsTold(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newWorld(t, entry(org, "missing", small), entry(org, "absent", big))
 		w.run(10 * time.Minute)
-		if want := map[string]string{org + "/missing": groupMissing, org + "/absent": groupMissing}; !maps.Equal(w.codes(), want) {
+		if want := map[string]string{org + "/missing": GroupMissing, org + "/absent": GroupMissing}; !maps.Equal(w.codes(), want) {
 			t.Errorf("the state says %v; want %v", w.codes(), want)
 		}
 	})

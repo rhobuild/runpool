@@ -44,7 +44,7 @@ func TestOneProgramHasTheNameOfAnInstance(t *testing.T) {
 }
 
 // TestAnOpenStateHasTheNameOfItsInstance, for a controller and for a command in its place,
-// until it is closed.
+// until it is closed. Whoever asks the kernel finds it for as long.
 func TestAnOpenStateHasTheNameOfItsInstance(t *testing.T) {
 	e := enginetest.New(t, enginetest.Machine())
 	e.Inside(engine.Self{Container: "ours", OnMachine: true})
@@ -59,12 +59,20 @@ func TestAnOpenStateHasTheNameOfItsInstance(t *testing.T) {
 		}
 		defer store.Close()
 		instance = store.Instance()
+		runs := func(want bool) {
+			t.Helper()
+			if found, err := Running(os.DirFS("/proc"), instance); found != want || err != nil {
+				t.Errorf("that a controller runs is %t, %v; want %t", found, err, want)
+			}
+		}
+		runs(true)
 		if _, err := take(t.Context(), instance); !errors.Is(err, ErrNotAlone) {
 			t.Errorf("while it is open another program gets %v; want %v", err, ErrNotAlone)
 		}
 		if err := store.Close(); err != nil {
 			t.Fatal(err)
 		}
+		runs(false)
 		name, err := take(t.Context(), instance)
 		if err != nil {
 			t.Fatal(err)

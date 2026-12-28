@@ -18,6 +18,9 @@ import (
 // that are here.
 const checks = 24 * time.Hour
 
+// errNobody is of an image that no profile of its reference can try.
+var errNobody = errors.New("no profile that names it takes a job here")
+
 // verdict is what was found of an image, to be written down.
 type verdict struct {
 	runnerVersion string
@@ -36,7 +39,11 @@ func (k *Keeper) check(f *followed, r *Row, image engine.Image) {
 		return func() {
 			if err != nil {
 				a.check.again()
-				k.tell(id, &a.check, imageUnchecked, fmt.Errorf("its check failed on this machine: %w", err))
+				code := ImageUnchecked
+				if errors.Is(err, errNobody) {
+					code = ProfileInvalid
+				}
+				k.tell(id, &a.check, code, fmt.Errorf("its check failed on this machine: %w", err))
 				return
 			}
 			a.verdict, a.refused = &v, v.refused
@@ -52,7 +59,7 @@ func (k *Keeper) check(f *followed, r *Row, image engine.Image) {
 // profile asks may be what no runner can begin with, and that is no fault of the image. It gives
 // an error when nothing is known of the image.
 func (k *Keeper) examine(ctx context.Context, profiles []string, of Image, image engine.Image) (verdict, error) {
-	refused := map[string]ErrorInfo{}
+	refused, idle := map[string]ErrorInfo{}, 0
 	var failed error
 	for _, profile := range profiles {
 		version, err := k.checkAs(ctx, profile, of, image)
@@ -62,10 +69,16 @@ func (k *Keeper) examine(ctx context.Context, profiles []string, of Image, image
 		if errors.Is(err, ErrUnfit) {
 			refused[profile] = ErrorInfo{imageRefused, err.Error()}
 		}
+		if errors.Is(err, ErrProfile) {
+			idle++
+		}
 		failed = and(failed, fmt.Errorf("as %s: %w", profile, err))
 	}
-	if len(refused) == len(profiles) {
+	switch len(profiles) {
+	case len(refused):
 		return verdict{unfit: failed}, nil
+	case idle:
+		return verdict{}, fmt.Errorf("%w: %w", errNobody, failed)
 	}
 	return verdict{}, failed
 }

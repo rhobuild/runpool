@@ -17,6 +17,13 @@ import (
 // Host is what is known of the machine. A time that is zero is of what has not
 // happened yet, and a failure stays beside what was known before it.
 type Host struct {
+	// ControllerHeardSince is since when the controller that has the instance, or the last one that
+	// had it, writes here with no gap. What is older here may have ended since, and nobody wrote it.
+	ControllerHeardSince time.Time
+	// StartingSince is when the first controller began, of those that came one after the other and
+	// ended before Lasting, and none said whether the machine takes jobs. It is zero once one has.
+	StartingSince time.Time
+
 	Disks           []Disk // of the last measure that succeeded, at DisksMeasuredAt
 	DisksMeasuredAt time.Time
 	DisksError      string // why the measures after it failed, the first at DisksErrorSince
@@ -100,6 +107,8 @@ func (v *View) Host() (Host, error) {
 		return Host{}, err
 	}
 	h := Host{
+		ControllerHeardSince:  moment(row.ControllerHeardSince),
+		StartingSince:         moment(row.StartingSince),
 		DisksMeasuredAt:       moment(row.DisksMeasuredAt),
 		DisksError:            row.DisksError,
 		DisksErrorSince:       moment(row.DisksErrorSince),
@@ -121,6 +130,62 @@ func (v *View) Host() (Host, error) {
 		return Host{}, err
 	}
 	return h, nil
+}
+
+// Lasting is how long a controller goes on before the start of the next one is no more of a series, in
+// which each ends before it gets anywhere. It may have waited all that time for what is no fault.
+const Lasting = 10 * time.Minute
+
+// RecordControllerStarted is of a controller that has its instance from now on.
+func (tx *Tx) RecordControllerStarted() error {
+	row, silent, lasted, err := tx.lastWords()
+	if err != nil {
+		return err
+	}
+	if silent || lasted {
+		row.StartingSince = 0
+	}
+	return tx.q.SetControllerHeard(tx.ctx, sqlitedb.SetControllerHeardParams{
+		ControllerHeardSince: stamp(tx.now), StartingSince: tx.since(row.StartingSince)})
+}
+
+// RecordStarted is of a controller that knows whether the machine takes jobs.
+func (tx *Tx) RecordStarted() error {
+	row, err := tx.q.Host(tx.ctx)
+	if err != nil || row.StartingSince == 0 {
+		return err
+	}
+	return tx.q.SetControllerHeard(tx.ctx, sqlitedb.SetControllerHeardParams{ControllerHeardSince: row.ControllerHeardSince})
+}
+
+// hear keeps that the controller writes now. After a silence, as when the machine slept, its word
+// begins anew, and so does its start. So does a word that is ahead, since somebody set the clock back.
+func (tx *Tx) hear() error {
+	row, silent, _, err := tx.lastWords()
+	if err != nil || !silent && row.ControllerHeardSince <= stamp(tx.now) {
+		return err
+	}
+	if row.StartingSince != 0 {
+		row.StartingSince = stamp(tx.now)
+	}
+	return tx.q.SetControllerHeard(tx.ctx, sqlitedb.SetControllerHeardParams{
+		ControllerHeardSince: stamp(tx.now), StartingSince: row.StartingSince})
+}
+
+// lastWords says whether no controller wrote here for some time before now, and whether the last one
+// lasted.
+func (tx *Tx) lastWords() (row sqlitedb.Host, silent, lasted bool, err error) {
+	row, noHost := tx.q.Host(tx.ctx)
+	loops, noLoops := tx.q.Loops(tx.ctx)
+	words := []int64{row.ControllerHeardSince}
+	for _, one := range loops {
+		words = append(words, one.LastHeartbeatAt)
+	}
+	near := func(at int64) bool { return tx.now.Sub(moment(at)).Abs() < Silence }
+	late := func(at int64) bool { // One that is ahead is of a clock that was set back since.
+		return at <= stamp(tx.now) && moment(at).Sub(moment(row.ControllerHeardSince)) >= Lasting
+	}
+	return row, !slices.ContainsFunc(words, near), slices.ContainsFunc(words, late), errors.Join(noHost, noLoops)
 }
 
 // RecordDisks keeps a whole measure, and ends the failure of the ones before.

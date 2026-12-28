@@ -49,10 +49,16 @@ type ScaleSet struct {
 	AssignedJobs          int // the jobs that it was last known to have
 	AssignedJobsCountedAt time.Time
 	LastContactAt         time.Time // when GitHub last answered in its session
+	SessionError          string    // what is wrong with that session, or nothing
+	SessionChangedAt      time.Time // when that began, or when it ended
 
 	ConsecutiveStartFailures int       // the last starts of its runners, as many as failed in a row
 	StartFailingSince        time.Time // when the first of those failed
 	StartRetryAt             time.Time // the earliest moment at which the next one is tried
+
+	RunnerError      string    // why the last of its runners that started took no job, or nothing
+	RunnerErrorSince time.Time // when the first of those in a row did
+	RunnerErrorUntil time.Time // when it says nothing any more, if no other runner came by then
 }
 
 // ScaleSetState is how far a set is in its life.
@@ -96,8 +102,9 @@ func scaleSetOf(row sqlitedb.ScaleSet, target Target) (ScaleSet, error) {
 		Profile:     row.Profile, Architecture: row.Architecture, Labels: all,
 		GitHubID: int(row.GitHubID), State: ScaleSetState(row.State), StateChangedAt: moment(row.StateChangedAt), ErrorInfo: errorInfoOfScaleSet(row),
 		AssignedJobs: int(row.AssignedJobs), AssignedJobsCountedAt: moment(row.AssignedJobsCountedAt),
-		LastContactAt:            moment(row.LastContactAt),
+		LastContactAt: moment(row.LastContactAt), SessionError: row.SessionError, SessionChangedAt: moment(row.SessionChangedAt),
 		ConsecutiveStartFailures: int(row.ConsecutiveStartFailures), StartFailingSince: moment(row.StartFailingSince), StartRetryAt: moment(row.StartRetryAt),
+		RunnerError: row.RunnerError, RunnerErrorSince: moment(row.RunnerErrorSince), RunnerErrorUntil: moment(row.RunnerErrorUntil),
 	}, nil
 }
 

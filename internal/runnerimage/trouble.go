@@ -12,20 +12,24 @@ import (
 
 // Why an image is not as the configuration asks, for a program that reads the state.
 const (
-	// imageMissing is of an image that the machine does not have and could not get. The text
-	// names its registry.
-	imageMissing = "image_missing"
+	// ImageMissing is of an image that the machine does not have and could not get, with no other
+	// one of its reference that serves. The text names its registry.
+	ImageMissing = "image_missing"
 	// imageRefused is of an image that did not pass its check.
 	imageRefused = "image_refused"
-	// imageUnchecked is of an image whose check failed for a reason that is not its own.
-	imageUnchecked = "image_unchecked"
-	// startFailing is of an image that was in force and whose starts failed.
-	startFailing = "start_failing"
-	// registryFailing is of an image that serves on, though its registry does not say whether
-	// the tag has another one.
-	registryFailing = "registry_failing"
-	// diskLow is of an image that is not pulled while the disks have no room for it.
-	diskLow = "disk_low"
+	// ImageUnchecked is of an image of which nobody knows whether it serves: its check failed, or
+	// the engine did not say whether it is here, and neither is a fault of the image.
+	ImageUnchecked = "image_unchecked"
+	// ProfileInvalid is of an image that nobody can check, since no profile that names it takes a job
+	// on this machine. What is wrong is of the profiles, and whoever serves them says it.
+	ProfileInvalid = "profile_invalid"
+	// StartFailing is of an image that was in force and whose starts failed.
+	StartFailing = "start_failing"
+	// RegistryFailing is of a reference of which an image serves on, though its registry does not
+	// say whether the tag has another one, or does not give that one.
+	RegistryFailing = "registry_failing"
+	// DiskLow is of an image that is not pulled while the disks have no room for it.
+	DiskLow = "disk_low"
 )
 
 var errLow = errors.New("the disks of the machine are low, so no image is pulled")
@@ -71,29 +75,29 @@ func (k *Keeper) warn(id ID, t *try, code string, err error) {
 // earlier controller said holds until somebody tried again.
 func (k *Keeper) wrongWith(f *followed, r *Row, seen sights) ErrorInfo {
 	a := f.aim(r.Digest)
-	before := func(code string) ErrorInfo {
-		if r.Code == code {
+	before := func(codes ...string) ErrorInfo {
+		if slices.Contains(codes, r.Code) {
 			return r.ErrorInfo
 		}
 		return ErrorInfo{}
 	}
 	switch {
 	case seen.gone(r.Digest) && k.low:
-		return ErrorInfo{diskLow, errLow.Error()}
+		return ErrorInfo{DiskLow, errLow.Error()}
 	case seen.gone(r.Digest) && a.pull.wrong.Code != "":
 		return a.pull.wrong
 	case seen.gone(r.Digest):
-		return before(imageMissing)
+		return before(ImageMissing, RegistryFailing)
 	case !seen.here(r.Digest):
-		return ErrorInfo{imageMissing, seen[r.Digest].err.Error()}
+		return ErrorInfo{ImageUnchecked, "the engine does not say whether it is here: " + seen[r.Digest].err.Error()}
 	case a.check.wrong.Code != "":
 		return a.check.wrong
 	case r.State == Candidate:
-		return before(imageUnchecked)
+		return before(ImageUnchecked, ProfileInvalid)
 	case r.State == Current && f.ask.wrong.Code != "":
-		return ErrorInfo{registryFailing, f.ask.wrong.Message}
+		return ErrorInfo{RegistryFailing, f.ask.wrong.Message}
 	case r.State == Current && f.now == "":
-		return before(registryFailing)
+		return before(RegistryFailing)
 	}
 	return ErrorInfo{}
 }
@@ -168,7 +172,7 @@ func (k *Keeper) blame(err error, those ...*followed) {
 	defer k.mu.Unlock()
 	for _, f := range those {
 		if _, serves := k.serving[f.reference]; !serves && k.missing[f.reference].Code == "" {
-			k.missing[f.reference] = ErrorInfo{imageMissing, err.Error()}
+			k.missing[f.reference] = ErrorInfo{ImageMissing, err.Error()}
 		}
 	}
 }

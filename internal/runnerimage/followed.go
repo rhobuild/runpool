@@ -15,6 +15,7 @@ type followed struct {
 	profiles    []string        // in the order of the configuration
 	credentials []string        // of those profiles, with an empty one where anybody may pull it
 	now         string          // the digest that the reference has, once it is known
+	written     bool            // it has a row, which says what is wrong with it
 	ask         try             // which one a tag has
 	aims        map[string]*aim // by the digest of each image that has a row
 }
@@ -44,8 +45,9 @@ func (f *followed) aim(digest string) *aim {
 	return a
 }
 
-// forget leaves what was tried with images that the reference has no more.
+// forget leaves what was tried with images that the reference has no more, by the rows that it has.
 func (f *followed) forget(has rows) {
+	f.written = has.current != nil || has.previous != nil || has.candidate != nil || has.failed != nil
 	for digest, a := range f.aims {
 		if has.of(digest) == nil {
 			a.pull.leave()

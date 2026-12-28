@@ -77,7 +77,7 @@ func (c *controller) find(ctx context.Context, of runners.Image) (engine.Image, 
 // says its version. A profile with a wrong file has nobody who could, which is no fault of the image.
 func (c *controller) try(ctx context.Context, profile string, of runnerimage.Image, _ engine.Image) (version string, err error) {
 	if err := c.jobs.Wrong(profile); err != nil {
-		return "", err
+		return "", fmt.Errorf("%w: %w", runnerimage.ErrProfile, err)
 	}
 	as, _ := c.jobs.of(profile)
 	err = c.pool.Probe(ctx, runners.Trial{
@@ -89,8 +89,11 @@ func (c *controller) try(ctx context.Context, profile string, of runnerimage.Ima
 			return err
 		},
 	})
-	if errors.Is(err, runners.ErrUnfit) {
+	switch {
+	case errors.Is(err, runners.ErrUnfit):
 		err = fmt.Errorf("%w: %w", runnerimage.ErrUnfit, err)
+	case errors.Is(err, runners.ErrNever):
+		err = fmt.Errorf("%w: %w", runnerimage.ErrProfile, err)
 	}
 	return version, err
 }

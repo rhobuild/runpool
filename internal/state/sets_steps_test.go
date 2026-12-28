@@ -52,6 +52,8 @@ func TestAStepOfASetOutOfItsPlaceChangesNothing(t *testing.T) {
 			"requested labels": {func(tx *Tx) error { return tx.RecordRequestedLabels(1, []string{"gpu"}, now()) }, known},
 			"start failed":     {func(tx *Tx) error { _, err := tx.RecordStartFailure(1, time.Hour); return err }, known},
 			"started":          {func(tx *Tx) error { return tx.RecordStart(1) }, known},
+			"session failed":   {func(tx *Tx) error { return tx.SetSessionError(1, "no answer came") }, known},
+			"runner in vain":   {func(tx *Tx) error { return tx.SetRunnerError(1, "GitHub answers 500", time.Hour) }, known},
 		} {
 			for state, s := range stores {
 				before, want := sets(t.T, s), error(nil)
@@ -162,18 +164,36 @@ func TestASetWithNoIDDoesNotServe(t *testing.T) {
 	same(t, "the sets", sets(t, s), before)
 }
 
-// TestASetHasNoFailureOrErrorWithNoCode, or nothing would say why.
-func TestASetHasNoFailureOrErrorWithNoCode(t *testing.T) {
+// TestASetHasNoFailureOrErrorWithNoReason, or nothing would say why.
+func TestASetHasNoFailureOrErrorWithNoReason(t *testing.T) {
 	s := enter(t, Open, t.TempDir())
 	update(t, s, inOrder(adds(wanted), made(7)))
 	before := sets(t, s)
-	for name, do := range map[string]func(*Tx) error{"failed": failsSet("", "a text"), "error": errs("", "a text")} {
+	for name, do := range map[string]func(*Tx) error{"failed": failsSet("", "a text"), "error": errs("", "a text"),
+		"session": func(tx *Tx) error { return tx.SetSessionError(1, "") }, "runner": func(tx *Tx) error { return tx.SetRunnerError(1, "", time.Minute) }} {
 		update(t, s, func(tx *Tx) error {
 			if do(tx) == nil {
-				t.Errorf("%s: it was kept with no code", name)
+				t.Errorf("%s: it was kept with no reason", name)
 			}
 			return nil
 		})
 		same(t, name, sets(t, s), before)
 	}
+}
+
+// TestRunnersInVainSaySinceWhen, for as long as each comes before the last one says nothing more.
+func TestRunnersInVainSaySinceWhen(t *testing.T) {
+	inBubble(t, func(t bubble) {
+		s, first := serving(t.T), now()
+		for _, step := range []struct {
+			after time.Duration
+			since time.Time
+		}{{0, first}, {time.Hour, first}, {time.Hour + time.Minute, first.Add(2*time.Hour + time.Minute)}} {
+			t.pass(step.after)
+			update(t.T, s, func(tx *Tx) error { return tx.SetRunnerError(1, "GitHub answers 500", time.Hour) })
+			if have := sets(t.T, s)[0]; !have.RunnerErrorSince.Equal(step.since) || !have.RunnerErrorUntil.Equal(now().Add(time.Hour)) {
+				t.Errorf("they take no job since %s, until %s; want since %s, for an hour", have.RunnerErrorSince, have.RunnerErrorUntil, step.since)
+			}
+		}
+	})
 }

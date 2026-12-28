@@ -48,10 +48,10 @@ type Parts struct {
 	// May says whether the disks have room for another image. It does not wait.
 	May   func() bool
 	Check Check
-	// Passed is told of each pass over the images, with what failed in it on this machine. One
-	// comes each minute at least, and after each change of what Of and Missing say, whatever a
-	// registry or a check does. Before the first one nothing is known, so no profile is to be
-	// closed for want of an image.
+	// Passed is told of each pass over the images, with what is wrong that no row says: what failed
+	// in it on this machine, and why a reference has no digest yet. One comes each minute at least,
+	// and after each change of what Of and Missing say, whatever a registry or a check does. Before
+	// the first one nothing is known, so no profile is to be closed for want of an image.
 	Passed func(err error)
 	Log    *slog.Logger
 }
@@ -60,9 +60,12 @@ type Parts struct {
 // version that the runner says it has. The image is the one of a row that is there, by the
 // reference and the digest in of, and found is how the machine has it. A check may wait for
 // room behind the jobs of the machine, and ends when its context does. It gives ErrUnfit when
-// no runner of the profile can begin in the image. After any other error it is asked again,
-// since that one says nothing of the image.
+// no runner of the profile can begin in the image, and ErrProfile when none can in any. After
+// each error but the first of these it is asked again, since it says nothing of the image.
 type Check func(ctx context.Context, profile string, of Image, found engine.Image) (runnerVersion string, err error)
+
+// ErrProfile is of a profile of which no runner begins on this machine, in whichever image.
+var ErrProfile = errors.New("the profile takes no job on this machine")
 
 // ErrUnfit is of an image in which no runner of a profile can begin, whichever machine tries.
 var ErrUnfit = errors.New("the image does not serve")

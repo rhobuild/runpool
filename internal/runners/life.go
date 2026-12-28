@@ -121,7 +121,7 @@ func (l *Life) lead(ctx, writing context.Context, one *led) {
 	end := one.end(exit, err)
 	var finished <-chan struct{}
 	if one.State != Finished { // Or the book has how it did, since an earlier controller.
-		end.Failed = l.judge(one, end, err)
+		end.Failed, end.Vain = l.judge(one, end, err)
 		one.finish(end)
 		finished = l.write(ctx, one, "that it is finished", func(ctx context.Context) error { return l.Book.MarkRunnerFinished(ctx, one.ID, end) })
 	}
@@ -209,7 +209,7 @@ func (l *Life) register(ctx context.Context, one *led) (none secret.Text, err er
 	one.started = true
 	l.pause.mend(&l.pause.machine)
 	if err := l.Book.MarkRunnerProvisioned(ctx, one.ID); err != nil {
-		return none, l.noCredential(ctx, one, "write down that it is provisioned", err, false)
+		return none, l.noCredential(ctx, one, "write down that it is provisioned", err, time.Time{})
 	}
 	l.Wake()
 	github, hold, from := l.access()
@@ -224,7 +224,11 @@ func (l *Life) register(ctx context.Context, one *led) (none secret.Text, err er
 	one.asked = true
 	githubID, credential, err := github.NewRunner(ctx, one.Name)
 	if err != nil {
-		return none, l.noCredential(ctx, one, "ask GitHub for the runner", err, hold.Heard(err))
+		var until time.Time
+		if hold.Heard(err) {
+			until = hold.Until()
+		}
+		return none, l.noCredential(ctx, one, "ask GitHub for the runner", err, until)
 	}
 	one.RegisteredAt = time.Now().Truncate(tick) // As the book has it, by which its wait is over.
 	stopDueAt := one.RegisteredAt.Add(one.lasts)
@@ -233,7 +237,7 @@ func (l *Life) register(ctx context.Context, one *led) (none secret.Text, err er
 	}
 	if err := l.Book.MarkRunnerRegistered(ctx, one.ID, githubID, stopDueAt); err != nil {
 		one.withhold()
-		return none, l.noCredential(ctx, one, "write down that it is registered", err, false)
+		return none, l.noCredential(ctx, one, "write down that it is registered", err, time.Time{})
 	}
 	one.StopDueAt = stopDueAt
 	one.until <- stopDueAt
@@ -241,25 +245,29 @@ func (l *Life) register(ctx context.Context, one *led) (none secret.Text, err er
 }
 
 // noCredential is of a runner that the machine started and that got none. The set waits as after
-// a start that failed, and with no probe, or as long as GitHub asks when it is held.
-func (l *Life) noCredential(ctx context.Context, one *led, what string, err error, held bool) error {
+// a start that failed, and with no probe, or until GitHub may be asked when it said until when.
+func (l *Life) noCredential(ctx context.Context, one *led, what string, err error, until time.Time) error {
 	if ctx.Err() != nil {
 		return err // The controller stops, and the next one takes the runner away.
 	}
-	if !held {
-		l.pause.fail(&l.pause.other)
+	wait := time.Until(until)
+	if wait <= 0 {
+		wait = l.pause.fail(&l.pause.other)
 	}
+	one.vain = &Vain{Why: what + ": " + err.Error(), Wait: wait}
 	l.trouble(one, what, err)
 	return err
 }
 
-// judge says what the end of a runner tells of the next start, and gives how its own failed.
-func (l *Life) judge(one *led, end End, err error) *StartFailure {
+// judge says what the end of a runner tells of the next one: how its start failed, or why it took no
+// job.
+func (l *Life) judge(one *led, end End, err error) (*StartFailure, *Vain) {
 	switch {
 	case one.starts && !one.started:
 		l.trouble(one, "start it", err)
-		return &StartFailure{Wait: l.pause.fail(&l.pause.machine), OfImage: errors.Is(err, ErrUnfit)}
-	case !one.isRegistered(): // Why it got no credential is told, and nothing of it is a failure of the machine.
+		return &StartFailure{Wait: l.pause.fail(&l.pause.machine), OfImage: errors.Is(err, ErrUnfit)}, nil
+	case !one.isRegistered(): // Nothing of it is a failure of the machine.
+		return nil, one.vain
 	case err != nil:
 		l.trouble(one, "learn how it finished", err)
 	case end.StopReason == ScaledDown:
@@ -271,10 +279,12 @@ func (l *Life) judge(one *led, end End, err error) *StartFailure {
 		}
 	case end.NoJob && end.StopReason == "":
 		// Its program does not work, and a probe would not show it, since it is never registered.
-		l.pause.fail(&l.pause.other)
-		l.trouble(one, "it finished by itself and never had a job", fmt.Errorf("its code is %d", *end.ExitCode))
+		const what = "it finished by itself and never had a job"
+		code := fmt.Errorf("its code is %d", *end.ExitCode)
+		l.trouble(one, what, code)
+		return nil, &Vain{Why: what + ": " + code.Error(), Wait: l.pause.fail(&l.pause.other)}
 	}
-	return nil
+	return nil, nil
 }
 
 // noneWaited is a moment at which no job of the set waited, for Number.Shown: GitHub would have

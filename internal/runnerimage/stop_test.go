@@ -165,7 +165,9 @@ func TestWhatAControllerSaidHolds(t *testing.T) {
 	play(t, func(w *world) {
 		w.publish(java, "java")
 		w.publish(node, "node")
-		profiles := []Profile{ofJava, {Name: "node", Image: node}}
+		const moves = "registry.test/moves:1"
+		w.publish(moves, "first")
+		profiles := []Profile{ofJava, {Name: "node", Image: node}, {Name: "moves", Image: moves}}
 		w.checking(func(_ context.Context, image string) (string, error) {
 			if image == "java" {
 				return "", errNoNetwork
@@ -173,21 +175,26 @@ func TestWhatAControllerSaidHolds(t *testing.T) {
 			return version, nil
 		})
 		w.serve(profiles...)
+		w.publish(moves, "second")
+		pulls := w.engine.Break(enginetest.Pull, enginetest.Always(errors.New("denied")))
+		w.wait(90 * time.Minute)
 		mend := w.engine.Break(enginetest.Digest, enginetest.Always(errors.New("503 from the registry")))
 		w.wait(time.Hour)
-		w.has("java candidate image_unchecked", "node current registry_failing")
+		said := []string{"java candidate image_unchecked", "node current registry_failing", "first current registry_failing", "second candidate registry_failing"}
+		w.has(said...)
 		mend()
+		pulls()
 		mend = w.engine.Break(enginetest.Digest, enginetest.Never())
 		w.checking(lasting(time.Hour))
 		w.restart(profiles...)
 		w.wait(50 * time.Second)
-		w.has("java candidate image_unchecked", "node current registry_failing")
+		w.has(said...)
 		if why := w.keeper.Missing("java"); why.Code != "image_unchecked" || !strings.Contains(why.Message, "no network") {
 			w.Errorf("it says %+v", why)
 		}
 		mend()
 		w.wait(3 * time.Hour)
-		w.has("java current", "node current")
+		w.has("java current", "node current", "first previous", "second current")
 	})
 }
 

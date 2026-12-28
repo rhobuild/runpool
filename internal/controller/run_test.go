@@ -42,6 +42,7 @@ type program struct {
 	stop  chan struct{}
 	kill  context.CancelFunc
 	ended chan error
+	gone  bool // it ended by itself, as whoever watches it saw
 }
 
 // asked is a configuration with one repository and one profile, and all that it names.

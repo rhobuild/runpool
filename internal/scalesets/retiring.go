@@ -103,7 +103,7 @@ func (k *Keeper) end(ctx context.Context, r Row, stays bool, wanted []Wanted) er
 	k.tell(r.Name, err)
 	// The time runs for as long as nobody reaches the target. It ends when GitHub says that it has
 	// the set, and an answer that says nothing of the target neither begins nor ends it.
-	info := errorInfoOf(err, githubFailing)
+	info := errorInfoOf(err, GitHubFailing)
 	if !there && (untold || r.ErrorInfo.Code == setOrphaned) {
 		info.Code = setOrphaned
 	}
@@ -150,7 +150,7 @@ func (k *Keeper) reach(ctx context.Context, r Row, wanted []Wanted) (GitHub, Row
 // unreachable says whether an error is of a target that nobody can ask about by a credential. One
 // that GitHub only fails to tell of may still be there.
 func unreachable(err error) bool {
-	return errors.Is(err, errUnreached) || errorInfoOf(err, githubFailing).Code == credentialRefused
+	return errors.Is(err, errUnreached) || errorInfoOf(err, GitHubFailing).Code == CredentialRefused
 }
 
 // isAt gives an error unless GitHub says that a target is still the one that it was.

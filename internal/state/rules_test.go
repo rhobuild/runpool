@@ -65,8 +65,10 @@ var brokenRules = map[string][]string{
 		"UPDATE scale_sets SET github_id = -1 WHERE id = 1"},
 	"scale_sets_failed": {"UPDATE scale_sets SET state = 'failed', error_code = '', error_message = '', error_since = 0 WHERE id = 1"},
 	"scale_sets_retired": {
-		"UPDATE scale_sets SET state = 'retired', consecutive_start_failures = 0, start_failing_since = 0, start_retry_at = 0 WHERE id = 1",
-		"UPDATE scale_sets SET state = 'retired', error_code = '', error_message = '', error_since = 0 WHERE id = 1"},
+		retired("error_code = '', error_message = '', error_since = 0", "session_error = ''", noRunnerError),
+		retired("error_code = '', error_message = '', error_since = 0", "session_error = ''", noStartFailures),
+		retired("error_code = '', error_message = '', error_since = 0", noRunnerError, noStartFailures),
+		retired("session_error = ''", noRunnerError, noStartFailures)},
 	"scale_sets_error": {
 		"UPDATE scale_sets SET error_since = 0 WHERE id = 1",
 		"UPDATE scale_sets SET error_code = '', error_message = '' WHERE id = 1",
@@ -79,6 +81,12 @@ var brokenRules = map[string][]string{
 		"UPDATE scale_sets SET consecutive_start_failures = 0, start_retry_at = 0 WHERE id = 1",
 		"UPDATE scale_sets SET start_failing_since = 0 WHERE id = 1",
 		"UPDATE scale_sets SET consecutive_start_failures = 0, start_failing_since = 0 WHERE id = 1"},
+	"scale_sets_session_error": {"UPDATE scale_sets SET session_changed_at = 0 WHERE id = 1"},
+	"scale_sets_runner_error": {
+		"UPDATE scale_sets SET runner_error = '', runner_error_until = 0 WHERE id = 1",
+		"UPDATE scale_sets SET runner_error_since = 0 WHERE id = 1",
+		"UPDATE scale_sets SET runner_error_until = 0 WHERE id = 1",
+		"UPDATE scale_sets SET runner_error = '', runner_error_since = 0 WHERE id = 1"},
 
 	"runner_images_identity": {
 		"UPDATE runner_images SET reference = '' WHERE digest = '1'",
@@ -156,6 +164,16 @@ var brokenRules = map[string][]string{
 	"loops_error": {
 		"UPDATE loops SET error = ''",
 		"UPDATE loops SET error_since = 0"},
+}
+
+const (
+	noStartFailures = "consecutive_start_failures = 0, start_failing_since = 0, start_retry_at = 0"
+	noRunnerError   = "runner_error = '', runner_error_since = 0, runner_error_until = 0"
+)
+
+// retired ends a set of which only some of its troubles are over.
+func retired(over ...string) string {
+	return "UPDATE scale_sets SET state = 'retired', " + strings.Join(over, ", ") + " WHERE id = 1"
 }
 
 // noList and noObject give a column a text that is no JSON, and then a JSON of the other
