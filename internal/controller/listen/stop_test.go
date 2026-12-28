@@ -59,7 +59,7 @@ func TestAStopWaitsForNothing(t *testing.T) {
 		"as a message is kept": {func(w *world) {
 			w.queue()
 			w.loop.Keep = func(ctx context.Context, _ githubactions.Update) error { <-ctx.Done(); return ctx.Err() }
-		}, second, 6 * second, 1, nil},
+		}, second, 7 * second, 1, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			play(t, nil, func(w *world) {

@@ -49,8 +49,8 @@ type Ledger interface {
 	// of it has their jobs any more.
 	RecordJobsUncounted(ctx context.Context, scaleSetID int64, finishedBefore time.Time) error
 	// RecordAssignedJobs keeps how many jobs a set has, when its runners showed it and no
-	// message said it.
-	RecordAssignedJobs(ctx context.Context, scaleSetID int64, assigned int) error
+	// message said it. A later number stays: a message may have come since.
+	RecordAssignedJobs(ctx context.Context, scaleSetID int64, shown Number) error
 }
 
 // ErrOver is of a step that a runner has behind it, or that is of no runner or of a scale set

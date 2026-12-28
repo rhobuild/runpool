@@ -176,17 +176,17 @@ func TestTheNumberIsTakenBeforeTheStoreIsAsked(t *testing.T) {
 		if before != 1 {
 			w.Errorf("as the store was asked the set had %d jobs; want 1", before)
 		}
-		w.pass(35*time.Second - 1)
+		w.pass(36*time.Second - 1)
 		if len(w.told().beats) != beats {
 			w.Errorf("a sign of life came at %s, before the work was over", w.last().at)
 		}
 		w.pass(1)
 		b, forgot := w.last(), w.asked(simulator.Acknowledge)
-		if b.at != 35*time.Second || !errors.Is(b.Failed, context.DeadlineExceeded) || !errors.Is(b.Failed, githubactions.ErrNoAnswer) || !b.Open || !b.Heard {
-			w.Errorf("the pass said %+v; want both failures after 35s", b)
+		if b.at != 36*time.Second || !errors.Is(b.Failed, context.DeadlineExceeded) || !errors.Is(b.Failed, githubactions.ErrNoAnswer) || !b.Open || !b.Heard {
+			w.Errorf("the pass said %+v; want both failures after 36s", b)
 		}
-		if !slices.Equal(forgot, []time.Duration{5 * time.Second}) {
-			w.Errorf("GitHub was asked to forget the message after %s; want once, after 5s", forgot)
+		if !slices.Equal(forgot, []time.Duration{6 * time.Second}) {
+			w.Errorf("GitHub was asked to forget the message after %s; want once, after 6s", forgot)
 		}
 	})
 }

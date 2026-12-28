@@ -43,8 +43,11 @@ ON CONFLICT (id) DO UPDATE SET runner_group_name = excluded.runner_group_name,
 -- name: SetLastContact :execrows
 UPDATE scale_sets SET last_contact_at = @now WHERE id = @id AND state <> 'retired';
 
+-- A later count stays, unless its moment is to come: that is of a clock that was put back.
 -- name: SetAssignedJobs :execrows
-UPDATE scale_sets SET assigned_jobs = @assigned_jobs, assigned_jobs_counted_at = @now WHERE id = @id AND state <> 'retired';
+UPDATE scale_sets SET assigned_jobs = @assigned_jobs, assigned_jobs_counted_at = @counted_at
+WHERE id = @id AND state <> 'retired'
+  AND ((assigned_jobs_counted_at, assigned_jobs) < (@counted_at, @assigned_jobs) OR assigned_jobs_counted_at > @now);
 
 -- name: DeleteOldScaleSets :exec
 DELETE FROM scale_sets WHERE state = 'retired' AND NOT EXISTS (SELECT 1 FROM runners WHERE scale_set_id = scale_sets.id);

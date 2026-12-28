@@ -136,7 +136,7 @@ func TestNothingIsWrittenInARetiredSet(t *testing.T) {
 			"a probe":                           starts(NewRunner{Name: "late", Purpose: ForProbe, ScaleSetID: 1, ImageReference: java, ImageDigest: "1", Size: forJob("").Size}),
 			"the jobs that are counted no more": uncounts(1, now()),
 			"a contact":                         func(tx *Tx) error { return tx.RecordContact(1) },
-			"a count":                           func(tx *Tx) error { return tx.RecordAssignedJobs(1, 2) },
+			"a count":                           func(tx *Tx) error { return tx.RecordAssignedJobs(1, 2, now()) },
 		} {
 			update(t.T, s, func(tx *Tx) error { // the change goes on
 				if err := do(tx); !errors.Is(err, ErrNotFound) {

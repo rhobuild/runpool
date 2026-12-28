@@ -92,7 +92,7 @@ func live(t *testing.T, s *Store) {
 		func(tx *Tx) error { return tx.SetImageError(java, "1", "image_missing", "the registry answers 401") }))
 	update(t, s, inOrder(adds(wanted), func(tx *Tx) error { return tx.MarkScaleSetServing(1, 7) }, adds(ofEnterprise("example")),
 		func(tx *Tx) error {
-			return errors.Join(tx.RecordContact(1), tx.RecordAssignedJobs(1, 2), tx.RecordRequestedLabels(1, []string{"gpu"}))
+			return errors.Join(tx.RecordContact(1), tx.RecordAssignedJobs(1, 2, now()), tx.RecordRequestedLabels(1, []string{"gpu"}, now()))
 		},
 		func(tx *Tx) error { _, err := tx.RecordStartFailure(1, time.Minute); return err },
 		func(tx *Tx) error { return tx.SetScaleSetError(1, "credential_refused", "GitHub answers 401") }))

@@ -115,7 +115,7 @@ func next(tx *state.Tx, one state.Runner) error {
 	case state.RunnerFinished:
 		return tx.MarkRunnerRemoved(one.ID)
 	case state.RunnerRemoved:
-		return errors.Join(tx.RecordRunnerAbsent(one.ID), tx.RecordJobCompleted(one.Name, state.Job{}))
+		return errors.Join(tx.RecordRunnerAbsent(one.ID), tx.RecordJobCompleted(one.ScaleSetID, one.Name, state.Job{}))
 	}
 	return fmt.Errorf("a runner is %q", one.State)
 }

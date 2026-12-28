@@ -189,6 +189,81 @@ func TestAChangeSaysWhoKeptItFromItsBeginning(t *testing.T) {
 	}
 }
 
+// TestACallBehindAnotherSaysWhoKeepsBoth: the one before it has the connection, and waits for
+// another program too. What is told is of now, and not of a wait that is over.
+func TestACallBehindAnotherSaysWhoKeepsBoth(t *testing.T) {
+	inBubble(t, func(t bubble) {
+		dir := t.TempDir()
+		s, other := enter(t.T, Open, dir), enter(t.T, OpenBeside, dir)
+		tx, err := other.db.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback() //nolint:errcheck // it only holds the store
+		var calls sync.WaitGroup
+		waits := func() {
+			calls.Go(func() {
+				const want = "another program has been writing in the state for 5s: "
+				if err := s.Update(t.Context(), func(*Tx) error { return nil }); err == nil || !strings.Contains(err.Error(), want) {
+					t.Errorf("the error is %v; want one that says %q", err, want)
+				}
+			})
+		}
+		waits()
+		t.pass(time.Second) // It has the connection, and those that come now are behind it.
+		waits()
+		waits()
+		calls.Wait()
+		t.pass(time.Hour)
+		waits()
+		calls.Wait()
+		began := time.Now()
+		time.AfterFunc(2*time.Second, func() { tx.Rollback() }) //nolint:errcheck // the wait below ends by it
+		update(t.T, s, func(*Tx) error {                        // It has waited for the other program, which writes no more.
+			for _, want := range []string{"another program has been writing in the state for 2s: ", "another call of this program has held the state for 1s: "} {
+				if err := s.keeper.blamed(t.Context(), began, context.DeadlineExceeded); !strings.Contains(err.Error(), want) {
+					t.Errorf("behind one that writes the error is %v; want one that says %q", err, want)
+				}
+				t.pass(time.Second)
+			}
+			return nil
+		})
+	})
+}
+
+// TestACallBehindManyOthersSaysHowLongTheyKeptIt, all of them together, though each one has the
+// state for a moment.
+func TestACallBehindManyOthersSaysHowLongTheyKeptIt(t *testing.T) {
+	inBubble(t, func(t bubble) {
+		s, errs := enter(t.T, Open, t.TempDir()), make(chan error, 20)
+		for range cap(errs) {
+			go func() {
+				errs <- s.Update(t.Context(), func(*Tx) error { t.pass(1100 * time.Millisecond); return nil })
+			}()
+		}
+		blamed := 0
+		for range cap(errs) {
+			err := <-errs
+			if err == nil || !strings.HasPrefix(err.Error(), "begin a transaction: ") {
+				continue // It had its turn.
+			}
+			blamed++
+			if want := "another call of this program has held the state for 5s: "; !strings.Contains(err.Error(), want) {
+				t.Errorf("the error is %v; want one that says %q", err, want)
+			}
+		}
+		if blamed < 10 {
+			t.Errorf("%d calls waited until their limit; want more", blamed)
+		}
+		began := time.Now()
+		t.pass(limit)
+		s.keeper.asks() // The last of them has the connection just now, and no answer yet.
+		if err := s.keeper.blamed(t.Context(), began, context.DeadlineExceeded); !strings.Contains(err.Error(), "another call of this program has held the state for 5s: ") {
+			t.Errorf("as another one asks, the error is %v", err)
+		}
+	})
+}
+
 // TestAStartSaysThatAnotherProgramHoldsTheState at each step where it may be so.
 // Only a store that has no log yet is held from who connects, as the copy of a former
 // one when it has just taken its name.
@@ -279,7 +354,7 @@ func TestAnotherProgramIsKnownByEachOfItsNumbers(t *testing.T) {
 	if code(err) == sqlite3.SQLITE_BUSY || !busy(err) {
 		t.Errorf("%v has the number %d, and is of another program: %t", err, code(err), busy(err))
 	}
-	if err := outwaited(t.Context(), time.Now(), err); !strings.Contains(err.Error(), "another program has been writing") {
+	if err := new(keeper).blamed(t.Context(), time.Now(), err); !strings.Contains(err.Error(), "another program has been writing") {
 		t.Errorf("a change that ends with it says %v", err)
 	}
 }

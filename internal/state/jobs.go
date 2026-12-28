@@ -4,6 +4,7 @@
 package state
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/state/internal/sqlitedb"
@@ -19,29 +20,35 @@ type Job struct {
 	Result     string   `json:"result"` // empty until GitHub says one
 }
 
-// RecordJobStarted keeps which job GitHub gave a runner. It may come late, so also
-// after the job is over, and the result stays.
-func (tx *Tx) RecordJobStarted(runner string, job Job) error {
-	return tx.keepJob(runner, func(row *sqlitedb.Runner, before Job) Job {
+// RecordJobStarted keeps which job GitHub gave a runner of a set. It may come late, so
+// also after the job is over, and the result stays.
+func (tx *Tx) RecordJobStarted(scaleSetID int64, runner string, job Job) error {
+	return tx.keepJob(scaleSetID, runner, func(row *sqlitedb.Runner, before Job) Job {
 		job.Result = before.Result
 		return job
 	})
 }
 
-// RecordJobCompleted keeps how the job of a runner ended. From now on GitHub counts
-// it no more among the assigned jobs. It names the job too, since RecordJobStarted
-// may be lost.
-func (tx *Tx) RecordJobCompleted(runner string, job Job) error {
-	return tx.keepJob(runner, func(row *sqlitedb.Runner, _ Job) Job {
+// RecordJobCompleted keeps how the job of a runner of a set ended. From now on GitHub
+// counts it no more among the assigned jobs. It names the job too, since
+// RecordJobStarted may be lost.
+func (tx *Tx) RecordJobCompleted(scaleSetID int64, runner string, job Job) error {
+	return tx.keepJob(scaleSetID, runner, func(row *sqlitedb.Runner, _ Job) Job {
 		row.AbsentFromAssignedJobsSince = tx.since(row.AbsentFromAssignedJobsSince)
 		return job
 	})
 }
 
-func (tx *Tx) keepJob(name string, change func(row *sqlitedb.Runner, before Job) Job) error {
+// keepJob writes what change makes of the job of a runner, which has to be of the set whose
+// message names it: the runner of another set would leave the count of that one, and be
+// stopped with its job.
+func (tx *Tx) keepJob(scaleSetID int64, name string, change func(row *sqlitedb.Runner, before Job) Job) error {
 	row, err := tx.q.RunnerNamed(tx.ctx, name)
 	if err != nil {
 		return runnerError(name, err)
+	}
+	if row.ScaleSetID != key(scaleSetID) {
+		return fmt.Errorf("%w: a runner %s of the scale set of the row %d", ErrNotFound, name, scaleSetID)
 	}
 	var before Job
 	if err := decode("job_json", row.JobJSON, &before); err != nil {
@@ -60,6 +67,7 @@ func (tx *Tx) keepJob(name string, change func(row *sqlitedb.Runner, before Job)
 func cutLabels(labels []string) (held []string) {
 	left := textLimit
 	for _, label := range labels {
+		label = cut(label)
 		if left -= len(label) + 1; left < 0 {
 			break
 		}

@@ -4,14 +4,16 @@
 package state
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 )
 
+// completes is of a runner of the first set, as that of forJob is.
 func completes(name string, job Job) func(*Tx) error {
-	return func(tx *Tx) error { return tx.RecordJobCompleted(name, job) }
+	return func(tx *Tx) error { return tx.RecordJobCompleted(1, name, job) }
 }
 
 func uncounts(set int64, before time.Time) func(*Tx) error {
@@ -33,7 +35,7 @@ func TestAJobIsKeptWhateverOrderItsMessagesHave(t *testing.T) {
 		want.Job, want.AbsentFromAssignedJobsSince = over, now()
 		same(t.T, "a job that is over, of a runner that is not", runners(t.T, s)[0], want)
 		t.pass(time.Minute)
-		update(t.T, s, func(tx *Tx) error { return tx.RecordJobStarted("a runner", job) })
+		update(t.T, s, func(tx *Tx) error { return tx.RecordJobStarted(1, "a runner", job) })
 		same(t.T, "a start that comes late", runners(t.T, s)[0], want)
 		update(t.T, s, completes("a runner", over))
 		same(t.T, "an end that comes twice", runners(t.T, s)[0], want)
@@ -44,11 +46,44 @@ func TestAJobIsKeptWhateverOrderItsMessagesHave(t *testing.T) {
 	})
 }
 
+// TestTheJobOfARunnerIsTheOneThatEnded: the one that was told to start may have been taken back
+// before it ran, and the start of the next be lost.
+func TestTheJobOfARunnerIsTheOneThatEnded(t *testing.T) {
+	s, ended := serving(t), Job{Repository: "example/app", Name: "next", RunID: 124, Labels: []string{"gpu"}, Result: "failed"}
+	update(t, s, inOrder(works("a runner", 1),
+		func(tx *Tx) error {
+			return tx.RecordJobStarted(1, "a runner", Job{Repository: "example/lib", Name: "first", RunID: 123})
+		},
+		completes("a runner", ended)))
+	same(t, "the job", runners(t, s)[0].Job, ended)
+}
+
+// TestAMessageOfAnotherSetChangesNoRunner: by it the count of the set of that runner would have
+// one fewer, and the runner would be stopped in the middle of its job.
+func TestAMessageOfAnotherSetChangesNoRunner(t *testing.T) {
+	s := serving(t)
+	update(t, s, inOrder(adds(but(func(n *NewScaleSet) { n.Profile = "large" })), works("a runner", 1)))
+	before := runners(t, s)
+	for name, do := range map[string]func(*Tx) error{
+		"started":   func(tx *Tx) error { return tx.RecordJobStarted(2, "a runner", Job{Name: "test"}) },
+		"completed": func(tx *Tx) error { return tx.RecordJobCompleted(2, "a runner", Job{Name: "test"}) },
+		"of no set": func(tx *Tx) error { return tx.RecordJobCompleted(0, "a runner", Job{Name: "test"}) },
+	} {
+		update(t, s, func(tx *Tx) error { // the change goes on
+			if err := do(tx); !errors.Is(err, ErrNotFound) {
+				t.Errorf("%s: %v; want %v", name, err, ErrNotFound)
+			}
+			return nil
+		})
+		same(t, name, runners(t, s), before)
+	}
+}
+
 // TestTheWordsOfAJobAreHeldToALimit: whoever may push to a repository writes
 // them.
 func TestTheWordsOfAJobAreHeldToALimit(t *testing.T) {
 	s, long := serving(t), strings.Repeat("a", textLimit+1)
-	update(t, s, inOrder(works("a runner", 1), completes("a runner", Job{Repository: long, Name: long, Result: long, Labels: slices.Repeat([]string{"gpu"}, textLimit)}),
+	update(t, s, inOrder(works("a runner", 1), completes("a runner", Job{Repository: long, Name: long, Result: long, Labels: append([]string{"\xff"}, slices.Repeat([]string{"gpu"}, textLimit)...)}),
 		func(tx *Tx) error { return tx.SetGatewayError(1, long) }, finishes(1, End{StopReason: long})))
 	r := keptRunner(t, s, 1)
 	for name, text := range map[string]string{
@@ -58,8 +93,9 @@ func TestTheWordsOfAJobAreHeldToALimit(t *testing.T) {
 			t.Errorf("the %s has %d bytes; want %d", name, len(text), textLimit)
 		}
 	}
-	if have := len(r.Job.Labels); have != textLimit/len("gpu,") {
-		t.Errorf("it keeps %d labels; want %d", have, textLimit/len("gpu,"))
+	// The first is no text, and the mark in its place is as long as the others.
+	if have := r.Job.Labels; len(have) != textLimit/len("gpu,") || have[0] != "\uFFFD" || have[1] != "gpu" {
+		t.Errorf("it keeps %d labels, and first %q; want %d", len(have), have[:2], textLimit/len("gpu,"))
 	}
 }
 

@@ -48,6 +48,7 @@ func TestAClosedSetServesAgain(t *testing.T) {
 // not over before one has looked.
 func TestAClosedSetHasNoRoomAtOnce(t *testing.T) {
 	play(t, 1, func(b *bench) {
+		b.book.after["runners"] = func() { <-time.After(tick) } // So no pass ends before the clock goes on.
 		of := b.set(1, 1)
 		b.run()
 		b.pass(time.Minute)
@@ -76,11 +77,11 @@ func TestAClosedSetHasNoRoomAtOnce(t *testing.T) {
 			if b.Close(1) {
 				t.Errorf("%s it is over, and nobody has looked since it was closed", name)
 			}
-			b.pass(0)
+			b.pass(time.Second)
 			if !b.Close(1) || b.again(of) != nil {
 				t.Errorf("%s it is not over, and has no runner", name)
 			}
-			b.pass(0)
+			b.pass(time.Second)
 		}
 		if !b.Close(99) {
 			t.Error("a set that the pool never had is not over")
@@ -104,6 +105,7 @@ func TestWhoWaitsForAJobAsItsSetCloses(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			play(t, 2, func(b *bench) {
 				of := b.set(1, 1)
+				of.hears = tick // So the job that comes as the set closes is given before there is no room.
 				b.run()
 				b.pass(3 * time.Minute) // A controller scales down nobody as it begins.
 				j := b.queue(of, jobs)
@@ -264,9 +266,7 @@ func TestNobodyStartsOnceItsSetIsClosed(t *testing.T) {
 						t.Error(err)
 					}
 				}
-				for range 4 {
-					b.queue(of, time.Minute)
-				}
+				b.queues(of, 4, time.Minute)
 				b.pass(time.Minute)
 				if b.book.started() != 1 {
 					t.Errorf("%d runners were started", b.book.started())

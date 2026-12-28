@@ -20,7 +20,7 @@ func TestAColumnThatCannotBeReadIsNamed(t *testing.T) {
 	// The two that are read to be written again say it too.
 	writers := map[string]func(*Tx) error{
 		"unserved_targets_json": func(tx *Tx) error { return tx.RecordUnservedTargets(nil) },
-		"job_json":              func(tx *Tx) error { return tx.RecordJobStarted("open", Job{Name: "test"}) },
+		"job_json":              func(tx *Tx) error { return tx.RecordJobStarted(1, "open", Job{Name: "test"}) },
 	}
 	for _, c := range columns(t, enter(t, OpenReadOnly, dir)) {
 		if !strings.HasSuffix(c.name, "_json") {
