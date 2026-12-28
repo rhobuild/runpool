@@ -21,12 +21,12 @@ that is what decides which machine can run it.
 | `CI` | `images` | The Dockerfiles lint and the reference deployment resolves. `go tool check images`: the images of the controller and of the capsule build and hold the programs that were compiled before them, and the one of the controller starts and has no other program, so no shell | Hosted; needs a daemon |
 | `Image`, which `CI` calls as `image` | `iptables (amd64)`, `iptables (arm64)` | `go run ./tools/build iptables`: the program that writes firewall rules compiles from its pinned sources, asks for no library and has the bytes that its recipe records | Hosted, a machine of each architecture; needs a daemon |
 | `Image` | `build (amd64)`, `build (arm64)` | `go run ./tools/build image`: the one image of version 2, for both architectures, is its base with the programs, the `iptables` of the job above and the licence of each part, and nothing else. `go tool check image`: each of its programs starts on that machine; `test/contract/capsule` holds, so its helper keeps what it promises of a capsule, with a real Docker inside, and its `iptables` writes the rules that Ubuntu's does, for the Docker of a capsule and for a gateway; a job reaches through its gateway what its policy allows and nothing else, whatever it sends, and nothing of the machine answers it; whole jobs run from their start to their end in GitHub's runner image, with a download, a service, a build and a cache, though no runner of GitHub takes them; and a clean checkout of the commit gives the same digest | Hosted, a machine of each architecture; needs a daemon |
-| `CI` | `docker` with the name of one machine | `go tool check docker`: on [the exact engine of that name](#the-engines-by-their-exact-version), the Docker adapter, its cache lanes and disk pressure, a real capsule, its credential channel and the egress sandbox; and that no test leaves a container, a network or a volume | Hosted, one leg for each name of `tools/cell`, on the engine that it installs |
+| `CI` | `docker` with the name of one machine | `go tool check docker`: on [the exact engine of that name](#the-engines-by-their-exact-version), the Docker adapter, its cache lanes and disk pressure, a real capsule, its credential channel and the egress sandbox; that GitHub's own runner starts as the weekly contract starts it, and reads its credential; and that no test leaves a container, a network or a volume | Hosted, one leg for each name of `tools/cell`, on the engine that it installs |
 | `CI` | `lifecycle` | Install, backup, restore, upgrade and uninstall, end to end | Hosted daemon |
 | `CI` | `sqlite` | Durability on a named volume, including the disk-full case, across kills; the store of version 2 on a small disk that is filled; and no data race inside the driver in the tests of both, since the hermetic suite compiles the C of the driver without the detector | Hosted daemon |
 | `CI` | `ci-gate` | Every other job of `CI` passed, as [What a merge waits for](#what-a-merge-waits-for) tells | Hosted |
 | `CodeQL` | `codeql` | Static security analysis of the built tree | Hosted |
-| `GitHub contract tests` | `contract-tests` | `go tool check contract`: the provider adapter against the real scale-set API, with no test skipped. `go tool check observations`: [what the product does not ask for](#what-asks-the-real-github) | Hosted; weekly, or when a person starts it. From `main` it uses the environment `contract-tests`, and from any other branch `contract-tests-approval`, which waits for a reviewer |
+| `GitHub contract tests` | `contract-tests` | `go tool check contract`: the provider adapter against the real scale-set API, with no test skipped. Two of GitHub's own runners take the jobs of one contract on the machine's Docker, from the image that `test/contract/capsule` pins, and none stays. `go tool check observations`: [what the product does not ask for](#what-asks-the-real-github) | Hosted; weekly, or when a person starts it. From `main` it uses the environment `contract-tests`, and from any other branch `contract-tests-approval`, which waits for a reviewer |
 | `Report failures` | `report` | Nothing about the tree: it says in an issue that a run of `main` failed, as [Runs of `main`](#runs-of-main) tells | Hosted; after each run on `main` of a workflow that it follows |
 | `GitHub answers` | `answers` | `go tool check answers`: what Runpool rests on and GitHub does not document, asked of the real one with scale sets and jobs of a test organization, each answer with its figures | Hosted; a person starts it, and says whether it asks as many times as it takes to decide, which lasts 40 to 70 minutes by how soon GitHub makes each run. Two questions are asked only then, and one of them may run up to 40 short jobs on machines of GitHub's own. From `main` it uses the environment `contract-tests`, and from any other branch `contract-tests-approval` |
 | `GitHub jobs` | `jobs` with the name of one architecture | `go tool check jobs`: ten jobs that GitHub sends to a test organization end well in the capsules of version 2, two at a time, and the word that a job began comes within two seconds of the line of its runner | Hosted, one leg for each architecture; a person starts it. From `main` it uses the environment `contract-tests`, and from any other branch `contract-tests-approval` |
@@ -77,8 +77,8 @@ Its job also has the seven minutes that the installation of the engine may take.
 drills and the durability suite have two: ten minutes, which their harness gives
 them, and fifteen for the job. A check that asks the real GitHub ends five minutes
 after its tests have to, and its job after that. The contract and the observations are
-two calls of one job, forty minutes and seventeen, so both end before the hour that
-their tokens last.
+two calls of one job, forty minutes and seventeen. Each makes its own tokens, ends before
+the hour that they last, and revokes them.
 
 The limit of the call ends what hangs, and is no measure of speed. One machine of
 macOS has taken twice as long as another for the same tree, so a limit close to
@@ -146,10 +146,11 @@ seconds apart: a module, an image, the manifest of an index. A push to the
 registry has them too, since it leaves the same whether it is done once or
 twice. `go tool check` does this by itself, and so do `go run ./tools/build iptables`,
 `go run ./tools/build sources`, `go run ./tools/build image`, `tools/cell/install`,
-`tools/statement` and the test that pulls an image inside a capsule. A step of a workflow
-does it by `go tool retry COMMAND`, which ends with the code of the last try. All take
-the rule from `tools/again`. `docker login` has one try, since the token that it reads is
-there once, and an action has those that it gives itself.
+`tools/statement`, the test that pulls an image inside a capsule and the contract that
+starts GitHub's runner. A step of a workflow does it by `go tool retry COMMAND`, which
+ends with the code of the last try. All take the rule from `tools/again`. `docker login`
+has one try, since the token that it reads is there once, and an action has those that it
+gives itself.
 
 The image of `test/contract/capsule` installs two packages of Ubuntu, and there `apt-get` tries
 each download again by itself.
@@ -261,7 +262,11 @@ starts it from that branch.
 Once its contracts hold, it runs the observations: the tests with the tag
 `github_observation`, of upstream behavior for capabilities that the product does not
 expose. A change there must prompt investigation. In both, a value that is missing or a
-test that did not run is no pass.
+test that did not run is no pass. `test/contract/githubactions/target` reads the values,
+and names every one that lacks.
+
+What the contracts saw of GitHub is kept with the run, as `upstream-evidence`. It is for
+anybody to read, so the suite writes no file that has a credential.
 
 Its runs share a fixture as those of `controller-e2e` do, and wait in the same way.
 
@@ -364,8 +369,7 @@ inside a cleanup check.
 
 **A script is named for its subject, under a directory named for its verb or
 its domain**: `scripts/drills/lifecycle.sh`, `scripts/contracts/sqlite.sh`. Two
-levels, always. An imperative name is reserved for a script another program invokes as a
-command, which is why `scripts/qualification/start-jit-runner.sh` keeps its verb.
+levels, always.
 
 **A pair of scripts splits by machine.** The driver you run from your own
 machine lives under `scripts/`; the half it ships to the host under test lives

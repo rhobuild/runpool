@@ -25,8 +25,8 @@ const (
 	answersLimit = 100 * time.Minute
 
 	// contract holds what the client of GitHub's scale sets rests on. Its observations, of
-	// what the product does not ask for, have a tag and a call of their own. One job makes
-	// both calls, which together end before the hour that a token of GitHub lasts.
+	// what the product does not ask for, have a tag and a call of their own. Each call makes
+	// its own tokens, and ends before the hour that they last.
 	contract          = "test/contract/githubactions"
 	contractLimit     = 40 * time.Minute
 	observationsLimit = 17 * time.Minute
@@ -77,13 +77,18 @@ func judgeAnswers(ctx context.Context, t *tree, _ asked) verdict {
 }
 
 // judgeContract looks first at the workflows that the suite starts in the repositories of
-// GitHub. One that is not the one of this tree ends in seconds what takes a quarter of an hour.
+// GitHub. One that is not the one of this tree ends in seconds what takes a quarter of an
+// hour. The suite starts runners of GitHub's on the engine of the machine, and none may stay.
 func judgeContract(ctx context.Context, t *tree, _ asked) verdict {
+	if !thrownAway() {
+		return verdict{unit: "tests", left: []string{contract + needsThrownAway}}
+	}
+	t = t.over(anyPlatform...)
 	with := withGitHub(contractLimit, "RUNPOOL_CONTRACT_", "CGO_ENABLED=0")
 	if v := t.tested(ctx, asked{packages: []string{t.path(contract)}, pattern: "^TestEveryContractFixtureIsInstalled$"}, with); v.code() != holds {
 		return v
 	}
-	return t.tested(ctx, asked{packages: []string{t.path(contract)}}, with)
+	return t.suite(ctx, contract, with)
 }
 
 // judgeObservations looks at what GitHub does with what the product does not ask for.

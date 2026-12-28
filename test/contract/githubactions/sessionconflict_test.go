@@ -23,8 +23,8 @@ import (
 // Recognising the refusal is the whole of it. Whether the wait succeeds
 // is the deployment's business, not the protocol's.
 func TestASecondSessionIsRefusedRecognisably(t *testing.T) {
-	url, token := target(t, envRepoURL, envRepoToken)
-	gh := newWrapper(t, url, token)
+	at := against(t).Repository
+	gh := newWrapper(t, at)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()

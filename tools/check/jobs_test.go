@@ -83,13 +83,20 @@ func TestTheAnswersAreAskedWithTheApp(t *testing.T) {
 	}
 }
 
-// The contract of the scale sets takes no skipped test for one that passed, and starts no
-// job of a workflow that the repositories of GitHub do not have as this tree has it.
+// withApp begins a planted test that needs the App of the real suites.
+const withApp = "(t *testing.T) {\n\tif os.Getenv(\"RUNPOOL_CONTRACT_APP_CLIENT_ID\") == \"\" || os.Getenv(\"RUNPOOL_CONTRACT_APP_PRIVATE_KEY\") == \"\" {\n" +
+	"\t\tt.Skip(\"it is not set\")\n\t}\n}\n"
+
+// The contract of the scale sets takes no skipped test for one that passed, starts no job
+// of a workflow that the repositories of GitHub do not have as this tree has it, and leaves
+// no runner on a machine.
 func TestTheContractLacksNothing(t *testing.T) {
 	const (
 		suite  = contract + "/a_test.go"
 		looks  = "func TestEveryContractFixtureIsInstalled(t *testing.T) {\n\tif os.Getenv(\"RUNPOOL_CONTRACT_REPO_A\") != \"a/b\" {\n\t\tt.Error(\"another workflow\")\n\t}\n}\n\n"
-		starts = "func TestStarts(t *testing.T) {\n\tif os.Getenv(\"RUNPOOL_CONTRACT_RUNNER_CMD\") == \"\" {\n\t\tt.Skip(\"it is not set\")\n\t}\n}\n"
+		starts = "func TestStarts" + withApp
+		stays  = "\nfunc TestStays(t *testing.T) {\n\tif err := os.WriteFile(\"../../../engine/containers/a-runner\", nil, 0o600); err != nil {\n\t\tt.Error(err)\n\t}\n}\n"
+		hosted = "github-hosted"
 	)
 	command, err := exec.LookPath("go")
 	if err != nil {
@@ -97,21 +104,27 @@ func TestTheContractLacksNothing(t *testing.T) {
 	}
 	t.Setenv(realGo, command)
 	for name, test := range map[string]struct {
-		tests, repository, runner string
-		want                      []string
-		read                      int
-		code                      code
+		tests, repository, app, machine string
+		want                            []string
+		read                            int
+		code                            code
 	}{
-		"with each value":           {tests: looks + starts, repository: "a/b", runner: "a program", read: 2, code: holds},
-		"with a value less":         {tests: looks + starts, repository: "a/b", want: []string{suite + ":16: TestStarts was skipped: it is not set"}, read: 1, code: partial},
-		"with another workflow":     {tests: looks + starts, want: []string{suite + ":12: TestEveryContractFixtureIsInstalled: another workflow"}, read: 1, code: broken},
-		"with nobody that looks":    {tests: starts, repository: "a/b", runner: "a program", code: partial},
-		"with no test in its place": {repository: "a/b", runner: "a program", code: partial},
+		"with each value":           {tests: looks + starts, repository: "a/b", app: "an app", machine: hosted, read: 2, code: holds},
+		"with a value less":         {tests: looks + starts, repository: "a/b", machine: hosted, want: []string{suite + ":16: TestStarts was skipped: it is not set"}, read: 1, code: partial},
+		"with another workflow":     {tests: looks + starts, machine: hosted, want: []string{suite + ":12: TestEveryContractFixtureIsInstalled: another workflow"}, read: 1, code: broken},
+		"with nobody that looks":    {tests: starts, repository: "a/b", app: "an app", machine: hosted, code: partial},
+		"with no test in its place": {repository: "a/b", app: "an app", machine: hosted, code: partial},
+		"with a runner that stays":  {tests: looks + starts + stays, repository: "a/b", app: "an app", machine: hosted, want: []string{contract + ": its tests leave the container a-runner"}, read: 3, code: broken},
+		"on a runner of our own":    {tests: looks + starts, repository: "a/b", app: "an app", machine: "self-hosted", want: []string{contract + needsThrownAway}, code: partial},
 	} {
 		t.Run(name, func(t *testing.T) {
-			planted := engined(t, map[string]string{"go.mod": "module example.test/a\n\ngo 1.25\n", suite: aSuite + "var _ = os.Args\nvar _ testing.TB\n" + test.tests})
+			planted := engined(t, map[string]string{"go.mod": "module example.test/a\n\ngo 1.25\n", suite: aSuite + "var _ = os.Args\nvar _ testing.TB\n" + test.tests,
+				host + "containers/before": "", host + "networks/bridge": "", host + "volumes/before": ""})
+			t.Setenv("GITHUB_ACTIONS", "true")
+			t.Setenv("RUNNER_ENVIRONMENT", test.machine)
 			t.Setenv("RUNPOOL_CONTRACT_REPO_A", test.repository)
-			t.Setenv("RUNPOOL_CONTRACT_RUNNER_CMD", test.runner)
+			t.Setenv("RUNPOOL_CONTRACT_APP_CLIENT_ID", test.app)
+			t.Setenv("RUNPOOL_CONTRACT_APP_PRIVATE_KEY", test.app)
 			v := judgeContract(t.Context(), planted, asked{})
 			same(t, slices.Concat(shown(v.problems), v.left), test.want...)
 			if v.code() != test.code || v.read != test.read || v.err != nil {
@@ -131,20 +144,21 @@ func TestAnObservationThatDidNotRunIsTold(t *testing.T) {
 	}
 	t.Setenv(realGo, command)
 	tagged := "//go:build " + tags + "\n\n" + aSuite
-	const observes = "func TestObservation(t *testing.T) {\n\tif os.Getenv(\"RUNPOOL_CONTRACT_ORG_TOKEN\") == \"\" {\n\t\tt.Skip(\"it is not set\")\n\t}\n}\n"
+	const observes = "func TestObservation" + withApp
 	for name, test := range map[string]struct {
-		text, value string
-		want        []string
-		code        code
+		text, app string
+		want      []string
+		code      code
 	}{
-		"with its value":     {text: tagged + observes, value: "a token", code: holds},
-		"with no value":      {text: tagged + observes, want: []string{suite + ":10: TestObservation was skipped: it is not set"}, code: partial},
-		"with none to run":   {text: tagged + "var _ = os.Args\n\nfunc TestContract(t *testing.T) {}\n", value: "a token", code: partial},
-		"without their file": {text: "package a\n", value: "a token", code: partial},
+		"with the App":       {text: tagged + observes, app: "an app", code: holds},
+		"with no App":        {text: tagged + observes, want: []string{suite + ":10: TestObservation was skipped: it is not set"}, code: partial},
+		"with none to run":   {text: tagged + "var _ = os.Args\n\nfunc TestContract(t *testing.T) {}\n", app: "an app", code: partial},
+		"without their file": {text: "package a\n", app: "an app", code: partial},
 	} {
 		t.Run(name, func(t *testing.T) {
 			planted := engined(t, map[string]string{"go.mod": "module example.test/a\n\ngo 1.25\n", suite: test.text})
-			t.Setenv("RUNPOOL_CONTRACT_ORG_TOKEN", test.value)
+			t.Setenv("RUNPOOL_CONTRACT_APP_CLIENT_ID", test.app)
+			t.Setenv("RUNPOOL_CONTRACT_APP_PRIVATE_KEY", test.app)
 			v := judgeObservations(t.Context(), planted, asked{})
 			same(t, slices.Concat(shown(v.problems), v.left), test.want...)
 			if v.code() != test.code || v.err != nil {

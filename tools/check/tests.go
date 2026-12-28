@@ -45,7 +45,8 @@ const aDocker = "a Docker host"
 var waiting = map[string]string{
 	"internal/legacy/test/contract/capsule": aDocker,
 	"internal/legacy/test/contract/docker":  aDocker,
-	contract:                                "GitHub",
+	contract:                                "GitHub and a Docker host",
+	contract + "/runner":                    aDocker,
 	"internal/legacy/test/contract/sqlite":  "a disk of a host",
 	endToEnd:                                "GitHub and a Docker host",
 	"test/contract/engine":                  aDocker,

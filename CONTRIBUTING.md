@@ -148,6 +148,7 @@ for and are proved hermetically. What still needs a daemon:
 | Egress relay, DNS, firewall, bypass attempts | `internal/legacy/test/contract/capsule` (`bypass_test.go`, `budget_test.go`) |
 | Installing a policy into the kernel: `gateway.installPolicy`, `ApplyFirewall`, `ClassifyLegs` | `internal/legacy/test/contract/capsule/bypass_test.go` — these shell out to `iptables-restore` and read the container's own interfaces, so faking them would be simulating the platform rather than isolating a dependency. What is decidable without one — `RenderIPTables`, `Policy.Validate`, `ClassifyPolicy` — is tested hermetically. |
 | GitHub Actions adapter, scale sets, sessions, acquisition | `test/contract/githubactions`, by `go tool check contract` each week |
+| How that contract starts GitHub's own runner: its user, its rights and its credential | `test/contract/githubactions/runner`, by `go tool check docker` for each change: the runner refuses a credential that cannot be decoded, before it asks anything of GitHub |
 | SQLite durability and crash recovery | `internal/legacy/test/contract/sqlite`, by the job `sqlite` for each change |
 | Whole-controller recovery, cache reuse, restart | `internal/legacy/test/e2e/controller`, by `go tool check controller` for each release |
 

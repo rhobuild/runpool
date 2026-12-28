@@ -41,10 +41,10 @@ func routingCtx(t *testing.T) context.Context {
 // asking for two labels reaches the only scale set, which carries a strict
 // superset. The product does not depend on this behaviour.
 func TestObservationJobReachesScaleSetWithSupersetLabels(t *testing.T) {
-	url, token := target(t, envOrgURL, envOrgToken)
-	repo := value(t, envRepoA)
-	c := newClient(t, url, token)
-	api := newAPI(token)
+	f := against(t)
+	at, repo := f.Organization, f.RepositoryA
+	c := newClient(t, at)
+	api := at.API()
 	ctx := routingCtx(t)
 
 	verifyLabelRoutingFixture(t, ctx, api, repo)
@@ -79,7 +79,7 @@ func TestObservationJobReachesScaleSetWithSupersetLabels(t *testing.T) {
 		// The job is never served: no runner is started for it. Leaving
 		// it queued would hold the fixture's concurrency group against
 		// the next run of this suite.
-		if err := api.Cancel(closing, rest.Repository(repo), run); err != nil {
+		if err := api.Cancel(closing, repo, run); err != nil {
 			t.Errorf("cleanup: cancel run %d: %v", run, err)
 		}
 	})
@@ -93,10 +93,10 @@ func TestObservationJobReachesScaleSetWithSupersetLabels(t *testing.T) {
 // TestObservationScaleSetWithExtraLabelAnswersToName records whether a bare
 // scale-set name still routes when that name is one of multiple labels.
 func TestObservationScaleSetWithExtraLabelAnswersToName(t *testing.T) {
-	url, token := target(t, envOrgURL, envOrgToken)
-	repo := value(t, envRepoA)
-	c := newClient(t, url, token)
-	api := newAPI(token)
+	f := against(t)
+	at, repo := f.Organization, f.RepositoryA
+	c := newClient(t, at)
+	api := at.API()
 	ctx := routingCtx(t)
 
 	verifyLabelRoutingFixture(t, ctx, api, repo)
@@ -124,7 +124,7 @@ func TestObservationScaleSetWithExtraLabelAnswersToName(t *testing.T) {
 	t.Cleanup(func() {
 		closing, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		if err := api.Cancel(closing, rest.Repository(repo), run); err != nil {
+		if err := api.Cancel(closing, repo, run); err != nil {
 			t.Errorf("cleanup: cancel run %d: %v", run, err)
 		}
 	})
@@ -165,14 +165,14 @@ func waitForAnyJob(t *testing.T, session *scaleset.MessageSessionClient, within 
 	}
 }
 
-func verifyLabelRoutingFixture(t *testing.T, ctx context.Context, api *rest.Client, repo string) {
+func verifyLabelRoutingFixture(t *testing.T, ctx context.Context, api *rest.Client, repo rest.Repository) {
 	t.Helper()
 	fixture, err := os.ReadFile(filepath.Join("testdata", labelRoutingWorkflow))
 	if err != nil {
 		t.Fatalf("read the label-routing fixture: %v", err)
 	}
 	want := sha256.Sum256(fixture)
-	got, err := api.Digest(ctx, rest.Repository(repo), labelRoutingFixturePath)
+	got, err := api.Digest(ctx, repo, labelRoutingFixturePath)
 	if err != nil {
 		t.Fatalf("read the label-routing workflow installed on %s: %v", repo, err)
 	}
@@ -182,13 +182,13 @@ func verifyLabelRoutingFixture(t *testing.T, ctx context.Context, api *rest.Clie
 	}
 }
 
-func dispatchLabelRouting(t *testing.T, ctx context.Context, api *rest.Client, repo string, labels []string) int64 {
+func dispatchLabelRouting(t *testing.T, ctx context.Context, api *rest.Client, repo rest.Repository, labels []string) int64 {
 	t.Helper()
 	encoded, err := json.Marshal(labels)
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := api.Dispatch(ctx, rest.Repository(repo), labelRoutingWorkflow, map[string]string{
+	run, err := api.Dispatch(ctx, repo, labelRoutingWorkflow, map[string]string{
 		"runner_labels":  string(encoded),
 		"correlation_id": uniqueName(t),
 	})

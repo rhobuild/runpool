@@ -40,8 +40,8 @@ func deleteNow(t *testing.T, c *scaleset.Client, set *scaleset.RunnerScaleSet) {
 // TestObservationCustomLabelsAreReturnedWithoutName records the labels
 // returned when the caller supplies the complete custom set.
 func TestObservationCustomLabelsAreReturnedWithoutName(t *testing.T) {
-	url, token := target(t, envOrgURL, envOrgToken)
-	c := newClient(t, url, token)
+	at := against(t).Organization
+	c := newClient(t, at)
 
 	group, err := c.GetRunnerGroupByName(testCtx(t), scaleset.DefaultRunnerGroup)
 	if err != nil {
@@ -59,8 +59,8 @@ func TestObservationCustomLabelsAreReturnedWithoutName(t *testing.T) {
 // TestObservationScaleSetLabelsAreFixedAtCreation records whether an update
 // changes the labels persisted by the service.
 func TestObservationScaleSetLabelsAreFixedAtCreation(t *testing.T) {
-	url, token := target(t, envOrgURL, envOrgToken)
-	c := newClient(t, url, token)
+	at := against(t).Organization
+	c := newClient(t, at)
 
 	group, err := c.GetRunnerGroupByName(testCtx(t), scaleset.DefaultRunnerGroup)
 	if err != nil {
@@ -90,8 +90,8 @@ func TestObservationScaleSetLabelsAreFixedAtCreation(t *testing.T) {
 // TestObservationScaleSetsMayShareALabel records whether the service accepts
 // overlapping custom labels within one runner group.
 func TestObservationScaleSetsMayShareALabel(t *testing.T) {
-	url, token := target(t, envOrgURL, envOrgToken)
-	c := newClient(t, url, token)
+	at := against(t).Organization
+	c := newClient(t, at)
 
 	group, err := c.GetRunnerGroupByName(testCtx(t), scaleset.DefaultRunnerGroup)
 	if err != nil {
@@ -107,8 +107,8 @@ func TestObservationScaleSetsMayShareALabel(t *testing.T) {
 // TestObservationScaleSetMayClaimSelfHosted records whether the service
 // accepts a label used by classic self-hosted runners.
 func TestObservationScaleSetMayClaimSelfHosted(t *testing.T) {
-	url, token := target(t, envOrgURL, envOrgToken)
-	c := newClient(t, url, token)
+	at := against(t).Organization
+	c := newClient(t, at)
 
 	group, err := c.GetRunnerGroupByName(testCtx(t), scaleset.DefaultRunnerGroup)
 	if err != nil {

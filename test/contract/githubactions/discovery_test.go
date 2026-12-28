@@ -2,10 +2,7 @@ package githubactions_test
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -47,17 +44,16 @@ type discoveryEvidence struct {
 // the first holder to observe an empty poll, revoke its credit, and the second
 // holder to discover the assignment without ever advertising more than one.
 func TestDiscoveryCreditReachesASilentBinding(t *testing.T) {
-	url, token := target(t, envRepoURL, envRepoToken)
-	artifacts := value(t, envArtifactDir)
-	repo := repoSlug(t, url)
-	client := newClient(t, url, token)
-	api := newAPI(token)
+	f := against(t)
+	at, repo := f.Repository, f.RepositoryA
+	client := newClient(t, at)
+	api := at.API()
 
 	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Minute)
 	defer cancel()
 	verifyOrganizationProbeFixtures(t, ctx, api, repo)
 
-	gh := newWrapper(t, url, token)
+	gh := newWrapper(t, at)
 	firstName, secondName := uniqueName(t), uniqueName(t)
 	firstSet := ensureSet(t, gh, firstName)
 	secondSet := ensureSet(t, gh, secondName)
@@ -83,7 +79,10 @@ func TestDiscoveryCreditReachesASilentBinding(t *testing.T) {
 		} else {
 			evidence.Outcome = "passed"
 		}
-		writeDiscoveryEvidence(t, artifacts, evidence)
+		name := fmt.Sprintf("discovery-%s.json", evidence.StartedAt.Format("20060102T150405Z"))
+		if err := f.Evidence.Keep(name, evidence); err != nil {
+			t.Error(err)
+		}
 	}()
 
 	run := dispatchOrganizationProbe(t, ctx, api, repo, secondName)
@@ -200,17 +199,4 @@ func possibleRemoteCapacity(credit *allocator.Allocator, tier assignment.TierID)
 		total += row.RemoteCapacity
 	}
 	return total
-}
-
-func writeDiscoveryEvidence(t *testing.T, directory string, evidence discoveryEvidence) {
-	t.Helper()
-	payload, err := json.MarshalIndent(evidence, "", "  ")
-	if err != nil {
-		t.Errorf("encode discovery evidence: %v", err)
-		return
-	}
-	name := fmt.Sprintf("discovery-%s.json", evidence.StartedAt.Format("20060102T150405Z"))
-	if err := os.WriteFile(filepath.Join(directory, name), payload, 0o644); err != nil {
-		t.Errorf("write discovery evidence: %v", err)
-	}
 }

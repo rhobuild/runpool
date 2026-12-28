@@ -11,9 +11,9 @@ import (
 // findable by name and removable — exactly what failure cleanup relies
 // on.
 func TestRepositoryScaleSetAndJitRunner(t *testing.T) {
-	url, token := target(t, envRepoURL, envRepoToken)
-	gh := newWrapper(t, url, token)
-	upstream := newClient(t, url, token)
+	at := against(t).Repository
+	gh := newWrapper(t, at)
+	upstream := newClient(t, at)
 
 	name := uniqueName(t)
 	created := ensureSet(t, gh, name)

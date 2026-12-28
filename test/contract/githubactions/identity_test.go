@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/actions/scaleset"
 
+	"github.com/rhobuild/runpool/v2/test/contract/githubactions/evidence"
 	"github.com/rhobuild/runpool/v2/test/contract/githubactions/rest"
 )
 
@@ -44,11 +44,6 @@ import (
 // dispatch; the one run this suite started is the one run it cancels;
 // and everything observed lands in a redacted evidence artifact whether
 // the run passes or fails.
-//
-//	RUNPOOL_CONTRACT_REPO_URL    fixture repository URL
-//	RUNPOOL_CONTRACT_REPO_TOKEN  token: self-hosted runner admin + Actions read/write
-//	RUNPOOL_CONTRACT_REPO_A      owner/name of the fixture repository
-//	RUNPOOL_CONTRACT_ARTIFACT_DIR  where evidence lands
 const (
 	identityWorkflow    = "identity.yml"
 	identityFixturePath = ".github/workflows/identity.yml"
@@ -149,19 +144,19 @@ type identityEvidence struct {
 
 func newIdentityFixture(t *testing.T, ctx context.Context) *identityFixture {
 	t.Helper()
-	url, token := target(t, envRepoURL, envRepoToken)
-	repo, artifacts := value(t, envRepoA), value(t, envArtifactDir)
-	c := newClient(t, url, token)
-	api := newAPI(token)
+	with := against(t)
+	at := with.Repository
+	c := newClient(t, at)
+	api := at.API()
 
-	f := &identityFixture{client: c, api: api, repo: rest.Repository(repo)}
+	f := &identityFixture{client: c, api: api, repo: with.RepositoryA}
 	f.evidence = identityEvidence{
 		StartedAt: time.Now().UTC(),
-		Repo:      repo,
+		Repo:      string(with.RepositoryA),
 		Cleanup:   map[string]string{},
 		Outcome:   "incomplete",
 	}
-	t.Cleanup(func() { f.writeEvidence(t, artifacts) })
+	t.Cleanup(func() { f.writeEvidence(t, with.Evidence) })
 
 	// The installed fixture must be the reviewed fixture. Dispatching an
 	// edited workflow measures whatever that edit does, under this
@@ -187,7 +182,7 @@ func newIdentityFixture(t *testing.T, ctx context.Context) *identityFixture {
 	// nobody recorded an intention to create.
 	f.label = "runpool-identity-" + randomHex(t, 5)
 	f.evidence.ScaleSetLabel = f.label
-	gh := newWrapper(t, url, token)
+	gh := newWrapper(t, at)
 	set, err := gh.EnsureScaleSet(ctx, "", f.label, 0, false, (&intentRecorder{}).record)
 	if err != nil {
 		t.Fatalf("create scale set: %v", err)
@@ -349,7 +344,7 @@ func (f *identityFixture) awaitAssignments(t *testing.T, ctx context.Context, wi
 
 // writeEvidence lands the artifact, and a write failure fails the run:
 // evidence that was not archived is evidence that does not exist.
-func (f *identityFixture) writeEvidence(t *testing.T, dir string) {
+func (f *identityFixture) writeEvidence(t *testing.T, to evidence.Folder) {
 	t.Helper()
 	if f.evidence.Outcome == "incomplete" && !t.Failed() {
 		f.evidence.Outcome = "passed"
@@ -357,14 +352,9 @@ func (f *identityFixture) writeEvidence(t *testing.T, dir string) {
 	if t.Failed() {
 		f.evidence.Outcome = "failed"
 	}
-	payload, err := json.MarshalIndent(f.evidence, "", "  ")
-	if err != nil {
-		t.Errorf("encode evidence: %v", err)
-		return
-	}
 	name := fmt.Sprintf("identity-%s-%s.json", f.evidence.StartedAt.Format("20060102T150405Z"), f.evidence.CorrelationID)
-	if err := os.WriteFile(filepath.Join(dir, name), payload, 0o644); err != nil {
-		t.Errorf("write evidence artifact: %v", err)
+	if err := to.Keep(name, f.evidence); err != nil {
+		t.Error(err)
 	}
 }
 

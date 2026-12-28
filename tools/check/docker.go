@@ -101,7 +101,7 @@ func judgeDocker(ctx context.Context, t *tree, ask asked) verdict {
 		if waiting[folder] != aDocker {
 			continue
 		}
-		if v.join(folder, t.suite(ctx, folder)); v.err != nil {
+		if v.join(folder, t.suite(ctx, folder, besideDocker)); v.err != nil {
 			return v
 		}
 	}
@@ -136,12 +136,12 @@ func (t *tree) facts(ctx context.Context) (cell.Facts, error) {
 
 // suite runs the tests of one folder, and tells what they leave on the engine. The
 // folders go one after the other: some measure the whole machine.
-func (t *tree) suite(ctx context.Context, folder string) verdict {
+func (t *tree) suite(ctx context.Context, folder string, with where) verdict {
 	before, err := t.objects(ctx)
 	if err != nil {
-		return verdict{err: err}
+		return verdict{unit: "tests", err: err}
 	}
-	v := t.tested(ctx, asked{packages: []string{t.path(folder)}}, besideDocker)
+	v := t.tested(ctx, asked{packages: []string{t.path(folder)}}, with)
 	if v.err == nil {
 		v.err = t.leaves(ctx, &v, folder, before)
 	}
