@@ -64,7 +64,7 @@ func TestTheContainersStayForTheBook(t *testing.T) {
 		"it refuses the end":           {func(m *memory) { m.breaks("finished", errDisk) }, refused, refused},
 		"it refused the job before it": {func(m *memory) { m.breaks("busy", errDisk) }, refused, refused + again},
 		"it gives no answer":           {func(m *memory) { m.breaks("finished", context.DeadlineExceeded) }, slow, slow},
-		"it hangs":                     {func(m *memory) { m.after["finished"] = func() { <-time.After(time.Hour) } }, slow, slow},
+		"it hangs":                     {func(m *memory) { m.then("finished", func() { <-time.After(time.Hour) }) }, slow, slow},
 		"it took the job late, and gives no answer to the end": {func(m *memory) {
 			m.breaks("busy", errDisk)
 			time.AfterFunc(boot+again/2, func() { m.breaks("busy", nil) })
