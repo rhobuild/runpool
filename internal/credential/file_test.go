@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rhobuild/runpool/v2/internal/regularfile"
 	"github.com/rhobuild/runpool/v2/internal/secret"
 )
 
@@ -77,23 +78,30 @@ func TestReadIfAsksItsCaller(t *testing.T) {
 	}
 }
 
+// changing is a disk where a path leads to another file as soon as it was opened.
+type changing struct {
+	regularfile.Machine
+	to     string
+	opened *os.File
+}
+
+func (c *changing) OpenFile(path string, flag int, mode fs.FileMode) (file *os.File, err error) {
+	c.opened, err = os.OpenFile(path, flag, mode)
+	return c.opened, errors.Join(err, os.Remove(path), os.Symlink(c.to, path))
+}
+
 // TestTheFileThatWasJudgedIsRead: the path leads to another file as soon as one is
 // open, and nothing of that one is judged or read. The first is closed after it.
 func TestTheFileThatWasJudgedIsRead(t *testing.T) {
 	path, other := written(t, "a-made-up-token", 0o600), written(t, "another-token", 0o644)
-	var opened *os.File
-	r := thisProcess()
-	r.open = func(path string) (*os.File, error) {
-		file, err := os.Open(path)
-		opened = file
-		return file, errors.Join(err, os.Remove(path), os.Symlink(other, path))
-	}
+	r, disk := thisProcess(), &changing{to: other}
+	r.on = disk
 	var seen fs.FileMode
 	got, err := r.readIf(path, func(info fs.FileInfo) error { seen = info.Mode().Perm(); return nil })
 	if err != nil || seen != 0o600 || !got.Equal(secret.Hide("a-made-up-token")) {
 		t.Errorf("%v, for the mode %#o; want the mode and the text of the file that was opened", err, seen)
 	}
-	if err := opened.Close(); !errors.Is(err, os.ErrClosed) {
+	if err := disk.opened.Close(); !errors.Is(err, os.ErrClosed) {
 		t.Errorf("the file is still open once it was read: %v", err)
 	}
 }
@@ -136,8 +144,8 @@ func TestWhatIsNoSecretIsRefused(t *testing.T) {
 			}()
 			select {
 			case err := <-done:
-				if err == nil || !strings.Contains(err.Error(), test.says) || strings.Contains(err.Error(), "sudo") {
-					t.Errorf("got %v; want it to say %q, and nothing to type", err, test.says)
+				if err == nil || !strings.Contains(err.Error(), test.says) || !strings.Contains(err.Error(), path) || strings.Contains(err.Error(), "sudo") {
+					t.Errorf("got %v; want it to say %q of %s, and nothing to type", err, test.says, path)
 				}
 			case <-time.After(10 * time.Second): // it is reached only when the read never ends
 				t.Error("the read waits for ever")

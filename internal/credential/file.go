@@ -10,10 +10,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
-	"syscall"
 
+	"github.com/rhobuild/runpool/v2/internal/regularfile"
 	"github.com/rhobuild/runpool/v2/internal/secret"
 )
 
@@ -38,35 +37,20 @@ func ReadIf(path string, accept func(fs.FileInfo) error) (secret.Text, error) {
 	return thisProcess().readIf(path, accept)
 }
 
-// reader is a user that opens files, and what it asks the system. Its groups
-// have the one that it runs as, which is gid.
+// reader is a user that opens files, and the disk that they are on.
 type reader struct {
-	uid, gid uint32
-	groups   []int
-	modeless bool // the mode of a file does not say who may read it
-	open     func(path string) (*os.File, error)
-	stat     func(path string) (fs.FileInfo, error)
+	regularfile.Reader
+	on regularfile.Disk
 }
 
-func thisProcess() reader {
-	groups, err := os.Getgroups()
-	if err != nil {
-		groups = nil // the group that it runs as is still known
-	}
-	return reader{
-		uid: uint32(os.Geteuid()), gid: uint32(os.Getegid()), groups: append(groups, os.Getegid()), modeless: modeless, stat: os.Stat,
-		// Without O_NONBLOCK a pipe holds whoever opens it until somebody
-		// writes there. It changes nothing for a regular file.
-		open: func(path string) (*os.File, error) { return os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0) },
-	}
-}
+func thisProcess() reader { return reader{regularfile.ThisProcess(), regularfile.Machine{}} }
 
 func (r reader) read(path string, othersMayRead bool) (secret.Text, error) {
 	text, err := r.readIf(path, func(info fs.FileInfo) error {
 		switch {
 		case othersMayRead:
 			return nil
-		case r.modeless:
+		case r.Modeless:
 			return fmt.Errorf("this system does not say who may read the secret file %s; unsafeFilePermissions has it read all the same", path)
 		case info.Mode().Perm()&0o077 != 0:
 			return r.unreadable(path, OpenToOthers, info)
@@ -94,36 +78,22 @@ func (r reader) readIf(path string, accept func(fs.FileInfo) error) (secret.Text
 	return secret.Hide(strings.TrimSpace(string(data))), err
 }
 
-// openRegular opens a regular file, and says what it is by the descriptor that
-// will be read: a path may lead to another file from one moment to the next.
+// openRegular opens a regular file, or says what is wrong with the one of a secret. What
+// is there and is no file has nothing to type: the mode of a file would close a folder
+// to its owner.
 func (r reader) openRegular(path string) (*os.File, fs.FileInfo, error) {
-	file, err := r.open(path)
-	if !r.modeless && errors.Is(err, fs.ErrPermission) {
+	file, info, err := regularfile.Open(r.on, path)
+	if !r.Modeless && errors.Is(err, fs.ErrPermission) {
 		return nil, nil, r.whyClosed(path)
 	}
-	if err != nil {
-		return nil, nil, err
+	if _, other := errors.AsType[*regularfile.NotRegular](err); other {
+		return nil, nil, fmt.Errorf("secret file %s is not a regular file", path)
 	}
-	info, err := file.Stat()
-	if err == nil {
-		err = regular(path, info)
-	}
-	if err != nil {
-		file.Close()
-		return nil, nil, err
-	}
-	return file, info, nil
-}
-
-func regular(path string, info fs.FileInfo) error {
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("secret file %s is not a regular file", path)
-	}
-	return nil
+	return file, info, err
 }
 
 func contents(file io.Reader, path string) ([]byte, error) {
-	data, err := io.ReadAll(io.LimitReader(file, maxSecretFileBytes+1))
+	data, err := regularfile.AtMost(maxSecretFileBytes, file)
 	if err != nil {
 		return nil, err
 	}
@@ -133,52 +103,22 @@ func contents(file io.Reader, path string) ([]byte, error) {
 	return data, nil
 }
 
-// whyClosed says what keeps the reader out: the first folder on the way that does
-// not let it pass, or the file itself. What is there and is no file has no command:
-// the mode of a file would close a folder to its owner.
+// whyClosed says what keeps the reader out of a file, and what opens it.
 func (r reader) whyClosed(path string) error {
 	path = filepath.Clean(path)
-	way := []string{path}
-	for at := path; at != filepath.Dir(at); at = filepath.Dir(at) {
-		way = append(way, filepath.Dir(at))
-	}
-	for _, at := range slices.Backward(way) {
-		info, err := r.stat(at)
-		if err != nil {
-			break
-		}
-		if at == path {
-			if err := regular(path, info); err != nil {
-				return err
-			}
-			if !r.may(0o4, info) {
-				return r.unreadable(path, ClosedFile, info)
-			}
-		}
-		if at != path && !r.may(0o1, info) {
-			closed := r.unreadable(path, ClosedFolder, info)
-			closed.Folder = at
-			return closed
-		}
-	}
-	return &Unreadable{Path: path, Why: AnotherRule, Reader: r.uid, Group: r.gid}
-}
-
-// may says whether a mode gives the reader what it needs, one bit of the three.
-// The system looks at the bits of the owner, of the group or of the others,
-// whichever the reader is first, and at no more.
-func (r reader) may(need fs.FileMode, info fs.FileInfo) bool {
-	owner, group := ownership(info)
+	at, info := r.Closed(r.on, path)
 	switch {
-	case owner == r.uid:
-		need <<= 6
-	case slices.Contains(r.groups, int(group)):
-		need <<= 3
+	case info == nil:
+		return &Unreadable{Path: path, Why: AnotherRule, Reader: r.User, Group: r.Group}
+	case at == path:
+		return r.unreadable(path, ClosedFile, info)
 	}
-	return info.Mode()&need != 0
+	closed := r.unreadable(path, ClosedFolder, info)
+	closed.Folder = at
+	return closed
 }
 
 func (r reader) unreadable(path string, why Reason, info fs.FileInfo) *Unreadable {
-	owner, _ := ownership(info)
-	return &Unreadable{Path: path, Why: why, Mode: info.Mode().Perm(), Owner: owner, Reader: r.uid, Group: r.gid}
+	owner, _ := regularfile.Owner(info)
+	return &Unreadable{Path: path, Why: why, Mode: info.Mode().Perm(), Owner: owner, Reader: r.User, Group: r.Group}
 }

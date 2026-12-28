@@ -16,9 +16,10 @@ import (
 )
 
 // The limits of a file. A person writes it and it is read once, so none of them
-// is near a real one, and each bounds what a broken one costs.
+// is near a real one, and each bounds what a broken one costs. MaxBytes is for
+// whoever reads one from a disk, who has to give one byte more to have it refused.
 const (
-	maxBytes  = 1 << 20
+	MaxBytes  = 1 << 20
 	maxLevels = 32
 	maxValues = 20_000
 )
@@ -66,8 +67,8 @@ func Read(name string, data []byte, fields []string) (Value, error) {
 
 // parse gives the one document of a file, or where it cannot be read and why.
 func parse(data []byte) (*yaml.Node, yaml.Mark, string) {
-	if len(data) > maxBytes {
-		return nil, yaml.Mark{}, fmt.Sprintf("it has more than %d bytes", maxBytes)
+	if len(data) > MaxBytes {
+		return nil, yaml.Mark{}, fmt.Sprintf("it has more than %d bytes", MaxBytes)
 	}
 	if mark, what := illegible(data); what != "" {
 		return nil, mark, what

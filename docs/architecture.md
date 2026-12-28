@@ -22,6 +22,7 @@ cmd/runpool
         -> internal/credential         what a credential is, and the file of its secret
         -> internal/legacy/credential
                                        what a configuration of version 1 says of them
+        -> internal/regularfile        opens what a person put on the machine, and says what closes it
         -> internal/secret             a text that is shown by nothing that prints it
         -> internal/legacy/store       all durable state: schema, migrations, queries
         -> internal/legacy/config      configuration, defaults, validation
