@@ -211,6 +211,7 @@ func (s *stand) succeeded(run simulator.Run) bool {
 // TestTheFirstMessageFindsItsSet: the opening of its session says the job that a new set has, and
 // nothing else tells of it.
 func TestTheFirstMessageFindsItsSet(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		b := s.begin(sized("linux", 1))
 		of := s.set("linux")
@@ -232,6 +233,7 @@ func TestTheFirstMessageFindsItsSet(t *testing.T) {
 // goes on, and is closed after it. Served again meanwhile, it goes on by the same session. The row of
 // one that retires has no credential until somebody has asked GitHub by it.
 func TestAClosedSetLeadsItsRunnersFirst(t *testing.T) {
+	t.Parallel()
 	for name, again := range map[string]bool{"for good": false, "and serves again": true} {
 		t.Run(name, func(t *testing.T) {
 			play(t, nil, func(s *stand) {
@@ -286,6 +288,7 @@ func TestAClosedSetLeadsItsRunnersFirst(t *testing.T) {
 // that there is no room, or it would give the set a job and take it back. The row has the name of the
 // profile in other capitals than the configuration has now.
 func TestASetIsClosedWhileItsProfileHasNoImage(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		b, r, other := s.begin(sized("Linux", 1), sized("java", 1)), s.serving("linux"), s.serving("java")
 		b.missing.Store("Linux", true)

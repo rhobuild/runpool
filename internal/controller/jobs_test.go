@@ -15,6 +15,7 @@ import (
 // TestEachJobOfAMessageIsKept: several start and end in one, and one that was taken back is before
 // those that ended.
 func TestEachJobOfAMessageIsKept(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		s.adds(of, "one", "two", "three", "four", "back")
@@ -36,6 +37,7 @@ func TestEachJobOfAMessageIsKept(t *testing.T) {
 // TestALabelIsAskedForAsItsJobIsQueued: an operator reads there whether anybody still asks for a
 // word, and GitHub tells of a job again when it ends, hours later. The start may be lost.
 func TestALabelIsAskedForAsItsJobIsQueued(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		s.adds(of, "one", "two")
@@ -64,6 +66,7 @@ func TestALabelIsAskedForAsItsJobIsQueued(t *testing.T) {
 // TestAJobOfNoRunnerOfTheSetStopsNothing: GitHub may tell of a runner that is forgotten, and of
 // one that another controller had. That is no failure, and all the rest is kept.
 func TestAJobOfNoRunnerOfTheSetStopsNothing(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		of, other := s.set("linux"), s.set("large")
 		s.adds(of, "one")
@@ -84,6 +87,7 @@ func TestAJobOfNoRunnerOfTheSetStopsNothing(t *testing.T) {
 // TestAJobThatWasTakenBackEndsNobody. Its message is that of a job that ended, with no time of
 // its end, and the runner that was started for it takes the next one.
 func TestAJobThatWasTakenBackEndsNobody(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		s.adds(of, "one")
@@ -103,6 +107,7 @@ func TestAJobThatWasTakenBackEndsNobody(t *testing.T) {
 
 // TestTheMessagesOfAJobMayComeInAnyOrder, and both in one.
 func TestTheMessagesOfAJobMayComeInAnyOrder(t *testing.T) {
+	t.Parallel()
 	start := func() githubactions.Update { return githubactions.Update{Started: []githubactions.Job{startOf("one")}} }
 	end := func() githubactions.Update { return githubactions.Update{Completed: []githubactions.Job{endOf("one")}} }
 	both := func() githubactions.Update {
@@ -130,6 +135,7 @@ func TestTheMessagesOfAJobMayComeInAnyOrder(t *testing.T) {
 // GitHub the rest. A runner whose job ended would be counted for ever if one of them could
 // hinder it.
 func TestAnEndIsKeptWhateverItsJobSays(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("a", 1<<20)
 	for name, says := range map[string]func(j *githubactions.Job){
 		"nothing": func(j *githubactions.Job) { *j = githubactions.Job{Runner: j.Runner, Finished: j.Finished} },

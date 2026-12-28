@@ -61,6 +61,7 @@ func (s *stand) ran(id int64) {
 // none. Nobody leads the runner twice meanwhile, and once the store is mended its row says when
 // it had its job and when it finished.
 func TestAFullStoreKeepsNothingOfAJob(t *testing.T) {
+	t.Parallel()
 	for how, fault := range map[string]statetest.Fault{"it refuses": statetest.Always(errDisk), "it never answers": statetest.Never()} {
 		for taken := theRow; taken <= oneOfTheLast; taken++ {
 			t.Run(fmt.Sprintf("%s/after %d", how, taken), func(t *testing.T) {
@@ -102,6 +103,7 @@ func TestAFullStoreKeepsNothingOfAJob(t *testing.T) {
 // TestThePlaceIsFreeOnceTheStoreSaysIt, and not when the machine has nothing more: with the one
 // place taken by two, neither count of them would be right.
 func TestThePlaceIsFreeOnceTheStoreSaysIt(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		c, _, mend := s.jobOn(thatItHasAJob, statetest.Always(errDisk))
 		s.pass(over)
@@ -122,6 +124,7 @@ func TestThePlaceIsFreeOnceTheStoreSaysIt(t *testing.T) {
 // TestWhatEndedIsWrittenInItsOrder by a store that comes back between any two writes, each time
 // after the job is over: it refuses a step that comes before its time, and would refuse it for ever.
 func TestWhatEndedIsWrittenInItsOrder(t *testing.T) {
+	t.Parallel()
 	for taken := thatItIsRegistered; taken <= oneOfTheLast; taken++ {
 		t.Run(fmt.Sprint("after ", taken), func(t *testing.T) {
 			play(t, nil, func(s *stand) {
@@ -140,6 +143,7 @@ func TestWhatEndedIsWrittenInItsOrder(t *testing.T) {
 // TestAKillBeforeTheWritingEndsTheRunner: the next controller finds a row and nothing of its
 // runner, and closes it. How the runner ended is lost, and no more. A kill waits for no store.
 func TestAKillBeforeTheWritingEndsTheRunner(t *testing.T) {
+	t.Parallel()
 	for how, fault := range map[string]statetest.Fault{"it refuses": statetest.Always(errDisk), "it never answers": statetest.Never()} {
 		for taken := theRow; taken <= oneOfTheLast; taken++ {
 			t.Run(fmt.Sprintf("%s/after %d", how, taken), func(t *testing.T) {
@@ -165,6 +169,7 @@ func TestAKillBeforeTheWritingEndsTheRunner(t *testing.T) {
 // TestAStopInOrderWritesWhatTheStoreTakesAgain, though nobody had asked it since it was mended. It
 // waits for a few seconds at the most, also for a store that gives no answer.
 func TestAStopInOrderWritesWhatTheStoreTakesAgain(t *testing.T) {
+	t.Parallel()
 	for how, tc := range map[string]struct {
 		fault statetest.Fault
 		mends bool
@@ -199,6 +204,7 @@ func TestAStopInOrderWritesWhatTheStoreTakesAgain(t *testing.T) {
 
 // TestAnEndThatOnlyTheLogHas is in it before the containers go, since a kill may come at any time.
 func TestAnEndThatOnlyTheLogHas(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		s.queue(of, lasts)
@@ -216,6 +222,7 @@ func TestAnEndThatOnlyTheLogHas(t *testing.T) {
 
 // TestWhatAnEngineMakesLateIsRemoved also while the store does not have that its runner is gone.
 func TestWhatAnEngineMakesLateIsRemoved(t *testing.T) {
+	t.Parallel()
 	for _, taken := range []int{theRow, thatItIsProvisioned, thatItHasAJob} {
 		t.Run(fmt.Sprint("after ", taken), func(t *testing.T) {
 			play(t, nil, func(s *stand) {
@@ -234,6 +241,7 @@ func TestWhatAnEngineMakesLateIsRemoved(t *testing.T) {
 // TestAKillLosesNoEndThatTheStoreIsSlowToTake: what is left of the runner stays for a while, and
 // says to the next controller how it ended.
 func TestAKillLosesNoEndThatTheStoreIsSlowToTake(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		c, id, mend := s.jobOn(thatItHasAJob, statetest.Never())
 		for s.end(id) == (runners.End{}) {
@@ -256,6 +264,7 @@ func TestAKillLosesNoEndThatTheStoreIsSlowToTake(t *testing.T) {
 // TestARemovedRunnerIsTakenOutOfGitHubOnce, though for an hour the store does not take that it is
 // no more there: a look of each minute finds its row, and whoever took it out still leads it.
 func TestARemovedRunnerIsTakenOutOfGitHubOnce(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		s.removed("runner-1", of)
@@ -276,6 +285,7 @@ func TestARemovedRunnerIsTakenOutOfGitHubOnce(t *testing.T) {
 
 // TestAFailedStartIsCountedLate when the store refused it, so the next controller waits too.
 func TestAFailedStartIsCountedLate(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		s.engine.Break(enginetest.Start, enginetest.Times(1, engine.ErrUnavailable))
 		c, _, mend := s.jobOn(theRow, statetest.Always(errDisk))

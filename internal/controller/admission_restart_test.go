@@ -13,6 +13,7 @@ import (
 
 // TestAnotherStartAsksAgain each cause, since a yes of the last controller holds nothing.
 func TestAnotherStartAsksAgain(t *testing.T) {
+	t.Parallel()
 	judge(t, func(j *judged) {
 		j.yes()
 		j.is("the first run", "")
@@ -26,6 +27,7 @@ func TestAnotherStartAsksAgain(t *testing.T) {
 
 // TestANoIsShownUntilItsCauseSpeaks again, over each start and with its moment.
 func TestANoIsShownUntilItsCauseSpeaks(t *testing.T) {
+	t.Parallel()
 	for its, code := range map[cause]string{causeDisk: diskLow, causeNetworks: networksUnread, causeIsolation: isolationFailed} {
 		t.Run(code, func(t *testing.T) {
 			judge(t, func(j *judged) {
@@ -78,6 +80,7 @@ func TestANoIsShownUntilItsCauseSpeaks(t *testing.T) {
 // TestAStartThatEndedEarlyLeavesNoReason: that a cause had not spoken yet is no word of it, which
 // would be a warning in the next start and hide who has not spoken there.
 func TestAStartThatEndedEarlyLeavesNoReason(t *testing.T) {
+	t.Parallel()
 	judge(t, func(j *judged) {
 		j.Yes(causeDisk, always)
 		j.Yes(causeNetworks, always)
@@ -100,6 +103,7 @@ func TestAStartThatEndedEarlyLeavesNoReason(t *testing.T) {
 // TestAStopOpensNothing: what goes on until its end may still say yes. The store says that the
 // machine is closed, and why, and the next start takes up a no and not the stop.
 func TestAStopOpensNothing(t *testing.T) {
+	t.Parallel()
 	judge(t, func(j *judged) {
 		j.yes()
 		j.No(causeDisk, diskLow, "9 MiB")
@@ -137,6 +141,7 @@ func TestAStopOpensNothing(t *testing.T) {
 
 // TestAStopWaitsForNoStore, which may never answer, and is not told as a store that refuses.
 func TestAStopWaitsForNoStore(t *testing.T) {
+	t.Parallel()
 	judge(t, func(j *judged) {
 		j.yes()
 		j.store.Break(statetest.Writes, statetest.Never())

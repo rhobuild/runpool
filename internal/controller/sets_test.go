@@ -57,6 +57,7 @@ func (s *stand) sets() []scalesets.Row {
 // and nobody writes labels twice in one way. Another set would leave the jobs of the first with
 // nobody.
 func TestASetIsFoundWhateverItsNamesAreNow(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct{ first, now func(w *scalesets.Wanted) }{
 		"as it was":              {nil, nil},
 		"a repository moved":     {nil, func(w *scalesets.Wanted) { w.Target.URL = "https://github.com/another/name" }},
@@ -92,6 +93,7 @@ func TestASetIsFoundWhateverItsNamesAreNow(t *testing.T) {
 // TestAnotherSetIsNotTakenForOne: a repository that was made by the name of one that is gone has
 // no part of it.
 func TestAnotherSetIsNotTakenForOne(t *testing.T) {
+	t.Parallel()
 	for name, other := range map[string]func(w *scalesets.Wanted){
 		"another repository of the name": func(w *scalesets.Wanted) { w.Target.GitHubID = 42 },
 		"an organization of the number":  func(w *scalesets.Wanted) { w.Target.Scope = address.Organization },
@@ -123,6 +125,7 @@ func TestAnotherSetIsNotTakenForOne(t *testing.T) {
 // TestASetThatIsRetiredIsNotGiven. One that is wanted again is made beside it, by another name:
 // GitHub may still have the first.
 func TestASetThatIsRetiredIsNotGiven(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		book, ctx := SetBook{s.store.Store}, s.Context()
 		first := s.ensured(nil)
@@ -152,6 +155,7 @@ func TestASetThatIsRetiredIsNotGiven(t *testing.T) {
 // TestTheErrorOfASetKeepsItsMoment however often it is told and by which call, also in another
 // controller. What is said of it is that of now, and another error has a moment of its own.
 func TestTheErrorOfASetKeepsItsMoment(t *testing.T) {
+	t.Parallel()
 	const refused, missing = "credential_refused", "runner_group_missing"
 	type say = func(b SetBook, ctx context.Context, id int64, code, message string) error
 	otherwise := func(b SetBook, ctx context.Context, id int64, code, message string) error {
@@ -194,6 +198,7 @@ func TestTheErrorOfASetKeepsItsMoment(t *testing.T) {
 
 // TestAnErrorThatIsOverIsToldNoMore, and one that comes back is a new one.
 func TestAnErrorThatIsOverIsToldNoMore(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		book, id := SetBook{s.store.Store}, s.ensured(nil).ID
 		s.must(book.SetScaleSetError(s.Context(), id, "github_failing", "GitHub answers 500"))
@@ -212,6 +217,7 @@ func TestAnErrorThatIsOverIsToldNoMore(t *testing.T) {
 // TestNoTargetIsUnservedTwice, in any capitals: which of the two is right nobody could tell. The
 // list of before stays then, and each that goes on keeps its moment.
 func TestNoTargetIsUnservedTwice(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		book := SetBook{s.store.Store}
 		target := func(url, group string) scalesets.UnservedTarget {
@@ -254,6 +260,7 @@ func TestNoTargetIsUnservedTwice(t *testing.T) {
 // after that. A probe is one too, though GitHub never has it. GitHub may count the job of a runner
 // for longer, and nobody waits for that.
 func TestARunnerIsGivenWhileItMayBeThere(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		book, led, ctx := SetBook{s.store.Store}, s.book(), s.Context()
 		of := s.ensured(nil)
@@ -296,6 +303,7 @@ func TestARunnerIsGivenWhileItMayBeThere(t *testing.T) {
 
 // TestASetThatTheStoreRefusesIsTold, or the keeper would serve one that has no row.
 func TestASetThatTheStoreRefusesIsTold(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		row, err := SetBook{s.store.Store}.EnsureScaleSet(s.Context(), asked(func(w *scalesets.Wanted) { w.RunnerGroup.GitHubID = 0 }))
 		if err == nil || len(s.sets()) != 0 {
@@ -306,6 +314,7 @@ func TestASetThatTheStoreRefusesIsTold(t *testing.T) {
 
 // TestAStoreThatIsHeldIsTold by each call, with who holds it, and nothing is changed.
 func TestAStoreThatIsHeldIsTold(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		book, ctx, id := SetBook{s.store.Store}, s.Context(), s.ensured(nil).ID
 		before := s.sets()

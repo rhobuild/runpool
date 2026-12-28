@@ -27,6 +27,7 @@ func (s *stand) left() []runners.Served {
 // TestTheNextControllerGoesOnFromTheLast, with the jobs of each set and with the pause of one whose
 // runners do not start. A set that is retired is of nobody, and one that retires may have runners.
 func TestTheNextControllerGoesOnFromTheLast(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		of, retires, retired := s.set("linux"), s.set("large"), s.set("small")
 		s.must(s.store.Update(s.Context(), func(tx *state.Tx) error {
@@ -56,6 +57,7 @@ func TestTheNextControllerGoesOnFromTheLast(t *testing.T) {
 // TestSetsThatCannotBeReadAreTold: with none in their place nobody would lead the runners that the
 // last controller left.
 func TestSetsThatCannotBeReadAreTold(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		s.set("linux")
 		broken := errors.New("the disk fails")
@@ -69,6 +71,7 @@ func TestSetsThatCannotBeReadAreTold(t *testing.T) {
 // TestTheNumberOfAMessageIsOfWhenItCame, and not of when the store could take it: what a runner
 // showed since then is newer.
 func TestTheNumberOfAMessageIsOfWhenItCame(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		of, over := s.set("linux"), make(chan error)
 		go func() {
@@ -87,6 +90,7 @@ func TestTheNumberOfAMessageIsOfWhenItCame(t *testing.T) {
 // TestTheNumberOfAnOpeningIsKept: no message has to come after it, and GitHub may say none as the
 // next session opens. The job would wait for ever.
 func TestTheNumberOfAnOpeningIsKept(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		s.queue(of, time.Hour)

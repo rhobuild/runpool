@@ -23,6 +23,7 @@ import (
 // TestAfterTenMinutesTheGatewayEnds and not before, whatever keeps the networks from it. Its job
 // works on with no network, and the row says why. Another job loses nothing.
 func TestAfterTenMinutesTheGatewayEnds(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		breaks func(o *office)
 		says   string
@@ -71,6 +72,7 @@ func TestAfterTenMinutesTheGatewayEnds(t *testing.T) {
 
 // TestTheTimeOfAGatewayGoesOnOverARestart, and one that is over leaves it one more try.
 func TestTheTimeOfAGatewayGoesOnOverARestart(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		r, heals := o.begins("r1", "plain"), o.begins("r2", "plain")
 		o.breaks(errMachine)
@@ -104,6 +106,7 @@ func TestTheTimeOfAGatewayGoesOnOverARestart(t *testing.T) {
 // TestTheTimeCountsFromTheFirstReadingThatFailed, and from its beginning, also for a gateway that
 // was told meanwhile. The row keeps to the first reason, though each reading has another.
 func TestTheTimeCountsFromTheFirstReadingThatFailed(t *testing.T) {
+	t.Parallel()
 	for name, breaks := range map[string]func(o *office){
 		"the machine does not say them": func(o *office) { o.breaks(errMachine) },
 		"the engine is silent":          func(o *office) { o.engine.Break(enginetest.Uplink, enginetest.Never()) },
@@ -134,6 +137,7 @@ func TestTheTimeCountsFromTheFirstReadingThatFailed(t *testing.T) {
 
 // TestAJobReachesANetworkForTenMinutesAtMost, whatever its gateway did before and whatever fails.
 func TestAJobReachesANetworkForTenMinutesAtMost(t *testing.T) {
+	t.Parallel()
 	slow := func(o *office) {
 		o.meets("r1", takes(80*time.Second))
 		o.moves(lan, depot)
@@ -172,6 +176,7 @@ func TestAJobReachesANetworkForTenMinutesAtMost(t *testing.T) {
 // TestEachGatewayHasItsOwnTime, also after a restart: another that has been without the networks for
 // longer takes nothing from it, and neither does the time before its runner began.
 func TestEachGatewayHasItsOwnTime(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		first, second, well := o.begins("r1", "plain"), o.begins("r2", "plain"), o.begins("r3", "plain")
 		began := time.Now()
@@ -203,6 +208,7 @@ func TestEachGatewayHasItsOwnTime(t *testing.T) {
 
 // TestAControllerThatWasAway for long counts that time too, and gives one try.
 func TestAControllerThatWasAway(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		r := o.begins("r1", "plain")
 		o.breaks(errMachine)
@@ -217,6 +223,7 @@ func TestAControllerThatWasAway(t *testing.T) {
 // TestAListThatComesAtTheLastMoment is given to a gateway in the time that it needs, and not in
 // what is left.
 func TestAListThatComesAtTheLastMoment(t *testing.T) {
+	t.Parallel()
 	for _, before := range []time.Duration{20 * time.Second, 2 * time.Second, time.Millisecond} {
 		t.Run(before.String(), func(t *testing.T) {
 			open(t, nil, func(o *office) {
@@ -238,6 +245,7 @@ func TestAListThatComesAtTheLastMoment(t *testing.T) {
 
 // TestOneLastTryIsAll, though another list comes while a gateway hangs in it.
 func TestOneLastTryIsAll(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		r := o.begins("r1", "plain")
 		o.meets("r1", silent)
@@ -253,6 +261,7 @@ func TestOneLastTryIsAll(t *testing.T) {
 
 // TestAGatewayThatIsStillToComeHasNoTrouble, however long the start of its capsule takes.
 func TestAGatewayThatIsStillToComeHasNoTrouble(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		r := o.adds("r1", "plain")
 		passes(rereads)
@@ -279,6 +288,7 @@ func TestAGatewayThatIsStillToComeHasNoTrouble(t *testing.T) {
 
 // TestAGatewayThatComesAfterItsTime ends too, though there was none when that was over.
 func TestAGatewayThatComesAfterItsTime(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		r := o.adds("r1", "plain")
 		uplink, reach, err := o.networks.Reach(r)
@@ -294,6 +304,7 @@ func TestAGatewayThatComesAfterItsTime(t *testing.T) {
 
 // TestAMomentThatIsStillToCome in a row is of a clock that was set back, and gives no more time.
 func TestAMomentThatIsStillToCome(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		r := o.begins("r1", "plain")
 		o.breaks(errMachine)
@@ -309,6 +320,7 @@ func TestAMomentThatIsStillToCome(t *testing.T) {
 // TestAPolicyThatWasLostMayStillCome over a later one, once the clock was set back. So the later
 // one is given again until the clock has passed the lost one, or the lost one has had its time.
 func TestAPolicyThatWasLostMayStillCome(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		lost         int // so many calls, one after the other
 		ahead, later time.Duration
@@ -349,6 +361,7 @@ func TestAPolicyThatWasLostMayStillCome(t *testing.T) {
 
 // TestAClockThatIsSetBackAfterALostCall has the policy given again, though another one was taken since.
 func TestAClockThatIsSetBackAfterALostCall(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		r := o.begins("r1", "plain")
 		o.engine.Break(enginetest.Run, enginetest.Times(1, engine.ErrUnavailable))

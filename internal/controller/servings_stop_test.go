@@ -16,6 +16,7 @@ import (
 
 // TestWhatNobodyCanAskAboutIsOver, or a set that nobody wants would stay for ever.
 func TestWhatNobodyCanAskAboutIsOver(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		first func(s *stand, r *scalesets.Row) // before it is served
 		then  func(s *stand, b *begun, r *scalesets.Row)
@@ -77,6 +78,7 @@ func TestWhatNobodyCanAskAboutIsOver(t *testing.T) {
 // TestASetWithARunnerIsNotOver, though the controller that finds it has not its profile, and nobody
 // knows for some time by which credential to ask about it. That is no trouble of the runner.
 func TestASetWithARunnerIsNotOver(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		first, r := s.begin(sized("linux", 1)), s.serving("linux")
 		first.Serve(r)
@@ -113,6 +115,7 @@ func (s *stand) deletes(b *begun, r scalesets.Row) {
 // TestAStopInEachStep of an opening and of a poll closes the session, and the next controller has the
 // jobs that this one left: each request takes a while here, and the stop comes in each of them.
 func TestAStopInEachStep(t *testing.T) {
+	t.Parallel()
 	for after := 500 * time.Millisecond; after < 14*time.Second; after += time.Second {
 		t.Run(after.String(), func(t *testing.T) {
 			play(t, nil, func(s *stand) {
@@ -141,6 +144,7 @@ func TestAStopInEachStep(t *testing.T) {
 
 // TestAKillInEachStep: the next controller waits until GitHub lets the session of the dead one go.
 func TestAKillInEachStep(t *testing.T) {
+	t.Parallel()
 	for after := 500 * time.Millisecond; after < 40*time.Second; after += 1700 * time.Millisecond {
 		t.Run(after.String(), func(t *testing.T) {
 			play(t, nil, func(s *stand) {
@@ -167,6 +171,7 @@ func TestAKillInEachStep(t *testing.T) {
 
 // TestASetThatTheLastControllerEmptiedIsOverAtOnce, with no session to say so.
 func TestASetThatTheLastControllerEmptiedIsOverAtOnce(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		r, b := s.serving("linux"), s.begin(sized("linux", 1))
 		s.pass(time.Second)
@@ -180,6 +185,7 @@ func TestASetThatTheLastControllerEmptiedIsOverAtOnce(t *testing.T) {
 
 // TestAStopWithLittleTimeEndsTheOthersAsTheyAre, and says which sets were not left.
 func TestAStopWithLittleTimeEndsTheOthersAsTheyAre(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		b, r, never := s.begin(sized("linux", 1), sized("java", 2)), s.serving("linux"), s.serving("java")
 		b.Serve(r)
@@ -203,6 +209,7 @@ func TestAStopWithLittleTimeEndsTheOthersAsTheyAre(t *testing.T) {
 // TestTheNextControllerHasTheJobsOfTheLast: GitHub says none as the next session opens, though a job
 // of the set waits for its runner.
 func TestTheNextControllerHasTheJobsOfTheLast(t *testing.T) {
+	t.Parallel()
 	play(t, func(b *simulator.Behavior) { b.OpensAtZero = true }, func(s *stand) {
 		b, r := s.begin(sized("linux", 1)), s.serving("linux")
 		b.Serve(r)
@@ -228,6 +235,7 @@ func TestTheNextControllerHasTheJobsOfTheLast(t *testing.T) {
 
 // TestTheNextControllerWaitsAsTheLast after starts that failed.
 func TestTheNextControllerWaitsAsTheLast(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		r := s.serving("linux")
 		for range 2 {
@@ -252,6 +260,7 @@ func TestTheNextControllerWaitsAsTheLast(t *testing.T) {
 // TestASetThatNeverServedOpensNoSession: nobody ever announced room for one that failed, nor for one
 // that GitHub gave no id, and with no credential nobody can ask. None of it is a trouble.
 func TestASetThatNeverServedOpensNoSession(t *testing.T) {
+	t.Parallel()
 	for name, change := range map[string]func(r *scalesets.Row){
 		"it failed":     func(r *scalesets.Row) { r.State = scalesets.Failed },
 		"no id":         func(r *scalesets.Row) { r.State, r.GitHubID = scalesets.Creating, 0 },

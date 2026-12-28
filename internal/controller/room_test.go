@@ -19,6 +19,7 @@ import (
 )
 
 func TestAControllerStartsOnTheDiskThatItsJobsFilled(t *testing.T) {
+	t.Parallel()
 	atSite(t, func(s *site) {
 		dir, instance := s.served()
 		s.runner(instance, "ended", "/ends")
@@ -53,6 +54,7 @@ func TestAControllerStartsOnTheDiskThatItsJobsFilled(t *testing.T) {
 // TestWorkThatLostItsContainerIsRemoved: a removal that was cut leaves the volume, and that
 // is what fills a disk.
 func TestWorkThatLostItsContainerIsRemoved(t *testing.T) {
+	t.Parallel()
 	atSite(t, func(s *site) {
 		dir, instance := s.served()
 		s.must(s.MakeVolume(s.Context(), "work", engine.Owner{Instance: instance, Part: engine.PartWork, Runner: "gone"}))
@@ -63,6 +65,7 @@ func TestWorkThatLostItsContainerIsRemoved(t *testing.T) {
 
 // TestWhatIsOfNoRunnerStays also when no runner keeps it in use.
 func TestWhatIsOfNoRunnerStays(t *testing.T) {
+	t.Parallel()
 	atSite(t, func(s *site) {
 		dir, instance := s.served()
 		_, err := s.Uplink(s.Context(), instance)
@@ -78,6 +81,7 @@ func TestWhatIsOfNoRunnerStays(t *testing.T) {
 // TestARunnerStaysForAnyContainerOfItThatRuns, and not for its capsule alone. The engine names
 // one that does not run before it, and one after.
 func TestARunnerStaysForAnyContainerOfItThatRuns(t *testing.T) {
+	t.Parallel()
 	atSite(t, func(s *site) {
 		dir, instance := s.served()
 		s.runner(instance, "tried", "/ends")
@@ -97,6 +101,7 @@ func TestARunnerStaysForAnyContainerOfItThatRuns(t *testing.T) {
 
 // TestADiskWithRoomLosesNothing: how a runner ended is read from what it left.
 func TestADiskWithRoomLosesNothing(t *testing.T) {
+	t.Parallel()
 	atSite(t, func(s *site) {
 		dir, instance := s.served()
 		s.runner(instance, "ended", "/ends")
@@ -106,6 +111,7 @@ func TestADiskWithRoomLosesNothing(t *testing.T) {
 }
 
 func TestARunningJobIsNotRemovedForRoom(t *testing.T) {
+	t.Parallel()
 	atSite(t, func(s *site) {
 		dir, instance := s.served()
 		s.runner(instance, "at-work", "/runs")
@@ -131,6 +137,7 @@ func (h halfBlind) Owned(ctx context.Context, of engine.Owner) ([]engine.Object,
 }
 
 func TestARunnerThatCannotBeReadIsNotRemoved(t *testing.T) {
+	t.Parallel()
 	atSite(t, func(s *site) {
 		dir, instance := s.served()
 		s.runner(instance, "ended", "/ends")
@@ -144,6 +151,7 @@ func TestARunnerThatCannotBeReadIsNotRemoved(t *testing.T) {
 }
 
 func TestAnEngineThatFailsLeavesTheDiskFull(t *testing.T) {
+	t.Parallel()
 	broken := errors.New("the engine is broken")
 	for name, fault := range map[string]struct {
 		call  enginetest.Call
@@ -185,6 +193,7 @@ func (c clinging) Remove(ctx context.Context, o engine.Object) error {
 }
 
 func TestARunnerThatDoesNotLeaveKeepsNoOther(t *testing.T) {
+	t.Parallel()
 	for _, stays := range []string{"a", "c"} {
 		t.Run(stays, func(t *testing.T) {
 			atSite(t, func(s *site) {
@@ -205,6 +214,7 @@ func TestARunnerThatDoesNotLeaveKeepsNoOther(t *testing.T) {
 // TestAStartWaitsForManyRunnersNoLongerThanForOne: it holds the folder and the instance
 // meanwhile, and Docker takes it for a controller that works.
 func TestAStartWaitsForManyRunnersNoLongerThanForOne(t *testing.T) {
+	t.Parallel()
 	atSite(t, func(s *site) {
 		dir, instance := s.served()
 		for _, runner := range []string{"a", "b", "c"} {
@@ -221,6 +231,7 @@ func TestAStartWaitsForManyRunnersNoLongerThanForOne(t *testing.T) {
 }
 
 func TestAnotherFailureRemovesNothing(t *testing.T) {
+	t.Parallel()
 	atSite(t, func(s *site) {
 		dir, instance := s.served()
 		s.runner(instance, "ended", "/ends")
@@ -232,6 +243,7 @@ func TestAnotherFailureRemovesNothing(t *testing.T) {
 }
 
 func TestTheFirstStartHasNoInstanceToFree(t *testing.T) {
+	t.Parallel()
 	atSite(t, func(s *site) {
 		dir := s.TempDir()
 		s.runner("another", "of-another", "/ends")

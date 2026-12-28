@@ -32,6 +32,7 @@ func (s *stand) retireImages() {
 // TestARunnerKeepsTheImageThatItBeganWith: another one is in force before its capsule is made, and
 // then the configuration names neither. The store has it for as long as the runner is there.
 func TestARunnerKeepsTheImageThatItBeganWith(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		s.queue(of, 10*time.Minute)
@@ -63,6 +64,7 @@ func TestARunnerKeepsTheImageThatItBeganWith(t *testing.T) {
 // TestNobodyBeginsInNoImage, nor in a scale set that is retired: it has no row, so nobody makes it.
 // The refusal is of that runner alone, since the store takes those of others.
 func TestNobodyBeginsInNoImage(t *testing.T) {
+	t.Parallel()
 	for name, is := range map[string]func(s *stand, of set){
 		"its profile has none in force": func(s *stand, of set) { s.bare = of.name },
 		"it retires":                    func(s *stand, _ set) { s.retireImages() },
@@ -92,6 +94,7 @@ func TestNobodyBeginsInNoImage(t *testing.T) {
 
 // TestNobodyBeginsWithNoRoom beside the others in the store, which is no refusal of that runner alone.
 func TestNobodyBeginsWithNoRoom(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		_, err := s.add("runner-1", runners.Job, of)
@@ -105,6 +108,7 @@ func TestNobodyBeginsWithNoRoom(t *testing.T) {
 // TestAProfileWithNoImageHoldsNobody: its jobs wait for an image, and those of another profile have
 // the machine meanwhile.
 func TestAProfileWithNoImageHoldsNobody(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		of, other := s.set("linux"), s.set("windows")
 		s.bare = of.name
@@ -131,6 +135,7 @@ func TestAProfileWithNoImageHoldsNobody(t *testing.T) {
 // scale set alone counts what the engine could not do, and what the helper found out of order in the
 // capsule, which a slow or a full machine gives with a good image too.
 func TestAnImageThatLacksSomethingIsCounted(t *testing.T) {
+	t.Parallel()
 	refuses := func(call enginetest.Call) func(*stand) {
 		return func(s *stand) { s.engine.Break(call, enginetest.Done(1, engine.ErrUnavailable)) }
 	}
@@ -173,6 +178,7 @@ func TestAnImageThatLacksSomethingIsCounted(t *testing.T) {
 
 // TestAGoodStartInAnySetEndsTheFailuresOfItsImage, and those of its own set alone.
 func TestAGoodStartInAnySetEndsTheFailuresOfItsImage(t *testing.T) {
+	t.Parallel()
 	for _, purpose := range []runners.Purpose{runners.Job, runners.Probe} {
 		t.Run(string(purpose), func(t *testing.T) {
 			play(t, nil, func(s *stand) {
@@ -205,6 +211,7 @@ func TestAGoodStartInAnySetEndsTheFailuresOfItsImage(t *testing.T) {
 // TestOnlyAGoodJobRetiresTheImageBefore: what a runner did says that jobs run in the current image when
 // it had one, and it ended by itself with no error.
 func TestOnlyAGoodJobRetiresTheImageBefore(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		idle bool
 		end  runners.End
@@ -238,6 +245,7 @@ func TestOnlyAGoodJobRetiresTheImageBefore(t *testing.T) {
 // TestThePreviousImageStaysUntilAJobFinished in the current one, by itself. A start that went well
 // is not enough, and nor is a job in another image.
 func TestThePreviousImageStaysUntilAJobFinished(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		runs := func(purpose runners.Purpose, lasts, limit time.Duration, meanwhile func()) {
@@ -269,6 +277,7 @@ func TestThePreviousImageStaysUntilAJobFinished(t *testing.T) {
 // TestEachStartIsToldOnce of a store that refuses any one of the writes: what a runner says of its
 // scale set and of its image is in the change of its own step, which is made once.
 func TestEachStartIsToldOnce(t *testing.T) {
+	t.Parallel()
 	const writes = 6 // the most that a runner has after its row
 	for name, tc := range map[string]struct {
 		says protocol.Word
@@ -302,6 +311,7 @@ func TestEachStartIsToldOnce(t *testing.T) {
 // TestAStepThatIsToldAgainSaysNothingMore of the scale set nor of the image, whose failures may be
 // those of other runners by then.
 func TestAStepThatIsToldAgainSaysNothingMore(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		s.room = 2
 		of := s.set("linux")
@@ -322,6 +332,7 @@ func TestAStepThatIsToldAgainSaysNothingMore(t *testing.T) {
 
 // TestTheCountOfAScaleSetIsKept: how many jobs it has, and which of its runners have none of them.
 func TestTheCountOfAScaleSetIsKept(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		s.queue(of, time.Minute)
