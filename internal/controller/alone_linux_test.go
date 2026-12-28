@@ -21,6 +21,7 @@ import (
 )
 
 func TestOneProgramHasTheNameOfAnInstance(t *testing.T) {
+	t.Parallel()
 	// The names are of the whole machine, where another run of this test may go on.
 	one, another := rand.Text(), rand.Text()
 	has := func(instance string) io.Closer {
@@ -46,6 +47,7 @@ func TestOneProgramHasTheNameOfAnInstance(t *testing.T) {
 // TestAnOpenStateHasTheNameOfItsInstance, for a controller and for a command in its place,
 // until it is closed. Whoever asks the kernel finds it for as long.
 func TestAnOpenStateHasTheNameOfItsInstance(t *testing.T) {
+	t.Parallel()
 	e := enginetest.New(t, enginetest.Machine())
 	e.Inside(engine.Self{Container: "ours", OnMachine: true})
 	dir, instance := t.TempDir(), ""
@@ -84,6 +86,7 @@ func TestAnOpenStateHasTheNameOfItsInstance(t *testing.T) {
 // TestTheNameOfAnInstanceIsThatOfEachVersion: with another name, or another kind of socket, a
 // controller finds none of an earlier version, and removes what that one leads.
 func TestTheNameOfAnInstanceIsThatOfEachVersion(t *testing.T) {
+	t.Parallel()
 	instance := rand.Text()
 	earlier, err := new(net.ListenConfig).Listen(t.Context(), "unix", "@runpool-controller-"+instance)
 	if err != nil {
@@ -98,6 +101,7 @@ func TestTheNameOfAnInstanceIsThatOfEachVersion(t *testing.T) {
 // TestAKilledControllerLeavesItsName runs again as a process of its own, which has the name
 // until it is killed.
 func TestAKilledControllerLeavesItsName(t *testing.T) {
+	t.Parallel()
 	const variable = "CONTROLLER_TEST_INSTANCE"
 	if instance := os.Getenv(variable); instance != "" {
 		name, err := take(t.Context(), instance)

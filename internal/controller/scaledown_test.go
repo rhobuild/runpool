@@ -21,6 +21,7 @@ const aged = 3 * time.Minute
 // TestNoRunnerEndsOnGitHubsWordAlone: GitHub lets a runner go that has just begun a job,
 // and the runner says so a moment later.
 func TestNoRunnerEndsOnGitHubsWordAlone(t *testing.T) {
+	t.Parallel()
 	play(t, func(b *simulator.Behavior) { b.RemovesBusy = true }, func(s *stand) {
 		s.lag = 4 * time.Second
 		of := s.set("linux")
@@ -44,6 +45,7 @@ func TestNoRunnerEndsOnGitHubsWordAlone(t *testing.T) {
 // TestAJobIsHeardAfterItsEngineWasAway: GitHub let its runner go, and the engine was not there
 // to say that it has a job, nor to stop it.
 func TestAJobIsHeardAfterItsEngineWasAway(t *testing.T) {
+	t.Parallel()
 	play(t, func(b *simulator.Behavior) { b.RemovesBusy = true }, func(s *stand) {
 		s.lag = 2 * time.Second
 		of := s.set("linux")
@@ -69,6 +71,7 @@ func TestAJobIsHeardAfterItsEngineWasAway(t *testing.T) {
 
 // TestAPlaceIsFreeWhileGitHubIsAsked to let a runner go that ends meanwhile.
 func TestAPlaceIsFreeWhileGitHubIsAsked(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		c := s.control(s.set("linux"), new(runners.Hold), day)
 		id := c.start(runners.Job)
@@ -89,6 +92,7 @@ func TestAPlaceIsFreeWhileGitHubIsAsked(t *testing.T) {
 // TestAnIdleRunnerIsScaledDown once GitHub lets it go, and is stopped when it does not end
 // by itself in five seconds.
 func TestAnIdleRunnerIsScaledDown(t *testing.T) {
+	t.Parallel()
 	for name, want := range map[string]struct {
 		stays time.Duration
 		code  int
@@ -130,6 +134,7 @@ func TestAnIdleRunnerIsScaledDown(t *testing.T) {
 
 // TestARunnerStaysWhenGitHubDoesNotLetItGo, because it has a job or for any failure.
 func TestARunnerStaysWhenGitHubDoesNotLetItGo(t *testing.T) {
+	t.Parallel()
 	for name, fault := range map[string]*simulator.Fault{
 		"it has a job": nil,
 		"a refusal":    new(simulator.Times(1, http.StatusNotImplemented)),
@@ -190,6 +195,7 @@ func (s *stand) vain(of set) {
 // TestARunnerThatIsNotRegisteredIsScaledDownUnasked: it has no job to lose, and GitHub does not
 // know of it.
 func TestARunnerThatIsNotRegisteredIsScaledDownUnasked(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		c := s.control(of, new(runners.Hold), day)
@@ -215,6 +221,7 @@ func TestARunnerThatIsNotRegisteredIsScaledDownUnasked(t *testing.T) {
 
 // TestARunnerIsScaledDownWhileGitHubIsAskedForIt: its credential comes too late to be given.
 func TestARunnerIsScaledDownWhileGitHubIsAskedForIt(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		c := s.control(s.set("linux"), new(runners.Hold), day)
 		s.far = 2 * time.Second
@@ -232,6 +239,7 @@ func TestARunnerIsScaledDownWhileGitHubIsAskedForIt(t *testing.T) {
 // TestAControllerThatJustBeganScalesDownNobody who is registered: one with a job says so each
 // minute, and it has not heard for so long.
 func TestAControllerThatJustBeganScalesDownNobody(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		c := s.control(of, new(runners.Hold), day)
@@ -259,6 +267,7 @@ func TestAControllerThatJustBeganScalesDownNobody(t *testing.T) {
 // TestARunnerThatHadAJobIsNotScaledDown by the next controller, which knows it from the row
 // also when the machine does not let it hear the runner.
 func TestARunnerThatHadAJobIsNotScaledDown(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		s.queue(of, 10*time.Minute)

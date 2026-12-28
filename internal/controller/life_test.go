@@ -26,6 +26,7 @@ var errDisk = errors.New("the disk is full")
 // TestARunnerIsWrittenAsRegisteredBeforeItsCredentialIsSent, and that is sent once: a controller
 // that ends between the two would leave a job on a runner that the next one takes for idle.
 func TestARunnerIsWrittenAsRegisteredBeforeItsCredentialIsSent(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		run := s.queue(of, 10*time.Minute)
@@ -51,6 +52,7 @@ func TestARunnerIsWrittenAsRegisteredBeforeItsCredentialIsSent(t *testing.T) {
 // TestNoCredentialIsSentWhenAStepIsNotWritten: a runner that GitHub made is taken out of it, and
 // GitHub is asked for none before it is written that the runner is provisioned.
 func TestNoCredentialIsSentWhenAStepIsNotWritten(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct{ writes, asks int }{"that it is registered": {2, 1}, "that it is provisioned": {1, 0}} {
 		t.Run(name, func(t *testing.T) {
 			play(t, nil, func(s *stand) {
@@ -72,6 +74,7 @@ func TestNoCredentialIsSentWhenAStepIsNotWritten(t *testing.T) {
 
 // TestAFailedStartAsksGitHubForNothing, whichever of its steps fails.
 func TestAFailedStartAsksGitHubForNothing(t *testing.T) {
+	t.Parallel()
 	for _, step := range []enginetest.Call{enginetest.OpenJobNetwork, enginetest.Create, enginetest.Copy, enginetest.Start} {
 		t.Run(string(step), func(t *testing.T) {
 			play(t, nil, func(s *stand) {
@@ -91,6 +94,7 @@ func TestAFailedStartAsksGitHubForNothing(t *testing.T) {
 
 // TestALostAnswerLeavesNoRunner: GitHub made one, and nobody has its id.
 func TestALostAnswerLeavesNoRunner(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		c := s.control(s.set("linux"), new(runners.Hold), day)
 		s.github.Break(simulator.JIT, simulator.Done(1, http.StatusNotImplemented))
@@ -106,6 +110,7 @@ func TestALostAnswerLeavesNoRunner(t *testing.T) {
 // TestAPlaceIsFreeWithGitHubDown: the machine has the room of one runner, and the next one
 // gets it when a job ends, whatever GitHub answers.
 func TestAPlaceIsFreeWithGitHubDown(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		s.queue(of, 10*time.Minute)
@@ -143,6 +148,7 @@ func TestAPlaceIsFreeWithGitHubDown(t *testing.T) {
 
 // TestNoFailureEndsAJob, whatever fails while it runs and however often.
 func TestNoFailureEndsAJob(t *testing.T) {
+	t.Parallel()
 	lost := engine.ErrUnavailable
 	for name, fail := range map[string]func(s *stand) (mend func()){
 		"store/once":          func(s *stand) func() { return s.store.Break(statetest.Everything, statetest.Times(1, errDisk)) },
@@ -210,6 +216,7 @@ func TestNoFailureEndsAJob(t *testing.T) {
 // TestAJobEndsAtItsTime, which is written as its runner is registered: neither another
 // controller nor another limit moves it.
 func TestAJobEndsAtItsTime(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		restarts bool
 		stop     enginetest.Fault
@@ -257,6 +264,7 @@ func TestAJobEndsAtItsTime(t *testing.T) {
 // TestARunnerWhoseContainerIsTakenAway has ended, and nobody knows how: a job may have been
 // in it.
 func TestARunnerWhoseContainerIsTakenAway(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		s.queue(of, day)
@@ -285,6 +293,7 @@ func TestARunnerWhoseContainerIsTakenAway(t *testing.T) {
 
 // TestWhatGotNoCredentialIsTakenAway by a later controller, on the machine and at GitHub.
 func TestWhatGotNoCredentialIsTakenAway(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		c := s.control(of, new(runners.Hold), day)
@@ -309,6 +318,7 @@ func TestWhatGotNoCredentialIsTakenAway(t *testing.T) {
 
 // TestWhatTheEngineRefusesIsAskedAgain until it is done, and told once.
 func TestWhatTheEngineRefusesIsAskedAgain(t *testing.T) {
+	t.Parallel()
 	for name, fault := range map[string]enginetest.Fault{"it fails": enginetest.Always(engine.ErrUnavailable), "it never answers": enginetest.Never()} {
 		t.Run(name, func(t *testing.T) {
 			play(t, nil, func(s *stand) {

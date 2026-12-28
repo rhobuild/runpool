@@ -208,6 +208,7 @@ func areTold(t *testing.T, all map[string]look) {
 // TestWhatAReadingTells has what is told once, in time, and by the name of whom it is about, where no
 // outage of TestAnOutageHasOneName shows it.
 func TestWhatAReadingTells(t *testing.T) {
+	t.Parallel()
 	const minute, week = time.Minute, 7 * day
 	gone := lastSign(5*time.Hour, "it fails")
 	areTold(t, map[string]look{
@@ -369,6 +370,7 @@ func TestWhatAReadingTells(t *testing.T) {
 
 // TestAStateThatCannotBeReadIsAnError, and never a machine that needs nobody.
 func TestAStateThatCannotBeReadIsAnError(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		look := func() error {
 			return s.store.View(s.Context(), func(v *state.View) error { _, err := See(v); return err })

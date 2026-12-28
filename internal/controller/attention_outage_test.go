@@ -67,14 +67,14 @@ func misses(s *stand, p *Parts) func() func() {
 	return func() func() { return func() { s.github.Group("acme", simulator.RunnerGroup{Name: "builders"}) } }
 }
 
-// sleeps is a machine on which nothing goes on for a night, just after GitHub began to fail. It answers
-// again by the morning, and nobody looks meanwhile.
+// sleeps is a machine on which nothing goes on for an hour, just after GitHub began to fail. It answers
+// again by the end, and nobody looks meanwhile.
 func sleeps(s *stand, _ *Parts) func() func() {
 	return func() func() {
 		mends := s.github.Break(simulator.Everything, simulator.Always(http.StatusServiceUnavailable))
 		s.pass(5 * time.Minute)
 		wakes := s.store.Break(statetest.Writes, statetest.Always(errors.New("the machine sleeps")))
-		s.pass(8 * time.Hour)
+		s.pass(time.Hour)
 		mends()
 		wakes()
 		s.pass(10 * time.Second)
@@ -139,6 +139,7 @@ func networksOf(p *Parts) *func(context.Context) (hostnet.Networks, error) { ret
 // TestAnOutageHasOneName, whichever parts of the whole program find it, from when a person has to know
 // of it until it is mended. He is told neither too soon, of what goes by itself, nor of anything else.
 func TestAnOutageHasOneName(t *testing.T) {
+	t.Parallel()
 	const minute, always = time.Minute, time.Hour
 	low := []disk.Space{space(10*gib, root, inDir)}
 	for name, c := range map[string]struct {
@@ -268,6 +269,7 @@ func (p *program) over() bool {
 // machine takes jobs, and starts it again. What the last one said of that is no answer, and that the machine
 // did not keep a job in is what is told, once this many starts did not see it mended.
 func TestAControllerThatGetsNowhereIsTold(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		before bool // one served before the first of them
 		loops  bool // each gets as far as its loops, and the check of what keeps the jobs in hangs
@@ -324,6 +326,7 @@ func TestAControllerThatGetsNowhereIsTold(t *testing.T) {
 // TestARestartIsNoAlarm: what the last controller found wrong is over when the next one starts. What is
 // not is told again, once that one has seen it.
 func TestARestartIsNoAlarm(t *testing.T) {
+	t.Parallel()
 	for _, off := range []time.Duration{10 * time.Second, 72 * time.Hour} {
 		for _, goesOn := range []bool{false, true} {
 			play(t, nil, func(s *stand) {

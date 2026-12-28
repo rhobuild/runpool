@@ -50,6 +50,7 @@ func free(lock *sync.Mutex) bool {
 
 // TestALogThatHangsHoldsNoSet: whatever is being logged, nobody has the lock of all the sets.
 func TestALogThatHangsHoldsNoSet(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		log := slow{s.log.Handler(), make(chan string), make(chan struct{})}
 		s.log = slog.New(log)
@@ -89,6 +90,7 @@ func TestALogThatHangsHoldsNoSet(t *testing.T) {
 
 // TestALogThatHangsHoldsNoCause: whoever says that no job may start waits for no line of the log.
 func TestALogThatHangsHoldsNoCause(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		store := statetest.New(t)
 		if err := store.Update(t.Context(), func(tx *state.Tx) error { return tx.CloseAdmission(diskLow, "9 MiB") }); err != nil {

@@ -66,6 +66,7 @@ func (p *pooled) tries(digest string, stays time.Duration) *checked {
 // which is told from a machine that is out of order. What comes of it is for whoever asked: the store
 // counts no start for it.
 func TestAnImageIsTriedByAProbe(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		says    protocol.Word
 		slow    time.Duration
@@ -118,6 +119,7 @@ func TestAnImageIsTriedByAProbe(t *testing.T) {
 // TestAProbeAndAKillBetweenItsWrites leave nothing: the next controller removes what there is of it,
 // whatever the store had by then, and a job has its room.
 func TestAProbeAndAKillBetweenItsWrites(t *testing.T) {
+	t.Parallel()
 	const writes = 4 // its row, that it finished, and in any order that GitHub has none and that it is removed
 	for taken := range writes + 1 {
 		for how, fault := range map[string]statetest.Fault{"it refuses": statetest.Always(errDisk), "it never answers": statetest.Never(),
@@ -160,6 +162,7 @@ func TestAProbeAndAKillBetweenItsWrites(t *testing.T) {
 
 // TestAKillDuringAProbe leaves its capsule to the next controller, which removes it.
 func TestAKillDuringAProbe(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		p := s.pool()
 		probe := p.check("2", time.Hour)
@@ -179,6 +182,7 @@ func TestAKillDuringAProbe(t *testing.T) {
 
 // TestAProbeOfAnImageThatRetires is given up at once, since the store takes no row for it.
 func TestAProbeOfAnImageThatRetires(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		p := s.pool()
 		if probe := p.tries("9", 0); !errors.Is(probe.err, runners.ErrOver) {

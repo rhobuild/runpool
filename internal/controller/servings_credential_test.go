@@ -28,6 +28,7 @@ import (
 // TestAChangedSecretOpensTheNextSession: GitHub takes another key while a listener waits, and the file
 // has it some time later. The same listener goes on by it.
 func TestAChangedSecretOpensTheNextSession(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		file := filepath.Join(s.TempDir(), "key")
 		install := func() string {
@@ -90,6 +91,7 @@ func (o *offering) RoundTrip(q *http.Request) (*http.Response, error) {
 // TestASetRestsWithItsCredential: GitHub asked one set to wait, in any of its calls, and another one
 // with the same credential does not open meanwhile.
 func TestASetRestsWithItsCredential(t *testing.T) {
+	t.Parallel()
 	// GitHub says it to each call until somebody has heard it: a poll may be cut as its answer comes.
 	limit := simulator.Limited(1000, 3*time.Minute)
 	in := func(route simulator.Route) func(*stand, *begun, scalesets.Row) func() {
@@ -155,6 +157,7 @@ func TestASetRestsWithItsCredential(t *testing.T) {
 
 // TestARunnerWaitsForTheCredentialOfItsSet, by which GitHub asked another set to wait in a poll.
 func TestARunnerWaitsForTheCredentialOfItsSet(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		s.room = 2
 		b, first, second := s.begin(sized("linux", 1), sized("java", 1)), s.serving("linux"), s.serving("java")
@@ -194,6 +197,7 @@ func (s *stand) two() *account.Accounts {
 // TestARowWithNoCredentialTakesNoneAway, nor the address by which that one reaches the set: what a set
 // that retires has in its row may be a former one, until somebody has asked GitHub about it again.
 func TestARowWithNoCredentialTakesNoneAway(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		b, r := s.begin(sized("linux", 1)), s.serving("linux")
 		b.Serve(r)
@@ -218,6 +222,7 @@ func TestARowWithNoCredentialTakesNoneAway(t *testing.T) {
 
 // TestASessionGoesOnByItsCredential when the set gets another one, and the next session is by that one.
 func TestASessionGoesOnByItsCredential(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		b, r := s.beginBy(s.two(), sized("linux", 1)), s.serving("linux")
 		b.Serve(r)
@@ -247,6 +252,7 @@ func TestASessionGoesOnByItsCredential(t *testing.T) {
 // TestAnotherCredentialEndsTheRest that GitHub asked of the first one, also of a set that closes: it
 // has a runner, and by the last number that it announced GitHub would give it another job.
 func TestAnotherCredentialEndsTheRest(t *testing.T) {
+	t.Parallel()
 	for name, tell := range map[string]func(*begun, scalesets.Row) bool{"served": (*begun).Serve, "closed": (*begun).Close} {
 		t.Run(name, func(t *testing.T) {
 			play(t, nil, func(s *stand) {

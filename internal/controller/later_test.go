@@ -16,6 +16,7 @@ import (
 // TestAStartThatWasLeftAsksGitHubForNothing: a controller ends in the middle of it, or once it
 // failed. The next one takes the runner away, makes it no second time and counts no failure.
 func TestAStartThatWasLeftAsksGitHubForNothing(t *testing.T) {
+	t.Parallel()
 	for name, was := range map[string]state.RunnerState{"in the middle": state.RunnerCreating, "once it failed": state.RunnerFinished} {
 		t.Run(name, func(t *testing.T) {
 			play(t, nil, func(s *stand) {
@@ -54,6 +55,7 @@ func TestAStartThatWasLeftAsksGitHubForNothing(t *testing.T) {
 // TestAJobThatEndedInItsTime ended by itself, although its time was over before a controller
 // saw it. What each later controller finds of it is no trouble.
 func TestAJobThatEndedInItsTime(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		s.queue(of, 10*time.Minute)
@@ -86,6 +88,7 @@ func TestAJobThatEndedInItsTime(t *testing.T) {
 
 // TestAStopIsNoTrouble, also while GitHub is asked for a runner.
 func TestAStopIsNoTrouble(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		c := s.control(s.set("linux"), new(runners.Hold), day)
 		s.far = 2 * time.Second
@@ -100,6 +103,7 @@ func TestAStopIsNoTrouble(t *testing.T) {
 
 // TestARunnerThatTheStoreDoesNotHave is taken away all the same, and is not led for ever.
 func TestARunnerThatTheStoreDoesNotHave(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		c := s.control(s.set("linux"), new(runners.Hold), day)
 		over := make(chan struct{})

@@ -146,6 +146,7 @@ func (s *stand) admitted() state.Admission {
 // TestAJobFromItsArrivalToItsEnd, on a machine that has nothing yet: its image is pulled and checked,
 // its scale set made, and nothing is left when the controller has stopped.
 func TestAJobFromItsArrivalToItsEnd(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		p := s.run(s.parts(s.asked()))
 		run := s.runs(time.Minute, "jvm")
@@ -179,6 +180,7 @@ func TestAJobFromItsArrivalToItsEnd(t *testing.T) {
 // TestASetServesOnceItsImageIsHere, and not a minute later: whoever keeps the sets hears of it. The
 // registry refuses the first password of the file, and takes the one that comes in its place.
 func TestASetServesOnceItsImageIsHere(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		f := s.asked()
 		password := f.Credentials[1].Registry.PasswordFile
@@ -197,6 +199,7 @@ func TestASetServesOnceItsImageIsHere(t *testing.T) {
 
 // TestADiskThatGetsLowEndsAPull, which would fill it, and the state says so.
 func TestADiskThatGetsLowEndsAPull(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		s.engine.Break(enginetest.Pull, enginetest.Never())
 		parts, free := s.parts(s.asked()), new(atomic.Int64)
@@ -219,6 +222,7 @@ func TestADiskThatGetsLowEndsAPull(t *testing.T) {
 
 // TestAnImageThatDoesNotServeGetsNoJob, and the state says that it is the fault of the image.
 func TestAnImageThatDoesNotServeGetsNoJob(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		s.refuses = lacking
 		p := s.run(s.parts(s.asked()))
@@ -238,6 +242,7 @@ func TestAnImageThatDoesNotServeGetsNoJob(t *testing.T) {
 // change does not show. Nothing reads CacheVolumes and Target.UnsafePublicRepositories yet, and Log and
 // Warnings are for whoever starts the controller.
 func TestEachFieldChangesWhatServeDoes(t *testing.T) {
+	t.Parallel()
 	var other simulator.Run // a job of the profile that the target does not name
 	closed := func(s *stand) bool {
 		return slices.ContainsFunc(s.sets(), func(r scalesets.Row) bool { return r.ErrorInfo.Code == configInvalid })

@@ -20,6 +20,7 @@ import (
 // TestAStoreThatNamesNoInstanceHasNone: the engine takes one of these words for every
 // instance, and what is of the others would be removed.
 func TestAStoreThatNamesNoInstanceHasNone(t *testing.T) {
+	t.Parallel()
 	taking := func(_ context.Context, instance string) (io.Closer, error) {
 		t.Errorf("the name of the instance %q was taken", instance)
 		return named(func() {}), nil
@@ -32,6 +33,7 @@ func TestAStoreThatNamesNoInstanceHasNone(t *testing.T) {
 }
 
 func TestASecondControllerOfTheInstanceRemovesNothing(t *testing.T) {
+	t.Parallel()
 	for name, fills := range map[string]string{"with room": "", "with none": "ended"} {
 		t.Run(name, func(t *testing.T) {
 			atSite(t, func(s *site) {
@@ -57,6 +59,7 @@ func TestASecondControllerOfTheInstanceRemovesNothing(t *testing.T) {
 // TestACommandAndAControllerKeepEachOtherOut, on one folder and on a copy of it, until the
 // first one lets go of its store.
 func TestACommandAndAControllerKeepEachOtherOut(t *testing.T) {
+	t.Parallel()
 	type way func(s *site, dir string) (*state.Store, error)
 	serves := func(s *site, dir string) (*state.Store, error) { return s.starts(dir, s) }
 	for name, c := range map[string]struct{ first, second way }{
@@ -98,6 +101,7 @@ func TestACommandAndAControllerKeepEachOtherOut(t *testing.T) {
 
 // TestTakeStateMakesNone in a folder that is the wrong one, or was removed already.
 func TestTakeStateMakesNone(t *testing.T) {
+	t.Parallel()
 	atSite(t, func(s *site) {
 		dir := s.TempDir()
 		store, err := TakeState(s.Context(), dir, "ours", s)
@@ -116,6 +120,7 @@ func TestTakeStateMakesNone(t *testing.T) {
 // TestACommandForAnotherInstanceLeavesTheFolder as a kill left it: whoever typed it may be on
 // the wrong one. SQLite takes the log and its index away as it closes a store that it may write.
 func TestACommandForAnotherInstanceLeavesTheFolder(t *testing.T) {
+	t.Parallel()
 	atSite(t, func(s *site) {
 		dir, killed := s.TempDir(), s.TempDir()
 		s.opens(dir)
@@ -148,6 +153,7 @@ func TestACommandForAnotherInstanceLeavesTheFolder(t *testing.T) {
 // TestAControllerThatWouldBeSeenByNoOtherIsRefused before it opens or makes anything, and so
 // is a command in its place.
 func TestAControllerThatWouldBeSeenByNoOtherIsRefused(t *testing.T) {
+	t.Parallel()
 	broken := errors.New("the engine is broken")
 	for name, c := range map[string]struct {
 		does func(s *site)
