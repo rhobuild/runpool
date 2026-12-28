@@ -105,7 +105,7 @@ func TestAddressesThatLeftStopNothing(t *testing.T) {
 }
 
 // TestAnAddressThatIsNewIsHeard: one of IPv6 hears once the kernel found that nobody else has it,
-// which takes two seconds and what a busy machine adds. Left out, no job would be tried against it.
+// which takes up to two seconds and what a busy machine adds. Left out, no job would be tried against it.
 func TestAnAddressThatIsNewIsHeard(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		came := time.Now()

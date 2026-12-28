@@ -21,7 +21,7 @@ const (
 	// ports is how many are tried in search of one at which every address hears.
 	ports = 4
 	// selfTime is how long a number to the machine itself may take, which goes by no wire. A new
-	// address of IPv6 hears after about two seconds, and the last port is tried after three.
+	// address of IPv6 hears after up to about two seconds, and the last port is tried after three.
 	selfTime = time.Second
 )
 
