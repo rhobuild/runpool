@@ -141,16 +141,21 @@ func (g *GitHub) poll(c *call) answer {
 		}
 		changed := g.changed
 		g.mu.Unlock()
-		over := false
+		over, left := false, false
 		select {
 		case <-changed:
 		case <-end.C:
 			over = true
 		case <-c.Context().Done():
-			over = true
+			left = true
 		}
 		g.mu.Lock()
-		if over {
+		switch {
+		case left:
+			// The server hears of it a moment before the client has closed its
+			// connection, and an answer would still be read.
+			return answer{form: none}
+		case over:
 			return answer{status: http.StatusAccepted}
 		}
 	}

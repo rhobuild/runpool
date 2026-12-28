@@ -119,7 +119,9 @@ func (f *Fault) play(do func() answer) answer {
 	}
 	var a answer
 	if f.does {
-		a = do()
+		if a = do(); a.form == none {
+			return a // Its caller left, and the fault would be an answer.
+		}
 	}
 	if f.status != 0 {
 		a = refuse(f.status, "", "the test asked for this answer")

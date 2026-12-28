@@ -5,8 +5,10 @@ package simulator_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -40,6 +42,44 @@ func TestACallToTheWrongHostFails(t *testing.T) {
 			}
 		}
 	})
+}
+
+// A poll that its caller ends has no answer, not even one that says nothing or that a fault
+// puts in its place: whether it still arrives would be a matter of chance.
+func TestAPollThatItsCallerEndsHasNoAnswer(t *testing.T) {
+	for name, faults := range map[string][]simulator.Fault{
+		"with no fault":              nil,
+		"with an error in its place": {simulator.Done(1, http.StatusNotImplemented)},
+		"with a field taken out":     {simulator.Without(1, "statistics")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			bubble(t, nil, func(t *testing.T, w *world) {
+				s := w.service(repository)
+				s.make(1, "linux")
+				_, session := s.ask(http.MethodPost, sets+"/1/sessions", map[string]any{"ownerName": "test"})
+				for _, f := range faults {
+					w.Break(simulator.Poll, f)
+				}
+				ctx, leave := context.WithCancel(w.Context())
+				r := httptest.NewRequestWithContext(ctx, http.MethodGet, text(session["messageQueueUrl"]), nil)
+				r.Header.Set("Authorization", "Bearer "+text(session["messageQueueAccessToken"]))
+				r.Header.Set("X-ScaleSetMaxCapacity", "1")
+				has, how := httptest.NewRecorder(), make(chan any)
+				go func() {
+					defer func() { how <- recover() }()
+					w.ServeHTTP(has, r)
+				}()
+				synctest.Wait()
+				leave()
+				// The server breaks the connection of a handler that ends so. A recorder has 200 until
+				// something is written.
+				ended := <-how
+				if err, _ := ended.(error); !errors.Is(err, http.ErrAbortHandler) || has.Code != http.StatusOK {
+					t.Errorf("it ended with %v and the answer %d; want no answer, and its connection broken", ended, has.Code)
+				}
+			})
+		})
+	}
 }
 
 // A client that has closed leaves no connection. One whose poll is held has it
