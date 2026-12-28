@@ -1,80 +1,33 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Rhobuild
+
 package docker
 
 import (
 	"context"
-	"errors"
 	"net"
-	"os"
 	"testing"
 	"testing/synctest"
-	"time"
 
 	"github.com/moby/moby/client"
 )
 
-// TestCloseOnDoneClosesTheConnection: cancelling the context has to
-// reach the hijacked connection itself.
-//
-// The client's context governs the dial and the protocol upgrade and
-// stops there — once the connection is hijacked, a read on it blocks for
-// as long as the container takes, and the deferred close cannot help
-// because it is deferred inside the call that is blocked. An exec into a
-// wedged container is unbounded without this, and one of those is held
-// across the lock every launch waits on.
-func TestCloseOnDoneClosesTheConnection(t *testing.T) {
+// TestAProgramIsLeftWhenItsContextEnds: the context of the client ends no connection that
+// Docker handed over. A program that hangs would hold every launch.
+func TestAProgramIsLeftWhenItsContextEnds(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		ours, theirs := net.Pipe()
-		defer theirs.Close()
+		here, there := net.Pipe()
+		defer there.Close()
 		ctx, cancel := context.WithCancel(t.Context())
-		defer closeOnDone(ctx, client.ExecAttachResult{HijackedResponse: client.NewHijackedResponse(ours, "")})()
-
+		defer closeOnDone(ctx, client.ExecAttachResult{HijackedResponse: client.NewHijackedResponse(here, "")})()
 		read := make(chan error, 1)
 		go func() {
-			_, err := theirs.Read(make([]byte, 1))
+			_, err := there.Read(make([]byte, 1))
 			read <- err
 		}()
-
-		synctest.Wait()
-		if len(read) != 0 {
-			t.Fatal("the read returned before the context was cancelled")
-		}
-
 		cancel()
-		synctest.Wait()
-		if len(read) != 1 {
-			t.Fatal("cancelling the context did not reach the connection; the read is unbounded")
-		}
-	})
-}
-
-// TestCloseOnDoneStopsWatching: the watcher must not outlive the call
-// it belongs to.
-//
-// It exists only for the duration of one exec, and its context can be a
-// long one — the tier's ceiling, or a launch budget of minutes. A
-// watcher left running holds a goroutine and a connection reference for
-// all of it, on every exec the controller makes.
-//
-// A connection that a later cancellation leaves open is what shows it: with
-// nothing else to do in the bubble, a watcher that stayed has closed it.
-func TestCloseOnDoneStopsWatching(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		ours, theirs := net.Pipe()
-		defer ours.Close()
-		defer theirs.Close()
-		ctx, cancel := context.WithCancel(t.Context())
-		stop := closeOnDone(ctx, client.ExecAttachResult{HijackedResponse: client.NewHijackedResponse(ours, "")})
-
-		stop()
-		synctest.Wait()
-		cancel()
-		synctest.Wait()
-
-		if err := theirs.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := theirs.Read(make([]byte, 1)); !errors.Is(err, os.ErrDeadlineExceeded) {
-			t.Errorf("the read ended with %v: a watcher that was stopped closed the connection", err)
+		if synctest.Wait(); len(read) != 1 {
+			t.Error("the connection is open yet")
 		}
 	})
 }

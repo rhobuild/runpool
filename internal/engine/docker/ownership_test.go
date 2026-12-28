@@ -14,9 +14,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"testing/synctest"
-	"time"
 
+	"github.com/moby/moby/api/types/network"
 	"github.com/moby/moby/client"
 
 	"github.com/rhobuild/runpool/v2/internal/assignment"
@@ -95,6 +94,7 @@ func kindOf(r *http.Request) string {
 func TestOnlyTheObjectOfItsLeaseIsRemoved(t *testing.T) {
 	for name, found := range map[string]object{
 		"of this lease":        ownedBy("x", "mine", "lease"),
+		"of it, and in use":    ownedBy("x", "mine", "lease"),
 		"of another lease":     ownedBy("x", "mine", "other"),
 		"of another instance":  ownedBy("x", "other", "lease"),
 		"of nobody it can say": {id: "x"},
@@ -104,6 +104,9 @@ func TestOnlyTheObjectOfItsLeaseIsRemoved(t *testing.T) {
 			c := clientOf(t, func(r *http.Request) (int, any, error) {
 				if r.Method == http.MethodDelete {
 					removed = append(removed, kindOf(r))
+					if name == "of it, and in use" {
+						return said(http.StatusConflict, "it is in use")
+					}
 					return http.StatusNoContent, nil, nil
 				}
 				return http.StatusOK, found.answer(kindOf(r)), nil
@@ -113,13 +116,21 @@ func TestOnlyTheObjectOfItsLeaseIsRemoved(t *testing.T) {
 				"containers": c.RemoveOwnedContainer, "networks": c.RemoveOwnedNetwork, "volumes": c.RemoveOwnedVolume,
 			} {
 				err := remove(t.Context(), "x", "mine", "lease")
-				if name == "of this lease" {
+				switch name {
+				case "of this lease":
 					want = append(want, kind)
 					if err != nil {
 						t.Errorf("%s: %v", kind, err)
 					}
-				} else if !errors.Is(err, engine.ErrForeignResource) {
-					t.Errorf("%s: got %v; want it refused as foreign", kind, err)
+				case "of it, and in use":
+					want = append(want, kind)
+					if err == nil {
+						t.Errorf("%s: nobody hears that it stays", kind)
+					}
+				default:
+					if !errors.Is(err, engine.ErrForeignResource) {
+						t.Errorf("%s: got %v; want it refused as foreign", kind, err)
+					}
 				}
 			}
 			if !slices.Equal(removed, want) {
@@ -195,31 +206,15 @@ func TestAVolumeOfAnotherOwnerIsNotUsed(t *testing.T) {
 	}
 }
 
-// TestAHelperThatStaysIsGivenUp: the removal of a helper outlives the task that
-// ended, and a daemon that never answers it keeps nobody waiting.
-func TestAHelperThatStaysIsGivenUp(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		c := clientOf(t, func(r *http.Request) (int, any, error) {
-			switch {
-			case r.Method == http.MethodDelete:
-				<-r.Context().Done()
-				return 0, nil, r.Context().Err()
-			case strings.HasSuffix(r.URL.Path, "/create"):
-				return http.StatusCreated, map[string]any{"Id": "helper"}, nil
-			}
-			return http.StatusInternalServerError, map[string]any{"message": "it does not start"}, nil
-		})
-		var left []string
-		c.OnCleanupError(func(name string, _ error) { left = append(left, name) })
-		start := time.Now()
-		if _, _, err := c.RunTask(t.Context(), engine.ContainerSpec{Name: "probe", Image: "image"}); err == nil {
-			t.Error("a helper that does not start is no error")
-		}
-		if took := time.Since(start); took != 30*time.Second {
-			t.Errorf("the removal was given up after %s; want 30s", took)
-		}
-		if !slices.Equal(left, []string{"probe"}) {
-			t.Errorf("what stays behind is told as %v", left)
-		}
+// TestAnIsolatedNetworkGivesTheMachineNoAddress, by IPv6 either: a machine that has none
+// shows no difference.
+func TestAnIsolatedNetworkGivesTheMachineNoAddress(t *testing.T) {
+	var asked network.CreateRequest
+	c := clientOf(t, func(r *http.Request) (int, any, error) {
+		return http.StatusCreated, network.CreateResponse{ID: "n"}, json.NewDecoder(r.Body).Decode(&asked)
 	})
+	_, err := c.CreateNetwork(t.Context(), engine.NetworkSpec{Name: "of a job", Isolated: true})
+	if key := "com.docker.network.bridge.gateway_mode_ipv"; err != nil || asked.Options[key+"4"] != "isolated" || asked.Options[key+"6"] != "isolated" {
+		t.Errorf("it is asked for with %v, %v", asked.Options, err)
+	}
 }

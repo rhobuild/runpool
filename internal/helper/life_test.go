@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -31,20 +32,30 @@ import (
 // they end when it goes, so none of them outlives its test.
 const alive = "ALIVE"
 
-// serve is a Docker that answers. It says who it is and what it finds in the files
-// that Docker reads, and nobody but its owner may use its socket.
+// serve is a Docker that answers, and that at its first answer is not ready yet. It says who
+// it is, where it looks for its programs and what is in the files that Docker reads, and
+// nobody but its owner may use its socket.
 func serve() int {
-	files := strings.Fields(os.Getenv("READS"))
-	for _, path := range files {
+	for _, path := range strings.Fields(os.Getenv("READS")) {
 		text, err := os.ReadFile(path)
 		fmt.Fprintf(os.Stderr, "Docker reads %s: %q, %v\n", path, text, err)
 	}
+	fmt.Fprintln(os.Stderr, "Docker looks in", os.Getenv("PATH"))
 	syscall.Umask(0o177)
 	listener, err := net.Listen("unix", os.Getenv("SOCKET"))
 	if err != nil {
 		panic(err)
 	}
-	go func() { panic(http.Serve(listener, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))) }()
+	var asked atomic.Int32
+	go func() {
+		panic(http.Serve(listener, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if asked.Add(1) == 1 {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			fmt.Fprintln(os.Stderr, "Docker serves")
+		})))
+	}()
 	fmt.Fprintln(os.Stderr, "Docker is", os.Getpid())
 	stay()
 	return 1
@@ -68,8 +79,6 @@ func work(act string) int {
 	case "end with 7":
 		fmt.Println("the job is done")
 		return 7
-	case "end with 79":
-		return protocol.NoRunner
 	case "leave":
 		child := exec.Command(os.Args[0])
 		child.Env = append(os.Environ(), "ACT=stay")
@@ -80,36 +89,18 @@ func work(act string) int {
 		return 7
 	case "stay":
 		stay()
-	case "wait":
-		drain(os.Stdin)
 	case "say goodbye":
 		return sayGoodbye()
-	case "end at a stop":
-		told := make(chan os.Signal, 1)
-		signal.Notify(told, syscall.SIGTERM)
-		fmt.Println("it works")
-		<-told
-		return 5
 	}
 	return 0
 }
 
-// drain reads until the end.
-func drain(in io.Reader) {
-	if _, err := io.Copy(io.Discard, in); err != nil {
-		panic(err)
-	}
-}
-
-// sayGoodbye goes on after a stop until its input ends. Its code is 10 and the
-// number of stops that it was told of.
+// sayGoodbye goes on after a stop, as long as its folder has the file of the job. Its code
+// is 10 and the number of stops that it was told of.
 func sayGoodbye() int {
-	told, ended := make(chan os.Signal, 100), make(chan struct{})
+	told, again := make(chan os.Signal, 100), time.NewTicker(10*time.Millisecond)
+	defer again.Stop()
 	signal.Notify(told, syscall.SIGTERM)
-	go func() {
-		drain(os.Stdin)
-		close(ended)
-	}()
 	fmt.Println("it works")
 	for stops := 0; ; {
 		select {
@@ -118,8 +109,10 @@ func sayGoodbye() int {
 			if stops == 1 {
 				fmt.Println("it was told to stop")
 			}
-		case <-ended:
-			return 10 + min(stops, 90)
+		case <-again.C:
+			if _, err := os.Stat("job"); err != nil {
+				return 10 + min(stops, 90)
+			}
 		}
 	}
 }
@@ -161,13 +154,15 @@ func newLife(t *testing.T, act string) *life {
 			t.Fatal(err)
 		}
 	}
+	put(t, root+"/Runner.Listener", "", 0o755)
+	put(t, root+"/job", "", 0o644)
 	t.Chdir(t.TempDir()) // The path of a socket has to be a short one.
 	o.Version, o.Gateway, o.Wait = protocol.Version, theGateway, 3600
 	o.Listener, o.Runner = root+"/Runner.Listener", []string{root + "/run.sh"}
 	o.Variables = append(
 		o.Variables,
 		"dockerd=serve", "run.sh="+act, "SOCKET=docker.sock",
-		"READS=resolv.conf cgroup/cgroup.subtree_control", alive+"="+put(t, root+"/alive", "", 0o644),
+		alive+"="+put(t, root+"/alive", "", 0o644),
 		"GORACE=atexit_sleep_ms=0", // Or each program takes a second to end.
 	)
 	put(t, "cgroup/cgroup.procs", "1\n", 0o644)
@@ -210,7 +205,7 @@ func newLife(t *testing.T, act string) *life {
 		if l.docker {
 			l.dockerFalls()
 		}
-		_ = os.Remove(root + "/alive")
+		_, _ = os.Remove(root+"/alive"), os.Remove(root+"/job")
 		_ = log.Close()
 		l.within(func() error { <-all; return nil }) // Each program that held the log has ended.
 	})
@@ -220,16 +215,6 @@ func newLife(t *testing.T, act string) *life {
 // gives adds a variable of the profile.
 func (l *life) gives(variable string) {
 	l.order.Overrides = append(l.order.Overrides, secret.Hide(variable))
-}
-
-// put writes a file of the image, and gives its whole path.
-func (l *life) put(path, text string, mode os.FileMode) string {
-	l.t.Helper()
-	whole, err := filepath.Abs(put(l.t, "."+path, text, mode))
-	if err != nil {
-		l.t.Fatal(err)
-	}
-	return whole
 }
 
 // start notes a program that the capsule starts as the user of its image.
@@ -249,16 +234,31 @@ func (l *life) run(ctx context.Context) {
 		l.t.Fatal(err)
 	}
 	put(l.t, "order.json", string(text), 0o600)
-	l.live(ctx)
-}
-
-func (l *life) live(ctx context.Context) {
 	go func() {
 		l.ended <- l.capsule.Run(ctx)
 		if words, ok := l.capsule.words.(io.Closer); ok {
 			_ = words.Close()
 		}
 	}()
+}
+
+// begins runs the capsule and gives it its credential once it is ready.
+func (l *life) begins(ctx context.Context) {
+	l.t.Helper()
+	l.run(ctx)
+	l.hears(saysReady)
+	if _, err := io.WriteString(l.credential, marked+"\n"); err != nil {
+		l.t.Fatal(err)
+	}
+}
+
+// jobEnds lets a runner that says goodbye end, and wants the exit code of its capsule.
+func (l *life) jobEnds(want int) {
+	l.t.Helper()
+	if err := os.Remove(l.order.Folder + "/job"); err != nil {
+		l.t.Fatal(err)
+	}
+	l.ends(want)
 }
 
 func (l *life) within(wait func() error) {
@@ -272,17 +272,12 @@ func (l *life) within(wait func() error) {
 func (l *life) hears(want string) {
 	l.t.Helper()
 	l.within(func() error {
-		return reads(l.words, want)
+		got, err := l.words.ReadString('\n')
+		if err != nil || !strings.HasPrefix(got, want) {
+			return errors.Join(fmt.Errorf("it says %q, and not %q", got, want), err)
+		}
+		return nil
 	})
-}
-
-// reads wants the next line, by how it begins.
-func reads(from *bufio.Reader, want string) error {
-	got, err := from.ReadString('\n')
-	if err != nil || !strings.HasPrefix(got, want) {
-		return errors.Join(fmt.Errorf("it says %q, and not %q", got, want), err)
-	}
-	return nil
 }
 
 // ends wants no more words, and then an exit code.

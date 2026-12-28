@@ -167,10 +167,9 @@ func (c *Client) ListOwnedNetworks(ctx context.Context, instanceID assignment.In
 // builds, and a daemon with IPv6 enabled would otherwise give the bridge
 // a v6 gateway — a second address a capsule could route through.
 //
-// It is a function so the pair can be asserted. On a v4-only host the
-// v6 key is inert: the daemon assigns no v6 gateway whether it was sent
-// or not, so no observation of a running host there proves the key is
-// still being requested.
+// On a v4-only host the v6 key is inert: the daemon assigns no v6 gateway
+// whether it was sent or not, so no observation of a running host there
+// proves the key is still being requested.
 func isolatedGatewayOptions() map[string]string {
 	return map[string]string{
 		"com.docker.network.bridge.gateway_mode_ipv4": "isolated",

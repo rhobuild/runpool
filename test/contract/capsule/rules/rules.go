@@ -72,15 +72,6 @@ func Parse(text string) (Set, error) {
 	return set, nil
 }
 
-// Rules counts the rules of all the chains.
-func (s Set) Rules() int {
-	total := 0
-	for _, chain := range s {
-		total += len(chain.Rules)
-	}
-	return total
-}
-
 // Names gives the chains in the order of their names.
 func (s Set) Names() []string {
 	names := make([]string, 0, len(s))

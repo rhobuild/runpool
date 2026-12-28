@@ -3,14 +3,10 @@
 
 package rules
 
-import (
-	"net/netip"
-	"strings"
-)
+import "strings"
 
 // Shape is the part of a rule that every version writes in the same way: whom
-// it is about and where it sends him. The options of its matches are asked
-// for with iptables --check, which knows their order.
+// it is about and where it sends him. The options of its matches stay in its text.
 type Shape struct {
 	From, To, In, Out, Protocol, Target string
 }
@@ -34,14 +30,5 @@ func Read(rule string) Shape {
 			not = "! "
 		}
 	}
-	shape.From, shape.To = whole(shape.From), whole(shape.To)
 	return shape
-}
-
-// whole writes one address as the range that it is.
-func whole(address string) string {
-	if one, err := netip.ParseAddr(address); err == nil {
-		return netip.PrefixFrom(one, one.BitLen()).String()
-	}
-	return address
 }

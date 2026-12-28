@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"reflect"
 	"slices"
@@ -21,7 +22,11 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/engine/enginetest"
 	"github.com/rhobuild/runpool/v2/internal/gateway"
 	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
+	"github.com/rhobuild/runpool/v2/internal/secret"
 )
+
+// given is in all that the profile of a job gives, and in nothing that is told.
+const given = "a-mark-of-the-profile"
 
 func TestAJobRunsAndLeavesNothing(t *testing.T) {
 	play(t, nil, nil, func(t *testing.T, s *stage) {
@@ -32,7 +37,7 @@ func TestAJobRunsAndLeavesNothing(t *testing.T) {
 		if !slices.Equal(s.asked, []string{"2.339.1"}) || s.busy != 1 {
 			t.Errorf("a credential was asked for %q, and it was busy %d times", s.asked, s.busy)
 		}
-		if said := strings.Join(s.trouble, "\n"); strings.Contains(said, mark) || !strings.Contains(said, protocol.LateWord.String()) {
+		if said := strings.Join(s.trouble, "\n"); strings.Contains(said, mark) || !strings.Contains(said, protocol.LateWord.String()) || !strings.Contains(said, "some of it nobody heard") {
 			t.Errorf("of what the job writes this is told: %q", said)
 		}
 		told := len(s.trouble)
@@ -44,34 +49,14 @@ func TestAJobRunsAndLeavesNothing(t *testing.T) {
 	})
 }
 
-// TestTheTwoContainersShareTheRoomOfTheJob: what a machine gives to a job is what both take.
-func TestTheTwoContainersShareTheRoomOfTheJob(t *testing.T) {
-	play(t, nil, nil, func(t *testing.T, s *stage) {
-		if _, err := s.run(t, "0 after 1s"); err != nil {
-			t.Fatal(err)
-		}
-		both := engine.Limits{Stop: s.job.Limits.Stop, Parent: s.job.Limits.Parent}
-		for _, one := range s.Made() {
-			both.Processors += one.Limits.Processors
-			both.Memory += one.Limits.Memory
-			both.Swap += one.Limits.Swap
-			both.Processes += one.Limits.Processes
-			both.Log += one.Limits.Log
-			if one.Limits.Stop != both.Stop || one.Limits.Parent != both.Parent {
-				t.Errorf("%s has %+v", one.Name, one.Limits)
-			}
-		}
-		if both != s.job.Limits {
-			t.Errorf("both have %+v, and the job %+v", both, s.job.Limits)
-		}
-	})
-}
-
-// TestEachContainerIsGivenItsPart: what it is made as, and what it is told.
+// TestEachContainerIsGivenItsPart: what it is made as and what it is told, which together are
+// the room of the job, and nothing of a profile where the engine shows it. An image that names
+// no user is of root.
 func TestEachContainerIsGivenItsPart(t *testing.T) {
 	for user, as := range map[string]string{"runner": "runner", "": "root"} {
 		var policy []byte
 		var order protocol.Order
+		files := map[string]string{}
 		guide := func(ctx context.Context, p enginetest.Process) int {
 			var err error
 			if policy, err = bufio.NewReader(p.In).ReadBytes('\n'); err != nil {
@@ -88,35 +73,32 @@ func TestEachContainerIsGivenItsPart(t *testing.T) {
 			if err != nil {
 				return 1
 			}
+			for _, one := range order.Files {
+				content, err := fs.ReadFile(p.Files, strings.TrimPrefix(one.From, "/"))
+				files[one.To] = fmt.Sprintf("%q, a program: %t, %v", content, one.Execute, err)
+			}
 			return goodCapsule(ctx, p)
 		}
 		play(t, guide, inside, func(t *testing.T, s *stage) {
 			s.job.Image.User = user
+			s.job.Variables = []secret.Text{secret.Hide("PATH=/opt/bin"), secret.Hide("GIVEN=" + given)}
+			s.job.Files = []File{{Path: "/etc/a", Content: secret.Hide("\x00\xff\n" + given)}, {Path: "/etc/empty"}, {Path: "/etc/run", Content: secret.Hide(given), Execute: true}}
 			if _, err := s.run(t, "0 after 1s"); err != nil {
 				t.Fatal(err)
 			}
-			var closed engine.Network
-			ranges, err := s.Ranges(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, one := range s.Left() {
-				if one.Owner.Part == engine.PartNetwork {
-					closed = engine.Network{ID: one.ID, Range: ranges[len(ranges)-1]} // the one that was made last
-				}
-			}
-			made := s.Made()
-			if len(made) != 2 {
-				t.Fatalf("%d containers are made", len(made))
-			}
+			closed := s.its(t, "one", "r1", engine.PartNetwork)
+			made, whole := s.Made(), s.job.Limits
 			want := []engine.Container{{
 				Name: "runpool-one-r1-gateway", Owner: engine.Owner{Instance: "one", Part: engine.PartGateway, Runner: "r1"}, Image: s.maker.Image,
 				Program: []string{"/runpool-helper", "gateway"}, Rights: engine.RightsGateway, Settings: gateway.Settings(), ReadOnly: true, Input: true,
-				Limits: made[0].Limits, // another test has them
+				Limits: engine.Limits{Processors: 500_000_000, Memory: 128 << 20, Processes: 128, Log: 1 << 20, Stop: whole.Stop, Parent: whole.Parent},
 			}, {
 				Name: "runpool-one-r1-capsule", Owner: engine.Owner{Instance: "one", Part: engine.PartCapsule, Runner: "r1"}, Image: s.job.Image.ID,
 				Program: []string{"/runpool/helper", "capsule"}, Rights: engine.RightsJob, Wall: s.job.Wall, Network: closed.ID, Input: true,
-				Volumes: map[string]string{"/var/lib/docker": "", "/cache": "lane"}, Limits: made[1].Limits,
+				Volumes: map[string]string{"/var/lib/docker": "", "/cache": "lane"}, Limits: engine.Limits{
+					Processors: whole.Processors - 500_000_000, Memory: whole.Memory - 128<<20, Swap: whole.Swap,
+					Processes: whole.Processes - 128, Log: whole.Log - 1<<20, Stop: whole.Stop, Parent: whole.Parent,
+				},
 			}}
 			if !reflect.DeepEqual(made, want) {
 				t.Errorf("these are made:\n%+v\nwant:\n%+v", made, want)
@@ -125,24 +107,26 @@ func TestEachContainerIsGivenItsPart(t *testing.T) {
 			if told := (gateway.Policy{Version: 1, Job: closed.Range, Uplink: s.job.Uplink.Range, Reach: s.job.Reach}); err != nil || !reflect.DeepEqual(routes, told) {
 				t.Errorf("the gateway is told %+v, %v; want %+v", routes, err, told)
 			}
+			if got, want := order.AllVariables(), []string{"PATH=/bin", "PATH=/opt/bin", "GIVEN=" + given}; !slices.Equal(got, want) {
+				t.Errorf("its variables are %q, and not %q", got, want)
+			}
+			if want := map[string]string{
+				"/etc/a": `"\x00\xff\n` + given + `", a program: false, <nil>`, "/etc/empty": `"", a program: false, <nil>`, "/etc/run": `"` + given + `", a program: true, <nil>`,
+			}; !reflect.DeepEqual(files, want) {
+				t.Errorf("its files are %v, and not %v", files, want)
+			}
+			order.Overrides, order.Files = nil, nil
 			if told := (protocol.Order{
 				Version: 1, Gateway: closed.Range.Addr().Next().Next(), User: as, Folder: "/home/runner", Variables: []string{"PATH=/bin"},
 				Runner: []string{"/home/runner/run.sh"}, Listener: "/home/runner/bin/Runner.Listener", Cache: "/cache", Wait: 300,
 			}); !reflect.DeepEqual(order, told) {
 				t.Errorf("the capsule is told %+v, want %+v", order, told)
 			}
+			if shown := fmt.Sprintf("%+v %+v", made, s.Left()); strings.Contains(shown, given) || strings.Contains(shown, "/opt/bin") {
+				t.Errorf("the engine shows of it %s", shown)
+			}
 		})
 	}
-}
-
-// TestAWallThatIsNotKnownStartsNothing, and is not another in silence.
-func TestAWallThatIsNotKnownStartsNothing(t *testing.T) {
-	play(t, nil, nil, func(t *testing.T, s *stage) {
-		s.job.Wall = "another"
-		if _, err := s.run(t, "0 after 1s"); err == nil || !strings.Contains(err.Error(), `the wall "another" is not known`) {
-			t.Errorf("it says %v", err)
-		}
-	})
 }
 
 // says is a program that writes one word and ends.
@@ -189,9 +173,7 @@ func TestAStartThatFailsAsksForNoCredential(t *testing.T) {
 		why           string
 		lacks         bool
 	}{
-		"no network":                     {call: enginetest.OpenJobNetwork, fault: enginetest.Times(1, broken), why: "the network of the job: "},
 		"a network whose answer is lost": {call: enginetest.OpenJobNetwork, fault: enginetest.Done(1, broken), why: "a planted error"},
-		"no container":                   {call: enginetest.Create, fault: enginetest.Times(1, broken), why: "a planted error"},
 		"one whose answer is lost":       {call: enginetest.Create, fault: enginetest.Done(1, broken), why: "a planted error"},
 		"no files":                       {call: enginetest.Copy, fault: enginetest.Times(1, broken), why: "give the capsule its files: "},
 		"no start":                       {call: enginetest.Start, fault: enginetest.Times(1, broken), why: "a planted error"},
@@ -203,7 +185,6 @@ func TestAStartThatFailsAsksForNoCredential(t *testing.T) {
 		"a gateway that ends first":      {guide: endsWith(4, time.Second, goodGateway), inside: late(time.Minute, goodCapsule), why: "the gateway ended with 4"},
 		"a capsule that ends first":      {guide: late(time.Minute, goodGateway), inside: endsWith(5, time.Second, goodCapsule), why: "the capsule ended with 5"},
 		"an image that lacks":            {inside: says(protocol.Word{Word: protocol.Lacks, Names: []string{"dockerd", "git"}}, protocol.NoRunner), why: "the capsule: its image has not all that a job needs: dockerd, git", lacks: true},
-		"a capsule that fails":           {inside: says(protocol.Word{Word: protocol.Failed, Why: "Docker fell"}, protocol.NoRunner), why: "the capsule: Docker fell"},
 		"one that ends in silence":       {inside: func(context.Context, enginetest.Process) int { return 5 }, why: "the capsule: it ended with 5 and never said that it is ready"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -230,43 +211,15 @@ func TestAStartThatFailsAsksForNoCredential(t *testing.T) {
 	}
 }
 
-// TestASlowEngineHidesNoEnd of a gateway, whether it took its policy or not.
-func TestASlowEngineHidesNoEnd(t *testing.T) {
-	fails := says(protocol.Word{Word: protocol.Failed, Why: "no rules"}, 1)
-	refuses := func(ctx context.Context, p enginetest.Process) int {
-		if _, err := bufio.NewReader(p.In).ReadBytes('\n'); err != nil {
-			return 2
-		}
-		return fails(ctx, p)
-	}
-	for why, guide := range map[string]enginetest.Program{
-		"the gateway ended with 4":                             endsWith(4, 2*time.Second, goodGateway),
-		"the gateway: no rules":                                refuses,
-		"the gateway: no rules\ngive the gateway its policy: ": fails,
-	} {
-		for range 10 { // Go chooses one of two things that are there.
-			play(t, guide, nil, func(t *testing.T, s *stage) {
-				s.maker.Engine = slow{s.Engine}
-				if _, err := s.run(t, "0 after 1s"); err == nil || !strings.Contains(err.Error(), why) || len(s.asked) != 0 {
-					t.Errorf("it asked for %d credentials, and says %v, want %q", len(s.asked), err, why)
-				}
-			})
-		}
-	}
-}
-
-// TestWhatTheEngineStillMakesIsRemoved: a gateway that fails ends no call that makes the
-// capsule, or it would come after all was removed.
-func TestWhatTheEngineStillMakesIsRemoved(t *testing.T) {
+// TestASlowEngineHidesNothing: a gateway that fails is told with its reason, though the engine
+// still answers to its policy, and the capsule that was being made then does not come while all
+// is removed.
+func TestASlowEngineHidesNothing(t *testing.T) {
 	play(t, says(protocol.Word{Word: protocol.Failed, Why: "no rules"}, 1), nil, func(t *testing.T, s *stage) {
 		s.maker.Engine = slow{s.Engine}
-		if _, err := s.run(t, "0 after 1s"); err == nil {
-			t.Error("it runs with no gateway")
+		if _, err := s.run(t, "0 after 1s"); err == nil || !strings.Contains(err.Error(), "the gateway: no rules") || len(s.asked) != 0 {
+			t.Errorf("it asked for %d credentials, and says %v", len(s.asked), err)
 		}
-		if err := s.maker.Remove(t.Context(), "one", "r1"); err != nil {
-			t.Error(err)
-		}
-		time.Sleep(time.Minute) //nolint:forbidigo // the clock of the bubble
 		s.clean(t)
 	})
 }

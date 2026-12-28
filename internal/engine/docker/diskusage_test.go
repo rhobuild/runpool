@@ -1,67 +1,38 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Rhobuild
+
 package docker
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
-// The probe's df output is parsed positionally, which POSIX format
-// guarantees; these fixtures are verbatim busybox output shapes.
-func TestParseDFProbe(t *testing.T) {
-	out := "Filesystem           1024-blocks    Used Available Capacity Mounted on\n" +
-		"overlay              959786032 121456760 789495672  13% /\n" +
-		"Filesystem              Inodes      Used Available Use% Mounted on\n" +
-		"overlay               61054976   1610243  59444733   3% /\n"
-	free, err := parseDFProbe(out)
-	if err != nil {
-		t.Fatal(err)
+// TestTheRoomOfADiskIsReadAsItIs: a full disk is one with no room and no answer that
+// cannot be read, or whoever watches would take no notice of it. A file system that counts
+// no inodes, as btrfs, is not one that has none left.
+func TestTheRoomOfADiskIsReadAsItIs(t *testing.T) {
+	const blocks, inodes = "Filesystem 1024-blocks Used Available Capacity Mounted on\n", "Filesystem Inodes Used Available Use% Mounted on\n"
+	for text, want := range map[string]struct{ bytes, inodes int64 }{
+		blocks + "overlay 959786032 121456760 789495672 13% /\n" + inodes + "overlay 61054976 1610243 59444733 3% /\n": {789495672 * 1024, 59444733},
+		blocks + "overlay 10230000 10230000 0 100% /\n" + inodes + "overlay 655360 655360 0 100% /\n":                  {0, 0},
+		blocks + "overlay 10485760 1048576 9437184 10% /\n" + inodes + "overlay 0 0 0 0% /\n":                          {9437184 * 1024, -1},
+	} {
+		if free, err := parseDFProbe(text); err != nil || free.FreeBytes != want.bytes || free.FreeInodes != want.inodes {
+			t.Errorf("got %+v, %v; want %+v, of\n%s", free, err, want, text)
+		}
 	}
-	if free.FreeBytes != 789495672*1024 {
-		t.Errorf("FreeBytes = %d; want %d", free.FreeBytes, int64(789495672)*1024)
-	}
-	if free.FreeInodes != 59444733 {
-		t.Errorf("FreeInodes = %d; want 59444733", free.FreeInodes)
+	if free, err := parseDFProbe("no tables here\n"); err == nil {
+		t.Errorf("a text with no table gave %+v", free)
 	}
 }
 
-// btrfs does not account inodes and reports zero totals; that must read
-// as "unknown", never as an exhausted filesystem.
-func TestParseDFProbeNoInodeAccounting(t *testing.T) {
-	out := "Filesystem           1024-blocks    Used Available Capacity Mounted on\n" +
-		"overlay               10485760   1048576   9437184  10% /\n" +
-		"Filesystem              Inodes      Used Available Use% Mounted on\n" +
-		"overlay                      0         0         0    0% /\n"
-	free, err := parseDFProbe(out)
-	if err != nil {
-		t.Fatal(err)
+// TestTheSwapOfTheMachineIsReadInBytes, since a profile that asks for more is refused.
+func TestTheSwapOfTheMachineIsReadInBytes(t *testing.T) {
+	if got, err := parseSwapTotal(strings.NewReader("MemTotal: 16384 kB\nSwapTotal: 4096 kB\n")); err != nil || got != 4<<20 {
+		t.Errorf("it is %d, %v", got, err)
 	}
-	if free.FreeInodes != -1 {
-		t.Errorf("FreeInodes = %d; want -1 (unknown)", free.FreeInodes)
-	}
-}
-
-func TestParseDFProbeRejectsGarbage(t *testing.T) {
-	if _, err := parseDFProbe("no tables here\n"); err == nil {
-		t.Fatal("garbage parsed as a df table")
-	}
-}
-
-// TestParseDFProbeReportsAFullFilesystem is the measurement the pressure
-// machine exists to catch, and the one the parser used to lose. Zero
-// available blocks was indistinguishable from "no blocks table", so a full
-// host produced an error — and a monitor pass treats a failed measurement as
-// "keep the current level". Admission therefore stayed open on a host with
-// nothing left, indefinitely, because every later probe failed identically.
-func TestParseDFProbeReportsAFullFilesystem(t *testing.T) {
-	out := "Filesystem           1024-blocks    Used Available Capacity Mounted on\n" +
-		"overlay               10230000  10230000         0     100% /\n" +
-		"Filesystem              Inodes      Used Available Use% Mounted on\n" +
-		"overlay                 655360    655360         0  100% /\n"
-	free, err := parseDFProbe(out)
-	if err != nil {
-		t.Fatalf("a full filesystem was reported as a parse failure: %v", err)
-	}
-	if free.FreeBytes != 0 {
-		t.Errorf("FreeBytes = %d; want 0", free.FreeBytes)
-	}
-	if free.FreeInodes != 0 {
-		t.Errorf("FreeInodes = %d; want 0", free.FreeInodes)
+	if got, err := parseSwapTotal(strings.NewReader("MemTotal: 16384 kB\n")); err == nil {
+		t.Errorf("a machine that does not say it has %d", got)
 	}
 }

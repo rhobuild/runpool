@@ -130,7 +130,10 @@ func goodCapsule(ctx context.Context, p enginetest.Process) int {
 	if err != nil {
 		return protocol.NoRunner
 	}
-	for _, said := range []string{`{"word":"busy","why":"` + mark + `"}`, mark, `{"word":"failed","why":"` + mark + `"}`, `{"word":"` + mark + `"}`} {
+	for _, said := range []string{
+		`{"word":"busy","why":"` + mark + `"}`, mark, `{"word":"failed","why":"` + mark + `"}`, `{"word":"` + mark + `"}`,
+		strings.Repeat(mark, protocol.MaxLine), // which is more than anybody reads
+	} {
 		if _, err := fmt.Fprintln(p.Out, said); err != nil {
 			return 1
 		}
