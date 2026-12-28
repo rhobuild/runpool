@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 )
 
 // Link is an interface of the machine.
@@ -16,6 +17,9 @@ type Link struct {
 	// Kind is what the kernel calls it, such as Dummy or "bridge". It is empty where the kernel
 	// says none, as of a card or of loopback, also when the link is a port of a bridge.
 	Kind string
+	// Hardware is its address on its own link, such as "02:42:ac:11:00:02". It is empty where the
+	// link has none, as a tunnel does.
+	Hardware string
 }
 
 // Dummy is the kind of a link that throws away whatever is sent by it.
@@ -34,8 +38,9 @@ const (
 
 	familyNone = 0 // A link has none.
 
-	linkName = 3
-	linkInfo = 18 // what it is made of, in values of its own
+	linkHardware = 1
+	linkName     = 3
+	linkInfo     = 18 // what it is made of, in values of its own
 
 	infoKind = 1
 )
@@ -68,7 +73,8 @@ func byNumber(s socket, asked *uint32) (map[int]Link, error) {
 }
 
 func ofLink(fixed []byte, values map[uint16][]byte) ([]numbered, error) {
-	number, one := int(int32(order.Uint32(fixed[4:]))), Link{Name: cString(values[linkName])}
+	number := int(int32(order.Uint32(fixed[4:])))
+	one := Link{Name: cString(values[linkName]), Hardware: net.HardwareAddr(values[linkHardware]).String()}
 	if number <= 0 || one.Name == "" {
 		return nil, fmt.Errorf("one of them has the number %d and the name %q", number, one.Name)
 	}

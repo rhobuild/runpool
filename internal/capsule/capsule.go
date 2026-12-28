@@ -229,7 +229,7 @@ func (m Maker) gateway(j Job) engine.Container {
 	limits.Stop, limits.Parent = j.Limits.Stop, j.Limits.Parent
 	return engine.Container{
 		Name: j.name(engine.PartGateway), Owner: j.owner(engine.PartGateway), Image: m.Image,
-		Program: []string{"/" + helperFile, "gateway"}, Rights: engine.RightsGateway,
+		Program: []string{Helper, "gateway"}, Rights: engine.RightsGateway,
 		Settings: gateway.Settings(), ReadOnly: true, Input: true, Limits: limits,
 	}
 }
