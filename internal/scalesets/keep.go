@@ -39,18 +39,26 @@ type Keeper struct {
 func New(p Parts) *Keeper {
 	k := &Keeper{Parts: p, silent: map[string]bool{}, ways: map[int64]*way{}, told: map[string]string{}}
 	for _, e := range p.Entries {
-		i := slices.IndexFunc(k.pairs, func(has *pair) bool {
-			return has.credential == e.Credential && strings.EqualFold(has.address.URL, e.Address.URL)
-		})
-		if i < 0 {
-			i = len(k.pairs)
-			k.pairs = append(k.pairs, &pair{address: e.Address, credential: e.Credential})
+		of := k.pairOf(e)
+		if of == nil {
+			of = &pair{address: e.Address, credential: e.Credential}
+			k.pairs = append(k.pairs, of)
 		}
-		of := k.pairs[i]
 		of.entries = append(of.entries, e)
 		of.wanted = append(of.wanted, k.wants(e, targetOf(e.Address), RunnerGroup{Name: e.RunnerGroup}, ErrorInfo{})...)
 	}
 	return k
+}
+
+// pairOf gives the pair of an entry, or nil when there is none yet.
+func (k *Keeper) pairOf(e Entry) *pair {
+	i := slices.IndexFunc(k.pairs, func(p *pair) bool {
+		return p.credential == e.Credential && strings.EqualFold(p.address.URL, e.Address.URL)
+	})
+	if i < 0 {
+		return nil
+	}
+	return k.pairs[i]
 }
 
 // Keep brings the sets to what the configuration asks for, and goes on until the context ends.

@@ -50,7 +50,6 @@ func TestAStepOutOfItsPlaceChangesNothing(t *testing.T) {
 			"start failed":  {func(tx *Tx) error { _, err := tx.RecordImageStartFailure(java, "1"); return err }, known},
 			"started":       {func(tx *Tx) error { return tx.RecordImageStart(java, "1") }, known},
 			"job finished":  {finishesJob("1"), known},
-			"end of life":   {func(tx *Tx) error { return tx.RecordRunnerEOL(java, "1", now(), EOLFromGitHub) }, known},
 			"error":         {func(tx *Tx) error { return tx.SetImageError(java, "1", "image_missing", "") }, waiting},
 			"error cleared": {func(tx *Tx) error { return tx.ClearImageError(java, "1") }, waiting},
 			"forgotten":     {forgets("1"), []ImageState{ImageRetiring}},
@@ -98,6 +97,100 @@ func TestAFailureOrAnErrorSaysWhy(t *testing.T) {
 	}
 }
 
+// TestAnImageHasANameAndADigest, and a date that is of a version.
+func TestAnImageHasANameAndADigest(t *testing.T) {
+	s := enter(t, Open, t.TempDir())
+	update(t, s, proposes("1"))
+	before := all(t, s)
+	for _, n := range []NewImage{{Reference: java}, {Digest: "2"}, {Reference: java, Digest: "2", RunnerPublishedAt: now()}} {
+		update(t, s, func(tx *Tx) error { // the change goes on
+			if tx.ProposeImage(n) == nil {
+				t.Errorf("%+v is kept", n)
+			}
+			return nil
+		})
+	}
+	same(t, "the images", all(t, s), before)
+}
+
+// TestADigestHasOneRunner: a check that names none, or another one, is not of the image that
+// was asked for, and its change goes on.
+func TestADigestHasOneRunner(t *testing.T) {
+	s := enter(t, Open, t.TempDir())
+	of := func(version string) NewImage { return NewImage{Reference: java, Digest: "1", RunnerVersion: version} }
+	for name, one := range map[string]struct {
+		known, said string
+		good        bool
+	}{
+		"the first that is told": {"", "2.339.1", true},
+		"the same":               {"2.339.1", "2.339.1", true},
+		"another":                {"2.339.1", "2.340.0", false},
+		"none":                   {"2.339.1", "", false},
+		"none, and none before":  {"", "", false},
+	} {
+		update(t, s, func(tx *Tx) error { return errors.Join(tx.RetireImages(java), tx.ProposeImage(of(one.known))) })
+		update(t, s, func(tx *Tx) error {
+			if err := tx.RecordImageCheckPassed(java, "1", one.said); one.good != (err == nil) || code(err) != 0 {
+				t.Errorf("%s: %v", name, err)
+			}
+			return nil
+		})
+		want := one.known
+		if one.good {
+			want = one.said
+		}
+		if i := all(t, s)[java+"@1"]; i.RunnerVersion != want || i.CheckPassedAt.IsZero() == one.good {
+			t.Errorf("%s: then it has the runner %q, and passed its check at %s", name, i.RunnerVersion, i.CheckPassedAt)
+		}
+	}
+}
+
+// TestAnEndOfLifeIsOfEachImageOfTheVersion, by whatever name, and of no other.
+func TestAnEndOfLifeIsOfEachImageOfTheVersion(t *testing.T) {
+	inBubble(t, func(t bubble) {
+		s := enter(t.T, Open, t.TempDir())
+		update(t.T, s, inOrder(serves("1"), func(tx *Tx) error {
+			return errors.Join(tx.ProposeImage(NewImage{Reference: github, Digest: "1", RunnerVersion: "2.339.1"}),
+				tx.ProposeImage(NewImage{Reference: github + "-next", Digest: "2", RunnerVersion: "2.340.0"}))
+		}, proposes("3")))
+		eol := now().Add(aMonth)
+		update(t.T, s, func(tx *Tx) error {
+			wants(t.T, tx.RecordRunnerEOL("2.338.0", eol, EOLFromGitHub), ErrNotFound)
+			if err := tx.RecordRunnerEOL("", eol, EOLFromGitHub); err == nil || code(err) != 0 {
+				t.Errorf("of no version: %v", err)
+			}
+			return tx.RecordRunnerEOL("2.339.1", eol, EOLFromGitHub)
+		})
+		for which, i := range all(t.T, s) {
+			if has := i.RunnerEOLAt == eol && i.RunnerEOLSource == EOLFromGitHub; has != (i.RunnerVersion == "2.339.1") || !has && i.RunnerEOLSource != "" {
+				t.Errorf("%s with the runner %q ends at %s, by %q", which, i.RunnerVersion, i.RunnerEOLAt, i.RunnerEOLSource)
+			}
+		}
+	})
+}
+
+// TestAnImageStaysWhileARunnerIsInIt: whoever forgot it sooner would have it removed from
+// under the runner, or left in the engine for ever.
+func TestAnImageStaysWhileARunnerIsInIt(t *testing.T) {
+	s := serving(t)
+	update(t, s, inOrder(serves("2"), starts(forJob("in the first")), func(tx *Tx) error { return tx.RetireImages(java) }))
+	for _, step := range []func(*Tx) error{provisions(1), registers(1), finishes(1, End{}), removes(1)} {
+		update(t, s, func(tx *Tx) error { // the change goes on
+			wants(t, forgets("1")(tx), ErrWrongState)
+			return nil
+		})
+		update(t, s, step)
+	}
+	stand(t, s, "the images", map[string]ImageState{"1": ImageRetiring, "2": ImageRetiring})
+	update(t, s, inOrder(func(tx *Tx) error { return tx.ProposeImage(NewImage{Reference: github, Digest: "2"}) }, func(tx *Tx) error {
+		n := forProbe("in the second by another name")
+		n.ImageReference, n.ImageDigest = github, "2"
+		return starts(n)(tx)
+	}))
+	update(t, s, inOrder(forgets("1"), forgets("2")))
+	stand(t, s, "once nobody is in them", map[string]ImageState{})
+}
+
 func TestWithNoWayBackTheImageStays(t *testing.T) {
 	s := enter(t, Open, t.TempDir())
 	update(t, s, serves("1"))
@@ -112,7 +205,11 @@ func TestANameHasOneImageInEachState(t *testing.T) {
 	for _, state := range []ImageState{ImageCandidate, ImageCurrent, ImagePrevious, ImageFailed, ImageRetiring} {
 		err := s.Update(t.Context(), func(tx *Tx) error {
 			for _, digest := range []string{"1", "2"} {
-				if err := tx.setImageState(sqlitedb.RunnerImage{Reference: java, Digest: digest}, state); err != nil {
+				row := sqlitedb.RunnerImage{Reference: java, Digest: digest, LastCheckedAt: 1, CheckPassedAt: 1}
+				if state == ImageFailed {
+					row.ErrorCode, row.ErrorSince = "image_refused", 1
+				}
+				if err := tx.setImageState(row, state); err != nil {
 					return err
 				}
 			}
@@ -124,7 +221,7 @@ func TestANameHasOneImageInEachState(t *testing.T) {
 	}
 }
 
-// TestAnImageThatRetiresIsStillKnown: nothing else says that Runpool pulled it.
+// TestAnImageThatRetiresIsStillKnown: nothing else says that the machine has it.
 func TestAnImageThatRetiresIsStillKnown(t *testing.T) {
 	inBubble(t, func(t bubble) {
 		s := enter(t.T, Open, t.TempDir())
@@ -133,18 +230,54 @@ func TestAnImageThatRetiresIsStillKnown(t *testing.T) {
 		t.pass(time.Minute)
 		update(t.T, s, finishesJob("2"))
 		i := all(t.T, s)[java+"@1"]
-		if i.State != ImageRetiring || i.StateAt != now() || i.ErrorInfo != (ErrorInfo{}) {
-			t.Errorf("it is %s since %s, with %+v", i.State, i.StateAt, i.ErrorInfo)
+		if i.State != ImageRetiring || i.StateChangedAt != now() || i.ErrorInfo != (ErrorInfo{}) {
+			t.Errorf("it is %s since %s, with %+v", i.State, i.StateChangedAt, i.ErrorInfo)
 		}
 		update(t.T, s, forgets("1"))
 		stand(t.T, s, "once it is out of the engine", map[string]ImageState{"2": ImageCurrent})
 	})
 }
 
+// TestWhatTheMachineHadIsNeverRunpools, or an image of the operator would leave with
+// its row. What Runpool pulled once is its own, by whatever name it is asked for.
+func TestWhatTheMachineHadIsNeverRunpools(t *testing.T) {
+	s := enter(t, Open, t.TempDir())
+	asks := func(reference, digest string, there bool) func(*Tx) error {
+		return func(tx *Tx) error {
+			return tx.ProposeImage(NewImage{Reference: reference, Digest: digest, Preexisting: there})
+		}
+	}
+	for _, step := range []struct {
+		name string
+		do   func(*Tx) error
+		of   string
+		want bool
+	}{
+		{"one that it had", asks(java, "1", true), java + "@1", true},
+		{"the same, asked for again", asks(java, "1", false), java + "@1", true},
+		{"one that it had not", asks(java, "2", false), java + "@2", false},
+		{"the same, which is there by now", asks(java, "2", true), java + "@2", false},
+		{"the first, once it comes back", asks(java, "1", false), java + "@1", true},
+		{"the second, once it comes back", asks(java, "2", true), java + "@2", false},
+		{"the first by another name", asks(github, "1", true), github + "@1", true},
+		{"the second by another name", asks(github, "2", true), github + "@2", false},
+	} {
+		update(t, s, step.do)
+		i, there := all(t, s)[step.of]
+		if !there || i.State != ImageCandidate || i.Preexisting != step.want {
+			t.Errorf("%s: it was there before is %t, and it is %q; want %t", step.name, i.Preexisting, i.State, step.want)
+		}
+	}
+	update(t, s, inOrder(proposes("1"), passes("1"), makesCurrent("1")))
+	if !all(t, s)[java+"@1"].Preexisting {
+		t.Error("once it is current nobody knows that the machine had it")
+	}
+}
+
 func TestAnImageThatNobodyNamesGoes(t *testing.T) {
 	s := enter(t, Open, t.TempDir())
 	retires := func(tx *Tx) error { return tx.RetireImages(java) }
-	update(t, s, func(tx *Tx) error { return tx.ProposeImage(github, "1", "", time.Time{}) })
+	update(t, s, func(tx *Tx) error { return tx.ProposeImage(NewImage{Reference: github, Digest: "1"}) })
 	update(t, s, inOrder(serves("1"), serves("2"), proposes("3"), failsImage("3", "image_refused"), retires))
 	stand(t, s, "all of its states but one", map[string]ImageState{"1": ImageRetiring, "2": ImageRetiring, "3": ImageRetiring})
 	update(t, s, inOrder(proposes("4"), retires))

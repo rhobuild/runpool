@@ -78,16 +78,19 @@ func live(t *testing.T, s *Store) {
 	t.Helper()
 	update(t, s, func(tx *Tx) error {
 		return errors.Join(tx.RecordDisks(disks), tx.RecordDisksError("the disk does not answer"),
-			tx.RecordHostCIDRs(hostCIDRs), tx.RecordEngine(engine), tx.RecordIsolationCheck([]string{"memory"}),
+			tx.RecordHostCIDRs(hostCIDRs), tx.RecordEngine(engine), tx.RecordIsolationCheck("userns", []string{"memory"}),
 			tx.CloseAdmission("disk_low", "10 GiB are free"),
 			tx.RecordUnservedTargets([]UnservedTarget{{URL: "https://github.com/example", ErrorInfo: ErrorInfo{Code: "credential_refused"}}}))
 	})
 	update(t, s, inOrder(
-		func(tx *Tx) error { return tx.ProposeImage(java, "1", "", now()) }, passes("1"), makesCurrent("1"),
+		func(tx *Tx) error {
+			return errors.Join(tx.ProposeImage(NewImage{Reference: java, Digest: "1", RunnerVersion: "2.339.1", RunnerPublishedAt: now()}),
+				tx.ProposeImage(NewImage{Reference: java + "-slim", Digest: "2", Preexisting: true}))
+		}, passes("1"), makesCurrent("1"),
 		func(tx *Tx) error { _, err := tx.RecordImageStartFailure(java, "1"); return err }, finishesJob("1"),
-		func(tx *Tx) error { return tx.RecordRunnerEOL(java, "1", now(), EOLFromRunpool) },
+		func(tx *Tx) error { return tx.RecordRunnerEOL("2.339.1", now(), EOLFromRunpool) },
 		func(tx *Tx) error { return tx.SetImageError(java, "1", "image_missing", "the registry answers 401") }))
-	update(t, s, inOrder(adds(wanted), func(tx *Tx) error { return tx.MarkScaleSetServing(1, 7) },
+	update(t, s, inOrder(adds(wanted), func(tx *Tx) error { return tx.MarkScaleSetServing(1, 7) }, adds(ofEnterprise("example")),
 		func(tx *Tx) error {
 			return errors.Join(tx.RecordContact(1), tx.RecordAssignedJobs(1, 2), tx.RecordRequestedLabels(1, []string{"gpu"}))
 		},
@@ -98,7 +101,7 @@ func live(t *testing.T, s *Store) {
 		completes("over but at GitHub", Job{Name: "test"}), finishes(1, End{ExitCode: &code, StopReason: "job_timeout"}), removes(1),
 		works("open", 2), isAbsent(2)))
 	var freed, kept string
-	update(t, s, inOrder(adds(ofRepository("71")), takes(2, "one before", &freed), takes(2, "one at work", &kept), finishes(3, End{}), removes(3)))
+	update(t, s, inOrder(adds(ofRepository(71)), takes(3, "one before", &freed), takes(3, "one at work", &kept), finishes(3, End{}), removes(3)))
 	update(t, s, inOrder(measures(kept, 5e9), retiresVolume(kept), beats(LoopCount, "the engine does not answer")))
 }
 

@@ -243,8 +243,8 @@ func TestOneRefusedEntryStopsNoOther(t *testing.T) {
 		"the credential": {refuses("target id", status(401)), one + "/", "credential_refused"},
 		"its form":       {refuses("credential", errors.New("no form")), one + "/", "credential_refused"},
 		"no answer":      {refuses("target id", silence()), one + "/", "github_failing"},
-		"no id":          {func(w *world) { w.targets[one].githubID = "" }, one + "/", "github_failing"},
-		"the set":        {refuses("make", status(422)), "R_1/Default/small", "scale_set_refused"},
+		"no id":          {func(w *world) { w.targets[one].githubID = 0 }, one + "/", "github_failing"},
+		"the set":        {refuses("make", status(422)), "101/Default/small", "scale_set_refused"},
 		"the group":      {func(w *world) { w.entries[0] = entry(org, "gone", small) }, org + "/gone", "runner_group_missing"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -262,7 +262,7 @@ func TestOneRefusedEntryStopsNoOther(t *testing.T) {
 					t.Errorf("the log says it %d times:\n%s", n, w.log.String())
 				}
 				w.fails = func(call) error { return nil }
-				w.targets[one].githubID = "R_1"
+				w.targets[one].githubID = 101
 				w.targets[org].groups = append(w.targets[org].groups, RunnerGroup{GitHubID: 4, Name: "gone"})
 				w.run(time.Hour)
 				if wrong := w.codes(); len(wrong) > 0 || len(w.sets) != 4 {
@@ -339,7 +339,7 @@ func TestASilentServerHoldsUpNoOther(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const mine = "https://ghes.example.com/octo-org"
 		w := newWorld(t, entry(one, "", small), entry(other, "", small), entry(org, "ci", small), entry(mine, "ci", small))
-		w.targets[mine] = &target{githubID: "O_1", groups: w.targets[org].groups}
+		w.targets[mine] = &target{githubID: 201, groups: w.targets[org].groups}
 		start := time.Now()
 		w.fails = func(c call) error {
 			if c.url == mine || c.url == "" {
@@ -378,7 +378,7 @@ func TestACredentialRests(t *testing.T) {
 		if w.is(org, "2: big java linux", "2: small"); w.count("make") != 3 || w.count("by name") != 3 {
 			t.Errorf("after GitHub asked to wait it is asked %+v", w.calls)
 		}
-		if got := w.codes(); got["R_1/Default/small"] != "github_failing" {
+		if got := w.codes(); got["101/Default/small"] != "github_failing" {
 			t.Errorf("the state says %v", got)
 		}
 		w.run(time.Hour)

@@ -14,24 +14,28 @@ import (
 
 // NewRunner is a runner that is about to be made.
 type NewRunner struct {
-	Name        string // which GitHub has it by too
-	Purpose     Purpose
-	ScaleSetID  int64 // the row of its scale set, or 0 for a probe that is of none
-	Profile     string
-	ImageDigest string
-	Size        Resources // all that it takes of the machine
+	Name           string // which GitHub has it by too
+	Purpose        Purpose
+	ScaleSetID     int64  // the row of its scale set, or 0 for a probe that is of none
+	Profile        string // of a probe that is of no set, and empty for any other, which has that of its set
+	ImageReference string
+	ImageDigest    string
+	Size           Resources // all that it takes of the machine
 }
 
 // Runner is one runner, from before its containers are made. A time is zero
 // until its step.
 type Runner struct {
-	ID          int64 // which no other runner ever has
-	Name        string
-	Purpose     Purpose
-	ScaleSetID  int64 // the row of its scale set, which may be deleted by now, or 0 as in NewRunner
-	Profile     string
-	ImageDigest string
-	Size        Resources
+	ID         int64 // which no other runner ever has
+	Name       string
+	Purpose    Purpose
+	ScaleSetID int64 // the row of its scale set, which may be retired by now, or 0 as in NewRunner
+	Profile    string
+	Size       Resources
+
+	ImageReference string
+	ImageDigest    string
+	RunnerVersion  string // that its image was known to have as it began, or none
 
 	State         RunnerState
 	CreatedAt     time.Time
@@ -92,9 +96,9 @@ func (v *View) Runners() ([]Runner, error) {
 
 func runnerOf(row sqlitedb.Runner) (Runner, error) {
 	r := Runner{
-		ID: row.ID, Name: row.Name, Purpose: Purpose(row.Purpose), ScaleSetID: row.ScaleSetID,
-		Profile: row.Profile, ImageDigest: row.ImageDigest,
-		Size:  Resources{NanoCPUs: row.NanoCPUs, MemoryBytes: row.MemoryBytes, SwapBytes: row.SwapBytes},
+		ID: row.ID, Name: row.Name, Purpose: Purpose(row.Purpose), ScaleSetID: row.ScaleSetID.Int64, Profile: row.Profile,
+		Size:           Resources{NanoCPUs: row.NanoCPUs, MemoryBytes: row.MemoryBytes, SwapBytes: row.SwapBytes},
+		ImageReference: row.ImageReference, ImageDigest: row.ImageDigest, RunnerVersion: row.RunnerVersion,
 		State: RunnerState(row.State), CreatedAt: moment(row.CreatedAt), ProvisionedAt: moment(row.ProvisionedAt),
 		RegisteredAt: moment(row.RegisteredAt), StopDueAt: moment(row.StopDueAt), FirstBusyAt: moment(row.FirstBusyAt),
 		FinishedAt: moment(row.FinishedAt), RemovedAt: moment(row.RemovedAt),
@@ -114,18 +118,33 @@ func runnerOf(row sqlitedb.Runner) (Runner, error) {
 
 // AddRunner gives a runner its place on the machine, which is its row, until it
 // is removed. The room is what all of them may take together. When it does not fit
-// the error is ErrNoRoom.
+// the error is ErrNoRoom. Its image is one that the store has and that is not
+// retiring, or whoever removes those would take it away from a runner. Only a probe
+// is in a candidate, since no job is to be the first to find out that it does not work.
 func (tx *Tx) AddRunner(n NewRunner, room Resources) (Runner, error) {
-	if n.Name == "" || n.Profile == "" || n.ImageDigest == "" {
-		return Runner{}, fmt.Errorf("a runner has no name, no profile or no image: %+v", n)
+	if n.Name == "" || n.Purpose != ForJob && n.Purpose != ForProbe {
+		return Runner{}, fmt.Errorf("a runner has no name, or is neither for a job nor for a probe: %+v", n)
 	}
 	if n.Size.NanoCPUs <= 0 || n.Size.MemoryBytes <= 0 || n.Size.SwapBytes < 0 {
 		return Runner{}, fmt.Errorf("a runner of the size %+v takes no place, so nothing would hold it to the room", n.Size)
 	}
-	if n.ScaleSetID != 0 || n.Purpose != ForProbe {
-		if _, err := tx.scaleSet(n.ScaleSetID); err != nil {
-			return Runner{}, err
-		}
+	profile, err := tx.profileOf(n)
+	if err != nil {
+		return Runner{}, err
+	}
+	states := []ImageState{ImageCurrent, ImagePrevious, ImageFailed}
+	if n.Purpose == ForProbe {
+		states = append(states, ImageCandidate)
+	}
+	image, err := tx.image(n.ImageReference, n.ImageDigest, states...)
+	if err != nil {
+		return Runner{}, err
+	}
+	switch _, err := tx.q.RunnerNamed(tx.ctx, n.Name); {
+	case err == nil:
+		return Runner{}, fmt.Errorf("another runner has the name %s", n.Name)
+	case !errors.Is(err, sql.ErrNoRows):
+		return Runner{}, err
 	}
 	taken, err := tx.q.TakenResources(tx.ctx)
 	if err != nil {
@@ -139,12 +158,32 @@ func (tx *Tx) AddRunner(n NewRunner, room Resources) (Runner, error) {
 		return Runner{}, err
 	}
 	row, err := tx.q.AddRunner(tx.ctx, sqlitedb.AddRunnerParams{
-		ID: id, Name: n.Name, Purpose: string(n.Purpose), ScaleSetID: n.ScaleSetID, Profile: n.Profile, ImageDigest: n.ImageDigest,
+		ID: id, Name: n.Name, Purpose: string(n.Purpose), ScaleSetID: key(n.ScaleSetID), Profile: profile,
+		ImageReference: image.Reference, ImageDigest: image.Digest, RunnerVersion: image.RunnerVersion,
 		NanoCPUs: n.Size.NanoCPUs, MemoryBytes: n.Size.MemoryBytes, SwapBytes: n.Size.SwapBytes, CreatedAt: stamp(tx.now)})
 	if err != nil {
 		return Runner{}, err
 	}
 	return runnerOf(row)
+}
+
+// profileOf gives the profile of a new runner. That of a set has one source, so
+// nobody says it again.
+func (tx *Tx) profileOf(n NewRunner) (string, error) {
+	if n.ScaleSetID == 0 && n.Purpose == ForProbe {
+		if n.Profile == "" {
+			return "", fmt.Errorf("the probe %s is of no scale set, and nobody says its profile", n.Name)
+		}
+		return n.Profile, nil
+	}
+	set, err := tx.scaleSet(n.ScaleSetID)
+	if err != nil {
+		return "", err
+	}
+	if n.Profile != "" {
+		return "", fmt.Errorf("the runner %s has the profile of its scale set %s, and is given one beside it", n.Name, set.Name)
+	}
+	return set.Profile, nil
 }
 
 // fits passes over a part of the machine that a size does not ask for, since

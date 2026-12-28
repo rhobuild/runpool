@@ -21,15 +21,27 @@ type Image struct {
 	RunnerVersion     string    // of the runner in it, or none until it is known
 	RunnerPublishedAt time.Time // or zero when its age does not matter
 
-	State     ImageState
-	StateAt   time.Time // when it was last given, which for a failed image is its last trial
-	ErrorInfo           // why it failed, or what is wrong with one that did not
+	State          ImageState
+	StateChangedAt time.Time
+	ErrorInfo      // why it failed, or what is wrong with one that did not
 
-	CheckPassedAt            time.Time // its last good check on this machine, and none once it failed
+	LastCheckedAt            time.Time // its last check on this machine, passed or not
+	CheckPassedAt            time.Time // its last good one, and none once it failed
 	ConsecutiveStartFailures int       // the last starts in it, as many as failed in a row
 
 	RunnerEOLAt     time.Time // when GitHub gives no more jobs to its runner
 	RunnerEOLSource EOLSource // who says so, or none until somebody was asked
+
+	Preexisting bool // the machine had it before Runpool pulled it, so Runpool never removes it
+}
+
+// NewImage is the digest that a name has now.
+type NewImage struct {
+	Reference         string
+	Digest            string
+	RunnerVersion     string
+	RunnerPublishedAt time.Time
+	Preexisting       bool // the machine has it already
 }
 
 // ImageState is what an image is among those of its name. Only the last one can be
@@ -37,7 +49,7 @@ type Image struct {
 type ImageState string
 
 const (
-	ImageCandidate ImageState = "candidate" // it waits for its check, or for its time
+	ImageCandidate ImageState = "candidate" // it waits for its check, or for its time, and no job starts in it
 	ImageCurrent   ImageState = "current"   // new jobs start in it
 	ImagePrevious  ImageState = "previous"  // the way back, until the current one has finished a job
 	ImageFailed    ImageState = "failed"    // its check or its starts failed, and it may be tried again
@@ -49,11 +61,11 @@ const (
 type EOLSource string
 
 const (
-	EOLFromGitHub  EOLSource = "github"  // a time of zero says that there is no newer version
+	EOLFromGitHub  EOLSource = "github"  // a time of zero says that GitHub has no date yet
 	EOLFromRunpool EOLSource = "runpool" // reckoned from the next version, since GitHub does not answer
 )
 
-// Images gives every image that Runpool may have pulled, by its name and digest.
+// Images gives every image that jobs run in, or may, or did, by its name and digest.
 func (v *View) Images() ([]Image, error) {
 	rows, err := v.q.Images(v.ctx)
 	if err != nil {
@@ -64,9 +76,10 @@ func (v *View) Images() ([]Image, error) {
 		images[i] = Image{
 			Reference: row.Reference, Digest: row.Digest,
 			RunnerVersion: row.RunnerVersion, RunnerPublishedAt: moment(row.RunnerPublishedAt),
-			State: ImageState(row.State), StateAt: moment(row.StateAt), ErrorInfo: errorInfoOfImage(row),
-			CheckPassedAt: moment(row.CheckPassedAt), ConsecutiveStartFailures: int(row.ConsecutiveStartFailures),
+			State: ImageState(row.State), StateChangedAt: moment(row.StateChangedAt), ErrorInfo: errorInfoOfImage(row),
+			LastCheckedAt: moment(row.LastCheckedAt), CheckPassedAt: moment(row.CheckPassedAt), ConsecutiveStartFailures: int(row.ConsecutiveStartFailures),
 			RunnerEOLAt: moment(row.RunnerEOLAt), RunnerEOLSource: EOLSource(row.RunnerEOLSource),
+			Preexisting: row.Preexisting != 0,
 		}
 	}
 	return images, nil
@@ -81,8 +94,18 @@ func errorInfoOfImage(row sqlitedb.RunnerImage) ErrorInfo {
 // one keeps its own too: it is the way back until MakeImageCurrent changes that, and it
 // passed its check. Whatever else waited or failed is retired, since the name is not
 // of it any more.
-func (tx *Tx) ProposeImage(reference, digest, runnerVersion string, runnerPublished time.Time) error {
-	row, err := tx.image(reference, digest)
+//
+// That the machine has it already counts for a new row alone. One that comes back
+// keeps what it says of that, and a digest that Runpool pulled by another name is
+// its own by this one too.
+func (tx *Tx) ProposeImage(n NewImage) error {
+	if n.Reference == "" || n.Digest == "" {
+		return fmt.Errorf("an image has no name or no digest, so nobody could pull it: %+v", n)
+	}
+	if n.RunnerVersion == "" && !n.RunnerPublishedAt.IsZero() {
+		return fmt.Errorf("a version of the runner is published, and nobody says which: %+v", n)
+	}
+	row, err := tx.image(n.Reference, n.Digest)
 	if err != nil && !errors.Is(err, ErrNotFound) {
 		return err
 	}
@@ -90,37 +113,51 @@ func (tx *Tx) ProposeImage(reference, digest, runnerVersion string, runnerPublis
 		if ImageState(row.State) == state {
 			continue
 		}
-		if err := tx.retireImage(reference, state); err != nil {
+		if err := tx.retireImage(n.Reference, state); err != nil {
 			return err
 		}
 	}
+	preexisting := row.Preexisting
 	switch ImageState(row.State) {
 	case ImageCandidate, ImageCurrent, ImagePrevious, ImageFailed:
 		return nil
-	case ImageRetiring: // it begins again, with nothing known of it
+	case ImageRetiring: // it begins again, with nothing else known of it
+	default: // it is new
+		pulled, err := tx.q.HasPulledImage(tx.ctx, n.Digest)
+		if err != nil {
+			return err
+		}
+		if n.Preexisting && !pulled {
+			preexisting = 1
+		}
 	}
-	return tx.setImageState(sqlitedb.RunnerImage{
-		Reference: reference, Digest: digest, RunnerVersion: runnerVersion, RunnerPublishedAt: stamp(runnerPublished)}, ImageCandidate)
+	return tx.setImageState(sqlitedb.RunnerImage{Reference: n.Reference, Digest: n.Digest, RunnerVersion: n.RunnerVersion,
+		RunnerPublishedAt: stamp(n.RunnerPublishedAt), Preexisting: preexisting}, ImageCandidate)
 }
 
 // RecordImageCheckPassed keeps that an image passed its check on this machine, and
-// which version its runner says that it is.
+// which version its runner says that it is. A digest has the same runner always, so
+// one that says another version than before is not what it was taken for.
 func (tx *Tx) RecordImageCheckPassed(reference, digest, runnerVersion string) error {
 	row, err := tx.image(reference, digest)
 	if err != nil {
 		return err
 	}
-	row.CheckPassedAt, row.RunnerVersion = stamp(tx.now), runnerVersion
+	if runnerVersion == "" || row.RunnerVersion != "" && row.RunnerVersion != runnerVersion {
+		return fmt.Errorf("the runner in %s with %s says that it is %q, and it is known as %q", reference, digest, runnerVersion, row.RunnerVersion)
+	}
+	row.LastCheckedAt, row.CheckPassedAt, row.RunnerVersion = stamp(tx.now), stamp(tx.now), runnerVersion
 	return tx.saveImage(row)
 }
 
-// FailImage keeps why a candidate cannot be the current image, or why one that
-// failed still cannot. The current one stays.
+// FailImage keeps why the check of a candidate failed, or once more that of one that
+// had failed. The current one stays.
 func (tx *Tx) FailImage(reference, digest, code, message string) error {
 	row, err := tx.image(reference, digest, ImageCandidate, ImageFailed)
 	if err != nil {
 		return err
 	}
+	row.LastCheckedAt = stamp(tx.now)
 	return tx.keepFailedImage(row, code, message)
 }
 
@@ -231,15 +268,20 @@ func (tx *Tx) RecordImageJobFinished(reference, digest string) error {
 	return tx.retireImage(reference, ImagePrevious)
 }
 
-// RecordRunnerEOL keeps when the version of the runner in an image is at its end of
-// life, and who says so.
-func (tx *Tx) RecordRunnerEOL(reference, digest string, at time.Time, source EOLSource) error {
-	row, err := tx.image(reference, digest)
-	if err != nil {
-		return err
+// RecordRunnerEOL keeps when a version of the runner is at its end of life, and who
+// says so, in every image that has it.
+func (tx *Tx) RecordRunnerEOL(version string, at time.Time, source EOLSource) error {
+	if version == "" {
+		return errors.New("an end of life is of no version, so it would be of each image whose version nobody knows")
 	}
-	row.RunnerEOLAt, row.RunnerEOLSource = stamp(at), string(source)
-	return tx.saveImage(row)
+	if source != EOLFromGitHub && (source != EOLFromRunpool || at.IsZero()) {
+		return fmt.Errorf("the end of life of a runner is said by GitHub, or reckoned by Runpool, and not %q at %s", source, at)
+	}
+	found, err := tx.q.SetRunnerEOL(tx.ctx, sqlitedb.SetRunnerEOLParams{RunnerEOLAt: stamp(at), RunnerEOLSource: string(source), RunnerVersion: version})
+	if err == nil && found == 0 {
+		return fmt.Errorf("%w: no image has the runner %s", ErrNotFound, version)
+	}
+	return err
 }
 
 // SetImageError says what is wrong with an image that keeps its state all the same,
@@ -284,12 +326,20 @@ func (tx *Tx) RetireImages(reference string) error {
 	return nil
 }
 
-// ForgetImage ends the record of an image that is retiring. It comes after the
-// engine has removed it, or it would stay there with nobody to know whose it is. One
-// that stays there for another name is forgotten for this one all the same.
+// ForgetImage ends the record of an image that is retiring and that no runner is in
+// any more. It comes after the engine has removed it, or it would stay there with
+// nobody to know whose it is. One that stays there for another name is forgotten for
+// this one all the same.
 func (tx *Tx) ForgetImage(reference, digest string) error {
 	if _, err := tx.image(reference, digest, ImageRetiring); err != nil {
 		return err
+	}
+	using, err := tx.q.RunnersInImage(tx.ctx, sqlitedb.RunnersInImageParams{ImageReference: reference, ImageDigest: digest})
+	if err != nil {
+		return err
+	}
+	if using > 0 {
+		return fmt.Errorf("%w: %d runners are in the image %s with %s and not removed", ErrWrongState, using, reference, digest)
 	}
 	return tx.q.DeleteImage(tx.ctx, sqlitedb.DeleteImageParams{Reference: reference, Digest: digest})
 }
@@ -318,7 +368,9 @@ func (tx *Tx) imageIn(reference string, state ImageState) (sqlitedb.RunnerImage,
 // setImageState gives an image its state. SQLite refuses a second image of the name
 // in a state of which there is only one, and the change ends there.
 func (tx *Tx) setImageState(row sqlitedb.RunnerImage, state ImageState) error {
-	row.State, row.StateAt = string(state), stamp(tx.now)
+	if row.State != string(state) {
+		row.State, row.StateChangedAt = string(state), stamp(tx.now)
+	}
 	return tx.saveImage(row)
 }
 

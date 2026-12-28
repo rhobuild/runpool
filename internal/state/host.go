@@ -5,7 +5,10 @@ package state
 
 import (
 	"errors"
+	"fmt"
 	"net/netip"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/state/internal/sqlitedb"
@@ -24,7 +27,8 @@ type Host struct {
 
 	Engine Engine // with no name, and with a capacity of 0, until it was first seen
 
-	IsolationCheckedAt    time.Time // the last check of the machine, passed or not
+	CheckedIsolationMode  string    // under which isolation the last check of the machine ran
+	IsolationCheckedAt    time.Time // when that was, passed or not
 	IsolationFailures     []string  // what failed in it; none has passed since IsolationFailingSince
 	IsolationFailingSince time.Time
 
@@ -54,15 +58,23 @@ type Resources struct {
 	SwapBytes   int64 `json:"swapBytes"`
 }
 
-// Admission says whether a new job may start. When it is open it has no code, and
-// ChangedAt is when it opened. When it is closed, ChangedAt is of its code alone, so
-// it is not when the last job could start if another code went before. It is closed
-// until it is first judged.
+// Admission says whether a new runner may start. ChangedAt is when the state or the
+// code last changed. So when it is closed that is not when the last runner could
+// start, if another code went before.
 type Admission struct {
-	Open          bool
+	State         AdmissionState
 	Code, Message string // why it is closed
 	ChangedAt     time.Time
 }
+
+// AdmissionState is whether new runners may start.
+type AdmissionState string
+
+const (
+	AdmissionUnknown AdmissionState = "unknown" // nothing has judged it yet, so none may
+	AdmissionOpen    AdmissionState = "open"
+	AdmissionClosed  AdmissionState = "closed"
+)
 
 // UnservedTarget is an address of the configuration, with a runner group, for which
 // there is no scale set, and why. Nothing else in the store knows of it.
@@ -70,6 +82,12 @@ type UnservedTarget struct {
 	URL         string `json:"url"`
 	RunnerGroup string `json:"runnerGroup"` // its name, or none
 	ErrorInfo
+}
+
+// is says whether two are of one address and runner group, whose names have any
+// capitals.
+func (t UnservedTarget) is(other UnservedTarget) bool {
+	return strings.EqualFold(t.URL, other.URL) && strings.EqualFold(t.RunnerGroup, other.RunnerGroup)
 }
 
 // Host gives what is known of the machine.
@@ -83,9 +101,11 @@ func (v *View) Host() (Host, error) {
 		DisksError:            row.DisksError,
 		DisksErrorSince:       moment(row.DisksErrorSince),
 		HostCIDRsAppliedAt:    moment(row.HostCIDRsAppliedAt),
+		CheckedIsolationMode:  row.CheckedIsolationMode,
 		IsolationCheckedAt:    moment(row.IsolationCheckedAt),
 		IsolationFailingSince: moment(row.IsolationFailingSince),
-		Admission:             admission(row),
+		Admission: Admission{State: AdmissionState(row.AdmissionState), Code: row.AdmissionCode, Message: row.AdmissionMessage,
+			ChangedAt: moment(row.AdmissionChangedAt)},
 	}
 	if err := errors.Join(
 		decode("disks_json", row.DisksJSON, &h.Disks),
@@ -97,13 +117,6 @@ func (v *View) Host() (Host, error) {
 		return Host{}, err
 	}
 	return h, nil
-}
-
-func admission(row sqlitedb.Host) Admission {
-	return Admission{
-		Open: row.AdmissionCode == "" && row.AdmissionChangedAt != 0,
-		Code: row.AdmissionCode, Message: row.AdmissionMessage, ChangedAt: moment(row.AdmissionChangedAt),
-	}
 }
 
 // RecordDisks keeps a whole measure, and ends the failure of the ones before.
@@ -142,6 +155,9 @@ func (tx *Tx) RecordHostCIDRs(cidrs []netip.Prefix) error {
 
 // RecordEngine keeps what the engine says of itself.
 func (tx *Tx) RecordEngine(engine Engine) error {
+	if engine.Name == "" {
+		return errors.New("an engine gives no name, so nobody could tell it from one that was never seen")
+	}
 	text, err := encode(engine)
 	if err != nil {
 		return err
@@ -149,14 +165,17 @@ func (tx *Tx) RecordEngine(engine Engine) error {
 	return tx.q.SetEngine(tx.ctx, text)
 }
 
-// RecordIsolationCheck keeps how a check of the machine ended: what failed in it, or
-// nothing when it passed.
-func (tx *Tx) RecordIsolationCheck(failures []string) error {
+// RecordIsolationCheck keeps how a check of the machine ended, and under which
+// isolation it ran: what failed in it, or nothing when it passed.
+func (tx *Tx) RecordIsolationCheck(mode string, failures []string) error {
+	if mode == "" {
+		return errors.New("a check of the machine names no isolation, so nobody could tell whether it was of the one that is used")
+	}
 	text, err := encode(failures)
 	if err != nil {
 		return err
 	}
-	check := sqlitedb.SetIsolationCheckParams{IsolationCheckedAt: stamp(tx.now), IsolationFailuresJSON: text}
+	check := sqlitedb.SetIsolationCheckParams{CheckedIsolationMode: mode, IsolationCheckedAt: stamp(tx.now), IsolationFailuresJSON: text}
 	if len(failures) > 0 {
 		row, err := tx.q.Host(tx.ctx)
 		if err != nil {
@@ -175,19 +194,19 @@ func (tx *Tx) since(first int64) int64 {
 	return stamp(tx.now)
 }
 
-// OpenAdmission lets new jobs start.
+// OpenAdmission lets new runners start.
 func (tx *Tx) OpenAdmission() error {
 	row, err := tx.q.Host(tx.ctx)
 	if err != nil {
 		return err
 	}
-	if admission(row).Open {
+	if AdmissionState(row.AdmissionState) == AdmissionOpen {
 		return nil // since the moment that it has
 	}
-	return tx.q.SetAdmission(tx.ctx, sqlitedb.SetAdmissionParams{AdmissionChangedAt: stamp(tx.now)})
+	return tx.q.SetAdmission(tx.ctx, sqlitedb.SetAdmissionParams{AdmissionState: string(AdmissionOpen), AdmissionChangedAt: stamp(tx.now)})
 }
 
-// CloseAdmission lets no new job start, and says why.
+// CloseAdmission lets no new runner start, and says why.
 func (tx *Tx) CloseAdmission(code, message string) error {
 	row, err := tx.q.Host(tx.ctx)
 	if err != nil {
@@ -199,12 +218,12 @@ func (tx *Tx) CloseAdmission(code, message string) error {
 		return err
 	}
 	return tx.q.SetAdmission(tx.ctx, sqlitedb.SetAdmissionParams{
-		AdmissionCode: info.Code, AdmissionMessage: info.Message, AdmissionChangedAt: stamp(info.Since)})
+		AdmissionState: string(AdmissionClosed), AdmissionCode: info.Code, AdmissionMessage: info.Message, AdmissionChangedAt: stamp(info.Since)})
 }
 
 // RecordUnservedTargets keeps the whole list of them, in the place of the one before,
 // so one that is not in it is served by now, has a scale set whose row says why it is
-// not, or is out of the configuration.
+// not, or is out of the configuration. No two are of one address and runner group.
 func (tx *Tx) RecordUnservedTargets(targets []UnservedTarget) error {
 	row, err := tx.q.Host(tx.ctx)
 	if err != nil {
@@ -216,11 +235,12 @@ func (tx *Tx) RecordUnservedTargets(targets []UnservedTarget) error {
 	}
 	kept := make([]UnservedTarget, len(targets))
 	for i, t := range targets {
+		if slices.ContainsFunc(targets[:i], t.is) {
+			return fmt.Errorf("%s with the runner group %q is twice among the targets that are not served", t.URL, t.RunnerGroup)
+		}
 		var former ErrorInfo
-		for _, b := range before {
-			if b.URL == t.URL && b.RunnerGroup == t.RunnerGroup {
-				former = b.ErrorInfo
-			}
+		if j := slices.IndexFunc(before, t.is); j >= 0 {
+			former = before[j].ErrorInfo
 		}
 		if t.ErrorInfo, err = t.after(former, tx.now); err != nil {
 			return err

@@ -11,24 +11,26 @@ import (
 )
 
 const addRunner = `-- name: AddRunner :one
-INSERT INTO runners (id, name, purpose, scale_set_id, profile, image_digest, nano_cpus, memory_bytes, swap_bytes,
-    state, created_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9,
-    'creating', ?10)
-RETURNING id, name, purpose, scale_set_id, profile, image_digest, nano_cpus, memory_bytes, swap_bytes, state, created_at, provisioned_at, registered_at, stop_due_at, first_busy_at, finished_at, removed_at, github_id, absent_from_assigned_jobs_since, absent_at_github_since, exit_code, stop_reason, gateway_error, gateway_error_since, job_json
+INSERT INTO runners (id, name, purpose, scale_set_id, profile, image_reference, image_digest, runner_version,
+    nano_cpus, memory_bytes, swap_bytes, state, created_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
+    ?9, ?10, ?11, 'creating', ?12)
+RETURNING id, name, purpose, scale_set_id, profile, image_reference, image_digest, runner_version, nano_cpus, memory_bytes, swap_bytes, state, created_at, provisioned_at, registered_at, stop_due_at, first_busy_at, finished_at, removed_at, github_id, absent_from_assigned_jobs_since, absent_at_github_since, exit_code, stop_reason, gateway_error, gateway_error_since, job_json
 `
 
 type AddRunnerParams struct {
-	ID          int64
-	Name        string
-	Purpose     string
-	ScaleSetID  int64
-	Profile     string
-	ImageDigest string
-	NanoCPUs    int64
-	MemoryBytes int64
-	SwapBytes   int64
-	CreatedAt   int64
+	ID             int64
+	Name           string
+	Purpose        string
+	ScaleSetID     sql.NullInt64
+	Profile        string
+	ImageReference string
+	ImageDigest    string
+	RunnerVersion  string
+	NanoCPUs       int64
+	MemoryBytes    int64
+	SwapBytes      int64
+	CreatedAt      int64
 }
 
 func (q *Queries) AddRunner(ctx context.Context, arg AddRunnerParams) (Runner, error) {
@@ -38,7 +40,9 @@ func (q *Queries) AddRunner(ctx context.Context, arg AddRunnerParams) (Runner, e
 		arg.Purpose,
 		arg.ScaleSetID,
 		arg.Profile,
+		arg.ImageReference,
 		arg.ImageDigest,
+		arg.RunnerVersion,
 		arg.NanoCPUs,
 		arg.MemoryBytes,
 		arg.SwapBytes,
@@ -51,7 +55,9 @@ func (q *Queries) AddRunner(ctx context.Context, arg AddRunnerParams) (Runner, e
 		&i.Purpose,
 		&i.ScaleSetID,
 		&i.Profile,
+		&i.ImageReference,
 		&i.ImageDigest,
+		&i.RunnerVersion,
 		&i.NanoCPUs,
 		&i.MemoryBytes,
 		&i.SwapBytes,
@@ -80,7 +86,7 @@ DELETE FROM runners WHERE id IN (
     SELECT old.id FROM runners AS old
     WHERE old.state = 'removed' AND old.absent_from_assigned_jobs_since <> 0 AND old.absent_at_github_since <> 0
         AND old.removed_at <= ?1
-    LIMIT ?2)
+    ORDER BY old.removed_at LIMIT ?2)
 `
 
 type DeleteOldRunnersParams struct {
@@ -109,7 +115,7 @@ func (q *Queries) NextRunnerID(ctx context.Context) (int64, error) {
 
 const openRunners = `-- name: OpenRunners :many
 
-SELECT id, name, purpose, scale_set_id, profile, image_digest, nano_cpus, memory_bytes, swap_bytes, state, created_at, provisioned_at, registered_at, stop_due_at, first_busy_at, finished_at, removed_at, github_id, absent_from_assigned_jobs_since, absent_at_github_since, exit_code, stop_reason, gateway_error, gateway_error_since, job_json FROM runners WHERE state <> 'removed' OR absent_from_assigned_jobs_since = 0 OR absent_at_github_since = 0 ORDER BY id
+SELECT id, name, purpose, scale_set_id, profile, image_reference, image_digest, runner_version, nano_cpus, memory_bytes, swap_bytes, state, created_at, provisioned_at, registered_at, stop_due_at, first_busy_at, finished_at, removed_at, github_id, absent_from_assigned_jobs_since, absent_at_github_since, exit_code, stop_reason, gateway_error, gateway_error_since, job_json FROM runners WHERE state <> 'removed' OR absent_from_assigned_jobs_since = 0 OR absent_at_github_since = 0 ORDER BY id
 `
 
 // SPDX-License-Identifier: Apache-2.0
@@ -129,7 +135,9 @@ func (q *Queries) OpenRunners(ctx context.Context) ([]Runner, error) {
 			&i.Purpose,
 			&i.ScaleSetID,
 			&i.Profile,
+			&i.ImageReference,
 			&i.ImageDigest,
+			&i.RunnerVersion,
 			&i.NanoCPUs,
 			&i.MemoryBytes,
 			&i.SwapBytes,
@@ -165,23 +173,25 @@ func (q *Queries) OpenRunners(ctx context.Context) ([]Runner, error) {
 
 const recordJobsUncounted = `-- name: RecordJobsUncounted :exec
 UPDATE runners SET absent_from_assigned_jobs_since = ?1
-WHERE absent_from_assigned_jobs_since = 0 AND scale_set_id = ?2 AND state IN ('finished', 'removed')
+WHERE absent_from_assigned_jobs_since = 0 AND +scale_set_id = ?2 AND state IN ('finished', 'removed')
     AND finished_at < ?3
 `
 
 type RecordJobsUncountedParams struct {
 	Now            int64
-	ScaleSetID     int64
+	ScaleSetID     sql.NullInt64
 	FinishedBefore int64
 }
 
+// The + keeps SQLite, here and in the next one, from the index runners_of_scale_set, by
+// which it would read the whole history of the set.
 func (q *Queries) RecordJobsUncounted(ctx context.Context, arg RecordJobsUncountedParams) error {
 	_, err := q.db.ExecContext(ctx, recordJobsUncounted, arg.Now, arg.ScaleSetID, arg.FinishedBefore)
 	return err
 }
 
 const runner = `-- name: Runner :one
-SELECT id, name, purpose, scale_set_id, profile, image_digest, nano_cpus, memory_bytes, swap_bytes, state, created_at, provisioned_at, registered_at, stop_due_at, first_busy_at, finished_at, removed_at, github_id, absent_from_assigned_jobs_since, absent_at_github_since, exit_code, stop_reason, gateway_error, gateway_error_since, job_json FROM runners WHERE id = ?1
+SELECT id, name, purpose, scale_set_id, profile, image_reference, image_digest, runner_version, nano_cpus, memory_bytes, swap_bytes, state, created_at, provisioned_at, registered_at, stop_due_at, first_busy_at, finished_at, removed_at, github_id, absent_from_assigned_jobs_since, absent_at_github_since, exit_code, stop_reason, gateway_error, gateway_error_since, job_json FROM runners WHERE id = ?1
 `
 
 func (q *Queries) Runner(ctx context.Context, id int64) (Runner, error) {
@@ -193,7 +203,9 @@ func (q *Queries) Runner(ctx context.Context, id int64) (Runner, error) {
 		&i.Purpose,
 		&i.ScaleSetID,
 		&i.Profile,
+		&i.ImageReference,
 		&i.ImageDigest,
+		&i.RunnerVersion,
 		&i.NanoCPUs,
 		&i.MemoryBytes,
 		&i.SwapBytes,
@@ -218,7 +230,7 @@ func (q *Queries) Runner(ctx context.Context, id int64) (Runner, error) {
 }
 
 const runnerNamed = `-- name: RunnerNamed :one
-SELECT id, name, purpose, scale_set_id, profile, image_digest, nano_cpus, memory_bytes, swap_bytes, state, created_at, provisioned_at, registered_at, stop_due_at, first_busy_at, finished_at, removed_at, github_id, absent_from_assigned_jobs_since, absent_at_github_since, exit_code, stop_reason, gateway_error, gateway_error_since, job_json FROM runners WHERE name = ?1
+SELECT id, name, purpose, scale_set_id, profile, image_reference, image_digest, runner_version, nano_cpus, memory_bytes, swap_bytes, state, created_at, provisioned_at, registered_at, stop_due_at, first_busy_at, finished_at, removed_at, github_id, absent_from_assigned_jobs_since, absent_at_github_since, exit_code, stop_reason, gateway_error, gateway_error_since, job_json FROM runners WHERE name = ?1
 `
 
 func (q *Queries) RunnerNamed(ctx context.Context, name string) (Runner, error) {
@@ -230,7 +242,9 @@ func (q *Queries) RunnerNamed(ctx context.Context, name string) (Runner, error) 
 		&i.Purpose,
 		&i.ScaleSetID,
 		&i.Profile,
+		&i.ImageReference,
 		&i.ImageDigest,
+		&i.RunnerVersion,
 		&i.NanoCPUs,
 		&i.MemoryBytes,
 		&i.SwapBytes,
@@ -254,15 +268,31 @@ func (q *Queries) RunnerNamed(ctx context.Context, name string) (Runner, error) 
 	return i, err
 }
 
+const runnersInImage = `-- name: RunnersInImage :one
+SELECT count(*) FROM runners WHERE state <> 'removed' AND image_reference = ?1 AND image_digest = ?2
+`
+
+type RunnersInImageParams struct {
+	ImageReference string
+	ImageDigest    string
+}
+
+func (q *Queries) RunnersInImage(ctx context.Context, arg RunnersInImageParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, runnersInImage, arg.ImageReference, arg.ImageDigest)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const runnersThatStay = `-- name: RunnersThatStay :one
 SELECT count(*) FROM runners
 WHERE (state <> 'removed' OR absent_from_assigned_jobs_since = 0 OR absent_at_github_since = 0)
-    AND scale_set_id = ?1 AND (state <> 'removed' OR absent_at_github_since = 0)
+    AND +scale_set_id = ?1 AND (state <> 'removed' OR absent_at_github_since = 0)
 `
 
 // The first condition leaves nobody out. It is that of the index runners_open,
 // which SQLite does not find by the last one.
-func (q *Queries) RunnersThatStay(ctx context.Context, scaleSetID int64) (int64, error) {
+func (q *Queries) RunnersThatStay(ctx context.Context, scaleSetID sql.NullInt64) (int64, error) {
 	row := q.db.QueryRowContext(ctx, runnersThatStay, scaleSetID)
 	var count int64
 	err := row.Scan(&count)
@@ -270,14 +300,16 @@ func (q *Queries) RunnersThatStay(ctx context.Context, scaleSetID int64) (int64,
 }
 
 const saveRunner = `-- name: SaveRunner :exec
-INSERT INTO runners (id, name, purpose, scale_set_id, profile, image_digest, nano_cpus, memory_bytes, swap_bytes,
+INSERT INTO runners (id, name, purpose, scale_set_id, profile, image_reference, image_digest, runner_version,
+    nano_cpus, memory_bytes, swap_bytes,
     state, created_at, provisioned_at, registered_at, stop_due_at, first_busy_at, finished_at, removed_at,
     github_id, absent_from_assigned_jobs_since, absent_at_github_since,
     exit_code, stop_reason, gateway_error, gateway_error_since, job_json)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9,
-    ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
-    ?18, ?19, ?20,
-    ?21, ?22, ?23, ?24, ?25)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
+    ?9, ?10, ?11,
+    ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19,
+    ?20, ?21, ?22,
+    ?23, ?24, ?25, ?26, ?27)
 ON CONFLICT (id) DO UPDATE SET state = excluded.state, provisioned_at = excluded.provisioned_at,
     registered_at = excluded.registered_at, stop_due_at = excluded.stop_due_at, first_busy_at = excluded.first_busy_at,
     finished_at = excluded.finished_at, removed_at = excluded.removed_at, github_id = excluded.github_id,
@@ -291,9 +323,11 @@ type SaveRunnerParams struct {
 	ID                          int64
 	Name                        string
 	Purpose                     string
-	ScaleSetID                  int64
+	ScaleSetID                  sql.NullInt64
 	Profile                     string
+	ImageReference              string
 	ImageDigest                 string
+	RunnerVersion               string
 	NanoCPUs                    int64
 	MemoryBytes                 int64
 	SwapBytes                   int64
@@ -322,7 +356,9 @@ func (q *Queries) SaveRunner(ctx context.Context, arg SaveRunnerParams) error {
 		arg.Purpose,
 		arg.ScaleSetID,
 		arg.Profile,
+		arg.ImageReference,
 		arg.ImageDigest,
+		arg.RunnerVersion,
 		arg.NanoCPUs,
 		arg.MemoryBytes,
 		arg.SwapBytes,

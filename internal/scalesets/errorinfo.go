@@ -65,25 +65,27 @@ func (k *Keeper) note(ctx context.Context, r Row, info ErrorInfo) (err error) {
 }
 
 // tellUnserved keeps why a target is not served when it has no set whose row says it. It waits
-// until GitHub was asked about every one, so that a restart does not begin their time again.
+// until GitHub was asked about every one, so that a restart does not begin their time again. An
+// address with a group has one reason, though two entries may ask for it by two credentials: that
+// of the first of them in the configuration that has one.
 func (k *Keeper) tellUnserved(ctx context.Context, plan Plan) error {
-	type target struct{ url, runnerGroup string }
-	inRow := map[target]bool{}
+	var inRow, unserved []UnservedTarget
 	for _, l := range plan.Retire {
 		for _, w := range l.After {
 			if w.at(l.Target) {
-				inRow[target{w.Target.URL, w.RunnerGroup.Name}] = true
+				inRow = append(inRow, UnservedTarget{URL: w.Target.URL, RunnerGroup: w.RunnerGroup.Name})
 			}
 		}
 	}
-	var unserved []UnservedTarget
-	for _, p := range k.pairs {
-		if p.asked.IsZero() {
-			return nil
-		}
-		for _, w := range p.wanted {
+	if slices.ContainsFunc(k.pairs, func(p *pair) bool { return p.asked.IsZero() }) {
+		return nil
+	}
+	for _, e := range k.Entries {
+		for _, w := range k.pairOf(e).wanted {
 			t := UnservedTarget{URL: w.Target.URL, RunnerGroup: w.RunnerGroup.Name, ErrorInfo: w.Unread}
-			if w.Unread.Code != "" && !inRow[target{t.URL, t.RunnerGroup}] && !slices.Contains(unserved, t) {
+			// What is not read has the group as its entry names it.
+			if w.Unread.Code != "" && strings.EqualFold(t.RunnerGroup, e.RunnerGroup) &&
+				!slices.ContainsFunc(inRow, t.is) && !slices.ContainsFunc(unserved, t.is) {
 				unserved = append(unserved, t)
 			}
 		}

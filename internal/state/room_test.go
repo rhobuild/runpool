@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rhobuild/runpool/v2/internal/address"
 	"github.com/rhobuild/runpool/v2/internal/labels"
 	"github.com/rhobuild/runpool/v2/internal/runners"
 	"github.com/rhobuild/runpool/v2/internal/scalesets"
@@ -37,7 +38,8 @@ func TestTheStoreAndTheCountHaveTheSameWords(t *testing.T) {
 }
 
 // TestTheStoreAndTheScaleSetsHaveTheSameWords: what keeps the scale sets links no
-// store, so it has words of its own for their states.
+// store, so it has words of its own for their states. It has none for a set that is
+// retired, of which it is never told.
 func TestTheStoreAndTheScaleSetsHaveTheSameWords(t *testing.T) {
 	for store, sets := range map[state.ScaleSetState]scalesets.State{
 		state.ScaleSetCreating: scalesets.Creating, state.ScaleSetServing: scalesets.Serving,
@@ -54,6 +56,9 @@ func TestTheStoreAndTheScaleSetsHaveTheSameWords(t *testing.T) {
 // would be decided and refused, once and again.
 func TestTheStoreAndTheCountGiveTheSameRoom(t *testing.T) {
 	s := statetest.New(t)
+	if err := s.Update(t.Context(), serves); err != nil {
+		t.Fatal(err)
+	}
 	draw := rand.New(rand.NewPCG(1, 2))
 	given, refused := 0, 0
 	for i := range 150 {
@@ -69,12 +74,14 @@ func TestTheStoreAndTheCountGiveTheSameRoom(t *testing.T) {
 			room := state.Resources{NanoCPUs: draw.Int64N(20), MemoryBytes: draw.Int64N(20), SwapBytes: draw.Int64N(20)}
 			size := state.Resources{NanoCPUs: 1 + draw.Int64N(4), MemoryBytes: 1 + draw.Int64N(4), SwapBytes: draw.Int64N(4)}
 			fits := runners.Resources(size).Fit(runners.Free(runners.Resources(room), runners.Resources{}, counted)) > 0
-			set, err := tx.EnsureScaleSet(state.NewScaleSet{Target: state.Target{GitHubID: "41"}, Profile: "standard", Architecture: labels.X64})
+			set, err := tx.EnsureScaleSet(state.NewScaleSet{
+				Target:      state.Target{Server: "github.com", Scope: address.Repository, GitHubID: 41, URL: "https://github.com/example/app"},
+				RunnerGroup: state.RunnerGroup{GitHubID: 1}, Profile: "standard", Architecture: labels.X64})
 			if err != nil {
 				return err
 			}
 			_, err = tx.AddRunner(state.NewRunner{Name: fmt.Sprint(i), Purpose: state.ForJob, ScaleSetID: set.ID,
-				Profile: "standard", ImageDigest: "sha256:1", Size: size}, room)
+				ImageReference: "java", ImageDigest: "1", Size: size}, room)
 			switch {
 			case fits && err == nil:
 				given++

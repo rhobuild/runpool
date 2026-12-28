@@ -19,7 +19,7 @@ import (
 
 // wanted is a scale set of an organization, as the configuration asks for it.
 var wanted = NewScaleSet{
-	Target:      Target{Server: "github.com", Scope: address.Organization, GitHubID: "41", URL: "https://github.com/example"},
+	Target:      Target{Server: "github.com", Scope: address.Organization, GitHubID: 41, URL: "https://github.com/example"},
 	RunnerGroup: RunnerGroup{GitHubID: 3, Name: "builders"},
 	Profile:     "standard", Architecture: "x64", Labels: []string{"linux", "gpu"},
 }
@@ -67,29 +67,26 @@ func errs(code, text string) func(*Tx) error {
 	return func(tx *Tx) error { return tx.SetScaleSetError(1, code, text) }
 }
 
-func clears(tx *Tx) error  { return tx.ClearScaleSetError(1) }
-func retires(tx *Tx) error { return tx.RetireScaleSet(1) }
-func deletes(tx *Tx) error { return tx.ForgetScaleSet(1) }
+func clears(tx *Tx) error    { return tx.ClearScaleSetError(1) }
+func retires(tx *Tx) error   { return tx.RetireScaleSet(1) }
+func isRetired(tx *Tx) error { return tx.MarkScaleSetRetired(1) }
 
 func TestWhatIsKnownOfASetIsGivenBack(t *testing.T) {
 	inBubble(t, func(t bubble) {
 		dir := t.TempDir()
 		s := enter(t.T, Open, dir)
 		same(t.T, "a new store", len(sets(t.T, s)), 0)
-		a, err := address.Parse("https://GitHub.com/Example/")
-		if err != nil {
-			t.Fatal(err)
-		}
-		first := ensures(t.T, s, but(func(n *NewScaleSet) { n.Target = TargetOf(a, "41") }))
+		first := ensures(t.T, s, wanted)
 		want := ScaleSet{
 			ID: 1, Name: "standard.x64." + s.Instance() + "-1",
-			Target: Target{Server: "github.com", Scope: address.Organization, GitHubID: "41", URL: a.URL}, RunnerGroup: wanted.RunnerGroup,
+			Target: wanted.Target, RunnerGroup: wanted.RunnerGroup,
 			Profile: "standard", Architecture: "x64", Labels: []Label{{Name: "standard"}, {Name: "gpu"}, {Name: "linux"}},
-			State: ScaleSetCreating,
+			State: ScaleSetCreating, StateChangedAt: now(),
 		}
 		same(t.T, "a new set", first, want)
+		t.pass(time.Minute)
 		update(t.T, s, made(7))
-		want.GitHubID, want.State = 7, ScaleSetServing
+		want.GitHubID, want.State, want.StateChangedAt = 7, ScaleSetServing, now()
 		t.pass(time.Minute)
 		update(t.T, s, func(tx *Tx) error { return tx.RecordContact(1) })
 		want.LastContactAt = now()
@@ -101,15 +98,11 @@ func TestWhatIsKnownOfASetIsGivenBack(t *testing.T) {
 		want.Labels[1].LastRequestedAt = now()
 		t.pass(time.Minute)
 		update(t.T, s, func(tx *Tx) error { _, err := tx.RecordStartFailure(1, time.Hour); return err })
-		want.ConsecutiveStartFailures, want.StartRetryAt = 1, now().Add(time.Hour)
+		want.ConsecutiveStartFailures, want.StartFailingSince, want.StartRetryAt = 1, now(), now().Add(time.Hour)
 		t.pass(time.Minute)
 		update(t.T, s, errs("credential_refused", "GitHub answers 401"))
 		want.ErrorInfo = ErrorInfo{Code: "credential_refused", Message: "GitHub answers 401", Since: now()}
-		repository, err := address.Parse("https://github.com/example/app") // of the same id
-		if err != nil {
-			t.Fatal(err)
-		}
-		update(t.T, s, adds(but(func(n *NewScaleSet) { n.Target = TargetOf(repository, "41") })))
+		update(t.T, s, adds(ofRepository(wanted.Target.GitHubID)))
 		closed(t.T, s)
 		have := sets(t.T, enter(t.T, OpenReadOnly, dir))
 		if len(have) != 2 || have[1].ID != 2 {
@@ -151,29 +144,13 @@ func TestLabelsInAnotherOrderAreTheSameSet(t *testing.T) {
 	same(t, "a new set, as it is first written", other.Labels, []Label{{Name: "Large"}, {Name: "GPU"}, {Name: "Linux"}})
 }
 
-// TestAnEnterpriseIsKnownByItsNameInAnyCapitals, since that is what its address
-// says of it.
-func TestAnEnterpriseIsKnownByItsNameInAnyCapitals(t *testing.T) {
-	s := enter(t, Open, t.TempDir())
-	for _, name := range []string{"example", "Example"} {
-		if set := ensures(t, s, but(func(n *NewScaleSet) { n.Target.Scope, n.Target.GitHubID = address.Enterprise, name })); set.ID != 1 {
-			t.Errorf("%s has the set %d; want the first", name, set.ID)
-		}
-	}
-}
-
-// TestWhatIsWantedHasOneRow, whoever writes it, and each row a name of its own
-// and a state that is known.
+// TestWhatIsWantedHasOneRow, whoever writes it, and each row a name of its own.
 func TestWhatIsWantedHasOneRow(t *testing.T) {
 	s := enter(t, Open, t.TempDir())
 	update(t, s, adds(wanted))
-	for name, one := range map[string]struct {
-		change func(*sqlitedb.ScaleSet)
-		want   int
-	}{
-		"the same set":  {func(row *sqlitedb.ScaleSet) { row.Name = "another" }, sqlite3.SQLITE_CONSTRAINT_UNIQUE},
-		"the same name": {func(row *sqlitedb.ScaleSet) { row.Profile = "another" }, sqlite3.SQLITE_CONSTRAINT_UNIQUE},
-		"another state": {func(row *sqlitedb.ScaleSet) { row.Name, row.Profile, row.State = "another", "another", "another" }, sqlite3.SQLITE_CONSTRAINT_CHECK},
+	for name, change := range map[string]func(*sqlitedb.ScaleSet){
+		"the same set":  func(row *sqlitedb.ScaleSet) { row.Name = "another" },
+		"the same name": func(row *sqlitedb.ScaleSet) { row.Profile = "another" },
 	} {
 		if err := s.Update(t.Context(), func(tx *Tx) error {
 			row, err := tx.scaleSet(1)
@@ -181,88 +158,11 @@ func TestWhatIsWantedHasOneRow(t *testing.T) {
 				return err
 			}
 			row.ID = 2
-			one.change(&row)
+			change(&row)
 			return tx.saveScaleSet(row)
-		}); code(err) != one.want {
+		}); code(err) != sqlite3.SQLITE_CONSTRAINT_UNIQUE {
 			t.Errorf("%s, in another row: %v", name, err)
 		}
-	}
-}
-
-// TestIDsRepeatBetweenTargets: what differs in one part alone is another set, and
-// GitHub may give both the same id when their targets differ.
-func TestIDsRepeatBetweenTargets(t *testing.T) {
-	s := enter(t, Open, t.TempDir())
-	first := ensures(t, s, wanted)
-	update(t, s, made(7))
-	count := 1
-	for name, one := range map[string]struct {
-		change      func(*NewScaleSet)
-		otherTarget bool
-	}{
-		"server":       {func(n *NewScaleSet) { n.Target.Server = "ghe.example.com" }, true},
-		"scope":        {func(n *NewScaleSet) { n.Target.Scope = address.Repository }, true},
-		"id":           {func(n *NewScaleSet) { n.Target.GitHubID = "42" }, true},
-		"runner group": {func(n *NewScaleSet) { n.RunnerGroup.GitHubID = 4 }, false},
-		"profile":      {func(n *NewScaleSet) { n.Profile = "large" }, false},
-		"architecture": {func(n *NewScaleSet) { n.Architecture = "arm64" }, false},
-		"one more":     {func(n *NewScaleSet) { n.Labels = []string{"linux", "gpu", "fast"} }, false},
-		"one less":     {func(n *NewScaleSet) { n.Labels = []string{"linux"} }, false},
-		"no labels":    {func(n *NewScaleSet) { n.Labels = nil }, false},
-	} {
-		set := ensures(t, s, but(one.change))
-		if count++; set.ID == first.ID || len(sets(t, s)) != count {
-			t.Errorf("another %s: it is the set %d, of %d", name, set.ID, len(sets(t, s)))
-		}
-		err := s.Update(t.Context(), func(tx *Tx) error { return tx.MarkScaleSetServing(set.ID, 7) })
-		if one.otherTarget && err != nil || !one.otherTarget && code(err) != sqlite3.SQLITE_CONSTRAINT_UNIQUE {
-			t.Errorf("another %s, with the id of the first: %v", name, err)
-		}
-	}
-}
-
-func TestARenameIsTheSameSet(t *testing.T) {
-	s := enter(t, Open, t.TempDir())
-	want := ensures(t, s, wanted)
-	want.Target.URL, want.RunnerGroup.Name = "https://github.com/renamed", "makers"
-	same(t, "what it gives", ensures(t, s, but(func(n *NewScaleSet) { n.Target.URL, n.RunnerGroup.Name = want.Target.URL, want.RunnerGroup.Name })), want)
-	same(t, "the sets", sets(t, s), []ScaleSet{want})
-}
-
-// TestTwoSetsServeWhileTheLabelsChange: the labels of a set are fixed when it is
-// made. The former ones may come back while their set is still retiring, with the id
-// that it has at GitHub until it is deleted.
-func TestTwoSetsServeWhileTheLabelsChange(t *testing.T) {
-	s := enter(t, Open, t.TempDir())
-	update(t, s, inOrder(adds(wanted), made(7)))
-	other := but(func(n *NewScaleSet) { n.Labels = []string{"linux"} })
-	second := ensures(t, s, other)
-	update(t, s, func(tx *Tx) error { return tx.MarkScaleSetServing(second.ID, 8) })
-	have := sets(t, s)
-	if len(have) != 2 || have[0].State != ScaleSetServing || have[1].State != ScaleSetServing {
-		t.Fatalf("the sets are %+v; want both to serve", have)
-	}
-	update(t, s, retires)
-	third := ensures(t, s, wanted)
-	have = sets(t, s)
-	if len(have) != 3 || have[0].State != ScaleSetRetiring || third.ID != 3 || third.State != ScaleSetCreating || third.GitHubID != 0 {
-		t.Errorf("the sets are %+v; want another beside the one that is retiring", have)
-	}
-	if err := s.Update(t.Context(), func(tx *Tx) error { return tx.MarkScaleSetServing(third.ID, 7) }); code(err) != sqlite3.SQLITE_CONSTRAINT_UNIQUE {
-		t.Errorf("the id of the one that is retiring is given to another: %v", err)
-	}
-	update(t, s, deletes)
-	same(t, "the sets, once one is deleted", sets(t, s), have[1:])
-}
-
-// TestANameIsNeverGivenTwice: GitHub may still have the set of a row that is
-// deleted, and it would be found by the name of the next one.
-func TestANameIsNeverGivenTwice(t *testing.T) {
-	s := enter(t, Open, t.TempDir())
-	update(t, s, inOrder(adds(wanted), retires, deletes))
-	same(t, "the sets", len(sets(t, s)), 0)
-	if next := ensures(t, s, wanted); next.ID != 2 || next.Name != "standard.x64."+s.Instance()+"-2" {
-		t.Errorf("the next one is %d, %s", next.ID, next.Name)
 	}
 }
 
@@ -286,6 +186,7 @@ func TestASetHasANameThatIsRead(t *testing.T) {
 		"no profile":                  func(n *NewScaleSet) { n.Profile = "" },
 		"a profile with a space":      func(n *NewScaleSet) { n.Profile = "two words" },
 		"an architecture in capitals": func(n *NewScaleSet) { n.Architecture = "X64" },
+		"no runner group":             func(n *NewScaleSet) { n.RunnerGroup.GitHubID = 0 },
 	} {
 		n := wanted
 		change(&n)
@@ -297,18 +198,8 @@ func TestASetHasANameThatIsRead(t *testing.T) {
 		})
 	}
 	same(t, "the scale sets", len(sets(t, s)), 0)
+	same(t, "the targets", targetRows(t, s), 0)
 	same(t, "the first one", ensures(t, s, wanted).ID, 1)
-}
-
-func TestATargetWithNoIDHasNoSet(t *testing.T) {
-	s := enter(t, Open, t.TempDir())
-	update(t, s, func(tx *Tx) error {
-		if set, err := tx.EnsureScaleSet(but(func(n *NewScaleSet) { n.Target.GitHubID = "" })); err == nil {
-			t.Errorf("it has %+v", set)
-		}
-		return nil
-	})
-	same(t, "the sets", len(sets(t, s)), 0)
 }
 
 // TestACountIsNoContact, and a contact brings no count.
@@ -325,6 +216,13 @@ func TestACountIsNoContact(t *testing.T) {
 		update(t.T, s, func(tx *Tx) error { return tx.RecordContact(1) })
 		want.LastContactAt = now()
 		same(t.T, "a contact", sets(t.T, s)[0], want)
+		update(t.T, s, func(tx *Tx) error { // the change goes on
+			if tx.RecordAssignedJobs(1, -1) == nil {
+				t.Error("it has less than no jobs")
+			}
+			return nil
+		})
+		same(t.T, "a count of less than none", sets(t.T, s)[0], want)
 	})
 }
 
@@ -344,13 +242,15 @@ func TestTheStartsThatFailInARowAreCounted(t *testing.T) {
 			})
 			have := sets(t.T, s)[0]
 			same(t.T, "the failures that stay", have.ConsecutiveStartFailures, want)
+			same(t.T, "since when", have.StartFailingSince, now().Add(-time.Duration(want-1)*time.Minute))
 			same(t.T, "when it is tried again", have.StartRetryAt, now().Add(time.Hour))
 		}
 		fails(1)
 		fails(2)
 		update(t.T, s, func(tx *Tx) error { return tx.RecordStart(1) })
-		if have := sets(t.T, s)[0]; have.ConsecutiveStartFailures != 0 || !have.StartRetryAt.IsZero() {
-			t.Errorf("after one that worked it has %d, and waits until %s", have.ConsecutiveStartFailures, have.StartRetryAt)
+		if have := sets(t.T, s)[0]; have.ConsecutiveStartFailures != 0 || !have.StartFailingSince.IsZero() || !have.StartRetryAt.IsZero() {
+			t.Errorf("after one that worked it has %d since %s, and waits until %s",
+				have.ConsecutiveStartFailures, have.StartFailingSince, have.StartRetryAt)
 		}
 		fails(1)
 		same(t.T, "the other set", sets(t.T, s)[1], other)

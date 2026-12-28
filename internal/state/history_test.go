@@ -5,6 +5,7 @@ package state
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -94,7 +95,7 @@ func TestNoHistoryStillCounts(t *testing.T) {
 func TestALateWordReachesNoOtherRunner(t *testing.T) {
 	dir := t.TempDir()
 	s := enter(t, Open, dir)
-	update(t, s, inOrder(adds(wanted), made(7), works("first", 1), finishes(1, End{}), completes("first", Job{}), removes(1), isAbsent(1), goesBy(0)))
+	update(t, s, inOrder(serves("1"), adds(wanted), made(7), works("first", 1), finishes(1, End{}), completes("first", Job{}), removes(1), isAbsent(1), goesBy(0)))
 	same(t, "the first is over", remembered(t, s), nil)
 	closed(t, s)
 	s = enter(t, Open, dir)
@@ -127,9 +128,9 @@ func TestALateWordReachesNoOtherRunner(t *testing.T) {
 func TestALongHistoryEndsInParts(t *testing.T) {
 	s := serving(t)
 	if _, err := s.db.Exec(`WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2500)
-		INSERT INTO runners (name, purpose, scale_set_id, profile, image_digest, nano_cpus, memory_bytes, swap_bytes,
-			state, created_at, removed_at, absent_from_assigned_jobs_since, absent_at_github_since)
-		SELECT 'runner ' || i, 'job', 1, 'standard', 'sha256:1', 1, 1, 0, 'removed', 1, 1, 1, 1 FROM n`); err != nil {
+		INSERT INTO runners (name, purpose, scale_set_id, profile, image_reference, image_digest, nano_cpus, memory_bytes, swap_bytes,
+			state, created_at, finished_at, removed_at, absent_from_assigned_jobs_since, absent_at_github_since)
+		SELECT 'runner ' || i, 'job', 1, 'standard', 'java', '1', 1, 1, 0, 'removed', 1, 1, 2501 - i, 1, 1 FROM n`); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []struct {
@@ -143,8 +144,38 @@ func TestALongHistoryEndsInParts(t *testing.T) {
 			}
 			return err
 		})
-		if have := len(remembered(t, s)); have != want.stay {
-			t.Errorf("%d stay; want %d", have, want.stay)
+		// The oldest go first, and here the last one that began is the oldest.
+		if have := remembered(t, s); len(have) != want.stay || want.stay > 0 && have[want.stay-1] != fmt.Sprint("runner ", want.stay) {
+			t.Errorf("%d stay, to %v; want the first %d", len(have), have[max(0, len(have)-1):], want.stay)
 		}
 	}
+}
+
+// TestASetIsForgottenAfterItsRunners, and a target after all that is of it: the
+// history says of which set each runner was, and that row of which target.
+func TestASetIsForgottenAfterItsRunners(t *testing.T) {
+	inBubble(t, func(t bubble) {
+		s := caching(t.T)
+		var volume string
+		other := ofRepository(71)
+		other.Profile = "large"
+		update(t.T, s, inOrder(takes(1, "a runner", &volume), finishes(1, End{}), removes(1), adds(other), retires, isRetired,
+			func(tx *Tx) error { return tx.RetireScaleSet(2) }))
+		update(t.T, s, retiresVolume(volume))
+		stay := func(when string, sets_, targets, volumes_ int) {
+			t.Helper()
+			t.pass(time.Millisecond)
+			update(t.T, s, goesBy(aMonth))
+			if have := [3]int{len(sets(t.T, s)), targetRows(t.T, s), len(volumes(t.T, s))}; have != [3]int{sets_, targets, volumes_} {
+				t.Errorf("%s there are %d sets, %d targets and %d volumes; want %d, %d and %d", when, have[0], have[1], have[2], sets_, targets, volumes_)
+			}
+		}
+		stay("while its runner is told", 2, 1, 1)
+		t.pass(aMonth)
+		stay("at the age of the runner", 1, 1, 1)
+		update(t.T, s, func(tx *Tx) error { return tx.MarkScaleSetRetired(2) })
+		stay("with no set, and a volume", 0, 1, 1)
+		update(t.T, s, forgetsVolume(volume))
+		stay("with nothing of it", 0, 0, 0)
+	})
 }

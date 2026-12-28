@@ -23,8 +23,19 @@ func (q *Queries) DeleteImage(ctx context.Context, arg DeleteImageParams) error 
 	return err
 }
 
+const hasPulledImage = `-- name: HasPulledImage :one
+SELECT EXISTS (SELECT 1 FROM runner_images WHERE digest = ?1 AND preexisting = 0)
+`
+
+func (q *Queries) HasPulledImage(ctx context.Context, digest string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasPulledImage, digest)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const image = `-- name: Image :one
-SELECT reference, digest, runner_version, runner_published_at, state, state_at, error_code, error_message, error_since, check_passed_at, consecutive_start_failures, runner_eol_at, runner_eol_source FROM runner_images WHERE reference = ?1 AND digest = ?2
+SELECT reference, digest, runner_version, runner_published_at, state, state_changed_at, error_code, error_message, error_since, last_checked_at, check_passed_at, consecutive_start_failures, runner_eol_at, runner_eol_source, preexisting FROM runner_images WHERE reference = ?1 AND digest = ?2
 `
 
 type ImageParams struct {
@@ -41,20 +52,22 @@ func (q *Queries) Image(ctx context.Context, arg ImageParams) (RunnerImage, erro
 		&i.RunnerVersion,
 		&i.RunnerPublishedAt,
 		&i.State,
-		&i.StateAt,
+		&i.StateChangedAt,
 		&i.ErrorCode,
 		&i.ErrorMessage,
 		&i.ErrorSince,
+		&i.LastCheckedAt,
 		&i.CheckPassedAt,
 		&i.ConsecutiveStartFailures,
 		&i.RunnerEOLAt,
 		&i.RunnerEOLSource,
+		&i.Preexisting,
 	)
 	return i, err
 }
 
 const imageIn = `-- name: ImageIn :one
-SELECT reference, digest, runner_version, runner_published_at, state, state_at, error_code, error_message, error_since, check_passed_at, consecutive_start_failures, runner_eol_at, runner_eol_source FROM runner_images WHERE reference = ?1 AND state = ?2
+SELECT reference, digest, runner_version, runner_published_at, state, state_changed_at, error_code, error_message, error_since, last_checked_at, check_passed_at, consecutive_start_failures, runner_eol_at, runner_eol_source, preexisting FROM runner_images WHERE reference = ?1 AND state = ?2
 `
 
 type ImageInParams struct {
@@ -71,21 +84,23 @@ func (q *Queries) ImageIn(ctx context.Context, arg ImageInParams) (RunnerImage, 
 		&i.RunnerVersion,
 		&i.RunnerPublishedAt,
 		&i.State,
-		&i.StateAt,
+		&i.StateChangedAt,
 		&i.ErrorCode,
 		&i.ErrorMessage,
 		&i.ErrorSince,
+		&i.LastCheckedAt,
 		&i.CheckPassedAt,
 		&i.ConsecutiveStartFailures,
 		&i.RunnerEOLAt,
 		&i.RunnerEOLSource,
+		&i.Preexisting,
 	)
 	return i, err
 }
 
 const images = `-- name: Images :many
 
-SELECT reference, digest, runner_version, runner_published_at, state, state_at, error_code, error_message, error_since, check_passed_at, consecutive_start_failures, runner_eol_at, runner_eol_source FROM runner_images ORDER BY reference, digest
+SELECT reference, digest, runner_version, runner_published_at, state, state_changed_at, error_code, error_message, error_since, last_checked_at, check_passed_at, consecutive_start_failures, runner_eol_at, runner_eol_source, preexisting FROM runner_images ORDER BY reference, digest
 `
 
 // SPDX-License-Identifier: Apache-2.0
@@ -105,14 +120,16 @@ func (q *Queries) Images(ctx context.Context) ([]RunnerImage, error) {
 			&i.RunnerVersion,
 			&i.RunnerPublishedAt,
 			&i.State,
-			&i.StateAt,
+			&i.StateChangedAt,
 			&i.ErrorCode,
 			&i.ErrorMessage,
 			&i.ErrorSince,
+			&i.LastCheckedAt,
 			&i.CheckPassedAt,
 			&i.ConsecutiveStartFailures,
 			&i.RunnerEOLAt,
 			&i.RunnerEOLSource,
+			&i.Preexisting,
 		); err != nil {
 			return nil, err
 		}
@@ -128,7 +145,7 @@ func (q *Queries) Images(ctx context.Context) ([]RunnerImage, error) {
 }
 
 const retireImage = `-- name: RetireImage :exec
-UPDATE runner_images SET state = 'retiring', state_at = ?1, error_code = '', error_message = '', error_since = 0
+UPDATE runner_images SET state = 'retiring', state_changed_at = ?1, error_code = '', error_message = '', error_since = 0
 WHERE reference = ?2 AND state = ?3
 `
 
@@ -145,17 +162,18 @@ func (q *Queries) RetireImage(ctx context.Context, arg RetireImageParams) error 
 
 const saveImage = `-- name: SaveImage :exec
 INSERT INTO runner_images (reference, digest, runner_version, runner_published_at,
-    state, state_at, error_code, error_message, error_since,
-    check_passed_at, consecutive_start_failures, runner_eol_at, runner_eol_source)
+    state, state_changed_at, error_code, error_message, error_since,
+    last_checked_at, check_passed_at, consecutive_start_failures, runner_eol_at, runner_eol_source, preexisting)
 VALUES (?1, ?2, ?3, ?4,
     ?5, ?6, ?7, ?8, ?9,
-    ?10, ?11, ?12, ?13)
+    ?10, ?11, ?12, ?13, ?14, ?15)
 ON CONFLICT (reference, digest) DO UPDATE SET
     runner_version = excluded.runner_version, runner_published_at = excluded.runner_published_at,
-    state = excluded.state, state_at = excluded.state_at, error_code = excluded.error_code,
+    state = excluded.state, state_changed_at = excluded.state_changed_at, error_code = excluded.error_code,
     error_message = excluded.error_message, error_since = excluded.error_since,
-    check_passed_at = excluded.check_passed_at, consecutive_start_failures = excluded.consecutive_start_failures,
-    runner_eol_at = excluded.runner_eol_at, runner_eol_source = excluded.runner_eol_source
+    last_checked_at = excluded.last_checked_at, check_passed_at = excluded.check_passed_at,
+    consecutive_start_failures = excluded.consecutive_start_failures, runner_eol_at = excluded.runner_eol_at,
+    runner_eol_source = excluded.runner_eol_source, preexisting = excluded.preexisting
 `
 
 type SaveImageParams struct {
@@ -164,14 +182,16 @@ type SaveImageParams struct {
 	RunnerVersion            string
 	RunnerPublishedAt        int64
 	State                    string
-	StateAt                  int64
+	StateChangedAt           int64
 	ErrorCode                string
 	ErrorMessage             string
 	ErrorSince               int64
+	LastCheckedAt            int64
 	CheckPassedAt            int64
 	ConsecutiveStartFailures int64
 	RunnerEOLAt              int64
 	RunnerEOLSource          string
+	Preexisting              int64
 }
 
 func (q *Queries) SaveImage(ctx context.Context, arg SaveImageParams) error {
@@ -181,14 +201,34 @@ func (q *Queries) SaveImage(ctx context.Context, arg SaveImageParams) error {
 		arg.RunnerVersion,
 		arg.RunnerPublishedAt,
 		arg.State,
-		arg.StateAt,
+		arg.StateChangedAt,
 		arg.ErrorCode,
 		arg.ErrorMessage,
 		arg.ErrorSince,
+		arg.LastCheckedAt,
 		arg.CheckPassedAt,
 		arg.ConsecutiveStartFailures,
 		arg.RunnerEOLAt,
 		arg.RunnerEOLSource,
+		arg.Preexisting,
 	)
 	return err
+}
+
+const setRunnerEOL = `-- name: SetRunnerEOL :execrows
+UPDATE runner_images SET runner_eol_at = ?1, runner_eol_source = ?2 WHERE runner_version = ?3
+`
+
+type SetRunnerEOLParams struct {
+	RunnerEOLAt     int64
+	RunnerEOLSource string
+	RunnerVersion   string
+}
+
+func (q *Queries) SetRunnerEOL(ctx context.Context, arg SetRunnerEOLParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setRunnerEOL, arg.RunnerEOLAt, arg.RunnerEOLSource, arg.RunnerVersion)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

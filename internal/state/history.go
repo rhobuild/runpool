@@ -14,11 +14,22 @@ import (
 const forgottenAtOnce = 1000
 
 // ForgetHistory ends the record of the runners that are over and were removed an
-// age ago, or of a part of them. When there may be more it says so, and the next
-// part is for a change of its own. One whose job GitHub may still count, or that
-// GitHub may still have, stays whatever its age.
+// age ago, or of a part of them, the oldest first. When there may be more it says
+// so, and the next part is for a change of its own. One whose job GitHub may still
+// count, or that GitHub may still have, stays whatever its age. The age is by the
+// clock that the machine had as each was removed, and by the one that it has now, so
+// after a clock is corrected they go sooner or later by as much.
+//
+// After the runners go the scale sets that are retired and have none left, and after
+// those the targets that nothing is of.
 func (tx *Tx) ForgetHistory(age time.Duration) (more bool, err error) {
 	forgotten, err := tx.q.DeleteOldRunners(tx.ctx, sqlitedb.DeleteOldRunnersParams{
 		RemovedUntil: stamp(tx.now.Add(-age)), Most: forgottenAtOnce})
-	return forgotten == forgottenAtOnce, err
+	if err != nil {
+		return false, err
+	}
+	if err := tx.q.DeleteOldScaleSets(tx.ctx); err != nil {
+		return false, err
+	}
+	return forgotten == forgottenAtOnce, tx.q.DeleteUnusedTargets(tx.ctx)
 }

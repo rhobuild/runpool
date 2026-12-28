@@ -150,7 +150,7 @@ func TestAnOldCopyOfTheStoreTakesNoOtherSet(t *testing.T) {
 	}{
 		"other labels":                    {entry(org, "ci", Profile{Name: "big", Labels: []string{"go"}}), "", 1},
 		"other labels, after silence":     {entry(org, "ci", Profile{Name: "big", Labels: []string{"go"}}), "by name", 1},
-		"other labels, and its row stays": {entry(org, "ci", Profile{Name: "big", Labels: []string{"go"}}), "forget", 2},
+		"other labels, and its row stays": {entry(org, "ci", Profile{Name: "big", Labels: []string{"go"}}), "retired", 2},
 		"no labels":                       {entry(org, "ci", Profile{Name: "big"}), "", 1},
 		"another group":                   {entry(org, "release", big), "", 0},
 	} {

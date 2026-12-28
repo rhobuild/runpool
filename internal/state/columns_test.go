@@ -29,7 +29,7 @@ func TestAColumnThatCannotBeReadIsNamed(t *testing.T) {
 		t.Run(c.table+"."+c.name, func(t *testing.T) {
 			other := t.TempDir()
 			copied(t, dir, other)
-			byHand(t, other, fmt.Sprintf(`UPDATE %s SET %s = '{"nobody": 1}'`, c.table, c.name))
+			byHand(t, other, fmt.Sprintf(`UPDATE %[1]s SET %[2]s = iif(json_type(%[2]s) = 'array', '[{"nobody": 1}]', '{"nobody": 1}')`, c.table, c.name))
 			names := func(who string, err error) {
 				t.Helper()
 				if err == nil || !strings.Contains(err.Error(), "the column "+c.name+": ") {

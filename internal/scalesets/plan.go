@@ -20,10 +20,11 @@ import (
 
 // Target is what a scale set serves: a repository, an organization or an enterprise.
 type Target struct {
-	Server   string
-	Scope    address.Scope
-	GitHubID string // or the name of an enterprise
-	URL      string // as it was last seen, since a target may get another name
+	Server         string
+	Scope          address.Scope
+	GitHubID       int64  // zero for an enterprise, and for any other until GitHub said it
+	EnterpriseSlug string // the name of an enterprise in its URL, which stands for its id
+	URL            string // as it was last seen, since a target may get another name
 }
 
 // RunnerGroup says who may ask for the runners of a set.
@@ -52,7 +53,7 @@ type State string
 const (
 	Creating State = "creating" // GitHub may have it already, by its name
 	Serving  State = "serving"  // GitHub has it
-	Failed   State = "failed"   // it is wanted, and closed here
+	Failed   State = "failed"   // it is wanted, takes no jobs because of its error, and is tried again
 	Retiring State = "retiring" // nobody wants it any more, and GitHub may still have it
 )
 
@@ -135,8 +136,9 @@ func Compare(wanted []Wanted, rows []Row) Plan {
 	return p
 }
 
-// known says whether GitHub gave both ids.
-func (w Wanted) known() bool { return w.Target.GitHubID != "" && w.RunnerGroup.GitHubID != 0 }
+// known says whether it is known which set this is: GitHub gave both ids, or the one of the
+// group in an enterprise.
+func (w Wanted) known() bool { return w.Target.known() && w.RunnerGroup.GitHubID != 0 }
 
 // is says whether a row is the set that is wanted.
 func (r Row) is(w Wanted) bool { return w.known() && w.same(r.Wanted) }
@@ -148,15 +150,19 @@ func (w Wanted) same(other Wanted) bool {
 		alike(w.Labels, other.Labels)
 }
 
-// same says whether two targets whose ids are known are one.
+// known says whether it is known which target this is. An address may be of another one by now.
+func (t Target) known() bool { return t.GitHubID != 0 || t.EnterpriseSlug != "" }
+
+// same says whether two targets that are known are one.
 func (t Target) same(other Target) bool {
-	return t.Server == other.Server && t.Scope == other.Scope && labels.Fold(t.GitHubID) == labels.Fold(other.GitHubID)
+	return t.Server == other.Server && t.Scope == other.Scope && t.GitHubID == other.GitHubID &&
+		labels.Fold(t.EnterpriseSlug) == labels.Fold(other.EnterpriseSlug)
 }
 
 // at says whether a target is that of what is wanted: by its id, or by its address while GitHub
 // has not said the id.
 func (w Wanted) at(t Target) bool {
-	if w.Target.GitHubID != "" {
+	if w.Target.known() {
 		return w.Target.same(t)
 	}
 	return w.Target.Server == t.Server && w.Target.Scope == t.Scope && strings.EqualFold(w.Target.URL, t.URL)
@@ -170,7 +176,7 @@ func (w Wanted) mayBeAt(t Target, rows []Row) bool {
 		return true
 	}
 	seen := func(r Row) bool { return w.at(r.Target) }
-	return w.Target.GitHubID == "" && w.Target.Server == t.Server && w.Target.Scope == t.Scope && !slices.ContainsFunc(rows, seen)
+	return !w.Target.known() && w.Target.Server == t.Server && w.Target.Scope == t.Scope && !slices.ContainsFunc(rows, seen)
 }
 
 // alike says whether two lists are the same labels for GitHub, which looks at neither their

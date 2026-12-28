@@ -69,6 +69,12 @@ func TestALookBlamesNobodyWhoWrites(t *testing.T) {
 	})
 }
 
+// serves makes an image current in which jobs start.
+func serves(tx *state.Tx) error {
+	return errors.Join(tx.ProposeImage(state.NewImage{Reference: "java", Digest: "1"}),
+		tx.RecordImageCheckPassed("java", "1", "2.339.1"), tx.MakeImageCurrent("java", "1"))
+}
+
 // TestAListThatIsCutEndsItsChange: a pool that took the first sets for all of
 // them would make the others again, and would leave the other runners to nobody.
 func TestAListThatIsCutEndsItsChange(t *testing.T) {
@@ -85,15 +91,19 @@ func TestAListThatIsCutEndsItsChange(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := statetest.New(t)
 			if err := s.Update(t.Context(), func(tx *state.Tx) error {
+				if err := serves(tx); err != nil {
+					return err
+				}
 				for _, profile := range []string{"small", "standard", "large"} {
 					set, err := tx.EnsureScaleSet(state.NewScaleSet{
-						Target: state.Target{Scope: address.Repository, GitHubID: "71"}, Profile: profile, Architecture: "x64"})
+						Target:      state.Target{Server: "github.com", Scope: address.Repository, GitHubID: 71, URL: "https://github.com/example/app"},
+						RunnerGroup: state.RunnerGroup{GitHubID: 1}, Profile: profile, Architecture: "x64"})
 					if err != nil {
 						return err
 					}
 					size := state.Resources{NanoCPUs: 1, MemoryBytes: 1}
-					r, err := tx.AddRunner(state.NewRunner{Name: profile, Purpose: state.ForJob, ScaleSetID: set.ID, Profile: profile,
-						ImageDigest: "sha256:1", Size: size}, state.Resources{NanoCPUs: 3, MemoryBytes: 3})
+					r, err := tx.AddRunner(state.NewRunner{Name: profile, Purpose: state.ForJob, ScaleSetID: set.ID,
+						ImageReference: "java", ImageDigest: "1", Size: size}, state.Resources{NanoCPUs: 3, MemoryBytes: 3})
 					if err != nil {
 						return err
 					}

@@ -56,11 +56,11 @@ func (k *Keeper) ensure(ctx context.Context, g GitHub, w Wanted, rows []Row) err
 		if before {
 			continue
 		}
-		// GitHub was never asked for this row. It ends here, or the set would be looked for as
-		// one that was made for it.
+		// GitHub was never asked for this row. It is over at once, or the set would be looked for
+		// as one that was made for it.
 		k.unknown(r, other)
-		if err := k.Book.ForgetScaleSet(ctx, r.ID); err != nil {
-			return fmt.Errorf("end the row of the scale set %s: %w", r.Name, err)
+		if err := k.Book.MarkScaleSetRetired(ctx, r.ID); err != nil {
+			return fmt.Errorf("write down that the scale set %s is retired: %w", r.Name, err)
 		}
 	}
 	return fmt.Errorf("GitHub has another scale set by each of %d names for %s", tries, w.Profile)

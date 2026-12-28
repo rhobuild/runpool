@@ -135,18 +135,18 @@ func (b *book) RetireScaleSet(_ context.Context, id int64) error {
 	return b.change("retire", id, []State{Creating, Serving, Failed}, func(r *Row) error { r.State, r.ErrorInfo = Retiring, ErrorInfo{}; return nil })
 }
 
-func (b *book) ForgetScaleSet(_ context.Context, id int64) error {
+func (b *book) MarkScaleSetRetired(_ context.Context, id int64) error {
 	stays := func(r Runner) bool {
 		return r.ScaleSetID == id && (r.RemovedAt.IsZero() || r.AbsentAtGitHubSince.IsZero())
 	}
 	if slices.ContainsFunc(b.runners, stays) {
-		b.w.Errorf("the row of the set %d ends before its runners", id)
+		b.w.Errorf("the set %d is retired before its runners", id)
 	}
-	return b.w.does(call{what: "forget", of: fmt.Sprint(id)}, func() error {
+	return b.w.does(call{what: "retired", of: fmt.Sprint(id)}, func() error {
 		before := len(b.rows)
 		b.rows = slices.DeleteFunc(b.rows, func(r Row) bool { return r.ID == id && r.State == Retiring })
 		if len(b.rows) == before {
-			b.w.Errorf("the set %d ends and was not retiring", id)
+			b.w.Errorf("the set %d is retired and was not retiring", id)
 		}
 		return nil
 	})
@@ -154,10 +154,12 @@ func (b *book) ForgetScaleSet(_ context.Context, id int64) error {
 
 func (b *book) RecordUnservedTargets(_ context.Context, targets []UnservedTarget) error {
 	return b.w.does(call{what: "unserved"}, func() error {
-		if slices.ContainsFunc(targets, func(t UnservedTarget) bool { return t.Code == "" }) {
-			err := errors.New("an unserved target has no code")
-			b.w.Error(err)
-			return err
+		for i, t := range targets {
+			if t.Code == "" || slices.ContainsFunc(targets[:i], t.is) {
+				err := fmt.Errorf("the unserved target %+v has no code, or is there twice", t)
+				b.w.Error(err)
+				return err
+			}
 		}
 		b.unserved = targets
 		return nil

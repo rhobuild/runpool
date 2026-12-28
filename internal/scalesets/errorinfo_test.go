@@ -25,7 +25,7 @@ func TestWhatAnotherPartSaidStays(t *testing.T) {
 		}
 		w.run(10 * time.Minute)
 		w.book.rows[0].ErrorInfo = ErrorInfo{Code: "session_down", Message: "no session for ten minutes", Since: time.Now()}
-		want := map[string]string{"R_1/Default/small": "session_down", "R_2/Default/small": "credential_refused"}
+		want := map[string]string{"101/Default/small": "session_down", "102/Default/small": "credential_refused"}
 		for _, err := range []error{nil, status(500)} {
 			w.fails = func(c call) error {
 				if strings.HasPrefix(c.what, "by ") {
@@ -70,6 +70,46 @@ func TestAReasonKeepsItsBeginning(t *testing.T) {
 		w.run(10 * time.Hour)
 		if since := w.book.rows[0].ErrorInfo.Since; since.Sub(start) > time.Minute || w.count("make") < 9 {
 			t.Errorf("after %d sets were made it failed since %s; want %s", w.count("make"), since, start)
+		}
+	})
+}
+
+// TestAnAddressIsToldOnce, by the first of the entries that ask for it with the same group: a
+// book keeps one reason for each, and would refuse them all. That the credential of the second
+// one has an entry of another group before them changes nothing.
+func TestAnAddressIsToldOnce(t *testing.T) {
+	const capitals = "https://github.com/Octo-Org"
+	refused := entry(org, "missing", small)
+	refused.Credential = "token"
+	for name, entries := range map[string][]Entry{
+		"two entries":                     {refused, entry(capitals, "Missing", big)},
+		"two, after one of another group": {entry(capitals, "ci", small), refused, entry(capitals, "Missing", big)},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			w := newWorld(t, entries...)
+			w.targets[capitals] = w.targets[org]
+			w.fails = func(c call) error {
+				if c.credential == "token" {
+					return status(403)
+				}
+				return nil
+			}
+			w.run(10 * time.Minute)
+			if want := map[string]string{org + "/missing": "credential_refused"}; !maps.Equal(w.codes(), want) {
+				t.Errorf("%s: the state says %v; want %v", name, w.codes(), want)
+			}
+		})
+	}
+}
+
+// TestEachGroupOfAnAddressIsTold: two that GitHub does not have are two reasons, and one
+// alone would leave the other entry with no set and no word of it.
+func TestEachGroupOfAnAddressIsTold(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(t, entry(org, "missing", small), entry(org, "absent", big))
+		w.run(10 * time.Minute)
+		if want := map[string]string{org + "/missing": groupMissing, org + "/absent": groupMissing}; !maps.Equal(w.codes(), want) {
+			t.Errorf("the state says %v; want %v", w.codes(), want)
 		}
 	})
 }

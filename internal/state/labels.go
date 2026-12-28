@@ -5,6 +5,8 @@ package state
 
 import (
 	"cmp"
+	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -26,16 +28,32 @@ func canonical(profile string, words []string) []string {
 	return slices.CompactFunc(others, func(a, b string) bool { return labels.Fold(a) == labels.Fold(b) })
 }
 
+// labelsOf gives the labels of a set in their order, the name of its profile first.
+func labelsOf(row sqlitedb.ScaleSet) (all []Label, err error) {
+	var others []string
+	requested := map[string]time.Time{}
+	if err := errors.Join(
+		decode("additional_labels_json", row.AdditionalLabelsJSON, &others),
+		decode("labels_last_requested_at_json", row.LabelsLastRequestedAtJSON, &requested),
+	); err != nil {
+		return nil, fmt.Errorf("the scale set %s: %w", row.Name, err)
+	}
+	for _, name := range append([]string{row.Profile}, others...) {
+		all = append(all, Label{Name: name, LastRequestedAt: requested[name]})
+	}
+	return all, nil
+}
+
 // RecordRequestedLabels keeps which labels of a set a job requested. It passes over a
 // word that is none of them.
 func (tx *Tx) RecordRequestedLabels(id int64, words []string) error {
 	return tx.changeScaleSet(id, func(row *sqlitedb.ScaleSet) error {
-		s, err := scaleSetOf(*row)
+		all, err := labelsOf(*row)
 		if err != nil {
 			return err
 		}
 		requested := map[string]time.Time{}
-		for _, label := range s.Labels {
+		for _, label := range all {
 			if slices.ContainsFunc(words, func(word string) bool { return labels.Fold(word) == labels.Fold(label.Name) }) {
 				label.LastRequestedAt = tx.now
 			}
