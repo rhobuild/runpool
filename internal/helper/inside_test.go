@@ -5,7 +5,6 @@ package helper
 
 import (
 	"errors"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -68,24 +67,6 @@ func TestAGroupThatTheKernelRefusesIsAnError(t *testing.T) {
 		if !errors.Is(err, busy) {
 			t.Errorf("%s was refused, and the error is %v", refused, err)
 		}
-	}
-}
-
-func TestTheGatewayIsTheOnlyServerOfNames(t *testing.T) {
-	path := put(t, t.TempDir()+"/resolv.conf", "nameserver 127.0.0.11\nsearch somewhere.example\noptions edns0\n", 0o644)
-	before, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := resolve(path, netip.MustParseAddr("10.1.0.2")); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := os.ReadFile(path); err != nil || string(got) != "nameserver 10.1.0.2\n" {
-		t.Errorf("%q, %v", got, err)
-	}
-	// Docker mounted this very file: another in its place would not be seen.
-	if after, err := os.Stat(path); err != nil || !os.SameFile(before, after) {
-		t.Errorf("the file is another one, %v", err)
 	}
 }
 

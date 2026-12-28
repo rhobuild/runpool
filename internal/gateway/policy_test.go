@@ -75,7 +75,7 @@ func TestAPolicyIsNoLongerThanAGatewayReads(t *testing.T) {
 	if err != nil || len(text) != maxPolicy-1 {
 		t.Fatalf("one that is read whole is written with %d bytes, %v", len(text), err)
 	}
-	read, err := given(t.Context(), bytes.NewReader(append(text, '\n')))
+	read, err := protocol.Line(t.Context(), bytes.NewReader(append(text, '\n')), "policy", maxPolicy)
 	if err != nil || len(read) != maxPolicy {
 		t.Errorf("%d bytes are read, %v", len(read), err)
 	}

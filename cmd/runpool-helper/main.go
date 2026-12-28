@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: 2026 Rhobuild
 
 // Command runpool-helper is what Runpool puts beside a job: as PID 1 of its capsule, as
-// that of its gateway, and as what gives the gateway another policy. It links nothing but
-// the standard library.
+// that of its gateway, and as what gives the gateway another policy. It is also what tries, in
+// the place of a job, whether one is kept in. It links nothing but the standard library.
 package main
 
 import (
@@ -16,19 +16,21 @@ import (
 
 	"github.com/rhobuild/runpool/v2/internal/gateway"
 	"github.com/rhobuild/runpool/v2/internal/helper"
+	"github.com/rhobuild/runpool/v2/internal/isolation/probe"
 )
 
-const usage = "usage: runpool-helper capsule | gateway | policy"
+const usage = "usage: runpool-helper capsule | gateway | policy | probe"
 
 func main() {
 	os.Exit(run(os.Args[1:], syscall.Exec, map[string]life{
 		"capsule": helper.NewCapsule(os.Stdin, os.Stdout, os.Stderr),
 		"gateway": gateway.New(os.Stdin, os.Stdout, os.Stderr),
 		"policy":  gateway.NewRenewal(os.Stdin, os.Stderr),
+		"probe":   probe.New(os.Stdin, os.Stdout, os.Stderr),
 	}))
 }
 
-// life is what one word starts, from its order or its policy to its exit code.
+// life is what one word starts, from its order, its policy or its plan to its exit code.
 type life interface {
 	Run(ctx context.Context) int
 	Refuse(why error) int

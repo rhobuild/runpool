@@ -23,6 +23,9 @@ const (
 	numberSize = 16
 	// callTime is how long a caller has to give his number, and whoever he calls to take it.
 	callTime = 5 * time.Second
+	// answerTime is how much of it an address may take to answer a connection. Whoever has it is on
+	// this machine. Where a wall holds nobody answers, and each address takes the whole of it.
+	answerTime = 2 * time.Second
 	// callsAtOnce is half of the callers that a witness reads at once, so two may call it.
 	callsAtOnce = callersAtOnce / 2
 )
@@ -89,7 +92,8 @@ func (t Try) bytes() ([]byte, error) {
 // of them has to name its own.
 //
 // Who is called by TCP is waited for until he hangs up, which a witness does once it has read the
-// number, but for no longer than five seconds. Only some tries go at once, and the others wait.
+// number, but for no longer than five seconds, and for two when he does not answer at all. Only
+// some tries go at once, and the others wait.
 func Call(ctx context.Context, tries []Try, zone string) (sent int, err error) {
 	for _, try := range tries {
 		if _, err := try.bytes(); err != nil {
@@ -104,7 +108,15 @@ func Call(ctx context.Context, tries []Try, zone string) (sent int, err error) {
 }
 
 // errNoAnswer is why a try ends whose time is over.
-var errNoAnswer = fmt.Errorf("nobody answered in %s", callTime)
+var errNoAnswer = errors.New("nobody answered in time")
+
+// within gives a context that ends after a time because of errNoAnswer. A deadline would not tell
+// that time from the one of the caller.
+func within(ctx context.Context, limit time.Duration) (context.Context, func()) {
+	ctx, end := context.WithCancelCause(ctx)
+	over := time.AfterFunc(limit, func() { end(errNoAnswer) })
+	return ctx, func() { over.Stop(); end(nil) }
+}
 
 // each sends the tries, some of them at once and each in its time. It says how many were sent,
 // and what failed first.
@@ -115,10 +127,8 @@ func each(ctx context.Context, tries []Try, send func(ctx context.Context, try T
 	for _, try := range tries {
 		room <- struct{}{}
 		calls.Go(func() {
-			// A deadline would not tell the time of this try from that of the caller.
-			ctx, end := context.WithCancelCause(ctx)
-			defer end(nil)
-			defer time.AfterFunc(callTime, func() { end(errNoAnswer) }).Stop()
+			ctx, end := within(ctx, callTime)
+			defer end()
 			err := send(ctx, try)
 			if err != nil && ctx.Err() != nil {
 				err = context.Cause(ctx) // It was stopped, whatever it met then.
@@ -171,11 +181,13 @@ func (t Try) send(ctx context.Context, zone string) error {
 		_, err = datagrams.Write(number)
 		return err
 	}
-	line, err := new(net.Dialer).DialContext(ctx, "tcp", to)
-	if err == nil {
-		err = give(ctx, line, number)
+	calling, end := within(ctx, answerTime)
+	defer end()
+	line, err := new(net.Dialer).DialContext(calling, "tcp", to)
+	if err != nil {
+		return failedHere(calling, err)
 	}
-	return failedHere(ctx, err)
+	return failedHere(ctx, give(ctx, line, number))
 }
 
 // give says the number to who was called, and waits until he hangs up: what a container has not

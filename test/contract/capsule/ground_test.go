@@ -84,14 +84,7 @@ func newGround(t *testing.T) *ground {
 	t.Cleanup(func() { client.Close() })
 	g.engine, g.image = client, ask(t, "", "image", "inspect", "--format", "{{.Id}}", os.Getenv(contract))
 
-	// The uplink of an instance keeps its containers from each other. This one does not,
-	// since what stands for the internet is on it too.
-	network := []string{"network", "create", "--opt", "com.docker.network.driver.mtu=" + strconv.Itoa(mtu)}
-	for key, value := range (engine.Owner{Instance: g.instance, Part: engine.PartUplink}).Labels() {
-		network = append(network, "--label", key+"="+value)
-	}
-	g.uplink.ID = ask(t, "", append(network, name(t, "uplink"))...)
-	t.Cleanup(func() { tidy(t, "network", "rm", g.uplink.ID) })
+	g.uplink.ID = g.network(t, "uplink", mtu)
 	g.uplink.Range = rangeOf(t, g.uplink.ID)
 
 	g.run(t, g.internet, g.uplink.ID, busybox+" ip route del default && "+
@@ -99,6 +92,19 @@ func newGround(t *testing.T) *ground {
 		busybox+" ip route add local 0.0.0.0/0 dev lo table local scope host")
 	g.way = addressOf(t, g.internet)
 	return g
+}
+
+// network makes an uplink of the instance, and gives its ID. That of an instance keeps its
+// containers from each other. This one does not, since what stands for the internet is on it too.
+func (g *ground) network(t *testing.T, of string, mtu int) string {
+	t.Helper()
+	command := []string{"network", "create", "--opt", "com.docker.network.driver.mtu=" + strconv.Itoa(mtu)}
+	for key, value := range (engine.Owner{Instance: g.instance, Part: engine.PartUplink}).Labels() {
+		command = append(command, "--label", key+"="+value)
+	}
+	id := ask(t, "", append(command, name(t, of))...)
+	t.Cleanup(func() { tidy(t, "network", "rm", id) })
+	return id
 }
 
 // run starts a container that does what a shell is told and then answers at the ports. It

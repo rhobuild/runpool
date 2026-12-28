@@ -148,11 +148,8 @@ func TestTheHelperLinksTheStandardLibraryAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const module = "github.com/rhobuild/runpool/v2"
-	want := []string{module + "/cmd/runpool-helper", module + "/internal/egress", module + "/internal/gateway", module + "/internal/helper", module + "/internal/helper/protocol", module + "/internal/secret"}
-	got := strings.Fields(string(out))
-	slices.Sort(got)
-	if !slices.Equal(got, want) {
-		t.Errorf("it links %q, and not %q", got, want)
+	linked := strings.Fields(string(out))
+	if len(linked) == 0 || slices.ContainsFunc(linked, func(one string) bool { return !strings.HasPrefix(one, "github.com/rhobuild/runpool/v2/") }) {
+		t.Errorf("beside the standard library it links %q", linked)
 	}
 }

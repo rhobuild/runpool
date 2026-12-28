@@ -11,6 +11,7 @@ import (
 	"os/exec"
 
 	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
+	"github.com/rhobuild/runpool/v2/internal/netroute"
 )
 
 // place is where a capsule finds what it works with, and what the kernel lets
@@ -34,7 +35,7 @@ func inside() place {
 	return place{
 		root: "/", order: protocol.Path, bin: protocol.BinFolder, socket: Socket,
 		cgroup: "/sys/fs/cgroup", names: "/etc/resolv.conf", processes: "/proc",
-		route: route, chown: os.Chown, run: (*exec.Cmd).Run, start: (*exec.Cmd).Start,
+		route: netroute.Default, chown: os.Chown, run: (*exec.Cmd).Run, start: (*exec.Cmd).Start,
 	}
 }
 
@@ -46,7 +47,7 @@ func (p place) prepare(ctx context.Context, o protocol.Order, id identity) error
 	if err := p.route(o.Gateway); err != nil {
 		return err
 	}
-	if err := resolve(p.names, o.Gateway); err != nil {
+	if err := netroute.Names(p.names, o.Gateway); err != nil {
 		return err
 	}
 	if err := p.deliver(ctx, o, id); err != nil {
