@@ -122,6 +122,8 @@ func TestADiskThatStaysFullIsSaid(t *testing.T) {
 		on.fill(t)
 		asked := 0
 		err := refused(t, place{frees: func(string) { asked++ }}.opens(on), on.folder)
+		// Whoever only looks needs those files too, and asks nobody for room.
+		wants(t, refused(t, knows(door{mode: reads}, counted), on.folder), ErrDiskFull)
 		on.free(t)
 		wants(t, err, ErrDiskFull)
 		if asked != 1 || strings.Contains(err.Error(), "\n") {

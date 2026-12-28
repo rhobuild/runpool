@@ -52,10 +52,11 @@ func encode(value any) (string, error) {
 }
 
 // decode reads the text of a column. An unknown field is refused, since a change
-// of the row would take it away without a word.
+// of the row would take it away without a word. A text that says something else than
+// this version writes is damage, which SQLite does not find: to it any text is one.
 func decode(column, text string, into any) error {
 	if err := json.UnmarshalRead(strings.NewReader(text), into, json.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("the column %s: %w", column, err)
+		return fmt.Errorf("%w (the column %s: %w)", ErrDamaged, column, err)
 	}
 	return nil
 }

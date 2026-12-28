@@ -305,9 +305,8 @@ func livesThrough(t *testing.T, disk disk) {
 	disk.fill(t)
 	err = refused(t, knows(door{mode: makes, locks: true, asks: disk.asks}, counted), disk.folder)
 	wants(t, err, ErrDiskFull)
-	if code(err) == sqlite3.SQLITE_IOERR_SHMSIZE && !strings.Contains(err.Error(), "as when the disk is full") {
-		t.Errorf("who may not ask the disk is told %v", err)
-	}
+	// Whoever only looks needs that room too, and asks no disk for it.
+	wants(t, refused(t, knows(door{mode: reads}, counted), disk.folder), ErrDiskFull)
 	disk.free(t)
 	s = enter(t, controller(counted), disk.folder)
 	if got := counts(t, s)[theController]; got != kept+1 {
