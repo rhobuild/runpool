@@ -7,11 +7,11 @@ import (
 // TestScaleSetSystemLabel verifies that the scale set the product makes
 // receives the system label used by runs-on routing.
 func TestScaleSetSystemLabel(t *testing.T) {
-	url, token := target(t, envOrgURL, envOrgToken)
+	at := against(t).Organization
 	name := uniqueName(t)
-	set := ensureSet(t, newWrapper(t, url, token), name)
+	set := ensureSet(t, newWrapper(t, at), name)
 
-	created, err := newClient(t, url, token).GetRunnerScaleSetByID(testCtx(t), set.ID)
+	created, err := newClient(t, at).GetRunnerScaleSetByID(testCtx(t), set.ID)
 	if err != nil {
 		t.Fatalf("read back scale set %d: %v", set.ID, err)
 	}

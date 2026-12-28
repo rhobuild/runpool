@@ -19,9 +19,9 @@ import (
 // The setting is only observable from the created scale set, so this
 // creates one through the production adapter and reads it back.
 func TestTheScaleSetForbidsRunnerSelfUpdate(t *testing.T) {
-	url, token := target(t, envRepoURL, envRepoToken)
-	gh := newWrapper(t, url, token)
-	raw := newClient(t, url, token)
+	at := against(t).Repository
+	gh := newWrapper(t, at)
+	raw := newClient(t, at)
 
 	set := ensureSet(t, gh, uniqueName(t))
 
@@ -52,9 +52,9 @@ func TestTheScaleSetForbidsRunnerSelfUpdate(t *testing.T) {
 // a set with the setting off, adopts it by its recorded id the way a
 // restart does, and reads back what the provider now holds.
 func TestAnAdoptedScaleSetForbidsRunnerSelfUpdate(t *testing.T) {
-	url, token := target(t, envRepoURL, envRepoToken)
-	gh := newWrapper(t, url, token)
-	raw := newClient(t, url, token)
+	at := against(t).Repository
+	gh := newWrapper(t, at)
+	raw := newClient(t, at)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
@@ -103,8 +103,8 @@ func TestAnAdoptedScaleSetForbidsRunnerSelfUpdate(t *testing.T) {
 // adoption already makes carries the answer - so a restart's startup does
 // not depend on a write call the healthy path never needed.
 func TestAdoptionLeavesACorrectScaleSetAlone(t *testing.T) {
-	url, token := target(t, envRepoURL, envRepoToken)
-	gh := newWrapper(t, url, token)
+	at := against(t).Repository
+	gh := newWrapper(t, at)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()

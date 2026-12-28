@@ -101,12 +101,22 @@ func TestEachThingThatASuiteLeavesIsTold(t *testing.T) {
 	}
 }
 
-// What the last suite left is not known when the engine does not list it, and then the
-// call does not say that all holds.
+// What a suite left is not known when the engine does not list what it has, before the suite
+// or after it, and then the call does not say that all holds.
 func TestWhatNobodyCouldListIsNotHeld(t *testing.T) {
-	v := onDocker(t, suited(t, map[string]string{"test/contract/docker/a_test.go": breaks}))
-	if v.code() != stopped || v.err == nil || !strings.HasPrefix(v.err.Error(), "docker volume ls --format {{.Name}} ended with 1") {
-		t.Errorf("it ended with %d: %v %q", v.code(), v.err, shown(v.problems))
+	for name, test := range map[string]struct {
+		but  map[string]string
+		read int // no suite runs before the engine has said what it had
+	}{
+		"before the first suite": {map[string]string{host + "volumes/before": "-", host + "volumes": ""}, 0},
+		"after the last one":     {map[string]string{"test/contract/docker/a_test.go": breaks}, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			v := onDocker(t, suited(t, test.but))
+			if v.code() != stopped || v.read != test.read || v.err == nil || !strings.HasPrefix(v.err.Error(), "docker volume ls --format {{.Name}} ended with 1") {
+				t.Errorf("it judged %d and ended with %d: %v %q", v.read, v.code(), v.err, shown(v.problems))
+			}
+		})
 	}
 }
 

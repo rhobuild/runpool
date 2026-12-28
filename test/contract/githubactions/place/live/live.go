@@ -24,7 +24,6 @@ import (
 
 	"github.com/actions/scaleset"
 
-	"github.com/rhobuild/runpool/v2/internal/secret"
 	"github.com/rhobuild/runpool/v2/test/contract/githubactions/place"
 	"github.com/rhobuild/runpool/v2/test/contract/githubactions/rest"
 )
@@ -60,10 +59,7 @@ var _ place.Place = (*Place)(nil)
 // that has another workflow than this package, or another action for it.
 func New(ctx context.Context, c Config) (*Place, error) {
 	h := &http.Client{Transport: c.Transport}
-	app := rest.NewApp(func(ctx context.Context) (secret.Text, error) {
-		signed, err := c.App.Token(ctx)
-		return secret.Hide(signed), err
-	}, h)
+	app := asks(c.App, h)
 	p := &Place{config: c, github: rest.New(app.Token, h), pace: pace{ahead: make(chan struct{}, 1)},
 		left: map[int64]int{}, read: map[place.Address]bool{}, own: map[place.Address]*scaleset.Client{}}
 	var here rest.Installation

@@ -10,8 +10,8 @@ import (
 // organization's Default runner group, and the number that a session opens
 // with.
 func TestOrganizationDefaultGroupScaleSet(t *testing.T) {
-	url, token := target(t, envOrgURL, envOrgToken)
-	gh := newWrapper(t, url, token)
+	at := against(t).Organization
+	gh := newWrapper(t, at)
 
 	name := uniqueName(t)
 	created := ensureSet(t, gh, name)

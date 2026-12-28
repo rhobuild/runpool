@@ -3,18 +3,14 @@
 // scale sets, JIT runner lifecycle, delivery identity, capacity semantics, and
 // authentication failures against explicitly authorized fixtures.
 //
-// The tests are gated by environment and run against real, explicitly
-// authorized GitHub targets. Each pair of variables enables its scope:
+// They run against real, explicitly authorized GitHub targets, which the package target
+// reads from the environment. With no target each test is skipped. `go tool check
+// contract` runs them all and lets none be skipped.
 //
-//	RUNPOOL_CONTRACT_ORG_URL   RUNPOOL_CONTRACT_ORG_TOKEN
-//	RUNPOOL_CONTRACT_REPO_URL  RUNPOOL_CONTRACT_REPO_TOKEN
-//
-// A test that lacks a value is skipped. `go tool check contract` runs them all and
-// lets none be skipped.
-//
-// Tokens need self-hosted-runner administration on their target. Every
-// created resource has a unique run-scoped name and is deleted by
-// cleanup, so an aborted run leaves at most an empty scale set behind.
+// Every created resource has a unique run-scoped name and is deleted by
+// cleanup. An aborted run may leave a scale set at GitHub, tokens that end by
+// themselves within the hour, and on the engine its runners with their network,
+// which the next call removes.
 package githubactions_test
 
 import (
@@ -22,6 +18,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"strings"
@@ -33,42 +30,48 @@ import (
 
 	"github.com/rhobuild/runpool/v2/internal/credential"
 	"github.com/rhobuild/runpool/v2/internal/githubactions"
-	"github.com/rhobuild/runpool/v2/internal/secret"
-	"github.com/rhobuild/runpool/v2/test/contract/githubactions/rest"
+	"github.com/rhobuild/runpool/v2/test/contract/githubactions/target"
 )
 
-const (
-	envOrgURL    = "RUNPOOL_CONTRACT_ORG_URL"
-	envOrgToken  = "RUNPOOL_CONTRACT_ORG_TOKEN"
-	envRepoURL   = "RUNPOOL_CONTRACT_REPO_URL"
-	envRepoToken = "RUNPOOL_CONTRACT_REPO_TOKEN"
-	// envArtifactDir is where the tests leave what they observed of GitHub.
-	envArtifactDir = "RUNPOOL_CONTRACT_ARTIFACT_DIR"
-)
-
-// value gives what a variable of the environment holds, and skips the test that
-// lacks it.
-func value(t *testing.T, name string) string {
-	t.Helper()
-	held := os.Getenv(name)
-	if held == "" {
-		t.Skipf("%s is not set", name)
-	}
-	return held
+// opened is what the contracts of this call run against, and why it is not whole.
+var opened struct {
+	*target.Target
+	err error
 }
 
-func target(t *testing.T, urlVar, tokenVar string) (url, token string) {
+func TestMain(m *testing.M) {
+	code := 0
+	err := target.Run(context.Background(), http.DefaultClient, func(of *target.Target, err error) {
+		opened.Target, opened.err = of, err
+		code = m.Run()
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		code = 1
+	}
+	os.Exit(code)
+}
+
+// against gives what the contracts run against. A call that has nothing of it skips them,
+// and one that lacks a part fails.
+func against(t *testing.T) *target.Target {
 	t.Helper()
-	return value(t, urlVar), value(t, tokenVar)
+	if errors.Is(opened.err, target.ErrNone) {
+		t.Skip(opened.err)
+	}
+	if opened.err != nil {
+		t.Fatal(opened.err)
+	}
+	return opened.Target
 }
 
 // newClient records the pinned client version in the test log so every
 // contract run states exactly which dependency version it exercised.
-func newClient(t *testing.T, configURL, token string) *scaleset.Client {
+func newClient(t *testing.T, at target.Scope) *scaleset.Client {
 	t.Helper()
 	c, err := scaleset.NewClientWithPersonalAccessToken(scaleset.NewClientWithPersonalAccessTokenConfig{
-		GitHubConfigURL:     configURL,
-		PersonalAccessToken: token,
+		GitHubConfigURL:     at.URL,
+		PersonalAccessToken: at.Token.Reveal(),
 		SystemInfo: scaleset.SystemInfo{
 			System:    "runpool",
 			Version:   clientModuleVersion(),
@@ -78,14 +81,8 @@ func newClient(t *testing.T, configURL, token string) *scaleset.Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("actions/scaleset %s against %s", clientModuleVersion(), configURL)
+	t.Logf("actions/scaleset %s against %s", clientModuleVersion(), at.URL)
 	return c
-}
-
-// newAPI asks GitHub's REST API with the token of the target, and with no
-// credential that the computer has for something else.
-func newAPI(token string) *rest.Client {
-	return rest.New(rest.Fixed(token), http.DefaultClient)
 }
 
 // clientModuleVersion reads the pin from go.mod: test binaries carry no
@@ -148,17 +145,17 @@ func openContractSession(
 // newWrapper builds the production adapter the org/repo tests exercise,
 // so internal/githubactions is tried by the same live suite
 // that pins the upstream contract.
-func newWrapper(t *testing.T, configURL, token string) *githubactions.Client {
+func newWrapper(t *testing.T, at target.Scope) *githubactions.Client {
 	t.Helper()
 	gh, err := githubactions.NewClient(githubactions.ClientConfig{
-		ConfigURL:  configURL,
-		Credential: credential.Secret{Token: secret.Hide(token)},
+		ConfigURL:  at.URL,
+		Credential: credential.Secret{Token: at.Token},
 		Subsystem:  "contract-test",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("actions/scaleset %s against %s", clientModuleVersion(), configURL)
+	t.Logf("actions/scaleset %s against %s", clientModuleVersion(), at.URL)
 	return gh
 }
 

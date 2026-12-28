@@ -3,7 +3,6 @@ package githubactions_test
 import (
 	"context"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -48,18 +47,18 @@ type capacityProbe struct {
 // under the state of a new session.
 func queueAtZeroCapacity(t *testing.T, owner string) *capacityProbe {
 	t.Helper()
-	url, token := target(t, envRepoURL, envRepoToken)
-	repo := repoSlug(t, url)
-	api := newAPI(token)
+	f := against(t)
+	at, repo := f.Repository, f.RepositoryA
+	api := at.API()
 
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	t.Cleanup(cancel)
 	verifyOrganizationProbeFixtures(t, ctx, api, repo)
 
-	set := ensureSet(t, newWrapper(t, url, token), uniqueName(t))
+	set := ensureSet(t, newWrapper(t, at), uniqueName(t))
 	p := &capacityProbe{
 		ctx:     ctx,
-		session: openContractSession(t, ctx, newClient(t, url, token), set.ID, owner),
+		session: openContractSession(t, ctx, newClient(t, at), set.ID, owner),
 	}
 	if runs := p.pollUntilQuiet(t, 0); len(runs) != 0 {
 		t.Fatalf("the new scale set was given runs %v before one was dispatched", runs)
@@ -121,15 +120,4 @@ func (p *capacityProbe) poll(t *testing.T, capacity int) *scaleset.RunnerScaleSe
 	}
 	p.last = msg.MessageID
 	return msg
-}
-
-// repoSlug turns a repository URL into owner/repository form.
-func repoSlug(t *testing.T, url string) string {
-	t.Helper()
-	path := strings.TrimPrefix(strings.TrimPrefix(url, "https://github.com/"), "http://github.com/")
-	path = strings.Trim(path, "/")
-	if strings.Count(path, "/") != 1 {
-		t.Fatalf("expected a repository URL, got %q", url)
-	}
-	return path
 }

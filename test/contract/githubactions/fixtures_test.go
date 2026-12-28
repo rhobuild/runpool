@@ -11,12 +11,12 @@ import (
 )
 
 type installedFixture struct {
-	repositories []string
-	observed     bool // an observation alone starts it, and no contract waits for one
+	both     bool // in the repository B too, beside the A that has them all
+	observed bool // an observation alone starts it, and no contract waits for one
 }
 
-// installedFixtures maps each versioned fixture to the repositories that
-// must carry it, by the environment variable naming each.
+// installedFixtures says of each versioned fixture which repositories must
+// carry it.
 //
 // It is written out rather than derived because the mapping is a fact
 // about the fixture organisation, not about this tree: the organization
@@ -28,9 +28,9 @@ type installedFixture struct {
 // all: it fails a run for a fixture nothing reads, which
 // nothing keeps in sync, for a gap that does not exist.
 var installedFixtures = map[string]installedFixture{
-	"identity.yml":           {repositories: []string{envRepoA}},
-	"organization-cache.yml": {repositories: []string{envRepoA, envRepoB}},
-	"label-routing.yml":      {repositories: []string{envRepoA}, observed: true},
+	"identity.yml":           {},
+	"organization-cache.yml": {both: true},
+	"label-routing.yml":      {observed: true},
 }
 
 // TestEveryContractFixtureIsInstalled fails in seconds, naming every fixture
@@ -43,15 +43,9 @@ var installedFixtures = map[string]installedFixture{
 // controller end-to-end fixture has separate credentials and its own parity
 // check.
 func TestEveryContractFixtureIsInstalled(t *testing.T) {
-	_, token := target(t, envOrgURL, envOrgToken)
-	api := newAPI(token)
+	f := against(t)
+	api := f.Organization.API()
 	ctx := testCtx(t)
-
-	// Resolved before the loop, and that is not tidiness: t.Skip runs
-	// Goexit, so a skip decided inside the loop abandons every fixture
-	// after it -- in a test whose whole promise is naming all of them at
-	// once.
-	repos := map[string]string{envRepoA: value(t, envRepoA), envRepoB: value(t, envRepoB)}
 
 	files, err := filepath.Glob(filepath.Join("testdata", "*.yml"))
 	if err != nil {
@@ -80,10 +74,13 @@ func TestEveryContractFixtureIsInstalled(t *testing.T) {
 		}
 		want := sha256.Sum256(body)
 
-		for _, which := range fixture.repositories {
-			repo := repos[which]
+		repos := []rest.Repository{f.RepositoryA}
+		if fixture.both {
+			repos = append(repos, f.RepositoryB)
+		}
+		for _, repo := range repos {
 			checked++
-			got, err := api.Digest(ctx, rest.Repository(repo), ".github/workflows/"+name)
+			got, err := api.Digest(ctx, repo, ".github/workflows/"+name)
 			if err != nil {
 				t.Errorf("%s is not installed on %s: %v\n    install testdata/%s there, "+
 					"byte for byte", name, repo, err, name)

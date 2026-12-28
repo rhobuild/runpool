@@ -6,6 +6,7 @@ package rest_test
 import (
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"strings"
@@ -120,5 +121,93 @@ func TestAnAnswerWithNoTokenIsAnError(t *testing.T) {
 	})
 	if got, err := a.Token(t.Context()); err == nil || !got.IsZero() {
 		t.Errorf("an answer with no token gave one, %v", err)
+	}
+}
+
+// GitHub gives all that the App has to whoever asks for nothing, so what a grant leaves
+// unsaid is an error here and asks nothing.
+func TestANarrowTokenHasItsGrantAlone(t *testing.T) {
+	permissions := map[string]string{"actions": "write", "contents": "read"}
+	for name, test := range map[string]struct {
+		grant rest.Grant
+		sent  string
+	}{
+		"two repositories": {rest.Grant{Repositories: []rest.Repository{"acme/app", "acme/site"}, Permissions: permissions},
+			`{"repositories":["app","site"],"permissions":{"actions":"write","contents":"read"}}`},
+		"no repository": {rest.Grant{Permissions: permissions}, ""},
+		"no permission": {rest.Grant{Repositories: []rest.Repository{"acme/app"}}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sent := ""
+			a := app(t, here, func(w http.ResponseWriter, r *http.Request) {
+				body, err := io.ReadAll(r.Body)
+				if err != nil {
+					t.Error(err)
+				}
+				sent = strings.TrimSpace(string(body))
+				w.WriteHeader(http.StatusCreated)
+				fmt.Fprint(w, `{"token":"a-narrow-one"}`)
+			})
+			got, err := a.Narrow(t.Context(), test.grant)
+			if sent != test.sent || (err == nil) != (test.sent != "") || err == nil && !got.Equal(secret.Hide("a-narrow-one")) {
+				t.Errorf("it sent %s and gave %v", sent, err)
+			}
+		})
+	}
+}
+
+// GitHub reads the name of a repository without its owner, so the token would be one for a
+// repository of the account that has the App, and nobody would hear of it.
+func TestANarrowTokenIsForTheAccountOfTheApp(t *testing.T) {
+	for name, test := range map[string]struct {
+		of []rest.Repository
+		is bool
+	}{
+		"in other letters":     {[]rest.Repository{"Acme/app"}, true},
+		"of another":           {[]rest.Repository{"other/app"}, false},
+		"the second of them":   {[]rest.Repository{"acme/app", "other/site"}, false},
+		"with no owner at all": {[]rest.Repository{"app"}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := app(t, here, nil).Narrow(t.Context(), rest.Grant{Repositories: test.of, Permissions: map[string]string{"contents": "read"}})
+			if (err == nil) != test.is || got.IsZero() == test.is {
+				t.Fatalf("it gave %v", err)
+			}
+			if err != nil && (!strings.Contains(err.Error(), "another account") || strings.Contains(err.Error(), "other/")) {
+				t.Errorf("it says %v", err)
+			}
+		})
+	}
+}
+
+// A token is ended by itself, and one that GitHub did not end is told.
+func TestATokenIsRevoked(t *testing.T) {
+	for status, is := range map[int]bool{http.StatusNoContent: true, http.StatusUnauthorized: false, http.StatusBadGateway: false} {
+		asked := ""
+		c := rest.New(rest.Fixed("of-the-app"), &http.Client{Transport: served(func(w http.ResponseWriter, r *http.Request) {
+			asked = r.Method + " " + r.URL.RequestURI() + " " + r.Header.Get("Authorization")
+			w.WriteHeader(status)
+		})})
+		if err := c.Revoke(t.Context()); (err == nil) != is || asked != "DELETE /installation/token Bearer of-the-app" {
+			t.Errorf("GitHub was asked %q and answered %d, and it gave %v", asked, status, err)
+		}
+	}
+}
+
+// The token of one call never takes the place of another with other rights.
+func TestANarrowTokenIsOfItsCallAlone(t *testing.T) {
+	a := app(t, here, nil)
+	grant := rest.Grant{Repositories: []rest.Repository{"acme/app"}, Permissions: map[string]string{"contents": "read"}}
+	for i, ask := range []func() (secret.Text, error){
+		func() (secret.Text, error) { return a.Token(t.Context()) },
+		func() (secret.Text, error) { return a.Narrow(t.Context(), grant) },
+		func() (secret.Text, error) { return a.Narrow(t.Context(), grant) },
+	} {
+		if got, err := ask(); err != nil || !got.Equal(secret.Hide(fmt.Sprintf("token-%d", i+1))) {
+			t.Errorf("the call %d was given the token of another, or %v", i+1, err)
+		}
+	}
+	if got, err := a.Token(t.Context()); err != nil || !got.Equal(secret.Hide("token-1")) {
+		t.Errorf("the token of the App changed with a narrow one, or %v", err)
 	}
 }

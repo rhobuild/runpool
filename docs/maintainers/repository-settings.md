@@ -105,23 +105,19 @@ it.
   installed on the fixture organization and limited to the fixture repositories. Grant only
   repository Actions, Contents and Administration plus organization
   Self-hosted runners permissions required by the contracts.
-  Store `RUNPOOL_CONTRACT_APP_CLIENT_ID` and fixture identifiers as Environment
-  variables, and `RUNPOOL_CONTRACT_APP_PRIVATE_KEY` as an Environment secret.
-  `RUNPOOL_CONTRACT_REPO_A` is also the repository-scoped contract target; no
-  separate repository selector is used. Both repository identifiers are
+  Store `RUNPOOL_CONTRACT_APP_CLIENT_ID`, `RUNPOOL_CONTRACT_REPO_A` and
+  `RUNPOOL_CONTRACT_REPO_B` as Environment variables, and
+  `RUNPOOL_CONTRACT_APP_PRIVATE_KEY` as an Environment secret.
+  `RUNPOOL_CONTRACT_REPO_A` is also the repository-scoped contract target, and
+  the organization is the owner of both. Both repository identifiers are
   `owner/name`: the contracts address them as REST paths and the crossover
   proof compares them against the owner and repository the runner reports.
-  `RUNPOOL_CONTRACT_RUNNER_CMD` is a command run from the contract package's
-  directory, so
-  [`scripts/qualification/start-jit-runner.sh`](../../scripts/qualification/start-jit-runner.sh)
-  is reached as `../../../scripts/qualification/start-jit-runner.sh`. It starts
-  one runner from the image that the capsule is built from and keeps the JIT
-  bundle off the host.
-  The workflow mints separate, short-lived repository and organization tokens;
-  do not store a personal access token.
+  The suite makes separate repository and organization tokens, each with the
+  permissions of its contracts alone, and revokes them when it ends; do not
+  store a personal access token.
 
-  Create `contract-tests` for the unattended weekly probe. Copy the
-  seven non-secret variables from `contract-tests-approval`, require no reviewer,
+  Create `contract-tests` for the unattended weekly probe. Copy the three
+  variables from `contract-tests-approval`, require no reviewer,
   and allow deployments from the `main` branch only. Disable administrative
   bypass on both environments; while the repository has one maintainer, leave
   self-review enabled on `contract-tests-approval` so its approval remains usable.

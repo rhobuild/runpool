@@ -105,7 +105,6 @@ linters:
       - {path: '^internal/legacy/test/contract/capsule/[^/]+$', linters: [forbidigo]}
       - {path: '^internal/legacy/test/contract/docker/[^/]+$', linters: [errcheck]}
       - {path: '^internal/legacy/test/contract/docker/[^/]+$', linters: [forbidigo]}
-      - {path: '^test/contract/githubactions/[^/]+$', linters: [forbidigo]}
       - {path: '^internal/legacy/test/contract/sqlite/[^/]+$', linters: [errcheck]}
       - {path: '^internal/legacy/test/contract/sqlite/[^/]+$', linters: [errorlint]}
       - {path: '^internal/legacy/test/contract/sqlite/[^/]+$', linters: [forbidigo]}
