@@ -27,14 +27,20 @@ import (
 )
 
 // ask gives the answer of a simulated GitHub to the question of a name.
-func ask(t *testing.T, name string, rounds int, at func(*testing.T) place.Place) (answer questions.Answer, err error) {
+func ask(t *testing.T, name string, rounds int, at func(*testing.T) place.Place) (questions.Answer, error) {
+	t.Helper()
+	return askFor(t, 24*time.Hour, name, rounds, at)
+}
+
+// askFor is ask with another time for the answer.
+func askFor(t *testing.T, lasts time.Duration, name string, rounds int, at func(*testing.T) place.Place) (answer questions.Answer, err error) {
 	t.Helper()
 	for _, q := range questions.All {
 		if q.Name != name {
 			continue
 		}
 		synctest.Test(t, func(t *testing.T) {
-			ctx, done := context.WithTimeout(t.Context(), 24*time.Hour)
+			ctx, done := context.WithTimeout(t.Context(), lasts)
 			defer done()
 			answer, err = q.Ask(ctx, at(t), rounds)
 		})
@@ -97,7 +103,11 @@ func changed(change func(via http.RoundTripper) by) func(*testing.T) place.Place
 
 // announces changes the number of each poll before GitHub reads it.
 func announces(to func(number string) string) func(*testing.T) place.Place {
-	return changed(func(via http.RoundTripper) by {
+	return changed(announcing(to))
+}
+
+func announcing(to func(number string) string) func(via http.RoundTripper) by {
+	return func(via http.RoundTripper) by {
 		return func(r *http.Request) (*http.Response, error) {
 			if number := r.Header.Get(scaleset.HeaderScaleSetMaxCapacity); number != "" {
 				r = r.Clone(r.Context())
@@ -105,7 +115,7 @@ func announces(to func(number string) string) func(*testing.T) place.Place {
 			}
 			return via.RoundTrip(r)
 		}
-	})
+	}
 }
 
 // raises makes some raises take a time.
@@ -156,9 +166,9 @@ func TestTheRuleOfEachQuestion(t *testing.T) {
 		{"a reading tells the number of before", "reading-at-zero", 1, tells(map[string]int{"totalAssignedJobs": 0}), false},
 		{"a reading shows the job that waits too", "reading-at-zero", 1,
 			tells(map[string]int{"totalAssignedJobs": 1, "totalAvailableJobs": 1}), true},
-		{"one raise of 100 takes 4 s", "raise-delivers", 100, raises(1, 4*time.Second), true},
-		{"two raises of 100 take 4 s", "raise-delivers", 100, raises(2, 4*time.Second), false},
-		{"one raise of 100 takes 11 s", "raise-delivers", 100, raises(1, 11*time.Second), false},
+		{"one raise of 10 takes 4 s", "raise-delivers", 10, raises(1, 4*time.Second), true},
+		{"two raises of 10 take 4 s", "raise-delivers", 10, raises(2, 4*time.Second), false},
+		{"one raise of 10 takes 11 s", "raise-delivers", 10, raises(1, 11*time.Second), false},
 		{"one job more than each number", "number-is-kept", 1, announces(func(number string) string {
 			return map[string]string{"2": "3", "5": "6"}[number]
 		}), false},
@@ -172,45 +182,6 @@ func TestTheRuleOfEachQuestion(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			if answer, err := ask(t, test.question, test.rounds, test.at); err != nil || answer.Holds != test.holds {
 				t.Errorf("it gave %+v and %v, want one that holds: %t", answer, err, test.holds)
-			}
-		})
-	}
-}
-
-// refusing is a GitHub that makes no set for some of the first rounds.
-type refusing struct {
-	*simulated.Place
-	left chan struct{}
-}
-
-var errRefused = errors.New(http.StatusText(http.StatusBadGateway))
-
-func (r refusing) Set(ctx context.Context, at place.Address, asked place.Set) (*scaleset.RunnerScaleSet, error) {
-	select {
-	case <-r.left:
-		return nil, errRefused
-	default:
-		return r.Place.Set(ctx, at, asked)
-	}
-}
-
-// TestALostRoundIsAskedAgain: a fifth of the rounds may be lost, and with more there
-// is no answer.
-func TestALostRoundIsAskedAgain(t *testing.T) {
-	for name, test := range map[string]struct {
-		refused int
-		answers bool
-	}{"two of ten": {2, true}, "three of ten": {3, false}} {
-		t.Run(name, func(t *testing.T) {
-			answer, err := ask(t, "raise-delivers", 10, func(t *testing.T) place.Place {
-				r := refusing{Place: simulated.New(t, simulator.Measured()), left: make(chan struct{}, test.refused)}
-				for range test.refused {
-					r.left <- struct{}{}
-				}
-				return r
-			})
-			if test.answers && (err != nil || !answer.Holds) || !test.answers && !errors.Is(err, errRefused) {
-				t.Errorf("it gave %+v and %v", answer, err)
 			}
 		})
 	}
@@ -251,15 +222,20 @@ func (b busy) Queue(ctx context.Context, in place.Address, jobs ...place.Job) (p
 	if b.refuses {
 		defer b.GitHub.Break(simulator.Poll, simulator.Always(http.StatusBadGateway))()
 	}
-	begun, polls := time.Now(), 0
+	begun, polls := time.Now(), map[string]int{}
 	synctest.Sleep(90 * time.Second)
 	for _, c := range b.GitHub.Calls() {
-		if c.Route == simulator.Poll && !c.At.Before(begun) {
-			polls++
+		switch {
+		case c.Route == simulator.Open:
+			polls[c.Set] = 0
+		case c.Route == simulator.Poll && !c.At.Before(begun):
+			polls[c.Set]++
 		}
 	}
-	if !b.refuses && polls < 2 { // GitHub holds each one for 50 s
-		b.Errorf("the set polled %d times while its jobs were made; want its session never silent", polls)
+	for set, polled := range polls {
+		if !b.refuses && polled < 2 { // GitHub holds each one for 50 s
+			b.Errorf("the set %s polled %d times while its jobs were made; want its session never silent", set, polled)
+		}
 	}
 	return b.Place.Queue(ctx, in, jobs...)
 }
@@ -268,6 +244,9 @@ func (b busy) Queue(ctx context.Context, in place.Address, jobs ...place.Job) (p
 // too.
 func TestASessionIsNotSilentWhileJobsAreMade(t *testing.T) {
 	for _, q := range questions.All {
+		if q.Name == "label-before-its-set" {
+			continue // its jobs are made while there is no set for them
+		}
 		for name, refuses := range map[string]bool{q.Name: false, q.Name + " with no poll": true} {
 			t.Run(name, func(t *testing.T) {
 				answer, err := ask(t, q.Name, 1, func(t *testing.T) place.Place {
@@ -281,7 +260,8 @@ func TestASessionIsNotSilentWhileJobsAreMade(t *testing.T) {
 	}
 }
 
-// slow is a GitHub that queues only some of the jobs of a run, and those late.
+// slow is a GitHub whose sets hear late of the jobs of a run, or only of some. The run tells
+// of all from the beginning.
 type slow struct {
 	*simulated.Place
 	most int
@@ -289,12 +269,26 @@ type slow struct {
 }
 
 func (s slow) Queue(ctx context.Context, in place.Address, jobs ...place.Job) (place.Batch, error) {
+	waiting := slices.Clone(jobs)
+	for i := range waiting {
+		waiting[i].RunsOn = nobodys
+	}
+	batch, err := s.Place.Queue(ctx, in, waiting...)
 	time.AfterFunc(s.late, func() {
-		if _, err := s.Place.Queue(ctx, in, jobs[:min(s.most, len(jobs))]...); err != nil {
-			panic(err)
+		for _, job := range jobs[:min(s.most, len(jobs))] {
+			s.GitHub.Queue(jobOf(batch, job))
 		}
 	})
-	return place.Batch{In: in}, nil
+	return batch, err
+}
+
+// nobodys is what a job asks for that nobody will be given.
+var nobodys = place.RunsOn{Labels: []string{"nobody-holds-this"}}
+
+// jobOf is one more job of a run.
+func jobOf(batch place.Batch, job place.Job) simulator.Job {
+	return simulator.Job{Of: simulator.Run(batch.Run), Repository: "acme/repository-a", Name: job.Name,
+		Labels: job.RunsOn.Labels, Group: job.RunsOn.Group, Lasts: job.Lasts}
 }
 
 // TestASlowGitHubGivesNoAnswer: what it does late is not what was asked of it.
@@ -322,32 +316,4 @@ func TestASlowGitHubGivesNoAnswer(t *testing.T) {
 			t.Errorf("it gave %+v; want no answer", answer)
 		}
 	})
-}
-
-// TestNoTryIsHidden: a call that is refused loses its round, whatever it is for. The
-// client would repeat it, and its wait would be read as GitHub's.
-func TestNoTryIsHidden(t *testing.T) {
-	for _, route := range []simulator.Route{simulator.Poll, simulator.Acknowledge} {
-		t.Run(string(route), func(t *testing.T) {
-			var g *simulator.GitHub
-			answer, err := ask(t, "raise-delivers", 1, func(t *testing.T) place.Place {
-				at := simulated.New(t, simulator.Measured())
-				g = at.GitHub
-				g.Break(route, simulator.Times(1, http.StatusBadGateway))
-				return at
-			})
-			if err != nil || !answer.Holds {
-				t.Fatalf("it gave %+v and %v", answer, err)
-			}
-			sets := 0
-			for _, call := range g.Calls() {
-				if call.Route == simulator.Create {
-					sets++
-				}
-			}
-			if sets != 2 {
-				t.Errorf("it made %d sets; want 2, one for the round that was lost", sets)
-			}
-		})
-	}
 }

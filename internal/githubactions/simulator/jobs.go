@@ -4,6 +4,7 @@
 package simulator
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -15,13 +16,21 @@ type Job struct {
 	// Repository is OWNER/NAME, and Public says that anybody reads it.
 	Repository string
 	Public     bool
-	// Labels are the words of its runs-on.
+	// Of is the run that it is a job of, when another one began that run. The messages
+	// tell of it, and a test goes on asking for the job by the number that Queue gave.
+	Of Run
+	// Name is what its workflow calls it. With none it is "simulated".
+	Name string
+	// Labels are the words of its runs-on, and Group the runner group that it names there.
+	// With no group, a set of any may serve it.
 	Labels []string
+	Group  string
 	// Lasts is how long it runs. With none, it runs until Finish.
 	Lasts time.Duration
 }
 
-// Run is the number of a workflow run, which here has one job.
+// Run is the number of a workflow run. Each job begins one here, also when it is told as
+// one of another.
 type Run int64
 
 // Record is what GitHub shows of a job.
@@ -52,6 +61,8 @@ const (
 	waiting
 	assigned
 	running
+	// hosted is a job that a machine of GitHub's own has, or that it waits for.
+	hosted
 	ended
 	lost
 )
@@ -127,7 +138,7 @@ func (g *GitHub) Cancel(run Run) {
 	case assigned:
 		g.end(j, Canceled)
 		j.set.send(AtOnce, j.event("JobCompleted", Canceled))
-	case waiting, away, lost:
+	case waiting, away, lost, hosted:
 		g.end(j, Canceled)
 	case ended:
 		// It stays as it ended.
@@ -201,8 +212,8 @@ func (g *GitHub) end(j *job, result string) {
 // one of each job that was measured is zero.
 func (j *job) event(kind, result string) event {
 	owner, repository, _ := strings.Cut(j.Repository, "/")
-	e := event{Type: kind, Repository: repository, Owner: owner, JobID: j.ID, Run: j.run,
-		Workflow: j.Repository + "/.github/workflows/simulated.yml@refs/heads/main", Name: "simulated",
+	e := event{Type: kind, Repository: repository, Owner: owner, JobID: j.ID, Run: cmp.Or(j.Of, j.run),
+		Workflow: j.Repository + "/.github/workflows/simulated.yml@refs/heads/main", Name: cmp.Or(j.Name, "simulated"),
 		EventName: "workflow_dispatch", Labels: j.Labels, Queued: j.Queued, Assigned: j.Assigned,
 		Started: j.Started, Ended: j.Ended, Result: result}
 	if j.runner != nil {

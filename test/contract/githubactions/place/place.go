@@ -33,9 +33,15 @@ type Place interface {
 	// Set makes a scale set. A question makes one in no other way, or its
 	// runners would update themselves first and every time would be wrong.
 	Set(ctx context.Context, at Address, asked Set) (*scaleset.RunnerScaleSet, error)
+	// Sets lists every scale set of an address, whoever made it.
+	Sets(ctx context.Context, at Address) ([]scaleset.RunnerScaleSet, error)
 	// Group makes a group of runners of the organization, for these
 	// repositories alone.
 	Group(ctx context.Context, name string, repositories ...Address) (Group, error)
+	// Runner registers a runner that nobody starts, and gives it as GitHub lists it by
+	// that name, or nil when it lists none. What would start it is a credential, and
+	// stays here.
+	Runner(ctx context.Context, at Address, set int, name string) (*scaleset.RunnerReference, error)
 	// Queue starts one run with these jobs, and comes back once GitHub has made
 	// them. A run that may have been started all the same is told in the error,
 	// and is never asked for again.

@@ -30,6 +30,7 @@ const (
 	runnersCalls  = "docs.github.com, REST API endpoints for self-hosted runners"
 	placesCalls   = "docs.github.com, REST API endpoints for repositories and for organizations"
 	namesPages    = "docs.github.com, Renaming a repository and Renaming an organization"
+	choosingPage  = "docs.github.com, Choosing the runner for a job"
 	listsPage     = "docs.github.com, Using pagination in the REST API"
 	appsPage      = "docs.github.com, Generating a JSON Web Token for a GitHub App"
 	nobodyMeasure = "Nobody has measured it."
@@ -78,7 +79,9 @@ var marks = []mark{
 		measured: []string{"TestScaleSetSystemLabel"},
 		assumed:  "The client sends the name as the label of a set that has none, so what GitHub does by itself is not measured."},
 	{does: "keeps the labels that a set is given, without its name", shown: "TestLabelsComeBackWithoutTheName",
-		measured: []string{"TestObservationCustomLabelsAreReturnedWithoutName"}},
+		measured: []string{"TestObservationCustomLabelsAreReturnedWithoutName"},
+		assumed: "It takes every word as a label, and every one as the name of a set or a runner. Which ones GitHub refuses, by " +
+			"their letters, their length or their count, is not measured."},
 	{does: "accepts an update of the labels and changes none", shown: "TestAnUpdateLeavesTheLabels",
 		measured: []string{"TestObservationScaleSetLabelsAreFixedAtCreation"}},
 	{does: "lets an update forbid a runner to update itself", shown: "TestTheProductAdoptsASet",
@@ -101,11 +104,19 @@ var marks = []mark{
 
 	{does: "gives a set the jobs whose labels it holds, in any order and case", shown: "TestASetServesAJobWhoseLabelsItHolds",
 		measured: []string{"TestObservationJobReachesScaleSetWithSupersetLabels"},
-		assumed:  "The order and the case are not measured."},
+		assumed: "The order and the case are not measured. Neither is that a set gets no job by its name when that is none of its " +
+			"labels, nor that self-hosted is a label like any other."},
+	{does: "gives a job that names a runner group to the sets of that group alone", shown: "TestAJobMayNameAGroup",
+		assumed: choosingPage + ", for runners. That it holds for the sets is not measured."},
+	{does: "runs on machines of its own the jobs that ask for one of their labels alone, also when a set holds it", fields: []string{"Hosted"},
+		shown: "TestAWordOfGitHubGoesToItsOwnMachines",
+		assumed: choosingPage + ", when no set holds the label. Who gets the job when one does is not measured, and neither is how " +
+			"soon such a machine begins."},
 	{does: "lets a list wait that no set holds, and tells nobody", shown: "TestAListThatNoSetHoldsWaits",
 		assumed: nobodyMeasure},
 	{does: "shares the jobs of two sets by the room of each, and fills the first that was made", fields: []string{"MostRoomFirst"},
-		shown: "TestTwoSetsShareByTheirRoom", assumed: "Four runs in " + sharedSets + " fit it."},
+		shown: "TestTwoSetsShareByTheirRoom", assumed: "Four runs in " + sharedSets + " fit it. " +
+			"Whether a set of a repository comes before one of its organization is not measured."},
 	{does: "gives a set no more than it announced, and takes nothing back when it announces less", shown: "TestTheLastNumberIsTheRoom",
 		measured: []string{"2026-08-11-advertised-capacity.md", "number-is-kept", "reading-at-zero"},
 		assumed: "That nothing is taken back is measured for zero alone, with one job. For a lower number that is not zero it is " +

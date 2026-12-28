@@ -49,8 +49,9 @@ type Place struct {
 
 	mu   sync.Mutex
 	owed [kinds][]func(context.Context) error
-	left map[int64]int          // the jobs of each run, until it was cancelled or all were seen to end
-	read map[place.Address]bool // where a runner was read, so the App may do it
+	left map[int64]int                      // the jobs of each run, until it was cancelled or all were seen to end
+	read map[place.Address]bool             // where a runner was read, so the App may do it
+	own  map[place.Address]*scaleset.Client // by which this place makes and removes
 }
 
 var _ place.Place = (*Place)(nil)
@@ -63,8 +64,8 @@ func New(ctx context.Context, c Config) (*Place, error) {
 		signed, err := c.App.Token(ctx)
 		return secret.Hide(signed), err
 	}, h)
-	p := &Place{config: c, github: rest.New(app.Token, h),
-		left: map[int64]int{}, read: map[place.Address]bool{}}
+	p := &Place{config: c, github: rest.New(app.Token, h), pace: pace{ahead: make(chan struct{}, 1)},
+		left: map[int64]int{}, read: map[place.Address]bool{}, own: map[place.Address]*scaleset.Client{}}
 	var here rest.Installation
 	err := p.pace.ask(ctx, func() (err error) { here, err = app.Installation(ctx); return err })
 	if err != nil {
@@ -152,9 +153,24 @@ func (p *Place) Client(at place.Address) (*scaleset.Client, error) {
 	}, p.config.App, options...)
 }
 
+// maker is the one client of an address by which this place makes and removes what is
+// there. A new one begins with three requests of the App, and a round may have four sets.
+func (p *Place) maker(at place.Address) (*scaleset.Client, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.own[at] == nil {
+		client, err := p.Client(at)
+		if err != nil {
+			return nil, err
+		}
+		p.own[at] = client
+	}
+	return p.own[at], nil
+}
+
 // Set is a place.Place's.
 func (p *Place) Set(ctx context.Context, at place.Address, asked place.Set) (*scaleset.RunnerScaleSet, error) {
-	client, err := p.Client(at)
+	client, err := p.maker(at)
 	if err != nil {
 		return nil, err
 	}
@@ -174,13 +190,65 @@ func (p *Place) Set(ctx context.Context, at place.Address, asked place.Set) (*sc
 		RunnerSetting: scaleset.RunnerSetting{DisableUpdate: true},
 	})
 	if err != nil {
-		return nil, err
+		return nil, place.Refused(err)
 	}
 	p.owe(aSet, func(ctx context.Context) error { return unlessGone(client.DeleteRunnerScaleSet(ctx, set.ID)) })
 	if !set.RunnerSetting.DisableUpdate {
 		return nil, errors.New("GitHub made a scale set whose runners update themselves")
 	}
 	return set, nil
+}
+
+// Sets is a place.Place's.
+func (p *Place) Sets(ctx context.Context, at place.Address) ([]scaleset.RunnerScaleSet, error) {
+	client, err := p.maker(at)
+	if err != nil {
+		return nil, err
+	}
+	groups, err := p.groups(ctx, at, client)
+	if err != nil {
+		return nil, err
+	}
+	var all []scaleset.RunnerScaleSet
+	for _, group := range groups {
+		there, err := client.ListRunnerScaleSets(ctx, int(group))
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, there...)
+	}
+	return all, nil
+}
+
+// groups gives the number of each group of an address. A repository has the default one alone.
+func (p *Place) groups(ctx context.Context, at place.Address, client *scaleset.Client) (all []int64, err error) {
+	if at == place.Organization {
+		err = p.pace.ask(ctx, func() (err error) { all, err = p.github.Groups(ctx, p.names[at]); return err })
+		return all, err
+	}
+	only, err := client.GetRunnerGroupByName(ctx, scaleset.DefaultRunnerGroup)
+	if err != nil {
+		return nil, err
+	}
+	return []int64{int64(only.ID)}, nil
+}
+
+// Runner is a place.Place's.
+func (p *Place) Runner(ctx context.Context, at place.Address, set int, name string) (*scaleset.RunnerReference, error) {
+	client, err := p.maker(at)
+	if err != nil {
+		return nil, err
+	}
+	made, err := client.GenerateJitRunnerConfig(ctx, &scaleset.RunnerScaleSetJitRunnerSetting{Name: name, WorkFolder: "_work"}, set)
+	if err != nil {
+		return nil, place.Refused(err)
+	}
+	if made.Runner == nil {
+		return nil, errors.New("GitHub registered a runner and did not say which")
+	}
+	number := int64(made.Runner.ID)
+	p.owe(aRunner, func(ctx context.Context) error { return unlessGone(client.RemoveRunner(ctx, number)) })
+	return client.GetRunnerByName(ctx, name)
 }
 
 // Group is a place.Place's.

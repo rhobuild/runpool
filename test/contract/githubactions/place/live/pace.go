@@ -18,9 +18,14 @@ import (
 const every = 3500 * time.Millisecond
 
 // pace is the one way to GitHub's REST API, but for the three requests with which
-// a client of the scale sets begins. It lets a call go when its time comes,
-// whoever waits, and none while GitHub wants none.
+// a client of the scale sets begins. It lets a call go when its time comes, in the
+// order in which they came, and none while GitHub wants none.
 type pace struct {
+	// ahead has the call that goes next, and the others wait for its place. If it were
+	// whoever wakes first, those that ask again and again would leave one of them with no
+	// turn, and what it asks for would come too late.
+	ahead chan struct{}
+
 	mu   sync.Mutex
 	next time.Time     // before it nothing is asked
 	wait time.Duration // the last one that GitHub asked for, until it answers again
@@ -38,6 +43,12 @@ func (p *pace) ask(ctx context.Context, call func() error) error {
 }
 
 func (p *pace) turn(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case p.ahead <- struct{}{}:
+		defer func() { <-p.ahead }()
+	}
 	for ctx.Err() == nil {
 		p.mu.Lock()
 		wait := time.Until(p.next)

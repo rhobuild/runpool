@@ -54,6 +54,16 @@ func (c *Client) NewGroup(ctx context.Context, organization, name string, reposi
 	return made.ID, err
 }
 
+// Groups reads the numbers of the groups of runners of an organization.
+func (c *Client) Groups(ctx context.Context, organization string) ([]int64, error) {
+	there, err := c.list(ctx, groups+"?", strings.NewReplacer("{organization}", organization))
+	var numbers []int64
+	for _, one := range there.Groups {
+		numbers = append(numbers, one.ID)
+	}
+	return numbers, err
+}
+
 // GroupRepositories reads the numbers of the repositories that a group serves.
 func (c *Client) GroupRepositories(ctx context.Context, organization string, group int64) ([]int64, error) {
 	served, err := c.list(ctx, oneGroup+"/repositories?", groupOf(organization, group))

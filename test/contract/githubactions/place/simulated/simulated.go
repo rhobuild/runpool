@@ -6,9 +6,9 @@
 package simulated
 
 import (
+	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -18,6 +18,7 @@ import (
 
 	"github.com/rhobuild/runpool/v2/internal/githubactions/simulator"
 	"github.com/rhobuild/runpool/v2/test/contract/githubactions/place"
+	"github.com/rhobuild/runpool/v2/test/contract/githubactions/rest"
 )
 
 // Place is a place.Place. It belongs inside a bubble of testing/synctest, and
@@ -28,18 +29,28 @@ type Place struct {
 	Via http.RoundTripper
 
 	mu   sync.Mutex
-	runs map[int64][]simulator.Run // the simulator has one job in each run
+	runs map[int64][]queued // the jobs of each run
+}
+
+// queued is a job by its name, and the number by which the simulator knows it.
+type queued struct {
+	name   string
+	number simulator.Run
 }
 
 var _ place.Place = (*Place)(nil)
 
-const owner = "acme"
+const (
+	owner = "acme"
+	// theDefault is the number of the group that every address has.
+	theDefault = 1
+)
 
 // New is a GitHub that behaves so, with nothing in it.
 func New(t testing.TB, behavior simulator.Behavior) *Place {
 	t.Helper()
 	g := simulator.New(behavior)
-	return &Place{GitHub: g, Via: g.Transport(t), runs: map[int64][]simulator.Run{}}
+	return &Place{GitHub: g, Via: g.Transport(t), runs: map[int64][]queued{}}
 }
 
 // name is the one of an address: OWNER, or OWNER/REPOSITORY.
@@ -67,8 +78,32 @@ func (p *Place) Set(ctx context.Context, at place.Address, asked place.Set) (*sc
 	for _, label := range asked.Labels {
 		labels = append(labels, scaleset.Label{Name: label})
 	}
-	return client.CreateRunnerScaleSet(ctx, &scaleset.RunnerScaleSet{Name: asked.Name, RunnerGroupID: max(asked.Group, 1),
+	made, err := client.CreateRunnerScaleSet(ctx, &scaleset.RunnerScaleSet{Name: asked.Name, RunnerGroupID: max(asked.Group, theDefault),
 		Labels: labels, RunnerSetting: scaleset.RunnerSetting{DisableUpdate: true}})
+	return made, place.Refused(err)
+}
+
+// Sets is a place.Place's.
+func (p *Place) Sets(ctx context.Context, at place.Address) ([]scaleset.RunnerScaleSet, error) {
+	client, err := p.Client(at)
+	if err != nil {
+		return nil, err
+	}
+	groups := []int64{theDefault}
+	if at == place.Organization {
+		if groups, err = rest.New(rest.Fixed(simulator.Token), &http.Client{Transport: p.Via}).Groups(ctx, owner); err != nil {
+			return nil, err
+		}
+	}
+	var all []scaleset.RunnerScaleSet
+	for _, group := range groups {
+		there, err := client.ListRunnerScaleSets(ctx, int(group))
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, there...)
+	}
+	return all, nil
 }
 
 // Queue is a place.Place's.
@@ -76,41 +111,84 @@ func (p *Place) Queue(_ context.Context, in place.Address, jobs ...place.Job) (p
 	if len(jobs) == 0 {
 		return place.Batch{}, errors.New("a run has a job at least")
 	}
-	var runs []simulator.Run
+	var run simulator.Run // that of the first job, and the others belong to it
+	var all []queued
 	for _, job := range jobs {
-		runs = append(runs, p.GitHub.Queue(simulator.Job{Repository: name(in), Labels: job.RunsOn.Labels, Lasts: job.Lasts}))
+		number := p.GitHub.Queue(simulator.Job{Repository: name(in), Of: run, Name: job.Name,
+			Labels: job.RunsOn.Labels, Group: job.RunsOn.Group, Lasts: job.Lasts})
+		run, all = cmp.Or(run, number), append(all, queued{job.Name, number})
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	batch := place.Batch{Run: int64(runs[0]), In: in}
-	p.runs[batch.Run] = runs
-	return batch, nil
+	p.runs[int64(run)] = all
+	return place.Batch{Run: int64(run), In: in}, nil
 }
 
 // Cancel is a place.Place's.
 func (p *Place) Cancel(_ context.Context, batch place.Batch) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	for _, run := range p.runs[batch.Run] {
-		p.GitHub.Cancel(run)
+	for _, job := range p.runs[batch.Run] {
+		p.GitHub.Cancel(job.number)
 	}
 	return nil
 }
 
-// Group is a place.Place's. No question asks it of a simulated GitHub yet, nor the
-// two that follow.
-func (p *Place) Group(context.Context, string, ...place.Address) (place.Group, error) {
-	return place.Group{}, unasked("a group of runners")
-}
+// results are the words of the REST API for those of the simulator, which are the ones of
+// the messages.
+var results = map[string]string{simulator.Succeeded: "success", simulator.Failed: "failure", simulator.Canceled: "cancelled"}
 
 // Jobs is a place.Place's.
-func (p *Place) Jobs(context.Context, place.Batch) ([]place.Record, error) {
-	return nil, unasked("the jobs of a run")
+func (p *Place) Jobs(_ context.Context, of place.Batch) ([]place.Record, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var records []place.Record
+	for _, job := range p.runs[of.Run] {
+		now := p.GitHub.Job(job.number)
+		record := place.Record{Name: job.name, State: "queued", Result: results[now.Result], Runner: now.Runner, Attempt: 1,
+			Queued: now.Queued, Started: now.Started, Ended: now.Ended}
+		switch {
+		case !now.Ended.IsZero():
+			record.State = "completed"
+		case !now.Started.IsZero():
+			record.State = "in_progress"
+		}
+		records = append(records, record)
+	}
+	return records, nil
 }
 
-// Listed is a place.Place's.
+// Group is a place.Place's.
+func (p *Place) Group(ctx context.Context, called string, repositories ...place.Address) (place.Group, error) {
+	client, err := p.Client(place.Organization)
+	if err != nil {
+		return place.Group{}, err
+	}
+	admits := simulator.RunnerGroup{Name: called}
+	for _, at := range repositories {
+		admits.Repositories = append(admits.Repositories, name(at))
+	}
+	p.GitHub.Group(owner, admits)
+	made, err := client.GetRunnerGroupByName(ctx, called)
+	if err != nil {
+		return place.Group{}, err
+	}
+	return place.Group{Name: made.Name, Number: made.ID, Repositories: repositories}, nil
+}
+
+// Runner is a place.Place's.
+func (p *Place) Runner(ctx context.Context, at place.Address, set int, name string) (*scaleset.RunnerReference, error) {
+	client, err := p.Client(at)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := client.GenerateJitRunnerConfig(ctx, &scaleset.RunnerScaleSetJitRunnerSetting{Name: name, WorkFolder: "_work"}, set); err != nil {
+		return nil, place.Refused(err)
+	}
+	return client.GetRunnerByName(ctx, name)
+}
+
+// Listed is a place.Place's. No question asks it of a simulated GitHub yet.
 func (p *Place) Listed(context.Context, place.Address, int) (place.Listing, error) {
-	return place.Listing{}, unasked("how a runner stands")
+	return place.Listing{}, errors.New("the simulated GitHub does not tell how a runner stands yet")
 }
-
-func unasked(what string) error { return fmt.Errorf("the simulated GitHub does not tell %s yet", what) }

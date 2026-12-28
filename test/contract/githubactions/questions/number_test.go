@@ -5,6 +5,7 @@ package questions_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -83,6 +84,24 @@ type lingering struct {
 	lasts time.Duration
 }
 
+// tellsLate is a GitHub whose messages arrive some time after it assigned their jobs.
+func tellsLate(late time.Duration, at *simulated.Place) *simulated.Place {
+	via := at.Via
+	at.Via = by(func(r *http.Request) (*http.Response, error) {
+		answer, err := via.RoundTrip(r)
+		if err != nil || r.Header.Get(scaleset.HeaderScaleSetMaxCapacity) == "" {
+			return answer, err
+		}
+		select {
+		case <-r.Context().Done():
+			return nil, errors.Join(r.Context().Err(), answer.Body.Close())
+		case <-time.After(late):
+			return answer, nil
+		}
+	})
+	return at
+}
+
 func (l lingering) Queue(ctx context.Context, in place.Address, jobs ...place.Job) (place.Batch, error) {
 	batch, err := l.Place.Queue(ctx, in, jobs...)
 	synctest.Sleep(l.lasts)
@@ -94,14 +113,17 @@ func (l lingering) Queue(ctx context.Context, in place.Address, jobs ...place.Jo
 func TestAJobThatWentBackByItselfIsNoAnswer(t *testing.T) {
 	for name, test := range map[string]struct {
 		lasts   time.Duration
+		late    time.Duration
 		answers bool
 	}{
-		"a round of 295 s": {205 * time.Second, true},
-		"a round of 305 s": {215 * time.Second, false},
+		"a round of 295 s":                    {205 * time.Second, 0, true},
+		"a round of 305 s":                    {215 * time.Second, 0, false},
+		"one of 285 s from the first message": {195 * time.Second, 20 * time.Second, false},
+		"one whose first two come again":      {255 * time.Second, 0, false}, // while it announces five
 	} {
 		t.Run(name, func(t *testing.T) {
 			answer, err := ask(t, "number-is-kept", 1, func(t *testing.T) place.Place {
-				return lingering{simulated.New(t, simulator.Measured()), test.lasts}
+				return lingering{tellsLate(test.late, simulated.New(t, simulator.Measured())), test.lasts}
 			})
 			if (err == nil) != test.answers || answer.Holds != test.answers {
 				t.Errorf("it gave %+v and %v, want an answer: %t", answer, err, test.answers)
@@ -137,6 +159,46 @@ func TestARoundThatLosesACallIsNoAnswer(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			if answer, err := ask(t, "number-is-kept", 1, at); err == nil {
 				t.Errorf("it gave %+v; want no answer", answer)
+			}
+		})
+	}
+}
+
+// TestARunThatEndedSaysNothingOfANumber: a set loses its jobs with it, and one that waits
+// never comes.
+func TestARunThatEndedSaysNothingOfANumber(t *testing.T) {
+	for question, after := range map[string]time.Duration{
+		"reading-at-zero": 2 * time.Second, "raise-delivers": 10 * time.Second, "number-is-kept": 80 * time.Second,
+	} {
+		t.Run(question, func(t *testing.T) {
+			answer, err := ask(t, question, 1, func(t *testing.T) place.Place {
+				behavior := simulator.Measured()
+				behavior.RaiseDelivers = question != "raise-delivers" // or the job would come before the end
+				return doing(t, behavior, endsTheRun(after))
+			})
+			if err == nil || !strings.Contains(err.Error(), "the job 1 ended, and no machine had had it") {
+				t.Errorf("it gave %+v and %v; want that the job ended", answer, err)
+			}
+		})
+	}
+}
+
+// TestARaiseIsAskedAfterEachWait: a job may be forgotten only once it has waited for long.
+func TestARaiseIsAskedAfterEachWait(t *testing.T) {
+	for waited, rounds := range map[time.Duration]int{30 * time.Second: 11, time.Minute: 21, 2 * time.Minute: 31} {
+		t.Run(waited.String(), func(t *testing.T) {
+			answer, err := ask(t, "raise-delivers", rounds, otherwise(func(o *other) {
+				o.Via = announcing(func(number string) string {
+					o.mu.Lock()
+					defer o.mu.Unlock()
+					if number == "1" && time.Since(o.last) >= waited {
+						return "0"
+					}
+					return number
+				})(o.Via)
+			}))
+			if err != nil || answer.Holds || !strings.Contains(answer.Saw[0], "raises of") || strings.Contains(answer.Saw[0], "2m0s") {
+				t.Errorf("it gave %+v and %v; want a no, and no time of a job that never came", answer, err)
 			}
 		})
 	}

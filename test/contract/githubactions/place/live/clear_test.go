@@ -19,12 +19,13 @@ import (
 // What removes each thing that fill makes, in the order in which it has to be
 // asked.
 const (
-	endsTheRun     = "POST jobs-a/actions/runs/41/cancel"
-	removesTheSet  = "DELETE runnerscalesets/1"
-	removesTheRest = "DELETE runner-groups/2"
+	endsTheRun       = "POST jobs-a/actions/runs/41/cancel"
+	removesTheRunner = "DELETE /rest/_apis/distributedtask/pools/0/agents/1"
+	removesTheSet    = "DELETE runnerscalesets/1"
+	removesTheRest   = "DELETE runner-groups/2"
 )
 
-var removals = []string{endsTheRun, removesTheSet, removesTheRest}
+var removals = []string{endsTheRun, removesTheRunner, removesTheSet, removesTheRest}
 
 // fill makes one thing of each kind for a question, whose time then ends.
 func (g *github) fill() (*live.Place, place.Batch) {
@@ -36,7 +37,11 @@ func (g *github) fill() (*live.Place, place.Batch) {
 	if err != nil {
 		g.Fatal(err)
 	}
-	if _, err := p.Set(ctx, place.Organization, place.Set{Name: "some", Group: group.Number}); err != nil {
+	set, err := p.Set(ctx, place.Organization, place.Set{Name: "some", Group: group.Number})
+	if err != nil {
+		g.Fatal(err)
+	}
+	if _, err := p.Runner(ctx, place.Organization, set.ID, "some-1"); err != nil {
 		g.Fatal(err)
 	}
 	if there := g.sets(p, place.Organization, group.Number); !slices.Equal(there, []string{"some"}) {
@@ -109,6 +114,9 @@ func TestWhatIsRefusedIsAskedAgain(t *testing.T) {
 			g.change(aCancel, refuse(http.StatusInternalServerError))
 			return func() { g.change(aCancel, nil) }
 		}, endsTheRun},
+		"a runner": {func(g *github) func() {
+			return g.Break(simulator.RemoveRunner, simulator.Always(http.StatusNotImplemented))
+		}, removesTheRunner},
 		"a set": {func(g *github) func() {
 			return g.Break(simulator.Delete, simulator.Always(http.StatusNotImplemented))
 		}, removesTheSet},
@@ -153,7 +161,7 @@ func TestWhatIsGoneIsRemoved(t *testing.T) {
 		if err != nil {
 			g.Fatal(err)
 		}
-		if err := client.DeleteRunnerScaleSet(g.Context(), 1); err != nil {
+		if err := errors.Join(client.RemoveRunner(g.Context(), 1), client.DeleteRunnerScaleSet(g.Context(), 1)); err != nil {
 			g.Fatal(err)
 		}
 		g.change("DELETE "+theGroups+"/{group}", refuse(http.StatusNotFound))

@@ -163,6 +163,31 @@ func TestAGroupAdmitsRepositories(t *testing.T) {
 	})
 }
 
+// A job that names a group goes to a set of that group which holds its labels, though
+// another one that holds them came first, and no other set gets it.
+func TestAJobMayNameAGroup(t *testing.T) {
+	bubble(t, nil, func(t *testing.T, w *world) {
+		w.Group(owner, simulator.RunnerGroup{Name: "builders"})
+		s := w.service(owner)
+		s.make(1, "one", "linux", "java")
+		s.make(2, "two", "linux")
+		w.roomy(owner, map[string]int{"one": 9, "two": 9}, "one", "two")
+		for _, c := range []struct{ group, label, want string }{
+			{"", "linux", "one"},
+			{"builders", "linux", "two"},
+			{"Builders", "linux", "two"},
+			{"Default", "linux", "one"},
+			{"builders", "java", ""},
+			{"testers", "linux", ""},
+		} {
+			run := w.Queue(simulator.Job{Repository: repository, Labels: []string{c.label}, Group: c.group})
+			if got := w.Job(run).Set; got != c.want {
+				t.Errorf("a job for %s in the group %q went to %q; want %q", c.label, c.group, got, c.want)
+			}
+		}
+	})
+}
+
 // A set of an enterprise serves the repositories of each of its organizations,
 // and all of them are its own here.
 func TestAnEnterpriseServesItsOrganizations(t *testing.T) {

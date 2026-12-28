@@ -15,9 +15,10 @@ import (
 )
 
 // What a question makes, in the order in which it is removed: a set may have the
-// jobs of a run, and a group has sets.
+// jobs of a run and has its runners, and a group has sets.
 const (
 	aRun = iota
+	aRunner
 	aSet
 	aGroup
 	kinds
