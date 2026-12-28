@@ -254,7 +254,7 @@ func TestBackupRestore(t *testing.T) {
 func TestDiskFull(t *testing.T) {
 	small := os.Getenv(envSmallDir)
 	if small == "" {
-		t.Skipf("%s not set; disk-full runs inside the qualification container", envSmallDir)
+		t.Skipf("%s not set; disk-full runs inside the container of the remote harness", envSmallDir)
 	}
 	// The capped filesystem is somebody else's directory: this test is
 	// pointed at it and fills it deliberately. The shipped harness gives

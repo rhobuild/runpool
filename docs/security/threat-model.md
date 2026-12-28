@@ -4,8 +4,7 @@ This states what Runpool defends, what it does not, and why. An auditor
 should be able to disagree with the boundary here rather than guess at
 it. Where a defence is claimed, the evidence for it is named, and the name
 says where that evidence comes from: a hermetic test, a suite run live
-against a real Docker host, or a kernel-level measurement on the reference
-platform.
+against a real Docker host, or a measurement of what the kernel itself counts.
 
 ## What Runpool is
 
@@ -110,7 +109,7 @@ authority over the host.
 | Cross-repository cache contamination | Lanes are daemon-side named volumes, exclusive per lease, named by opaque ids, reused only for the same repository and generation | Live lane contract: marker persists for the same lane, another generation is blind |
 | Runpool deletes only what it owns | Instance- and lease-scoped ownership labels on every created object; creation recovery and destructive intent cleanup re-inspect ownership before acting; no daemon-wide prune | Foreign-resource contracts pass live; the controller E2E asserts unrelated container and network sentinels by exact id, and the volume by name |
 | A crashed controller leaves nothing | Adoption of running capsules, sweep of orphans, singleton flock | Live SIGKILL mid-capsule, successor adopted and cleaned |
-| The host cannot be starved by a job | One envelope per lease, split between the capsule and its egress gateway and placed under one parent cgroup: the capsule's aggregate covers runner, daemon and every inner container; the gateway holds the rest of the same tier, because every connection a job opens is work it performs. The doctor refuses a configuration whose full tiers plus reserve exceed the host, and the validator refuses a tier too small to split | Kernel-proven on the reference host: actual pages cross `memory.max` and produce non-zero swap; an inner OOM increments the capsule's hierarchical `oom_kill`; both containers report one parent cgroup and their limits sum to the tier; a fork storm in the gateway stops at its own ceiling |
+| The host cannot be starved by a job | One envelope per lease, split between the capsule and its egress gateway and placed under one parent cgroup: the capsule's aggregate covers runner, daemon and every inner container; the gateway holds the rest of the same tier, because every connection a job opens is work it performs. The doctor refuses a configuration whose full tiers plus reserve exceed the host, and the validator refuses a tier too small to split | Counted by the kernel, live: actual pages cross `memory.max` and produce non-zero swap; an inner OOM increments the capsule's hierarchical `oom_kill`; both containers report one parent cgroup and their limits sum to the tier; a fork storm in the gateway stops at its own ceiling |
 | The host is not filled by admitting more work | Disk monitor probes the daemon's filesystem from inside it; admission closes at the soft floor, fails closed at the hard floor, and GC evicts only free lanes. A job that is already running is not stopped, and no limit bounds the disk it uses | Pressure transitions table-tested; disk-full behaviour live for both SQLite and containers |
 | Egress confinement | Under `public-internet-only`, the host kernel drops anything the capsule addresses beyond its bridge; the gateway relays DNS and HTTP(S) under default-deny, resolving before dialing (rebinding defence) | Live bypass suite: no direct route anywhere, denied addresses refused by name and by address, gateway loss removes egress |
 | A credential file readable by another account on the host | `owner-only` is the default and refuses every group/other bit before the token or App key is used. A deployment may name a wider `filePermissions` policy for what its platform creates; every policy above the default is warned by doctor and at startup. The two middle policies require controller ownership only when widened group/other bits are present, which preserves the compatibility and monotonicity of operator-owned `0600` files. `ignore-mode-and-owner` explicitly delegates those POSIX decisions, but no policy accepts a non-regular or larger-than-1-MiB input. The opened descriptor is inspected and then read, so a path replacement cannot substitute unverified bytes between those operations | Table-tested: every adjacent rung is monotonic over all group/other bits and both ownership states; each rung exhaustively accepts exactly the bits it names on a controller-owned file; foreign ownership is refused only when a middle rung relies on widened bits; devices and oversized files are refused under `ignore-mode-and-owner`; a refusal names the narrowest accepting rung |
@@ -242,14 +241,13 @@ These are consequences of the design, not oversights:
   contract tests that fail when upstream behaviour drifts.
 - The SQLite driver is CGo-free and covered by a durability suite — WAL
   behaviour, contention, kill-recovery rounds, disk-full on a capped
-  filesystem — that runs against a Linux named volume. The
-  release-qualification record for a version is produced by the protected
-  release workflow, from the evidence its gates emit: the live and
-  end-to-end suites on the reference host, the upstream provider contracts
-  against real fixtures, and the artifact checksums.
-  Each contributing suite emits a common manifest with its expected and
-  executed cases, result, interval, build identity and execution environment;
-  logs are retained for diagnosis but are not accepted as proof by themselves.
+  filesystem — that runs against a Linux named volume.
+- A release is published by a protected workflow, only when the suites on each
+  engine and the end-to-end workload passed for its image digests. The
+  `release.json` that it carries names the commit, both digests, the engine of
+  each proof and the checksum of each standalone artifact, and a program compares both
+  images and those artifacts with it before they are published. A suite whose test was
+  skipped, or that ran none, has not passed.
 
 ## What an auditor should attack first
 

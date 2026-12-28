@@ -113,8 +113,7 @@ func TestUnknownThingsAreReported(t *testing.T) {
 }
 
 // TestVersionOutputs: the plain form is one line a human reads; the
-// JSON form carries the build facts a support request or a
-// release record needs.
+// JSON form carries the build facts a support request needs.
 func TestVersionOutputs(t *testing.T) {
 	code, stdout, _ := run(t, "version")
 	if code != exitOK || !strings.Contains(stdout, "v1.2.3") {
@@ -129,7 +128,7 @@ func TestVersionOutputs(t *testing.T) {
 	if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
 		t.Fatalf("version --json is not JSON: %v\n%s", err, stdout)
 	}
-	for _, key := range []string{"version", "commit", "commit_time", "dirty", "go", "platform", "capsule_image", "release_qualification_reference"} {
+	for _, key := range []string{"version", "commit", "commit_time", "dirty", "go", "platform", "capsule_image"} {
 		if _, ok := doc[key]; !ok {
 			t.Errorf("version --json has no %q: %v", key, doc)
 		}

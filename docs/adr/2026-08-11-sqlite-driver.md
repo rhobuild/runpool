@@ -2,6 +2,7 @@
 
 **Status:** superseded
 **Date:** 2026-08-11
+**Amended by:** [A release is proved on the machines of GitHub](2026-12-27-a-release-is-proved-on-the-machines-of-github.md), in where the durability suite runs for a release
 **Superseded by:** [The state is one file that grows by forms](2026-12-26-the-state-is-one-file-that-grows-by-forms.md), in 2.0.0. 1.x ships what is written here
 
 ## Context

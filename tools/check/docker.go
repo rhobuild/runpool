@@ -82,11 +82,13 @@ func judgeDocker(ctx context.Context, t *tree, ask asked) verdict {
 	if of.Commit, v.err = t.commit(ctx); v.err != nil {
 		return v
 	}
+	proof := cell.Proof{Release: of, Engine: facts}
 	starts, made := tagOf(capsule.name), verdict{}
 	if of.Capsule == "" {
 		made = t.hold(ctx, capsule)
 	} else {
-		starts, made = of.Capsule, t.released(ctx, "linux/"+ask.machine.Architecture, of)
+		starts = of.Capsule
+		proof.Program, made = t.released(ctx, "linux/"+ask.machine.Architecture, of)
 	}
 	if made.code() != holds {
 		made.left = append(made.left, "every suite, since the capsule that one of them starts does not hold")
@@ -104,7 +106,7 @@ func judgeDocker(ctx context.Context, t *tree, ask asked) verdict {
 		}
 	}
 	if v.code() == holds {
-		v.err = t.leave(cell.Proof{Release: of, Engine: facts})
+		v.err = t.leave(proof)
 	}
 	return v
 }
@@ -115,17 +117,21 @@ func (t *tree) isOn(ctx context.Context, machine cell.Cell) (facts cell.Facts, n
 	if _, none, err = t.engine(ctx); none != "" || err != nil {
 		return facts, none, err
 	}
-	facts, err = cell.Read(ctx, func(ctx context.Context, args ...string) ([]byte, error) {
-		o, err := t.run(ctx, nil, "docker", args...)
-		return []byte(o.stdout), err
-	})
-	if err != nil {
+	if facts, err = t.facts(ctx); err != nil {
 		return facts, "", err
 	}
 	if different := machine.Differences(facts.Cell); len(different) > 0 {
 		return facts, "", fmt.Errorf("this machine is not %s: %s", machine, strings.Join(different, "; "))
 	}
 	return facts, "", nil
+}
+
+// facts is what the engine that answers here says of itself.
+func (t *tree) facts(ctx context.Context) (cell.Facts, error) {
+	return cell.Read(ctx, func(ctx context.Context, args ...string) ([]byte, error) {
+		o, err := t.run(ctx, nil, "docker", args...)
+		return []byte(o.stdout), err
+	})
 }
 
 // suite runs the tests of one folder, and tells what they leave on the engine. The

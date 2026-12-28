@@ -2,6 +2,7 @@
 
 **Status:** superseded
 **Date:** 2026-08-13
+**Amended by:** [A release is proved on the machines of GitHub](2026-12-27-a-release-is-proved-on-the-machines-of-github.md), in where its suite runs for a release
 **Supersedes:** the routed-gateway topology
 **Superseded by:** [A job has a closed network of its own, and a gateway that routes](2026-12-25-a-job-has-a-closed-network-and-a-gateway-that-routes.md), in 2.0.0. 1.x ships what is written here
 

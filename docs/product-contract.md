@@ -10,13 +10,15 @@ once something enforces it.
 | --- | --- |
 | **implemented** | The code exists and the hermetic suite covers it |
 | **tested live** | It also passed its contract suite against a real Linux Docker host |
-| **release-qualified** | It passed the complete release workflow on the reference platform |
+| **release-qualified** | It passed the complete release workflow of its own tag |
 | **supported** | Released, qualified where required, and inside the support matrix |
 
 Release qualification is reproducible first-party engineering evidence, not a
-third-party certification. A version reaches each of these states by passing
-the gates in [release readiness](release-readiness.md), and reaches none of
-them by assertion.
+third-party certification.
+[The support matrix](reference/support-matrix.md#where-a-release-is-proved) says
+on which machines each part of that workflow runs. A version reaches each of
+these states by passing the gates in [release readiness](release-readiness.md),
+and reaches none of them by assertion.
 
 ## What Runpool promises
 
@@ -102,7 +104,6 @@ surface's own version.
 ## The support matrix
 
 See the [support matrix](reference/support-matrix.md) for what runs on what,
-and [SUPPORT.md](../SUPPORT.md) for where to ask. The release-reference
-platforms are exact configurations, one per platform qualified, frozen in
-`internal/legacy/platform/platform.lock.json` and checked by the contract suite
-rather than assumed; they do not replace the runtime compatibility range.
+and [SUPPORT.md](../SUPPORT.md) for where to ask. The machines that prove a
+release have exact engines, which each of them checks rather than assumes; they
+do not replace the runtime compatibility range.

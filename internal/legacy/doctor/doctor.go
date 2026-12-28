@@ -26,7 +26,6 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/legacy/capsule"
 	"github.com/rhobuild/runpool/v2/internal/legacy/config"
 	legacy "github.com/rhobuild/runpool/v2/internal/legacy/credential"
-	"github.com/rhobuild/runpool/v2/internal/legacy/platform"
 )
 
 type Status string
@@ -223,9 +222,9 @@ func checkDaemon(ctx context.Context, d daemonInfo) Result {
 	}
 	major := majorVersion(info.ServerVersion)
 	detail := fmt.Sprintf("engine %s, api %s, %s", info.ServerVersion, info.APIVersion, info.Architecture)
-	if major < platform.MinimumEngineMajor {
+	if major < minimumEngineMajor {
 		return Result{"container engine", Fail, detail,
-			fmt.Sprintf("upgrade to Docker Engine %d or newer", platform.MinimumEngineMajor)}
+			fmt.Sprintf("upgrade to Docker Engine %d or newer", minimumEngineMajor)}
 	}
 	return Result{"container engine", Pass, detail, ""}
 }
@@ -489,18 +488,6 @@ func checkCredentials(ctx context.Context, opts Options) []Result {
 		out = append(out, scaleSetResults(ctx, probe, target, group)...)
 	}
 	return out
-}
-
-func majorVersion(v string) int {
-	major, _, _ := strings.Cut(v, ".")
-	n := 0
-	for _, r := range major {
-		if r < '0' || r > '9' {
-			return 0
-		}
-		n = n*10 + int(r-'0')
-	}
-	return n
 }
 
 // scaleSetResults reports each scale set this target would serve, and the

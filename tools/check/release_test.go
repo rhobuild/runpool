@@ -37,6 +37,9 @@ var says = map[string]string{
 	host + "controller/usr/local/bin/runpool": "\x7fELF of the release",
 }
 
+// ofTheRelease is the SHA-256 of that program, as sha256sum gives it.
+const ofTheRelease = "4b39ce6074d531fb2b47010d37bba4113569ff6e978e42677fc6a3d20f1aea4b"
+
 // published plants an engine and the images of the release in its registry, but for
 // some files.
 func published(but map[string]string) map[string]string {
@@ -125,7 +128,7 @@ func TestAnImageOfAReleaseIsOfThisTree(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			planted := engined(t, published(test.but))
-			v := planted.released(t.Context(), "linux/arm64", ready)
+			_, v := planted.released(t.Context(), "linux/arm64", ready)
 			same(t, shown(v.problems), test.want...)
 			if v.err == nil && test.err != "" || v.err != nil && v.err.Error() != test.err {
 				t.Errorf("it could not judge: %v", v.err)
@@ -164,11 +167,13 @@ func TestTheSuitesJudgeTheImagesOfARelease(t *testing.T) {
 		name   string
 		flags  []string
 		starts string
-		of     cell.Release
+		proof  cell.Proof
 	}{
-		{"a change", nil, tagOf("capsule"), cell.Release{Commit: thisCommit}},
-		{"a change, as its workflow asks", []string{"-controller", "", "-capsule", "", "-version", ""}, tagOf("capsule"), cell.Release{Commit: thisCommit}},
-		{"a release", []string{"-controller", ready.Controller, "-capsule", ready.Capsule, "-version", ready.Version}, ready.Capsule, ready},
+		{"a change", nil, tagOf("capsule"), cell.Proof{Release: cell.Release{Commit: thisCommit}, Engine: facts}},
+		{"a change, as its workflow asks", []string{"-controller", "", "-capsule", "", "-version", ""}, tagOf("capsule"),
+			cell.Proof{Release: cell.Release{Commit: thisCommit}, Engine: facts}},
+		{"a release", []string{"-controller", ready.Controller, "-capsule", ready.Capsule, "-version", ready.Version}, ready.Capsule,
+			cell.Proof{Release: ready, Program: ofTheRelease, Engine: facts}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			planted := suited(t, published(nil))
@@ -182,7 +187,7 @@ func TestTheSuitesJudgeTheImagesOfARelease(t *testing.T) {
 			if starts, _ := here(planted.path(host + "tags/" + developed)); starts != test.starts {
 				t.Errorf("the suites start %q, want %q", starts, test.starts)
 			}
-			if left, _ := proofOf(t, planted); left != (cell.Proof{Release: test.of, Engine: facts}) {
+			if left, _ := proofOf(t, planted); left != test.proof {
 				t.Errorf("it left %+v", left)
 			}
 		})
@@ -193,6 +198,7 @@ func TestTheSuitesJudgeTheImagesOfARelease(t *testing.T) {
 func TestNoProofIsLeftOfWhatDidNotHold(t *testing.T) {
 	for name, but := range map[string]map[string]string{
 		"a test that fails":     {"test/contract/docker/a_test.go": leaves},
+		"a test that skips":     {"test/contract/docker/a_test.go": aSuite + "var _ = os.Args\n\nfunc TestSkips(t *testing.T) { t.Skip(\"no reason\") }\n"},
 		"a tree with no commit": {host + "git.fails": "not a git repository"},
 	} {
 		t.Run(name, func(t *testing.T) {

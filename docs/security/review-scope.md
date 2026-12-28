@@ -59,8 +59,8 @@ A reviewer should treat these as claims to test, not as answers:
 - [Architecture](../architecture.md) — package boundaries, identity, recovery
   and capacity semantics
 - The live contract suites under `internal/legacy/test/contract/` — Docker,
-  capsule, egress, cache, SQLite and lifecycle properties, run without skips on
-  the reference platform during qualification
+  capsule, egress, cache and SQLite properties — and the lifecycle drills beside
+  them, all run without skips for each change and for each release
 - The controller end-to-end suite under `internal/legacy/test/e2e/controller/`
   — a real assignment through a real provider, including the sentinel
   assertions that unrelated resources survive cleanup

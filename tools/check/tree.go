@@ -28,6 +28,8 @@ type tree struct {
 	// patience is how long a program has to put away what it made, once the call ends.
 	// With none it is killed at once, since most of them make nothing.
 	patience time.Duration
+	tells    func(line string) // takes what a suite says while it runs, for who waits; nil for nobody
+	beside   io.Writer         // gets what a program writes too, as it comes; nil for nobody
 }
 
 // offline is what each program runs with, over the environment of the call: no
@@ -105,6 +107,9 @@ func (t *tree) start(ctx context.Context, folder string, env []string, name stri
 	}), t.set, env)
 	var stdout, stderr bytes.Buffer
 	command.Stdout, command.Stderr = &stdout, &stderr
+	if t.beside != nil {
+		command.Stdout = io.MultiWriter(&stdout, t.beside)
+	}
 	command.WaitDelay = t.patience + 5*time.Second
 	ended := endWhole(command, t.patience)
 	err := command.Run()

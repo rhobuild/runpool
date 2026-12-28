@@ -9,8 +9,8 @@ import (
 )
 
 // capsuleImage is the immutable capsule artifact paired with this
-// controller. Development builds use a local tag; release builds stamp a
-// digest-qualified registry reference after that image is release-qualified.
+// controller. Development builds use a local tag; release builds stamp the
+// registry reference of the capsule that was built with them, by its digest.
 var capsuleImage = "runpool-capsule:dev"
 
 func main() {

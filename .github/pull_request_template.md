@@ -26,8 +26,8 @@ changed and did not, say why it did not.
 What you observed, not the command you typed.
 
 Most of this repository's CI is strong enough that a committed test is
-better evidence than pasted output. One surface is not: the provider
-contracts never run on a pull request, because they reach protected
+better evidence than pasted output. One part cannot be: what asks the
+real GitHub never runs on a pull request, because it reaches protected
 fixtures. For anything under internal/githubactions this
 section is the only record of the observation that will ever exist.
 

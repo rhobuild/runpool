@@ -13,7 +13,6 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/credential"
 	"github.com/rhobuild/runpool/v2/internal/engine"
 	"github.com/rhobuild/runpool/v2/internal/legacy/config"
-	"github.com/rhobuild/runpool/v2/internal/legacy/platform"
 )
 
 func TestReportOK(t *testing.T) {
@@ -221,9 +220,8 @@ func TestMajorVersion(t *testing.T) {
 	}
 }
 
-// TestEngineVersionGuardIsAFloorNotAWindow. The release-qualification
-// reference names the host that produced a release's evidence; it is not a
-// runtime constraint. A guard that turned one qualified patch into an equality
+// TestEngineVersionGuardIsAFloorNotAWindow. The engines that a release is proved
+// on are no constraint of the runtime. A guard that took them as the only ones
 // would refuse daemons that run Runpool correctly, and a guard with a
 // ceiling would refuse every future major sight unseen. Below the floor
 // fails because the isolated gateway mode does not exist there; at or
@@ -243,7 +241,7 @@ func TestEngineVersionGuardIsAFloorNotAWindow(t *testing.T) {
 		{"", false, "an unreadable version fails closed"},
 		{"garbage", false, "an unparseable version fails closed"},
 	} {
-		admitted := majorVersion(tc.version) >= platform.MinimumEngineMajor
+		admitted := majorVersion(tc.version) >= minimumEngineMajor
 		if admitted != tc.wantAdmit {
 			t.Errorf("engine %q admitted=%v; want %v — %s", tc.version, admitted, tc.wantAdmit, tc.why)
 		}
@@ -838,8 +836,8 @@ func TestDoctorRunsWithoutADaemon(t *testing.T) {
 // asked to be absent, rootless, or older than the floor — so they were
 // untested while the check took the concrete client.
 func TestCheckDaemonFailsClosed(t *testing.T) {
-	current := fmt.Sprintf("%d.0.0", platform.MinimumEngineMajor)
-	tooOld := fmt.Sprintf("%d.9.9", platform.MinimumEngineMajor-1)
+	current := fmt.Sprintf("%d.0.0", minimumEngineMajor)
+	tooOld := fmt.Sprintf("%d.9.9", minimumEngineMajor-1)
 
 	for name, tc := range map[string]struct {
 		d       daemonInfo

@@ -25,24 +25,18 @@ Documentation is organized by the question it answers.
   and validation.
 - [CLI reference](reference/cli.md): generated command and flag reference.
 - [Status API](reference/status-api.md): structured status contract.
-- [Support matrix](reference/support-matrix.md): runtime compatibility,
-  release-reference platform, and provider
-  scope.
+- [Support matrix](reference/support-matrix.md): runtime compatibility, the
+  machines that prove a release, and provider scope.
 
 ## Release Runpool
 
 - [Release readiness](release-readiness.md): the objective gates a release
   must satisfy.
-- [`internal/legacy/platform/platform.lock.json`](../internal/legacy/platform/platform.lock.json):
-  reviewed platform selection and, once frozen, exact facts required by
-  qualification.
 - [Continuous integration](maintainers/ci.md): what each gate proves, where it
   runs, and the names the workflows use.
 - [Repository settings](maintainers/repository-settings.md): GitHub rulesets,
   environments, Actions permissions, and security features required before
   public launch.
-- [Qualification host](maintainers/qualification-host.md): building, freezing,
-  and destroying the machine the live gates are answered on.
 - [Security review scope](security/review-scope.md): where the release boundary
   runs, the evidence that already exists, and what a review must answer.
 - [Security review findings](security/review-findings.md): the register that

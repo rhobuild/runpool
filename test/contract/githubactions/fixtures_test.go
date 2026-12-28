@@ -11,8 +11,8 @@ import (
 )
 
 type installedFixture struct {
-	repositories     []string
-	qualifiesRelease bool
+	repositories []string
+	observed     bool // an observation alone starts it, and no contract waits for one
 }
 
 // installedFixtures maps each versioned fixture to the repositories that
@@ -25,18 +25,18 @@ type installedFixture struct {
 // it. Identity and label routing dispatch into the first alone.
 //
 // An entry claiming more than a test needs is worse than no check at
-// all: it fails a qualification for a fixture nothing reads, which
+// all: it fails a run for a fixture nothing reads, which
 // nothing keeps in sync, for a gap that does not exist.
 var installedFixtures = map[string]installedFixture{
-	"identity.yml":           {repositories: []string{envRepoA}, qualifiesRelease: true},
-	"organization-cache.yml": {repositories: []string{envRepoA, envRepoB}, qualifiesRelease: true},
-	"label-routing.yml":      {repositories: []string{envRepoA}},
+	"identity.yml":           {repositories: []string{envRepoA}},
+	"organization-cache.yml": {repositories: []string{envRepoA, envRepoB}},
+	"label-routing.yml":      {repositories: []string{envRepoA}, observed: true},
 }
 
-// TestEveryContractFixtureIsInstalled fails in seconds, naming every
-// release-required fixture that is missing or has drifted before a contract
-// dispatches. Observation-only fixtures are mapped here for parity but do not
-// qualify a release.
+// TestEveryContractFixtureIsInstalled fails in seconds, naming every fixture
+// of a contract that is missing or has drifted before one dispatches. Those of
+// an observation are mapped here for parity, and the observation looks at its
+// own.
 //
 // Each dispatching test verifies its own fixture again. This preflight reports
 // all missing or drifted contract fixtures before the longer suite starts. The
@@ -51,18 +51,7 @@ func TestEveryContractFixtureIsInstalled(t *testing.T) {
 	// Goexit, so a skip decided inside the loop abandons every fixture
 	// after it -- in a test whose whole promise is naming all of them at
 	// once.
-	repos := map[string]string{}
-	for _, which := range []string{envRepoA, envRepoB} {
-		repo := os.Getenv(which)
-		if repo == "" {
-			if os.Getenv(envQualify) != "" {
-				t.Fatalf("release qualification requires %s; the fixtures it carries "+
-					"cannot be checked", which)
-			}
-			t.Skipf("%s not set; the fixture check is opt-in", which)
-		}
-		repos[which] = repo
-	}
+	repos := map[string]string{envRepoA: value(t, envRepoA), envRepoB: value(t, envRepoB)}
 
 	files, err := filepath.Glob(filepath.Join("testdata", "*.yml"))
 	if err != nil {
@@ -82,7 +71,7 @@ func TestEveryContractFixtureIsInstalled(t *testing.T) {
 				"on, and neither says so until it runs", name)
 			continue
 		}
-		if !fixture.qualifiesRelease {
+		if fixture.observed {
 			continue
 		}
 		body, err := os.ReadFile(path)

@@ -42,7 +42,7 @@ func routingCtx(t *testing.T) context.Context {
 // superset. The product does not depend on this behaviour.
 func TestObservationJobReachesScaleSetWithSupersetLabels(t *testing.T) {
 	url, token := target(t, envOrgURL, envOrgToken)
-	repo := requireEnv(t, envRepoA)
+	repo := value(t, envRepoA)
 	c := newClient(t, url, token)
 	api := newAPI(token)
 	ctx := routingCtx(t)
@@ -94,7 +94,7 @@ func TestObservationJobReachesScaleSetWithSupersetLabels(t *testing.T) {
 // scale-set name still routes when that name is one of multiple labels.
 func TestObservationScaleSetWithExtraLabelAnswersToName(t *testing.T) {
 	url, token := target(t, envOrgURL, envOrgToken)
-	repo := requireEnv(t, envRepoA)
+	repo := value(t, envRepoA)
 	c := newClient(t, url, token)
 	api := newAPI(token)
 	ctx := routingCtx(t)
@@ -163,15 +163,6 @@ func waitForAnyJob(t *testing.T, session *scaleset.MessageSessionClient, within 
 			return true
 		}
 	}
-}
-
-func requireEnv(t *testing.T, name string) string {
-	t.Helper()
-	v := os.Getenv(name)
-	if v == "" {
-		t.Skipf("%s not set; label-routing observations need a fixture repository", name)
-	}
-	return v
 }
 
 func verifyLabelRoutingFixture(t *testing.T, ctx context.Context, api *rest.Client, repo string) {

@@ -88,10 +88,11 @@ It runs on Linux and on macOS. On Windows the product does not compile, since
 the store locks its file with a call that Windows does not have, so there
 `programs`, `test` and `reference` fail whatever the change is.
 
-Use the scripts under `scripts/contracts/` for live Docker, SQLite and
-capsule contracts; the provider contract runs from its own CI workflow
-against real credentials. Never use production credentials or targets for
-test fixtures.
+`scripts/contracts/sqlite.sh` runs the durability suite on a Linux host of your own.
+Five checks need real credentials of GitHub, and a workflow gives them to each: `contract`
+and `observations` in `GitHub contract tests`, `answers` in `GitHub answers`, `jobs` in
+`GitHub jobs`, and `controller` in `controller-e2e`. No test may skip in any of them. Never
+use production credentials or targets for test fixtures.
 
 ### What a test is kept for
 
@@ -137,7 +138,7 @@ for and are proved hermetically. What still needs a daemon:
 
 | Code | Proved by |
 | --- | --- |
-| Docker adapter, capsule lifecycle, cgroup and envelope enforcement | `go tool check docker` for each change; `scripts/contracts/docker.sh`, `scripts/contracts/capsule.sh` on a host of your own |
+| Docker adapter, capsule lifecycle, cgroup and envelope enforcement | `go tool check docker` for each change |
 | What `internal/engine` promises, by its Docker adapter | `test/contract/engine`, by `go tool check docker` for each change: the cases of `internal/engine/enginetest`, which hold the fake engine too, but for the two that only a real one can fail; and that a controller finds its own container and image however an operator started it, or says why it cannot |
 | What the helper of version 2 promises of a capsule: that a container inside has the limits that it names, that the credential reaches the runner alone, and that a capsule with no credential, or with a Docker that refuses its settings, ends and says why | `test/contract/capsule`, by `go tool check image` for each change |
 | That the `iptables` of the image of version 2 loses no rule | `test/contract/capsule`, by `go tool check image` for each change: the Docker of one capsule writes with it and that of another with Ubuntu's, both programs read both, and the same is done with the rules of a gateway |
@@ -145,9 +146,9 @@ for and are proved hermetically. What still needs a daemon:
 | What `internal/capsule` promises of a job: that it runs to its end and gives its code, also when another controller takes it up, that one that cannot start says why, and that nothing of either stays | `test/contract/capsule` (`jobs_test.go`), by `go tool check image` for each change |
 | Egress relay, DNS, firewall, bypass attempts | `internal/legacy/test/contract/capsule` (`bypass_test.go`, `budget_test.go`) |
 | Installing a policy into the kernel: `gateway.installPolicy`, `ApplyFirewall`, `ClassifyLegs` | `internal/legacy/test/contract/capsule/bypass_test.go` — these shell out to `iptables-restore` and read the container's own interfaces, so faking them would be simulating the platform rather than isolating a dependency. What is decidable without one — `RenderIPTables`, `Policy.Validate`, `ClassifyPolicy` — is tested hermetically. |
-| GitHub Actions adapter, scale sets, sessions, acquisition | `scripts/contracts/` provider suites under `test/contract/githubactions` |
-| SQLite durability and crash recovery | `scripts/contracts/sqlite.sh` |
-| Whole-controller recovery, cache reuse, restart | `internal/legacy/test/e2e/controller` |
+| GitHub Actions adapter, scale sets, sessions, acquisition | `test/contract/githubactions`, by `go tool check contract` each week |
+| SQLite durability and crash recovery | `internal/legacy/test/contract/sqlite`, by the job `sqlite` for each change |
+| Whole-controller recovery, cache reuse, restart | `internal/legacy/test/e2e/controller`, by `go tool check controller` for each release |
 
 When a bug is found in that second group, the fix belongs in a pure
 function the first group can reach. The capsule's execution observation is
@@ -201,8 +202,8 @@ what would notice the behaviour regressing. Bug fixes include a regression test
 that fails without the fix.
 
 Paste evidence only where continuous integration cannot reach. A committed test
-is the better record everywhere else, and the provider contracts are the one
-surface that never runs on a pull request.
+is the better record everywhere else, and only what asks the real GitHub never
+runs on a pull request.
 
 A pull request lands as one commit, whose title and text are the title and the
 description of the pull request. They are what someone reads while bisecting, long

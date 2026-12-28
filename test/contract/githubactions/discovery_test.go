@@ -48,6 +48,7 @@ type discoveryEvidence struct {
 // holder to discover the assignment without ever advertising more than one.
 func TestDiscoveryCreditReachesASilentBinding(t *testing.T) {
 	url, token := target(t, envRepoURL, envRepoToken)
+	artifacts := value(t, envArtifactDir)
 	repo := repoSlug(t, url)
 	client := newClient(t, url, token)
 	api := newAPI(token)
@@ -82,7 +83,7 @@ func TestDiscoveryCreditReachesASilentBinding(t *testing.T) {
 		} else {
 			evidence.Outcome = "passed"
 		}
-		writeDiscoveryEvidence(t, evidence)
+		writeDiscoveryEvidence(t, artifacts, evidence)
 	}()
 
 	run := dispatchOrganizationProbe(t, ctx, api, repo, secondName)
@@ -201,15 +202,8 @@ func possibleRemoteCapacity(credit *allocator.Allocator, tier assignment.TierID)
 	return total
 }
 
-func writeDiscoveryEvidence(t *testing.T, evidence discoveryEvidence) {
+func writeDiscoveryEvidence(t *testing.T, directory string, evidence discoveryEvidence) {
 	t.Helper()
-	directory := os.Getenv("RUNPOOL_CONTRACT_ARTIFACT_DIR")
-	if directory == "" {
-		if qualifying() {
-			t.Error("RUNPOOL_CONTRACT_ARTIFACT_DIR is unset during release qualification")
-		}
-		return
-	}
 	payload, err := json.MarshalIndent(evidence, "", "  ")
 	if err != nil {
 		t.Errorf("encode discovery evidence: %v", err)

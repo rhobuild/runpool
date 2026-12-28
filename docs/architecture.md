@@ -61,12 +61,11 @@ everything that Runpool may ask of an engine, by its property and never by the
 name of a driver. `internal/capsule` alone asks through it, and no program runs
 that yet.
 
-The tree above is what hangs off the three binaries. Seven things under
-`internal/` hang off none, and are not meant to. Three run through `go run`:
+The tree above is what hangs off the three binaries. Six things under
+`internal/` hang off none, and are not meant to. Two run through `go run`:
 `internal/legacy/command/gen` and `internal/legacy/store/schema/gen`, which
-write generated files, and `internal/legacy/qualification`, which assembles and
-checks the record a release is authorized against. They live beside the
-packages whose types they drive. Tests alone import three more:
+write generated files. They live beside the packages whose types they drive.
+Tests alone import three more:
 `internal/githubactions/simulator`, which answers over HTTP as GitHub does,
 `internal/engine/enginetest`, which is an engine in memory, and
 `internal/state/statetest`, whose store is a real one that fails when a test
@@ -86,10 +85,8 @@ What version 2 is made of also stands under `internal/` before a program calls
 it. The comment of each package says what it is for, and its place in the tree
 comes with the change that connects it.
 
-`internal/legacy/qualification` and those three stay out of the product: a gate
-that links into what it gates is a gate measuring itself, and a server that
-accepts a known token, or a store that loses what it was told, has no place in
-a release.
+The three that tests alone import stay out of the product: a server that accepts
+a known token, or a store that loses what it was told, has no place in a release.
 
 The arrow never points from lifecycle or state domains to a provider: core
 packages may not depend on `internal/githubactions` or on the provider SDK,

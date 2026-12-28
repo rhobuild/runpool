@@ -1,11 +1,11 @@
 // Package sqlitecontract is the durability contract for the pinned
-// modernc.org/sqlite driver. The suite qualifies the exact driver version
+// modernc.org/sqlite driver. The suite proves the exact driver version
 // on the same kind of filesystem path production uses — a Linux Docker
 // named volume — before any durable lifecycle state is built on it.
 //
 // The tests are gated: without RUNPOOL_SQLITE_CONTRACT_DIR they skip, so
 // `go test ./...` stays fast and hermetic. scripts/contracts/sqlite.sh
-// runs the full qualification (local race pass + Linux named-volume pass
+// runs the whole of it (local race pass + Linux named-volume pass
 // with container-kill rounds).
 package sqlitecontract
 

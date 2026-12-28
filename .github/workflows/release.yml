@@ -5,8 +5,8 @@ on:
     tags: ["v*"]
   # The candidate chain and its proof, run against a throwaway tag. It is
   # the only way to exercise a multi-platform build, the index it
-  # assembles and what each engine says of both before a real tag depends
-  # on them: the qualification and the publication below do not run for it.
+  # assembles and what is said of both before a real tag depends on them:
+  # of the jobs below, the publication alone does not run for it.
   workflow_dispatch:
 
 defaults:
@@ -220,7 +220,7 @@ jobs:
     runs-on: ${{ matrix.runs-on }}
     timeout-minutes: 60
     # The first job that writes to a registry, before anything has been
-    # qualified. The protected tag is what authorizes the run; the
+    # proved. The protected tag is what authorizes the run; the
     # environment is where that authorization is recorded and can be held
     # for review, the same place the publication gate already lives.
     environment: release-candidate
@@ -291,6 +291,7 @@ jobs:
       contents: read
       packages: write
     outputs:
+      platforms: ${{ steps.index.outputs.platforms }}
       reference: ${{ steps.index.outputs.reference }}
     steps:
       # This job assembles an index out of digests other jobs pushed. It
@@ -341,18 +342,13 @@ jobs:
             sha256:*) ;;
             *) echo "the registry returned no index digest"; exit 1 ;;
           esac
-          # The index has to hold every platform that was pushed into it.
-          # The digest files are named for the architecture each runner
-          # built, so the set that was assembled is compared with the set
-          # the registry now serves rather than with a list written here:
-          # a leg that failed to upload, or a create that silently took
-          # fewer arguments, is an index missing a platform nobody asked
-          # about again until an operator pulls one.
+          # The index has to hold every platform that was pushed into it. The
+          # digest files are named for the architecture each runner built, so
+          # that set is compared with the one that the registry serves. The
+          # statement compares it with the machines that judge a release.
           built=$(basename -a digests/* | sort | tr '\n' ' ')
-          # One line, so no indentation of this file leaks into the
-          # template's own output. Attestation manifests carry no real
-          # architecture and are skipped rather than counted as a
-          # platform nobody asked for.
+          # One line, so no indentation of this file leaks into the output of the
+          # template. An attestation carries no real architecture, and is skipped.
           template='{{range .Manifest.Manifests}}{{if .Platform}}{{if ne .Platform.Architecture "unknown"}}{{.Platform.Architecture}} {{end}}{{end}}{{end}}'
           published=$(go tool retry docker buildx imagetools inspect "${NAME}@${digest}" --format "$template" \
             | tr ' ' '\n' | grep -v '^$' | sort | tr '\n' ' ')
@@ -360,6 +356,7 @@ jobs:
             echo "the index serves [$published]; this run built [$built]"
             exit 1
           fi
+          echo "platforms=$published" >> "$GITHUB_OUTPUT"
           echo "reference=${NAME}@${digest}" >> "$GITHUB_OUTPUT"
 
   controller:
@@ -402,7 +399,7 @@ jobs:
           # will ship. A -X that silently did nothing leaves the default
           # capsule reference, which is a mutable tag: the release would
           # carry a controller that resolves its capsule at run time
-          # instead of running the one that was qualified.
+          # instead of running the one that is proved with it.
           capsule=$("dist/${PLATFORM}/runpool" version --json | jq -r .capsule_image)
           if [ "$capsule" != "$CAPSULE_IMAGE" ]; then
             echo "the ${arch} binary carries the capsule ${capsule}, and not ${CAPSULE_IMAGE}"
@@ -462,7 +459,9 @@ jobs:
       packages: write
     outputs:
       capsule_image: ${{ needs.capsule-index.outputs.reference }}
+      capsule_platforms: ${{ needs.capsule-index.outputs.platforms }}
       controller_image: ${{ steps.index.outputs.reference }}
+      controller_platforms: ${{ steps.index.outputs.platforms }}
     steps:
       - *checkout
       - *go
@@ -525,11 +524,30 @@ jobs:
       capsule: ${{ needs.candidate.outputs.capsule_image }}
       version: ${{ needs.version.outputs.version }}
 
-  # A job of its own, so that a rehearsal writes it and the job that publishes
-  # reads no more than it did.
-  statement:
-    name: statement of the engines
+  # Both images with jobs of GitHub, which no engine above has. It comes after the
+  # proof, since its environment waits for a reviewer: he is asked once the engines
+  # have judged what he would let it use. A rehearsal has it too.
+  controller-e2e:
+    name: controller end to end, on the candidates
     needs: [candidate, prove, version]
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/controller-e2e.yml
+    with:
+      capsule_image: ${{ needs.candidate.outputs.capsule_image }}
+      controller_image: ${{ needs.candidate.outputs.controller_image }}
+      version: ${{ needs.version.outputs.version }}
+    secrets:
+      # Its environment holds the value, and it is empty here. GitHub gives a called
+      # workflow a secret of an environment only when the caller passes on its name.
+      RUNPOOL_E2E_APP_PRIVATE_KEY: ${{ secrets.RUNPOOL_E2E_APP_PRIVATE_KEY }}
+
+  # It reads each proof, so it comes after them all, and it is a job of its own, so that
+  # a rehearsal has it and the job that publishes may read no more than it needs.
+  statement:
+    name: statement of the proof
+    needs: [candidate, controller-e2e, prove, version]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -539,53 +557,46 @@ jobs:
       - *checkout
       - *go
 
-      - name: Download what each engine judged
+      - name: Download each proof
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: engine-*
-          path: dist/engines
+          path: proofs
 
-      - name: State what judged the candidates
-        # It ends with an error when an engine is missing, or judged other images.
+      - &standalone
+        name: Download the standalone candidates
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-artifacts-candidate
+          path: dist
+
+      - name: State what proved the candidates
+        # It ends with an error when a proof is missing or is of other images or programs.
         env:
           CAPSULE_IMAGE: ${{ needs.candidate.outputs.capsule_image }}
+          CAPSULE_PLATFORMS: ${{ needs.candidate.outputs.capsule_platforms }}
           COMMIT: ${{ github.sha }}
           CONTROLLER_IMAGE: ${{ needs.candidate.outputs.controller_image }}
+          CONTROLLER_PLATFORMS: ${{ needs.candidate.outputs.controller_platforms }}
           GITHUB_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
-          go run ./tools/statement -version "$VERSION" -commit "$COMMIT" \
-            -controller "$CONTROLLER_IMAGE" -capsule "$CAPSULE_IMAGE" -engines dist/engines > dist/release.json
-          cat dist/release.json
+          go run ./tools/statement -version "$VERSION" -commit "$COMMIT" -controller "$CONTROLLER_IMAGE" \
+            -capsule "$CAPSULE_IMAGE" -files dist -proofs proofs \
+            -controller-platforms "$CONTROLLER_PLATFORMS" -capsule-platforms "$CAPSULE_PLATFORMS" > release.json
+          cat release.json
 
       - name: Keep the statement
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-statement
-          path: dist/release.json
+          path: release.json
           retention-days: 90
           if-no-files-found: error
 
-  # Beside the proof and not in its place: a tag needs both. Its record reads the
-  # evidence that the gate above leaves.
-  qualify:
-    name: qualify the exact commit and candidates
-    needs: [candidate, prove]
-    if: github.event_name == 'push'
-    permissions:
-      contents: read
-      packages: read
-    uses: ./.github/workflows/qualify-release.yml
-    with:
-      capsule_image: ${{ needs.candidate.outputs.capsule_image }}
-      controller_image: ${{ needs.candidate.outputs.controller_image }}
-    secrets:
-      RUNPOOL_CONTRACT_APP_PRIVATE_KEY: ${{ secrets.RUNPOOL_CONTRACT_APP_PRIVATE_KEY }}
-      RUNPOOL_E2E_APP_PRIVATE_KEY: ${{ secrets.RUNPOOL_E2E_APP_PRIVATE_KEY }}
-
   publish:
-    name: attest and publish qualified artifacts
-    needs: [candidate, qualify, statement, validate, version]
+    name: attest and publish the candidates
+    needs: [candidate, statement, validate, version]
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -601,39 +612,29 @@ jobs:
       - *go
       - *modules
 
-      - name: Download the release-qualification record
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: release-qualification
-          path: qualification
-
-      - name: Download the statement of the engines
+      - name: Download the statement of the proof
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-statement
           path: statement
 
-      - name: Download the standalone candidates
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: release-artifacts-candidate
-          path: dist
+      - *standalone
 
-      - name: Verify the release record and artifacts
+      - name: Verify the statement is of what is published
+        # The files and both digests come from other jobs. Nothing below begins unless each
+        # one is the one that was proved, on every machine and with jobs of GitHub.
         env:
           CAPSULE_IMAGE: ${{ needs.candidate.outputs.capsule_image }}
           COMMIT: ${{ github.sha }}
           CONTROLLER_IMAGE: ${{ needs.candidate.outputs.controller_image }}
+          VERSION: ${{ github.ref_name }}
         run: |
-          go run ./internal/legacy/qualification/cmd/verify-record \
-            -record qualification/release-qualification.json
-          (cd dist && sha256sum -c checksums.txt)
-          go run ./internal/legacy/qualification/cmd/verify-platform \
-            -observed qualification/evidence/live/platform-facts.json
+          go run ./tools/statement -version "$VERSION" -commit "$COMMIT" -controller "$CONTROLLER_IMAGE" \
+            -capsule "$CAPSULE_IMAGE" -files dist -verify statement/release.json
 
       - *login
 
-      - name: Promote the qualified images
+      - name: Promote the images that were proved
         id: promote
         env:
           CAPSULE_CANDIDATE: ${{ needs.candidate.outputs.capsule_image }}
@@ -646,7 +647,7 @@ jobs:
           # A manifest copy inside the registry, not a pull and a retag:
           # pulling an index brings down the runner's own platform, and
           # pushing that back under the release tag would publish one
-          # child of what was qualified. Copying the index preserves its
+          # child of what was proved. Copying the index preserves its
           # digest by construction, which is what the check below reads
           # back.
           promote() {
@@ -657,7 +658,7 @@ jobs:
             promoted=$(go tool retry docker buildx imagetools inspect "${name}:${VERSION}" \
               --format '{{json .Manifest.Digest}}' | tr -d '"')
             if [ "$promoted" != "$digest" ]; then
-              echo "promoted digest differs from the qualified candidate"
+              echo "promoted digest differs from the candidate that was proved"
               exit 1
             fi
             printf '%s' "${name}@${digest}"
@@ -734,7 +735,6 @@ jobs:
             dist/checksums.txt
             dist/controller.sbom.spdx.json
             dist/capsule.sbom.spdx.json
-            qualification/release-qualification.json
             statement/release.json
           body: |
             ${{ needs.validate.outputs.lead }}
@@ -763,13 +763,14 @@ jobs:
 
             | | |
             | --- | --- |
-            | Release-qualified commit | `${{ github.sha }}` |
+            | Commit | `${{ github.sha }}` |
             | Controller | `${{ steps.promote.outputs.controller_reference }}` |
             | Capsule | `${{ steps.promote.outputs.capsule_reference }}` |
 
-            Publication runs only after qualification passed against these exact
-            digests, so an attestation signed here says more than that GitHub
-            built it. Verify a digest before it reaches a deployment:
+            Publication runs only after the Docker suites and the end-to-end
+            workload passed against these exact digests, on machines that GitHub
+            hosts, so an attestation signed here says more than that GitHub built
+            it. Verify a digest before it reaches a deployment:
 
             ```bash
             gh attestation verify oci://${{ steps.promote.outputs.controller_reference }} \
@@ -780,8 +781,7 @@ jobs:
             ```
 
             Attached: standalone `linux/amd64` and `linux/arm64` binaries with
-            `checksums.txt`, an SBOM for each image, the qualification
-            record this release was authorized against, and `release.json`,
-            which names each engine that judged both images.
+            `checksums.txt`, an SBOM for each image, and `release.json`, which
+            names each engine that proved both images, and the checksum of each binary.
           draft: true
           fail_on_unmatched_files: true

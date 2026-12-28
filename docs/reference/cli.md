@@ -8,7 +8,7 @@ prints.
 | Command | What it does |
 | --- | --- |
 | [runpool](cli/runpool.md) | The root command and the global picture |
-| [version](cli/runpool_version.md) | Build version; `--json` adds the commit and its date, toolchain, capsule digest and qualification reference |
+| [version](cli/runpool_version.md) | Build version; `--json` adds the commit and its date, toolchain and capsule digest |
 | [serve](cli/runpool_serve.md) | Run the controller |
 | [doctor](cli/runpool_doctor.md) | Check the host, storage and credentials |
 | [healthcheck](cli/runpool_healthcheck.md) | Container liveness and readiness probe |

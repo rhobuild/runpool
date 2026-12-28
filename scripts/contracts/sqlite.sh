@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# Qualify the pinned SQLite driver: race pass on the local machine, then
+# Prove the pinned SQLite driver: race pass on the local machine, then
 # the durability suite on a Linux Docker named volume, including
 # container-kill rounds, via the remote harness under
 # internal/legacy/test/contract/sqlite/testdata/.

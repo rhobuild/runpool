@@ -4,9 +4,6 @@
 /runpool-helper
 /seed
 /dist/
-/release-qualification.json
-/platform-facts.json
-/*-contract.log
 
 # Local configuration and state
 .env

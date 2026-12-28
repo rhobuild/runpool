@@ -51,7 +51,7 @@ doctor_out=$(docker run --rm -v /var/run/docker.sock:/var/run/docker.sock:ro "$i
   && { echo "install drill: doctor exited zero without a configuration"; exit 1; }
 echo "$doctor_out"
 if grep -q '^fail' <<<"$doctor_out"; then
-  echo "install drill: a host check failed on the reference host"; exit 1
+  echo "install drill: a host check failed"; exit 1
 fi
 grep -q 'RUNPOOL_GITHUB_URL' <<<"$doctor_out" || {
   echo "install drill: doctor did not name the missing configuration"; exit 1; }
@@ -60,7 +60,6 @@ if docker run --rm -v "$vol":/var/lib/runpool/state "$img" serve >/dev/null 2>&1
   echo "install drill: serve started without a credential"; exit 1
 fi
 echo "install: image runs, doctor passes, serve refuses without a credential"
-echo "RUNPOOL_CASE install passed"
 
 echo "== drill: seed state (stands in for a served instance) =="
 # The helper runs inside a container so the files carry the same
@@ -86,7 +85,6 @@ if ! grep -q 'runpool\.db$' <<<"$archived"; then
   exit 1
 fi
 echo "backup: $(wc -c < "$dir/state-backup.tgz") bytes, database present"
-echo "RUNPOOL_CASE backup passed"
 
 echo "== drill: disaster (wipe) and restore =="
 docker volume rm "$vol" >/dev/null
@@ -104,7 +102,6 @@ status_report=$(docker run --rm -v "$vol":/var/lib/runpool/state -v /var/run/doc
   "$img" status)
 head -3 <<<"$status_report"
 echo "restore: instance identity and audit marker survived"
-echo "RUNPOOL_CASE restore passed"
 
 echo "== drill: upgrade (migration) and integrity =="
 # The same binary on both ends proves the state survived a round trip; it
@@ -159,7 +156,6 @@ if grep -q 'pre-migration' <<<"$after"; then
 else
   echo "upgrade: no migration pending for the released schema"
 fi
-echo "RUNPOOL_CASE upgrade passed"
 
 echo "== drill: uninstall =="
 # Uninstall must remove everything the instance owns — including a
@@ -178,7 +174,6 @@ if [ -n "$left" ]; then
   echo "uninstall drill: owned volumes left behind: $left"; exit 1
 fi
 echo "uninstall: refused the wrong id, removed the owned volume"
-echo "RUNPOOL_CASE uninstall passed"
 
 echo
 echo "lifecycle drills passed: install, backup, restore, upgrade, uninstall"

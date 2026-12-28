@@ -37,18 +37,17 @@ func newVersionCommand(build BuildInfo, streams IO) *cobra.Command {
 				fmt.Fprintln(streams.Out, "runpool", build.Version)
 				return nil
 			}
-			// Structured build facts for support and release evidence.
+			// Structured build facts, for support.
 			enc := json.NewEncoder(streams.Out)
 			enc.SetIndent("", "  ")
 			return enc.Encode(map[string]any{
-				"version":                         build.Version,
-				"commit":                          build.Commit,
-				"commit_time":                     build.CommitTime,
-				"dirty":                           build.Dirty,
-				"go":                              runtime.Version(),
-				"platform":                        runtime.GOOS + "/" + runtime.GOARCH,
-				"capsule_image":                   build.CapsuleImage,
-				"release_qualification_reference": releaseQualificationReference(),
+				"version":       build.Version,
+				"commit":        build.Commit,
+				"commit_time":   build.CommitTime,
+				"dirty":         build.Dirty,
+				"go":            runtime.Version(),
+				"platform":      runtime.GOOS + "/" + runtime.GOARCH,
+				"capsule_image": build.CapsuleImage,
 			})
 		},
 	}

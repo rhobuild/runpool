@@ -37,6 +37,9 @@ var atWork = where{
 	whole:       6 * time.Minute,
 }
 
+// needsThrownAway is why a suite is left on every other machine.
+const needsThrownAway = ", which starts containers with every right and needs a machine that GitHub throws away"
+
 // thrownAway says that GitHub hosts this machine, which ends with its job.
 func thrownAway() bool {
 	return os.Getenv("GITHUB_ACTIONS") == "true" && os.Getenv("RUNNER_ENVIRONMENT") == "github-hosted"
@@ -71,7 +74,7 @@ func judgeImage(ctx context.Context, t *tree, _ asked) verdict {
 	case v.code() != holds:
 		v.left = append(v.left, capsules+", since the programs of the image do not hold")
 	case !thrownAway():
-		v.waits = []string{capsules + ", which starts containers with every right and needs a machine that GitHub throws away"}
+		v.waits = []string{capsules + needsThrownAway}
 	default:
 		v.join(capsules, t.capsules(ctx))
 	}

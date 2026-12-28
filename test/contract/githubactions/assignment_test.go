@@ -53,19 +53,11 @@ const (
 // it through its required --jitconfig argument inside the disposable runner.
 func TestOrganizationJitAssignmentNotBound(t *testing.T) {
 	url, token := target(t, envOrgURL, envOrgToken)
-	repoA, repoB, runnerCmd := os.Getenv(envRepoA), os.Getenv(envRepoB), os.Getenv(envRunnerCmd)
-	if repoA == "" || repoB == "" || runnerCmd == "" {
-		// This contract is the whole basis of the organization-scope
-		// cache rule: a JIT runner is not bound to the job that caused
-		// it, so a repository cache cannot be chosen before the runner
-		// knows which repository it got. Qualifying without running it
-		// would attest a rule nothing checked.
-		if os.Getenv(envQualify) != "" {
-			t.Fatalf("release qualification requires %s, %s and %s; the organization assignment contract cannot be skipped",
-				envRepoA, envRepoB, envRunnerCmd)
-		}
-		t.Skipf("%s, %s and %s not set; the organization assignment contract is opt-in", envRepoA, envRepoB, envRunnerCmd)
-	}
+	// This contract is the whole basis of the organization-scope
+	// cache rule: a JIT runner is not bound to the job that caused
+	// it, so a repository cache cannot be chosen before the runner
+	// knows which repository it got.
+	repoA, repoB, runnerCmd := value(t, envRepoA), value(t, envRepoB), value(t, envRunnerCmd)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Minute)
 	defer cancel()

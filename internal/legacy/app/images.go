@@ -16,7 +16,7 @@ const defaultCapsuleImage = "runpool-capsule:dev"
 // Exported because two surfaces must give the same answer: serve, which
 // launches it, and status, which reports it — a report resolved by any
 // other rule describes an image the controller does not run.
-// A release binary carries the exact digest that passed release qualification;
+// A release binary carries the exact digest that the release was proved with;
 // an environment value cannot replace it. Development builds may use an
 // explicit local image through RUNPOOL_CAPSULE_IMAGE.
 func CapsuleImage(environ func(string) string, buildDefault string) (string, error) {

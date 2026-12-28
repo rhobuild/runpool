@@ -1,6 +1,7 @@
 # A target is any host the protocol serves, at any scope it defines
 
-**Status:** implemented
+**Status:** amended
+**Amended by:** [A release is proved on the machines of GitHub](2026-12-27-a-release-is-proved-on-the-machines-of-github.md), in which scopes a gate of a release observes
 **Date:** 2026-08-17
 
 `ParseTargetURL` refuses any host that is not `github.com`, with the
