@@ -182,8 +182,13 @@ var marks = []mark{
 	{does: "does not tell the end of a job that ran", fields: []string{"Completed"}, shown: "TestAnEndMayNotBeTold",
 		measured: []string{"2026-08-11-repository-cache-scope.md"},
 		assumed:  "Six minutes were watched. That it comes later, and when, is not measured."},
-	{does: "takes back after 300.4 s a job that no runner took, and gives it again half a second later", fields: []string{"Lapse", "Return"},
+	{does: "takes back after 300.4 s a job that no runner took, and tells the set that it was cancelled", fields: []string{"Lapse"},
 		shown: "TestAJobThatIsNotTakenGoesBack", measured: []string{"TestLapsedAssignmentIsCancelledAndRequeued"}},
+	{does: "gives again half a second later, under another identity, a job that it took back", fields: []string{"Return"},
+		shown: "TestAJobThatWentBackIsGivenAgain", measured: []string{"TestLapsedAssignmentIsCancelledAndRequeued"},
+		assumed: "Three runs of four saw it. In the other one the job had not come back after seven and a half minutes, and what became of it " +
+			"is not known. With Returns 0 the set hears the same cancellation, and the job ends and never comes back. A longer Return gives it " +
+			"back later. What else may bring it back is not measured, and the simulator cannot be told of it."},
 	{does: "ends a job that went back three times", fields: []string{"Returns"}, shown: "TestAJobThatGoesBackTooOftenEnds",
 		assumed: "The three times are read in " + clientReadme + ", which also says that the delays grow. The end is not measured."},
 	{does: "ends a job that waited a day", fields: []string{"QueueLimit"}, shown: "TestAJobWaitsNoLongerThanADay",

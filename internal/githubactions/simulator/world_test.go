@@ -124,6 +124,18 @@ func (l *listener) peek(number int) *githubactions.Message {
 	return m
 }
 
+// told polls until a message comes.
+func (l *listener) told(number int) *githubactions.Message {
+	l.w.Helper()
+	for range 20 {
+		if m := l.poll(number); m != nil {
+			return m
+		}
+	}
+	l.w.Fatal("no message came in 20 polls")
+	return nil
+}
+
 // runner registers a runner for the set and starts it.
 func (l *listener) runner(name string) *simulator.Runner {
 	l.w.Helper()

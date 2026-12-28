@@ -1,4 +1,4 @@
-# Runs jobs that GitHub sends, in the capsules of version 2, on machines that GitHub
+# Has the controller of version 2 serve jobs that GitHub sends, on machines that GitHub
 # hosts and throws away. A person starts it by hand: its jobs wait in the repositories of
 # a test organization. `test/e2e/jobs` says what has to hold.
 name: GitHub jobs

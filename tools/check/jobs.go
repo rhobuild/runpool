@@ -16,7 +16,7 @@ import (
 // The suites that ask the real GitHub, each with the limit of its call. None of their tests
 // may skip, so without the values that its workflow gives no suite holds.
 const (
-	// realJobs is the one whose jobs GitHub sends to the image of this tree.
+	// realJobs is the one whose jobs GitHub sends to a controller in the image of this tree.
 	realJobs  = "test/e2e/jobs"
 	jobsLimit = 50 * time.Minute
 
@@ -53,7 +53,7 @@ func withGitHub(limit time.Duration, prefix string, environment ...string) where
 	return w
 }
 
-// judgeJobs gives the image to the engine and runs jobs of GitHub in its capsules.
+// judgeJobs gives the image to the engine and has a controller in it serve jobs of GitHub.
 func judgeJobs(ctx context.Context, t *tree, _ asked) verdict {
 	v := verdict{unit: "tests"}
 	if !thrownAway() {
