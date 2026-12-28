@@ -88,8 +88,8 @@ func (at inside) settle(ctx context.Context) (ears, Place, error) {
 // address of IPv6 for which it asks no neighbour first. The kernel goes by the higher number of
 // the link and of all links, so both are written, but the last one goes to each link by itself.
 //
-// A link that gets its IPv6 here has an address at once, and asks for it as a new link does. That
-// takes two seconds in which nobody may use the address, so a new link has to ask nobody before.
+// A link that gets its IPv6 here has an address at once, and asks for it as a new link does. For up
+// to two seconds nobody may use the address then, so a new link has to ask nobody before.
 func (at inside) open() (six bool, err error) {
 	settings := []string{"ipv4/conf/all/rp_filter", "ipv4/conf/" + link + "/rp_filter"}
 	switch _, err := os.Stat(at.setting("ipv6")); {

@@ -286,15 +286,23 @@ func TestWhereTheKernelHasNoIPv6NobodyCallsOverIt(t *testing.T) {
 	}
 }
 
-// TestALinkThatGetsItsIPv6HereAsksNobodyForItsAddress: it would ask as soon as it is wide enough,
-// and nobody may use the address meanwhile. The link of this test stays narrow.
-func TestALinkThatGetsItsIPv6HereAsksNobodyForItsAddress(t *testing.T) {
-	b := newBox(t)
-	if err := os.RemoveAll(b.setting("ipv6/conf/" + link)); err != nil {
-		t.Fatal(err)
-	}
-	_, err := b.open()
-	if first, unread := os.ReadFile(b.setting("ipv6/conf/default/accept_dad")); err == nil || unread != nil || string(first) != "0" {
-		t.Errorf("before the link is made wide a new one has %q, %v: %v", first, unread, err)
+// TestAProbeAsksNobodyForItsAddress: the kernel asks as soon as the link has IPv6, and nobody may use
+// the address meanwhile. So what keeps it from asking comes before what gives IPv6 to the link. That
+// fails here, on a link that takes too little and on one whose IPv6 is off, and is told.
+func TestAProbeAsksNobodyForItsAddress(t *testing.T) {
+	for gives, own := range map[string]string{"ipv6/conf/" + link: "default", "ipv6/conf/all/disable_ipv6": link} {
+		b := newBox(t)
+		if err := os.RemoveAll(b.setting(gives)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := b.open(); err == nil {
+			t.Errorf("with no %s its link has IPv6", gives)
+		}
+		for _, one := range []string{"all", own} {
+			name := "ipv6/conf/" + one + "/accept_dad"
+			if got, err := os.ReadFile(b.setting(name)); string(got) != "0" {
+				t.Errorf("before the link has IPv6 %s is %q, %v", name, got, err)
+			}
+		}
 	}
 }
