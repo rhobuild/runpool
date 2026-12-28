@@ -76,7 +76,7 @@ func (e *Engine) uplinkOf(ctx context.Context, owner engine.Owner) (engine.Netwo
 	if wrong := notAnUplink(one); wrong != "" {
 		return engine.Network{}, fmt.Errorf("the uplink %q %s; it has to be removed, and it is made again", one.Name, wrong)
 	}
-	return engine.Network{ID: one.ID, Range: rangesOf(one)[0]}, nil
+	return engine.Network{ID: one.ID, Range: rangeOf(one)}, nil
 }
 
 // notAnUplink says what a network has that an uplink may not have.
@@ -90,8 +90,8 @@ func notAnUplink(one network.Network) string {
 		return "has IPv6"
 	case one.Options[apart] != "false":
 		return fmt.Sprintf("has the option %s=%q, and with \"false\" alone no container reaches another", apart, one.Options[apart])
-	case len(rangesOf(one)) == 0:
-		return "has no IPv4 range"
+	case !rangeOf(one).IsValid():
+		return fmt.Sprintf("has %d IPv4 ranges, where it needs one", len(rangesOf(one)))
 	}
 	return ""
 }

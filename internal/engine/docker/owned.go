@@ -128,7 +128,7 @@ func containerObject(found container.InspectResponse) (engine.Object, error) {
 func networkObject(found network.Network) engine.Object {
 	return engine.Object{
 		Kind: engine.KindNetwork, ID: found.ID, Name: found.Name,
-		Owner: engine.OwnerOf(found.Labels), Labels: found.Labels, Made: found.Created,
+		Owner: engine.OwnerOf(found.Labels), Labels: found.Labels, Range: rangeOf(found), Made: found.Created,
 	}
 }
 

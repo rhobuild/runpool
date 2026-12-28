@@ -6,7 +6,9 @@ package docker
 import (
 	"errors"
 	"io"
+	"maps"
 	"net/http"
+	"net/netip"
 	"reflect"
 	"slices"
 	"strings"
@@ -54,7 +56,8 @@ func TestWhatAnInstanceHasIsListed(t *testing.T) {
 	mine := []engine.Object{
 		{Kind: engine.KindContainer, ID: "c", Name: "the-c", Owner: capsule, Labels: capsule.Labels(), Made: at(t, made),
 			State: engine.State{Running: true, Started: at(t, began)}},
-		{Kind: engine.KindNetwork, ID: "uplink-of-mine", Name: "runpool-mine-uplink", Owner: uplink, Labels: uplink.Labels(), Made: at(t, made)},
+		{Kind: engine.KindNetwork, ID: "uplink-of-mine", Name: "runpool-mine-uplink", Owner: uplink, Labels: uplink.Labels(),
+			Range: netip.MustParsePrefix("10.9.0.0/24"), Made: at(t, made)},
 		{Kind: engine.KindVolume, ID: "lane", Name: "lane", Owner: cache, Labels: cache.Labels(), Made: at(t, began)},
 	}
 	ofOthers := []engine.Object{
@@ -81,6 +84,49 @@ func TestWhatAnInstanceHasIsListed(t *testing.T) {
 	}
 	if got, err := e.Owned(t.Context(), ""); err == nil {
 		t.Errorf("nobody said whose he asks, and was given %+v", got)
+	}
+}
+
+// TestTheRangeOfANetworkIsFoundAgain by whoever did not make it, and is the one that who
+// made it was given. A network that Docker is taking away has none left, and one with two is
+// not as Runpool makes them: they are listed all the same, since somebody has to remove them.
+func TestTheRangeOfANetworkIsFoundAgain(t *testing.T) {
+	s, want := &stock{t: t, networks: []network.Network{anUplink("mine")}}, map[string]netip.Prefix{}
+	partly := subnets("10.7.0.0/24") // Docker gives its containers addresses of one half
+	partly[0].IPRange = netip.MustParsePrefix("10.7.0.128/25")
+	for name, has := range map[string]struct {
+		ranges []network.IPAMConfig
+		told   netip.Prefix
+	}{
+		"none":                         {nil, netip.Prefix{}},
+		"one of IPv6":                  {subnets("fd00::/64"), netip.Prefix{}},
+		"every address":                {subnets("0.0.0.0/0"), netip.Prefix{}},
+		"two":                          {subnets("10.8.0.0/24", "10.6.0.0/16"), netip.Prefix{}},
+		"one by an address of its own": {subnets("10.5.0.9/24"), netip.MustParsePrefix("10.5.0.0/24")},
+		"one of which a part is used":  {partly, netip.MustParsePrefix("10.7.0.0/24")},
+	} {
+		s.networks = append(s.networks, network.Network{ID: name, Labels: closedNetwork("mine").Labels, IPAM: network.IPAM{Config: has.ranges}})
+		want[name] = has.told
+	}
+	first := engineOf(t, s.answer)
+	out, err := first.Uplink(t.Context(), "mine")
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := first.OpenJobNetwork(t.Context(), out, aGateway())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want[out.ID], want[job.ID] = out.Range, job.Range
+	all, err := engineOf(t, s.answer).Owned(t.Context(), "mine")
+	got := map[string]netip.Prefix{}
+	for _, one := range all {
+		if one.Kind == engine.KindNetwork {
+			got[one.ID] = one.Range
+		}
+	}
+	if err != nil || !maps.Equal(got, want) {
+		t.Errorf("got %v, %v; want %v", got, err, want)
 	}
 }
 

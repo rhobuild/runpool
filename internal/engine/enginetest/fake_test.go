@@ -125,6 +125,27 @@ func TestTheFakeGivesNobodysNetworkForAnUplink(t *testing.T) {
 	})
 }
 
+// TestTheFakeListsANetworkThatIsBeingRemoved, whose range is nobody's by then.
+func TestTheFakeListsANetworkThatIsBeingRemoved(t *testing.T) {
+	bubble(t, Machine(), func(t *testing.T, e *Engine, h Host) {
+		uplink, err := e.Uplink(t.Context(), h.Instance)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.LoseRange(uplink.ID)
+		all := h.owned(t, h.Instance, engine.KindNetwork)
+		if ranges := h.ranges(t); len(ranges) > 0 || len(all) != 1 || all[0].ID != uplink.ID || all[0].Range.IsValid() {
+			t.Fatalf("the networks are %+v, and the ranges %s", all, ranges)
+		}
+		if got, err := e.Uplink(t.Context(), h.Instance); err == nil || errors.Is(err, engine.ErrForeignResource) {
+			t.Errorf("it is ours and no good one, and that gave %+v, %v", got, err)
+		}
+		if err := e.Remove(t.Context(), all[0]); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
 func TestTheFakeTellsEachChange(t *testing.T) {
 	bubble(t, Machine(), func(t *testing.T, e *Engine, _ Host) {
 		ctx, leave := context.WithCancel(t.Context())

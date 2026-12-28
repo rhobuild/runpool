@@ -32,8 +32,8 @@ func makesOneUplink(t *testing.T, h Host) {
 	if one.error != nil || two.error != nil || one.ID == "" || one != two {
 		t.Fatalf("two who asked at once were given %+v and %+v", one, two)
 	}
-	if all := h.owned(t, h.Instance, engine.KindNetwork); len(all) != 1 || all[0].Owner.Part != engine.PartUplink {
-		t.Errorf("the networks are %+v", all)
+	if all := h.owned(t, h.Instance, engine.KindNetwork); len(all) != 1 || all[0].Owner.Part != engine.PartUplink || all[0].Range != one.Range {
+		t.Errorf("the networks are %+v, and the uplink has %s", all, one.Range)
 	}
 	for _, instance := range []string{"", engine.AnyInstance} {
 		if got, err := h.Engine.Uplink(t.Context(), instance); err == nil {
@@ -83,8 +83,11 @@ func opensAJobNetwork(t *testing.T, h Host) {
 		t.Errorf("the gateway is %+v, %v", state, err)
 	}
 	want := engine.Owner{Instance: h.Instance, Part: engine.PartNetwork, Runner: "runner"}
-	if all := h.owned(t, h.Instance, engine.KindNetwork); !slices.ContainsFunc(all, func(o engine.Object) bool { return o.ID == job.ID && o.Owner == want }) {
-		t.Errorf("among the networks %+v is not that of the job", all)
+	// Whoever comes after a restart has nothing but this list.
+	if all := h.owned(t, h.Instance, engine.KindNetwork); !slices.ContainsFunc(all, func(o engine.Object) bool {
+		return o.ID == job.ID && o.Owner == want && o.Range == job.Range
+	}) {
+		t.Errorf("among the networks %+v is not that of the job, %s", all, job.Range)
 	}
 	// The one that was lost may have left a network too, which nothing keeps.
 	both := slices.DeleteFunc(h.owned(t, h.Instance, engine.KindNetwork), func(o engine.Object) bool { return o.ID != uplink.ID && o.ID != job.ID })

@@ -5,7 +5,7 @@ package engine
 
 import "net/netip"
 
-// Network is a network of the engine, with its IPv4 range.
+// Network is a network that Runpool made, with its one IPv4 range.
 type Network struct {
 	ID    string
 	Range netip.Prefix
