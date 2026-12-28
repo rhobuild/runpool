@@ -30,6 +30,7 @@ type servingParts struct {
 	// in which its next runner begins, or none.
 	Book     Book
 	Pool     *runners.Pool
+	Jobs     *jobs // of the machine of that pool
 	Accounts *account.Accounts
 	Profiles []config.Profile
 	Log      *slog.Logger
@@ -47,7 +48,7 @@ type servings struct {
 	many   sync.WaitGroup
 
 	contacts trouble // to write down when GitHub answered
-	refused  trouble // to write down which profiles can never run
+	refused  trouble // to write down which profiles take no job here
 
 	// mu is held over no call to GitHub nor to the store, and over no line of the log, so a set that
 	// hangs on one of them holds no other.
@@ -63,7 +64,7 @@ type serving struct {
 	// over says that nobody has to hear the set any more: it is closed, and no runner of it is left.
 	over    bool
 	hearing *hearing // who listens to it now, or nil
-	unfit   string   // why its profile can never run here, as it was logged last
+	unfit   string   // why its profile takes no job here, as it was logged last
 	writes  bool     // somebody writes that down
 }
 
@@ -113,7 +114,8 @@ func (s *servings) served(id int64, profile string, closed bool) runners.Served 
 }
 
 // Serve lets a set take jobs, and has it heard. A set whose profile has no image stays closed until a
-// call that finds one, and its session announces zero meanwhile.
+// call that finds one, and its session announces zero meanwhile. So does one whose profile has a wrong
+// file, until a controller reads that one right.
 //
 // It says whether the set takes jobs now. One that has a session and can start no runner does not take
 // the place of the set of before, which goes on with the jobs of the labels that both have.
@@ -126,21 +128,24 @@ func (s *servings) Serve(r scalesets.Row) (open bool) {
 	return open
 }
 
-// serve is Serve of a set whose profile has an image or not. It also gives why that profile can never
-// run here, when nobody was told yet.
+// serve is Serve of a set whose profile has an image or not. It also gives why that profile takes no
+// job here, when nobody was told yet.
 func (s *servings) serve(r scalesets.Row, image bool) (open bool, news error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.left {
 		return false, nil
 	}
-	// The credential comes first, since the pool may ask for it at once. The listener comes last: what
-	// it hears of a set that the pool does not have is lost.
+	// The credential comes first, since the pool may ask for it at once, and so does what its jobs get.
+	// The listener comes last: what it hears of a set that the pool does not have is lost.
 	one := s.of(r)
-	never := s.Pool.Serve(s.served(r.ID, r.Profile, !image))
+	s.Jobs.Cache(r.ID, r.CacheVolume)
+	wrong := s.Jobs.Wrong(r.Profile)
+	never := s.Pool.Serve(s.served(r.ID, r.Profile, !image || wrong != nil))
+	unfit := errors.Join(never, wrong)
 	one.over = false
 	s.adjust(one)
-	return one.heard() && image && never == nil, s.judge(one, never)
+	return one.heard() && image && unfit == nil, s.judge(one, unfit)
 }
 
 // Close lets a set take no more jobs, and says whether nothing of it is left here. Its session stays

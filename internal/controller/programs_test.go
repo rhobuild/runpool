@@ -79,6 +79,10 @@ func (s *stand) helper(ctx context.Context, p enginetest.Process) int {
 		case <-over:
 			return 0
 		case <-p.Stop:
+			select {
+			case <-time.After(s.cancels):
+			case <-ctx.Done():
+			}
 			runner.Stop()
 			return stopped
 		case <-ctx.Done():

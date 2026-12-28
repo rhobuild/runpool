@@ -74,7 +74,7 @@ func TestALogThatHangsHoldsNoSet(t *testing.T) {
 			}
 		}
 		for _, line := range []string{"a scale set is not heard as it should be",
-			"the state does not take which profiles can never run here", "the state does not take when GitHub last answered"} {
+			"the state does not take which profiles take no job here", "the state does not take when GitHub last answered"} {
 			if !said[line] {
 				s.Errorf("nobody logged that %s", line)
 			}

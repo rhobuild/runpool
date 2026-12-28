@@ -50,7 +50,7 @@ func called(profile string) func(*Wanted) {
 
 // row is a set that serves, unless it is in another state.
 func row(id int64, w Wanted, state ...State) Row {
-	w.Credential = ""
+	w.Credential, w.CacheVolume = "", false
 	r := Row{ID: id, Wanted: w, Name: fmt.Sprint("set-", id), GitHubID: int(id), State: Serving}
 	if len(state) > 0 {
 		r.State = state[0]
@@ -128,18 +128,29 @@ func told(p Plan) string {
 }
 
 // TestCompareKeepsWhatIsNew: a set that stays, or that serves until another one does, is asked
-// for by the names and the credential of the configuration, and not by those of its row.
+// for by the names and the credential of the configuration, and not by those of its row, and its
+// jobs get a cache volume when the configuration says so of its target.
 func TestCompareKeepsWhatIsNew(t *testing.T) {
 	const url = "https://github.com/octo-org-2"
-	now := large(at(201, url), inGroup(2, "builds"), func(w *Wanted) { w.Credential = "token" })
+	now := large(at(201, url), inGroup(2, "builds"), func(w *Wanted) { w.Credential, w.CacheVolume = "token", true })
 	p := Compare([]Wanted{now}, []Row{row(1, large())})
-	if len(p.Same) != 1 || p.Same[0].Target.URL != url || p.Same[0].RunnerGroup.Name != "builds" || p.Same[0].Credential != "token" {
+	if len(p.Same) != 1 || p.Same[0].Target.URL != url || p.Same[0].RunnerGroup.Name != "builds" || p.Same[0].Credential != "token" || !p.Same[0].CacheVolume {
 		t.Errorf("the set that stays is %+v", p.Same)
 	}
 	now.Labels = []string{"large"}
-	elsewhere := large(at(0, "https://github.com/octo-org-3"), func(w *Wanted) { w.Credential = "narrow" })
+	elsewhere := large(at(0, "https://github.com/octo-org-3"), func(w *Wanted) { w.Credential, w.CacheVolume = "narrow", true })
 	p = Compare([]Wanted{elsewhere, now}, []Row{row(1, large())})
-	if len(p.Retire) != 1 || p.Retire[0].Target.URL != url || p.Retire[0].Credential != "token" || !slices.Equal(p.Retire[0].Labels, large().Labels) {
+	if len(p.Retire) != 1 || p.Retire[0].Target.URL != url || p.Retire[0].Credential != "token" || !p.Retire[0].CacheVolume || !slices.Equal(p.Retire[0].Labels, large().Labels) {
 		t.Errorf("the set that goes is %+v", p.Retire)
+	}
+	// Another profile of the same target has its own, and says nothing for this one.
+	beside := large(called("small"), func(w *Wanted) { w.Credential = "narrow" })
+	p = Compare([]Wanted{beside, now}, []Row{row(1, large())})
+	if len(p.Retire) != 1 || p.Retire[0].Credential != "token" || !p.Retire[0].CacheVolume {
+		t.Errorf("beside another profile the set that goes is %+v", p.Retire)
+	}
+	p = Compare([]Wanted{elsewhere}, []Row{row(1, large())})
+	if len(p.Retire) != 1 || p.Retire[0].Credential != "narrow" || p.Retire[0].CacheVolume {
+		t.Errorf("by an address that only may be its own the set is %+v", p.Retire)
 	}
 }

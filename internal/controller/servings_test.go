@@ -15,6 +15,8 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/config"
 	"github.com/rhobuild/runpool/v2/internal/config/scalar"
 	"github.com/rhobuild/runpool/v2/internal/controller/account"
+	"github.com/rhobuild/runpool/v2/internal/egress"
+	"github.com/rhobuild/runpool/v2/internal/engine"
 	"github.com/rhobuild/runpool/v2/internal/githubactions/simulator"
 	"github.com/rhobuild/runpool/v2/internal/labels"
 	"github.com/rhobuild/runpool/v2/internal/runners"
@@ -27,6 +29,8 @@ type begun struct {
 	*servings
 	s        *stand
 	file     string        // of the credential named token
+	caches   bool          // each job of the repository gets a cache volume
+	beside   string        // another repository, whose jobs get none, or empty
 	missing  sync.Map      // the profiles that have no image
 	halt     chan struct{} // is closed for the pool to stop in order
 	inside   context.Context
@@ -39,6 +43,20 @@ type begun struct {
 // sized is a profile whose runners take so many of the places of the machine.
 func sized(name string, places int64, labels ...string) config.Profile {
 	return config.Profile{Name: name, Shared: config.Shared{Labels: labels}, CPU: scalar.Processors(places), Memory: scalar.Size(places), JobTimeout: 8 * time.Hour}
+}
+
+// jobs says what the jobs of some profiles are made for, by the image, the uplink and the reach that
+// the stand has.
+func (s *stand) jobs(profiles ...config.Profile) *jobs {
+	files := make([]config.Files, len(profiles))
+	for i, p := range profiles {
+		files[i] = s.files[p.Name]
+	}
+	return newJobs(jobParts{
+		Store: s.store.Store, Engine: s.engine, Instance: "one", Isolation: config.None, Profiles: profiles, Files: files,
+		Image: func(context.Context, runners.Image) (engine.Image, error) { return s.job.Image, nil },
+		Reach: func(runners.Runner) (engine.Network, egress.Reach, error) { return s.job.Uplink, s.job.Reach, nil },
+	})
 }
 
 // begin starts one on what the store has.
@@ -58,13 +76,20 @@ func (s *stand) beginBy(accounts *account.Accounts, profiles ...config.Profile) 
 		_, none := b.missing.Load(profile)
 		return image, !none
 	}}
+	jobs := s.jobs(profiles...)
 	pool := runners.NewPool(runners.Shared{
 		Book: book, Instance: "one", Log: s.log, Whole: runners.Resources{NanoCPUs: s.room, MemoryBytes: s.room},
-		Machine: Machine{Maker: s.maker, Instance: "one", Job: func(context.Context, runners.Runner) (capsule.Job, error) { return s.job, nil }},
+		Machine: Machine{Maker: s.maker, Instance: "one", Job: func(ctx context.Context, r runners.Runner) (capsule.Job, error) {
+			job, err := jobs.For(ctx, r)
+			if r.Size.MemoryBytes < capsule.Least().Memory { // It counts places, and is no size of a capsule.
+				job.Limits = s.job.Limits
+			}
+			return job, err
+		}},
 	})
 	b.inside, b.stop = context.WithCancel(s.Context())
 	var err error
-	b.servings, err = newServings(b.inside, servingParts{Book: book, Pool: pool, Accounts: accounts, Profiles: profiles, Log: s.log})
+	b.servings, err = newServings(b.inside, servingParts{Book: book, Pool: pool, Jobs: jobs, Accounts: accounts, Profiles: profiles, Log: s.log})
 	s.must(err)
 	b.machines.Go(func() {
 		if err := pool.Run(b.inside, b.halt); err != nil {
@@ -75,16 +100,23 @@ func (s *stand) beginBy(accounts *account.Accounts, profiles ...config.Profile) 
 	return b
 }
 
-// keep has the sets of the configuration kept at a repository.
+// keep has the sets of the configuration kept at its repositories.
 func (b *begun) keep() *begun {
 	b.s.Helper()
-	at, err := address.Parse("https://github.com/" + repository)
-	b.s.must(err)
-	entry := scalesets.Entry{Address: at, Credential: "token"}
-	for _, p := range b.Profiles {
-		entry.Profiles = append(entry.Profiles, scalesets.Profile{Name: p.Name, Labels: p.Labels})
+	var entries []scalesets.Entry
+	for _, name := range []string{b.beside, repository} {
+		if name == "" {
+			continue
+		}
+		at, err := address.Parse("https://github.com/" + name)
+		b.s.must(err)
+		entry := scalesets.Entry{Address: at, Credential: "token", CacheVolume: b.caches && name == repository}
+		for _, p := range b.Profiles {
+			entry.Profiles = append(entry.Profiles, scalesets.Profile{Name: p.Name, Labels: p.Labels})
+		}
+		entries = append(entries, entry)
 	}
-	k := scalesets.New(scalesets.Parts{Entries: []scalesets.Entry{entry}, Architecture: labels.X64, GitHub: Targets{b.Accounts}.At,
+	k := scalesets.New(scalesets.Parts{Entries: entries, Architecture: labels.X64, GitHub: Targets{b.Accounts}.At,
 		Hold: b.Accounts.Hold, Book: SetBook{b.Book.Store}, Pool: b, Log: b.s.log})
 	var ctx context.Context
 	ctx, b.settle = context.WithCancel(b.s.Context())

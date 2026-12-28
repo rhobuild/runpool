@@ -106,6 +106,10 @@ type Exit struct {
 	At   time.Time
 }
 
+// Ends is how long a runner has to end its job once it is stopped: it gives each program some seconds,
+// and then tells GitHub how the job ended.
+const Ends = time.Minute
+
 // Machine is where the runners are.
 type Machine interface {
 	// Run makes what a runner needs and gives how it ended. It asks for
@@ -114,7 +118,7 @@ type Machine interface {
 	Run(ctx context.Context, r Runner, ask func(ctx context.Context) (secret.Text, error), tell Tell) (Exit, error)
 	// Stay takes up a runner that may have its credential, and hears all that it said.
 	Stay(ctx context.Context, name string, tell Tell) (Exit, error)
-	// Stop gives a runner the time to cancel its job, and then ends it.
+	// Stop gives a runner the time of Ends to cancel its job, and then ends it.
 	Stop(ctx context.Context, name string) error
 	// Remove asks what there is of a runner, and takes it away.
 	Remove(ctx context.Context, name string) error

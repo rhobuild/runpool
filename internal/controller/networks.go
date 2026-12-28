@@ -18,6 +18,7 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/egress"
 	"github.com/rhobuild/runpool/v2/internal/engine"
 	"github.com/rhobuild/runpool/v2/internal/hostnet"
+	"github.com/rhobuild/runpool/v2/internal/labels"
 	"github.com/rhobuild/runpool/v2/internal/runners"
 	"github.com/rhobuild/runpool/v2/internal/state"
 )
@@ -53,7 +54,7 @@ type networks struct {
 	clock   func() time.Time                                // by which a gateway knows the later of two policies
 
 	denied  []netip.Prefix
-	allowed map[string][]netip.Prefix // by the name of a profile
+	allowed map[string][]netip.Prefix // by the name of a profile in the form of labels.Fold
 	open    bool                      // private networks are, to the jobs of every profile
 
 	store     *state.Store
@@ -101,7 +102,7 @@ func newNetworks(e networked, maker capsule.Maker, c config.Network, profiles []
 		tends:     nobody,
 	}
 	for _, p := range profiles {
-		n.allowed[p.Name] = p.AllowPrivateCIDRs
+		n.allowed[labels.Fold(p.Name)] = p.AllowPrivateCIDRs
 	}
 	return n
 }

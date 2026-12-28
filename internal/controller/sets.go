@@ -97,8 +97,8 @@ func (b SetBook) RecordRunnerAbsent(ctx context.Context, runnerID int64) error {
 	return b.Store.Update(ctx, func(tx *state.Tx) error { return tx.RecordRunnerAbsent(runnerID) })
 }
 
-// scaleSetRow gives a set as the store has it. By which credential GitHub is asked about it is of the
-// configuration alone.
+// scaleSetRow gives a set as the store has it. By which credential GitHub is asked about it, and
+// whether its jobs get a cache volume, are of the configuration alone.
 func scaleSetRow(s state.ScaleSet) scalesets.Row {
 	names := make([]string, len(s.Labels))
 	for i, l := range s.Labels {

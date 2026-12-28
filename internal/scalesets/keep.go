@@ -113,6 +113,19 @@ func (k *Keeper) look(ctx context.Context) {
 	}
 }
 
+// wanted is what every entry asks for, in the order of the configuration, with what GitHub said of
+// each by now. A pair has its own in the order of its entries, one for each profile.
+func (k *Keeper) wanted() (all []Wanted) {
+	given := map[*pair]int{}
+	for _, e := range k.Entries {
+		p := k.pairOf(e)
+		from := given[p]
+		given[p] = from + len(e.Profiles)
+		all = append(all, p.wanted[from:given[p]]...)
+	}
+	return all
+}
+
 // settle does what waits for no answer of GitHub, and then has the sets deleted there that are
 // ready to go. Its error is of the book alone.
 func (k *Keeper) settle(ctx context.Context) error {
@@ -120,10 +133,8 @@ func (k *Keeper) settle(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("read the scale sets: %w", err)
 	}
-	var wanted []Wanted
-	for _, p := range k.pairs {
-		wanted = append(wanted, p.wanted...)
-	}
+	wanted := k.wanted()
+	k.tellDoubles(wanted)
 	plan := Compare(wanted, rows)
 	open := map[int64]bool{}
 	for _, r := range plan.Same {

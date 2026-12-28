@@ -89,7 +89,7 @@ func entry(url, group string, profiles ...Profile) Entry {
 // run has a new controller keep the sets for a time, and says whether it was killed.
 func (w *world) run(lasts time.Duration) (died bool) {
 	w.Helper()
-	w.pool = &pool{w: w, open: map[int64]time.Time{}, zero: map[int64]bool{}}
+	w.pool = &pool{w: w, open: map[int64]time.Time{}, zero: map[int64]bool{}, told: map[int64]Row{}}
 	holds := map[string]*runners.Hold{}
 	k := New(Parts{
 		Entries: w.entries, Architecture: labels.X64, Book: &w.book, Pool: w.pool,
@@ -276,6 +276,7 @@ type pool struct {
 	w    *world
 	open map[int64]time.Time // since when it is told to serve a set
 	zero map[int64]bool      // whose zero GitHub was told
+	told map[int64]Row       // each set as it was last served
 }
 
 func (p *pool) isOpen(r Row) bool {
@@ -288,10 +289,20 @@ func (p *pool) Serve(r Row) bool {
 	if r.State != Serving || r.Credential == "" {
 		p.w.Errorf("the pool is told to serve %+v", r)
 	}
+	p.told[r.ID] = r
 	if _, told := p.open[r.ID]; !told {
 		p.open[r.ID] = time.Now()
 	}
 	return p.isOpen(r)
+}
+
+// volumes says of which profiles the jobs get a cache volume.
+func (p *pool) volumes() map[string]bool {
+	all := map[string]bool{}
+	for _, r := range p.told {
+		all[r.Profile] = r.CacheVolume
+	}
+	return all
 }
 
 func (p *pool) Close(r Row) bool {
