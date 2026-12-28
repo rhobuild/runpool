@@ -41,7 +41,7 @@ type NewImage struct {
 	Digest            string
 	RunnerVersion     string
 	RunnerPublishedAt time.Time
-	Preexisting       bool // the machine has it already
+	Preexisting       bool // the machine has it already, and not from Runpool
 }
 
 // ImageState is what an image is among those of its name. Only the last one can be
@@ -96,8 +96,7 @@ func errorInfoOfImage(row sqlitedb.RunnerImage) ErrorInfo {
 // of it any more.
 //
 // That the machine has it already counts for a new row alone. One that comes back
-// keeps what it says of that, and a digest that Runpool pulled by another name is
-// its own by this one too.
+// keeps what it says of that.
 func (tx *Tx) ProposeImage(n NewImage) error {
 	if n.Reference == "" || n.Digest == "" {
 		return fmt.Errorf("an image has no name or no digest, so nobody could pull it: %+v", n)
@@ -123,16 +122,23 @@ func (tx *Tx) ProposeImage(n NewImage) error {
 		return nil
 	case ImageRetiring: // it begins again, with nothing else known of it
 	default: // it is new
-		pulled, err := tx.q.HasPulledImage(tx.ctx, n.Digest)
-		if err != nil {
-			return err
-		}
-		if n.Preexisting && !pulled {
+		if n.Preexisting {
 			preexisting = 1
 		}
 	}
 	return tx.setImageState(sqlitedb.RunnerImage{Reference: n.Reference, Digest: n.Digest, RunnerVersion: n.RunnerVersion,
 		RunnerPublishedAt: stamp(n.RunnerPublishedAt), Preexisting: preexisting}, ImageCandidate)
+}
+
+// ClaimImage is of an image that the machine had before Runpool and has no more. So
+// whatever comes in its place is Runpool's, which may remove it.
+func (tx *Tx) ClaimImage(reference, digest string) error {
+	row, err := tx.image(reference, digest)
+	if err != nil {
+		return err
+	}
+	row.Preexisting = 0
+	return tx.saveImage(row)
 }
 
 // RecordImageCheckPassed keeps that an image passed its check on this machine, and

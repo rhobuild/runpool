@@ -4,6 +4,7 @@
 package engine
 
 import (
+	"errors"
 	"regexp"
 
 	"github.com/rhobuild/runpool/v2/internal/secret"
@@ -20,6 +21,14 @@ type Image struct {
 	Labels       map[string]string
 	Size         int64
 }
+
+// ErrOtherArchitecture is of an image that came for another architecture than the one
+// that was asked for. Its registry has no other one by that digest.
+var ErrOtherArchitecture = errors.New("the image is for another architecture")
+
+// ErrLimited is of a registry that was asked too often and wants to be left alone for a
+// while. An engine may tell it as a text alone, and then it is any other failure.
+var ErrLimited = errors.New("the registry was asked too often")
 
 var pinned = regexp.MustCompile(`^(?:[^@\s]+@)?sha256:[0-9a-f]{64}$`)
 

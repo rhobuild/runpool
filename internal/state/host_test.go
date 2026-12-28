@@ -15,7 +15,7 @@ import (
 var (
 	disks     = []Disk{{Holds: []string{"images", "volumes"}, FreeBytes: 90e9}, {Holds: []string{"state"}, FreeBytes: 1 << 30}}
 	hostCIDRs = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/24"), netip.MustParsePrefix("192.168.1.0/24")}
-	engine    = Engine{Name: "docker", Version: "29.10.2", LiveRestore: true, Capacity: Resources{NanoCPUs: 8e9, MemoryBytes: 25e9, SwapBytes: 1 << 30}}
+	engine    = Engine{ID: "one", Name: "docker", Version: "29.10.2", Architecture: "arm64", LiveRestore: true, Capacity: Resources{NanoCPUs: 8e9, MemoryBytes: 25e9, SwapBytes: 1 << 30}}
 )
 
 func update(t *testing.T, s *Store, do func(*Tx) error) {
@@ -249,7 +249,7 @@ func TestTheNamesInsideAColumnAreOfTheForm(t *testing.T) {
 		for column, want := range map[string]string{
 			"disks_json":      `[{"holds":["images","volumes"],"freeBytes":90000000000},{"holds":["state"],"freeBytes":1073741824}]`,
 			"host_cidrs_json": `["10.0.0.0/24","192.168.1.0/24"]`,
-			"engine_json": `{"name":"docker","version":"29.10.2","liveRestore":true,` +
+			"engine_json": `{"id":"one","name":"docker","version":"29.10.2","architecture":"arm64","liveRestore":true,` +
 				`"capacity":{"nanoCPUs":8000000000,"memoryBytes":25000000000,"swapBytes":1073741824}}`,
 			"isolation_failures_json": `["memory"]`,
 			"unserved_targets_json":   `[{"url":"https://github.com/example","runnerGroup":"","code":"credential_refused","message":"","since":"2000-01-01T00:00:00Z"}]`,
@@ -271,7 +271,7 @@ func TestWhatNeverWasIsZeroInARow(t *testing.T) {
 }
 
 // TestAFailureWithNoReasonIsRefused: in the row it would be the same as none, and so
-// would an engine with no name. And a check that does not say of which isolation it was
+// would an engine that leaves out what tells it from another. And a check that does not say of which isolation it was
 // would be taken for one of another.
 func TestAFailureWithNoReasonIsRefused(t *testing.T) {
 	s := enter(t, Open, t.TempDir())
@@ -282,7 +282,9 @@ func TestAFailureWithNoReasonIsRefused(t *testing.T) {
 			return tx.RecordUnservedTargets([]UnservedTarget{{URL: "https://github.com/example"}})
 		},
 		"a check of no isolation": func(tx *Tx) error { return tx.RecordIsolationCheck("", []string{"memory"}) },
-		"an engine with no name":  func(tx *Tx) error { return tx.RecordEngine(Engine{Version: "29.10.2"}) },
+		"an engine with no name":  func(tx *Tx) error { return tx.RecordEngine(Engine{ID: "one", Architecture: "arm64"}) },
+		"an engine with no ID":    func(tx *Tx) error { return tx.RecordEngine(Engine{Name: "docker", Architecture: "arm64"}) },
+		"an engine for nothing":   func(tx *Tx) error { return tx.RecordEngine(Engine{ID: "one", Name: "docker"}) },
 	} {
 		if err := s.Update(t.Context(), do); err == nil || code(err) != 0 {
 			t.Errorf("%s: %v; want it refused before SQLite does", name, err)

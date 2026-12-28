@@ -38,7 +38,8 @@ func obtainsAPrivateImage(t *testing.T, h Host) {
 		image, err := engine.Obtain(ctx, e, name, h.Architecture, login)
 		return answer{image, err}
 	}
-	for range 2 {
+	pulled := h.Private[:strings.LastIndex(h.Private, ":")] + "@" + digest // by which the machine has it
+	for _, byName := range []bool{false, true} {
 		both := make(chan answer)
 		for range 2 {
 			go func() { both <- obtain(login) }()
@@ -51,7 +52,11 @@ func obtainsAPrivateImage(t *testing.T, h Host) {
 		if got := obtain(nil); got.err != nil || got.image.ID != one.image.ID {
 			t.Errorf("what the machine has was given as %+v", got)
 		}
-		if err := e.RemoveImage(ctx, one.image.ID); err != nil {
+		removed := one.image.ID
+		if byName {
+			removed = pulled
+		}
+		if err := e.RemoveImage(ctx, removed); err != nil {
 			t.Fatal(err)
 		}
 	}

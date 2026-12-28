@@ -55,10 +55,14 @@ func ofDocker(ctx context.Context, err error) error {
 }
 
 // ofRegistry is ofDocker for a question that Docker takes to a registry. There
-// "unavailable" is the answer of the registry, which Docker was there to give. What it
-// says shows nothing of the login that it was asked with.
+// "unavailable" is the answer of the registry, which Docker was there to give, and so is
+// that it was asked too often. What it says shows nothing of the login that it was asked
+// with.
 func ofRegistry(ctx context.Context, err error, login *engine.Login) error {
-	if !cerrdefs.IsUnavailable(err) || lost(err) {
+	switch {
+	case cerrdefs.IsResourceExhausted(err):
+		err = fmt.Errorf("%w: %w", engine.ErrLimited, err)
+	case !cerrdefs.IsUnavailable(err) || lost(err):
 		err = ofDocker(ctx, err)
 	}
 	return mute(err, login)

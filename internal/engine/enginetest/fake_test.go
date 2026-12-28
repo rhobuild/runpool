@@ -76,6 +76,10 @@ func TestTheFakeHasRegistries(t *testing.T) {
 		if moved, err := e.Digest(ctx, tag, login); err != nil || moved == first {
 			t.Errorf("the tag has %s, %v, and before it had %s", moved, err, first)
 		}
+		e.Retag(tag, h.Image)
+		if back, err := e.Digest(ctx, tag, nil); err != nil || back != first {
+			t.Errorf("a tag that went back has %s, %v, want %s", back, err, first)
+		}
 		if err := e.RemoveImage(ctx, h.Image); err != nil {
 			t.Fatal(err)
 		}

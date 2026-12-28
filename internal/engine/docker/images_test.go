@@ -138,8 +138,8 @@ func TestAPullIsOfOneImage(t *testing.T) {
 
 func TestAnImageOfAnotherMachineIsRefused(t *testing.T) {
 	e := engineOf(t, having(map[string]any{"Id": imageID, "Architecture": "amd64"}, unheard))
-	if got, err := e.Pull(t.Context(), pinned, "arm64", nil); err == nil {
-		t.Errorf("a machine of arm64 was given %+v", got)
+	if got, err := e.Pull(t.Context(), pinned, "arm64", nil); !errors.Is(err, engine.ErrOtherArchitecture) {
+		t.Errorf("a machine of arm64 was given %+v, %v", got, err)
 	}
 }
 
@@ -160,6 +160,7 @@ func TestAPullIsTriedAgainForWhatPasses(t *testing.T) {
 		"the network fails in the middle":    {inTheNews, 1, 2, 2 * time.Second, false},
 		"the credential is refused":          {func() (int, any, error) { return said(http.StatusUnauthorized, "who is it") }, 9, 1, 0, false},
 		"the credential opens another image": {func() (int, any, error) { return said(http.StatusForbidden, "denied") }, 9, 1, 0, false},
+		"the registry was asked too often":   {func() (int, any, error) { return said(http.StatusTooManyRequests, "slow down") }, 9, 1, 0, false},
 		"Docker cannot do it":                {func() (int, any, error) { return said(http.StatusNotImplemented, "unsupported") }, 9, 1, 0, false},
 		"nobody published it":                {func() (int, any, error) { return said(http.StatusNotFound, "manifest unknown") }, 9, 1, 0, true},
 	} {

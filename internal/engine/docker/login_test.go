@@ -39,6 +39,7 @@ func TestAnErrorShowsNothingOfItsLogin(t *testing.T) {
 		"with a short user":                   {of("e", "a word"), "account=e timed out", "account=[hidden] tim[hidden]d out"},
 	} {
 		refuses := func(*http.Request) (int, any, error) { return said(http.StatusNotFound, c.text) }
+		limits := func(*http.Request) (int, any, error) { return said(http.StatusTooManyRequests, c.text) }
 		tells := func(*http.Request) (int, any, error) {
 			return http.StatusOK, map[string]any{"errorDetail": map[string]any{"message": c.text}}, nil
 		}
@@ -56,9 +57,11 @@ func TestAnErrorShowsNothingOfItsLogin(t *testing.T) {
 			named string
 			kind  error
 		}{
-			"Digest":           {refuses, digest, "ask the registry for registry.example/image:1: ", engine.ErrNotFound},
-			"Pull":             {refuses, pull, "pull " + pinned + ": ", engine.ErrNotFound},
-			"Pull in its news": {tells, pull, "pull " + pinned + ": ", nil},
+			"Digest":              {refuses, digest, "ask the registry for registry.example/image:1: ", engine.ErrNotFound},
+			"Pull":                {refuses, pull, "pull " + pinned + ": ", engine.ErrNotFound},
+			"Pull in its news":    {tells, pull, "pull " + pinned + ": ", nil},
+			"Digest over a limit": {limits, digest, "ask the registry for registry.example/image:1: ", engine.ErrLimited},
+			"Pull over a limit":   {limits, pull, "pull " + pinned + ": ", engine.ErrLimited},
 		} {
 			t.Run(name+" by "+call, func(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) { // it is tried again after a pause

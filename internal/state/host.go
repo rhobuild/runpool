@@ -44,10 +44,12 @@ type Disk struct {
 
 // Engine is what runs the containers, as it says of itself.
 type Engine struct {
-	Name        string    `json:"name"`
-	Version     string    `json:"version"`
-	LiveRestore bool      `json:"liveRestore"` // the jobs go on when the engine itself starts again
-	Capacity    Resources `json:"capacity"`
+	ID           string    `json:"id"` // the same after a restart, and another one on another machine
+	Name         string    `json:"name"`
+	Version      string    `json:"version"`
+	Architecture string    `json:"architecture"` // in the words of Go
+	LiveRestore  bool      `json:"liveRestore"`  // the jobs go on when the engine itself starts again
+	Capacity     Resources `json:"capacity"`
 }
 
 // Resources is what a machine has, or what is taken of it. A processor is counted
@@ -153,10 +155,26 @@ func (tx *Tx) RecordHostCIDRs(cidrs []netip.Prefix) error {
 	return tx.q.SetHostCIDRs(tx.ctx, sqlitedb.SetHostCIDRsParams{HostCIDRsJSON: text, HostCIDRsAppliedAt: stamp(tx.now)})
 }
 
-// RecordEngine keeps what the engine says of itself.
+// RecordEngine keeps what the engine says of itself. The images were pulled and checked with
+// the one of before. When this is another one, or is for another architecture, they are
+// retired: a check says nothing of another machine, where one digest may even name another
+// image. Nor is it known who brought what this engine has by their names.
 func (tx *Tx) RecordEngine(engine Engine) error {
-	if engine.Name == "" {
-		return errors.New("an engine gives no name, so nobody could tell it from one that was never seen")
+	if engine.ID == "" || engine.Name == "" || engine.Architecture == "" {
+		return fmt.Errorf("an engine leaves out its ID, its name or its architecture, so nobody could tell it from another one: %+v", engine)
+	}
+	row, err := tx.q.Host(tx.ctx)
+	if err != nil {
+		return err
+	}
+	var before Engine
+	if err := decode("engine_json", row.EngineJSON, &before); err != nil {
+		return err
+	}
+	if before.ID != engine.ID || before.Architecture != engine.Architecture {
+		if err := tx.q.RetireImagesOfAnotherEngine(tx.ctx, stamp(tx.now)); err != nil {
+			return err
+		}
 	}
 	text, err := encode(engine)
 	if err != nil {

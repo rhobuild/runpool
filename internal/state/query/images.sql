@@ -10,9 +10,6 @@ SELECT * FROM runner_images WHERE reference = @reference AND digest = @digest;
 -- name: ImageIn :one
 SELECT * FROM runner_images WHERE reference = @reference AND state = @state;
 
--- name: HasPulledImage :one
-SELECT EXISTS (SELECT 1 FROM runner_images WHERE digest = @digest AND preexisting = 0);
-
 -- name: SaveImage :exec
 INSERT INTO runner_images (reference, digest, runner_version, runner_published_at,
     state, state_changed_at, error_code, error_message, error_since,
@@ -34,6 +31,10 @@ UPDATE runner_images SET runner_eol_at = @runner_eol_at, runner_eol_source = @ru
 -- name: RetireImage :exec
 UPDATE runner_images SET state = 'retiring', state_changed_at = @now, error_code = '', error_message = '', error_since = 0
 WHERE reference = @reference AND state = @state;
+
+-- name: RetireImagesOfAnotherEngine :exec
+UPDATE runner_images SET state = 'retiring', state_changed_at = @now, error_code = '', error_message = '', error_since = 0,
+    check_passed_at = 0, preexisting = 1;
 
 -- name: DeleteImage :exec
 DELETE FROM runner_images WHERE reference = @reference AND digest = @digest;

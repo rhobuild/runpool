@@ -83,6 +83,8 @@ func TestAnErrorKeepsItsMeaning(t *testing.T) {
 			engine.ErrAlreadyExists, engine.ErrAlreadyExists},
 		"the registry is away": {func(*http.Request) (int, any, error) { return said(http.StatusServiceUnavailable, "try later") },
 			engine.ErrUnavailable, nil},
+		"the registry was asked too often": {func(*http.Request) (int, any, error) { return said(http.StatusTooManyRequests, "slow down") },
+			nil, engine.ErrLimited},
 		"it went wrong": {func(*http.Request) (int, any, error) { return said(http.StatusInternalServerError, "no space") }, nil, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -93,7 +95,7 @@ func TestAnErrorKeepsItsMeaning(t *testing.T) {
 				if one.got == nil {
 					t.Errorf("%s: no error", asked)
 				}
-				for _, kind := range []error{engine.ErrNotFound, engine.ErrUnavailable, engine.ErrAlreadyExists} {
+				for _, kind := range []error{engine.ErrNotFound, engine.ErrUnavailable, engine.ErrAlreadyExists, engine.ErrLimited} {
 					if errors.Is(one.got, kind) != errors.Is(one.want, kind) {
 						t.Errorf("%s: got %v; want it to be %v", asked, one.got, one.want)
 					}
