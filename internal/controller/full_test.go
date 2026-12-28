@@ -259,8 +259,9 @@ func TestARemovedRunnerIsTakenOutOfGitHubOnce(t *testing.T) {
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		s.removed("runner-1", of)
-		s.control(of, new(runners.Hold), day).keep()
-		mend := s.store.Break(statetest.Writes, statetest.Always(errDisk))
+		c := s.control(of, new(runners.Hold), day)
+		mend := s.store.Break(statetest.Writes, statetest.Always(errDisk)) // before the first look, which writes too
+		c.keep()
 		s.pass(time.Hour)
 		if n := s.calls(simulator.FindRunner); n != 1 || len(s.rows()) != 1 {
 			s.Errorf("GitHub was asked %d times for it, and the store has %+v", n, s.rows())

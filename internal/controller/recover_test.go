@@ -238,8 +238,8 @@ func TestGitHubAndTheMachineWaitForNoOther(t *testing.T) {
 			s.Errorf("%d things wait for GitHub", n)
 		}
 		s.remains("one", "runner-1")
+		s.engine.Break(enginetest.Remove, enginetest.Never()) // before the first look, which removes too
 		c.next(mend)
-		s.engine.Break(enginetest.Remove, enginetest.Never())
 		s.pass(time.Second)
 		if r, there := s.rows()[id]; there && r.AbsentAtGitHubSince.IsZero() {
 			s.Error("GitHub was not asked while the machine removes nothing")
