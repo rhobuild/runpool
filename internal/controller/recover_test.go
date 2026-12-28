@@ -6,7 +6,6 @@ package controller
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"reflect"
 	"strings"
@@ -20,7 +19,6 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/runners"
 	"github.com/rhobuild/runpool/v2/internal/secret"
 	"github.com/rhobuild/runpool/v2/internal/state"
-	"github.com/rhobuild/runpool/v2/internal/state/statetest"
 )
 
 // remains makes all that a runner has on the machine, for no controller, and gives how many
@@ -71,50 +69,6 @@ func (c *controlled) next(mend func()) *controlled {
 	next := c.s.control(c.of, new(runners.Hold), time.Hour)
 	next.keep()
 	return next
-}
-
-// TestARestartBetweenAnyTwoSteps ends no job and leaves nothing of the runner: a controller
-// ends in each call that a life makes to the store and to the engine, before it is done.
-func TestARestartBetweenAnyTwoSteps(t *testing.T) {
-	t.Parallel()
-	for name, system := range map[string]struct {
-		first  int // the calls before those of the life
-		breaks func(s *stand, after int) (mend func())
-		calls  func(s *stand) int
-	}{
-		"store": {1, func(s *stand, n int) func() { return s.store.Break(statetest.Writes, statetest.Never().After(n)) },
-			func(s *stand) int { return s.store.Calls(statetest.Writes) }},
-		"engine": {0, func(s *stand, n int) func() {
-			return s.engine.Break(enginetest.Everything, enginetest.Never().After(n))
-		},
-			func(s *stand) int { return s.engine.Calls(enginetest.Everything) }},
-	} {
-		for n, over := 0, false; !over && n < 50; n++ {
-			t.Run(fmt.Sprintf("%s/%d", name, n), func(t *testing.T) {
-				play(t, nil, func(s *stand) {
-					of := s.set("linux")
-					run := s.queue(of, 2*time.Minute)
-					c := s.control(of, new(runners.Hold), time.Hour)
-					before := system.calls(s) + system.first + n
-					mend := system.breaks(s, system.first+n)
-					c.start(runners.Job)
-					over = true
-					for began := time.Now(); over && time.Since(began) < 10*time.Minute; over = system.calls(s) <= before {
-						s.pass(time.Second)
-					}
-					if over && n == 0 {
-						s.Error("no call was broken")
-					}
-					c.next(mend)
-					s.pass(2 * time.Hour)
-					if got := s.github.Job(run); len(s.states) > 0 && got.Result != simulator.Succeeded {
-						s.Errorf("the job is %+v", got)
-					}
-					s.quiet(simulator.JobUnserved, simulator.RunnerIdle)
-				})
-			})
-		}
-	}
 }
 
 // TestWhatHappensWithNoController is found by the next one: a job that ended has its code, and

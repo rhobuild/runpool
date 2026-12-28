@@ -74,6 +74,7 @@ func (s *stand) helper(ctx context.Context, p enginetest.Process) int {
 		s.states = append(s.states, r.State)
 		s.mu.Unlock()
 	}
+	s.given.Add(1)
 	runner, err := s.github.StartRunner(strings.TrimSpace(line))
 	if err != nil || s.broken {
 		return protocol.NoRunner
