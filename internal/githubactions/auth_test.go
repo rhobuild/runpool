@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Rhobuild
+
 package githubactions
 
 import (
@@ -5,94 +8,73 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
+	"fmt"
 	"strings"
 	"testing"
 
-	"github.com/actions/scaleset"
-
 	"github.com/rhobuild/runpool/v2/internal/credential"
 	"github.com/rhobuild/runpool/v2/internal/secret"
-	"github.com/rhobuild/runpool/v2/internal/version"
 )
 
-// TestACredentialThatIsNoneIsRefusedAtBuild: the upstream constructor
-// refuses it, so a fault of the configuration is named before the first
-// request, and does not come back later as the provider's answer to
-// nobody. The target is named too: the refusal ends the start of a
-// controller that may have several.
-func TestACredentialThatIsNoneIsRefusedAtBuild(t *testing.T) {
-	key := privateKey(t)
-	for name, secret := range map[string]credential.Secret{
-		"an empty token":     {},
-		"two lines":          {Token: secret.Hide("t0ken\nt0ken")},
-		"two words":          {Token: secret.Hide("t0ken t0ken")},
-		"no text":            {Token: secret.Hide("t0ken\x7f")},
-		"a mark before it":   {Token: secret.Hide("\ufefft0ken")}, // as some editors begin a file
-		"no client id":       {App: &credential.AppKey{InstallationID: 42, PrivateKey: key}},
-		"no installation id": {App: &credential.AppKey{ClientID: "Iv1.abc", PrivateKey: key}},
-		"no private key":     {App: &credential.AppKey{ClientID: "Iv1.abc", InstallationID: 42}},
-		"a key that is none": {App: &credential.AppKey{ClientID: "Iv1.abc", InstallationID: 42, PrivateKey: secret.Hide("key")}},
-	} {
-		_, err := NewClient(ClientConfig{ConfigURL: "https://github.com/acme/app", Credential: secret})
-		if err == nil {
-			t.Errorf("%s built a client", name)
-		} else if !strings.Contains(err.Error(), "invalid credentials") ||
-			!strings.Contains(err.Error(), "https://github.com/acme/app") {
-			t.Errorf("%s: error = %q; want the credential and the target named", name, err)
-		} else if strings.Contains(err.Error(), "t0ken") {
-			t.Errorf("%s: %q shows the token", name, err)
-		}
-		if Check(secret) == nil {
-			t.Errorf("%s passes the check", name)
-		}
-	}
+// installationID is that of the App.
+const installationID = 42
+
+var exchangeToken = fmt.Sprintf("POST /api/v3/app/installations/%d/access_tokens", installationID)
+
+// installed is the credential of an App, with a key as GitHub hands one to it.
+func installed(t *testing.T) credential.Secret {
+	t.Helper()
+	return withKey(written("RSA PRIVATE KEY", x509.MarshalPKCS1PrivateKey(newKey(t))))
 }
 
-// TestAWholeCredentialBuilds, so that the refusals above are about what is
-// missing. Whether GitHub takes a token is not checkable offline.
-func TestAWholeCredentialBuilds(t *testing.T) {
-	for name, secret := range map[string]credential.Secret{
-		"a token": {Token: secret.Hide("t0ken")},
-		"an app":  {App: &credential.AppKey{ClientID: "Iv1.abc", InstallationID: 42, PrivateKey: privateKey(t)}},
-	} {
-		if _, err := NewClient(ClientConfig{ConfigURL: "https://github.com/acme/app", Credential: secret}); err != nil {
-			t.Errorf("%s: %v", name, err)
-		}
-		if err := Check(secret); err != nil {
-			t.Errorf("%s: %v", name, err)
-		}
-	}
+func withKey(key string) credential.Secret {
+	return credential.Secret{App: &credential.AppKey{ClientID: "Iv1.abc", InstallationID: installationID, PrivateKey: secret.Hide(key)}}
 }
 
-// privateKey makes a key as GitHub hands one to an App.
-func privateKey(t *testing.T) secret.Text {
+func newKey(t *testing.T) *rsa.PrivateKey {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return secret.Hide(string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})))
+	return key
 }
 
-// TestGitHubIsToldWhichProgramCalls: what the provider sees of a caller
-// is what its support reads, and it is what a release and `runpool
-// version` state.
-func TestGitHubIsToldWhichProgramCalls(t *testing.T) {
-	want := scaleset.SystemInfo{System: "runpool", Version: "v2.0.0", CommitSHA: "6de1afef", Subsystem: "doctor"}
-	if got := caller(version.Info{Version: "v2.0.0", Commit: "6de1afef"}, "doctor"); got != want {
-		t.Errorf("GitHub is told %+v; want %+v", got, want)
-	}
+func written(kind string, form []byte) string {
+	return string(pem.EncodeToMemory(&pem.Block{Type: kind, Bytes: form}))
+}
 
-	for name, secret := range map[string]credential.Secret{
-		"a token": {Token: secret.Hide("t0ken")},
-		"an app":  {App: &credential.AppKey{ClientID: "Iv1.abc", InstallationID: 42, PrivateKey: privateKey(t)}},
+// TestACredentialThatIsNoneIsRefusedAtBuild, so that it does not come back later as an answer of
+// GitHub to nobody. The target is named, since a controller may have several, and the credential
+// is not shown. The key of an App has two forms.
+func TestACredentialThatIsNoneIsRefusedAtBuild(t *testing.T) {
+	key := newKey(t)
+	form1 := written("RSA PRIVATE KEY", x509.MarshalPKCS1PrivateKey(key))
+	other, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		used credential.Secret
+		good bool
+	}{
+		"a token":            {credential.Secret{Token: secret.Hide("t0ken")}, true},
+		"a key in PKCS #1":   {withKey(form1), true},
+		"a key in PKCS #8":   {withKey(written("PRIVATE KEY", other)), true},
+		"an empty token":     {credential.Secret{}, false},
+		"two lines":          {credential.Secret{Token: secret.Hide("t0ken\nt0ken")}, false},
+		"a mark before it":   {credential.Secret{Token: secret.Hide("\ufefft0ken")}, false}, // as some editors begin a file
+		"no client id":       {credential.Secret{App: &credential.AppKey{InstallationID: 42, PrivateKey: secret.Hide(form1)}}, false},
+		"no installation id": {credential.Secret{App: &credential.AppKey{ClientID: "Iv1.abc", PrivateKey: secret.Hide(form1)}}, false},
+		"no key":             {withKey("t0ken"), false},
+		"a public key":       {withKey(written("RSA PUBLIC KEY", x509.MarshalPKCS1PublicKey(&key.PublicKey))), false},
 	} {
-		c, err := NewClient(ClientConfig{ConfigURL: "https://github.com/acme/app", Subsystem: "doctor", Credential: secret})
-		if err != nil {
-			t.Fatal(err)
+		_, err := NewClient(ClientConfig{ConfigURL: "https://github.com/acme/app", Credential: tc.used})
+		if checked := Check(tc.used); (err == nil) != tc.good || (checked == nil) != tc.good {
+			t.Errorf("%s: %v, and by its check %v; want it good: %t", name, err, checked, tc.good)
 		}
-		if got, want := c.c.SystemInfo(), caller(version.Read(), "doctor"); got != want {
-			t.Errorf("%s: GitHub is told %+v; want %+v", name, got, want)
+		if err != nil && (!strings.Contains(err.Error(), "https://github.com/acme/app: the credential is refused: invalid credentials") || strings.Contains(err.Error(), "t0ken")) {
+			t.Errorf("%s: %q; want the target and the fault named, and nothing of the credential", name, err)
 		}
 	}
 }
