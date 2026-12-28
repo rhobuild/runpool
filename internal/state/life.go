@@ -82,7 +82,7 @@ func (tx *Tx) MarkRunnerRemoved(id int64) error {
 	if err := tx.moveRunner(id, RunnerRemoved, func(row *sqlitedb.Runner) { row.RemovedAt = stamp(tx.now) }, RunnerFinished); err != nil {
 		return err
 	}
-	return tx.q.ReturnVolume(tx.ctx, sqlitedb.ReturnVolumeParams{LastUsedAt: stamp(tx.now), RunnerID: id})
+	return tx.q.ReturnVolume(tx.ctx, sqlitedb.ReturnVolumeParams{LastUsedAt: stamp(tx.now), RunnerID: key(id)})
 }
 
 // RecordRunnerAbsent keeps that GitHub has no such runner. No step of a runner waits

@@ -44,7 +44,7 @@ type world struct {
 }
 
 type target struct {
-	githubID string
+	githubID int64
 	groups   []RunnerGroup
 }
 
@@ -68,9 +68,9 @@ func newWorld(t *testing.T, entries ...Entry) *world {
 	return &world{
 		T: t, entries: entries, sets: map[int]*set{},
 		targets: map[string]*target{
-			one:   {githubID: "R_1", groups: []RunnerGroup{{GitHubID: 1, Name: "Default", Default: true}}},
-			other: {githubID: "R_2", groups: []RunnerGroup{{GitHubID: 1, Name: "Default", Default: true}}},
-			org: {githubID: "O_1", groups: []RunnerGroup{
+			one:   {githubID: 101, groups: []RunnerGroup{{GitHubID: 1, Name: "Default", Default: true}}},
+			other: {githubID: 102, groups: []RunnerGroup{{GitHubID: 1, Name: "Default", Default: true}}},
+			org: {githubID: 201, groups: []RunnerGroup{
 				{GitHubID: 1, Name: "Default", Default: true}, {GitHubID: 2, Name: "ci"}, {GitHubID: 3, Name: "release"}}},
 		},
 		fails: func(call) error { return nil }, loses: func(call) error { return nil },
@@ -202,7 +202,7 @@ func (c client) does(what, of string, do func(at *target) error) error {
 	})
 }
 
-func (c client) TargetGitHubID(context.Context) (githubID string, err error) {
+func (c client) TargetGitHubID(context.Context) (githubID int64, err error) {
 	err = c.does("target id", "", func(at *target) error { githubID = at.githubID; return nil })
 	return githubID, err
 }
@@ -320,7 +320,7 @@ func (w *world) wants(profile string) bool {
 func (w *world) codes() map[string]string {
 	all := map[string]string{}
 	for _, r := range w.book.rows {
-		all[r.Target.GitHubID+"/"+r.RunnerGroup.Name+"/"+r.Profile] = r.ErrorInfo.Code
+		all[fmt.Sprintf("%d/%s/%s", r.Target.GitHubID, r.RunnerGroup.Name, r.Profile)] = r.ErrorInfo.Code
 	}
 	for _, t := range w.book.unserved {
 		all[t.URL+"/"+t.RunnerGroup] = t.Code

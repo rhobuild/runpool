@@ -22,7 +22,7 @@ func (q *Queries) AddHost(ctx context.Context, instance string) error {
 }
 
 const host = `-- name: Host :one
-SELECT id, instance, disks_json, disks_measured_at, disks_error, disks_error_since, host_cidrs_json, host_cidrs_applied_at, engine_json, isolation_checked_at, isolation_failures_json, isolation_failing_since, admission_code, admission_message, admission_changed_at, unserved_targets_json, highest_scale_set_id, highest_runner_id FROM host WHERE id = 1
+SELECT id, instance, disks_json, disks_measured_at, disks_error, disks_error_since, host_cidrs_json, host_cidrs_applied_at, engine_json, checked_isolation_mode, isolation_checked_at, isolation_failures_json, isolation_failing_since, admission_state, admission_code, admission_message, admission_changed_at, unserved_targets_json, highest_scale_set_id, highest_runner_id FROM host WHERE id = 1
 `
 
 func (q *Queries) Host(ctx context.Context) (Host, error) {
@@ -38,9 +38,11 @@ func (q *Queries) Host(ctx context.Context) (Host, error) {
 		&i.HostCIDRsJSON,
 		&i.HostCIDRsAppliedAt,
 		&i.EngineJSON,
+		&i.CheckedIsolationMode,
 		&i.IsolationCheckedAt,
 		&i.IsolationFailuresJSON,
 		&i.IsolationFailingSince,
+		&i.AdmissionState,
 		&i.AdmissionCode,
 		&i.AdmissionMessage,
 		&i.AdmissionChangedAt,
@@ -63,19 +65,25 @@ func (q *Queries) Instance(ctx context.Context) (string, error) {
 }
 
 const setAdmission = `-- name: SetAdmission :exec
-UPDATE host SET admission_code = ?1, admission_message = ?2,
-    admission_changed_at = ?3
+UPDATE host SET admission_state = ?1, admission_code = ?2, admission_message = ?3,
+    admission_changed_at = ?4
 WHERE id = 1
 `
 
 type SetAdmissionParams struct {
+	AdmissionState     string
 	AdmissionCode      string
 	AdmissionMessage   string
 	AdmissionChangedAt int64
 }
 
 func (q *Queries) SetAdmission(ctx context.Context, arg SetAdmissionParams) error {
-	_, err := q.db.ExecContext(ctx, setAdmission, arg.AdmissionCode, arg.AdmissionMessage, arg.AdmissionChangedAt)
+	_, err := q.db.ExecContext(ctx, setAdmission,
+		arg.AdmissionState,
+		arg.AdmissionCode,
+		arg.AdmissionMessage,
+		arg.AdmissionChangedAt,
+	)
 	return err
 }
 
@@ -126,19 +134,25 @@ func (q *Queries) SetHostCIDRs(ctx context.Context, arg SetHostCIDRsParams) erro
 }
 
 const setIsolationCheck = `-- name: SetIsolationCheck :exec
-UPDATE host SET isolation_checked_at = ?1, isolation_failures_json = ?2,
-    isolation_failing_since = ?3
+UPDATE host SET checked_isolation_mode = ?1, isolation_checked_at = ?2,
+    isolation_failures_json = ?3, isolation_failing_since = ?4
 WHERE id = 1
 `
 
 type SetIsolationCheckParams struct {
+	CheckedIsolationMode  string
 	IsolationCheckedAt    int64
 	IsolationFailuresJSON string
 	IsolationFailingSince int64
 }
 
 func (q *Queries) SetIsolationCheck(ctx context.Context, arg SetIsolationCheckParams) error {
-	_, err := q.db.ExecContext(ctx, setIsolationCheck, arg.IsolationCheckedAt, arg.IsolationFailuresJSON, arg.IsolationFailingSince)
+	_, err := q.db.ExecContext(ctx, setIsolationCheck,
+		arg.CheckedIsolationMode,
+		arg.IsolationCheckedAt,
+		arg.IsolationFailuresJSON,
+		arg.IsolationFailingSince,
+	)
 	return err
 }
 

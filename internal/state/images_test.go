@@ -54,7 +54,7 @@ func stand(t *testing.T, s *Store, when string, want map[string]ImageState) {
 
 // The steps of an image of java, each for one digest.
 func proposes(digest string) func(*Tx) error {
-	return func(tx *Tx) error { return tx.ProposeImage(java, digest, "", time.Time{}) }
+	return func(tx *Tx) error { return tx.ProposeImage(NewImage{Reference: java, Digest: digest}) }
 }
 
 func passes(digest string) func(*Tx) error {
@@ -105,11 +105,13 @@ func TestWhatIsKnownOfAnImageIsGivenBack(t *testing.T) {
 		same(t.T, "a new store", all(t.T, s), map[string]Image{})
 		began := now()
 		published, eol := began.Add(-10*24*time.Hour), began.Add(30*24*time.Hour)
-		update(t.T, s, func(tx *Tx) error { return tx.ProposeImage(github, "sha256:1", "2.339.1", published) })
+		update(t.T, s, func(tx *Tx) error {
+			return tx.ProposeImage(NewImage{Reference: github, Digest: "sha256:1", RunnerVersion: "2.339.1", RunnerPublishedAt: published, Preexisting: true})
+		})
 		update(t.T, s, proposes("sha256:1")) // the same digest by another name is another image
 		t.pass(time.Minute)
 		checked := now()
-		update(t.T, s, func(tx *Tx) error { return tx.RecordImageCheckPassed(github, "sha256:1", "2.339.2") })
+		update(t.T, s, func(tx *Tx) error { return tx.RecordImageCheckPassed(github, "sha256:1", "2.339.1") })
 		t.pass(time.Minute)
 		serving := now()
 		update(t.T, s, func(tx *Tx) error { return tx.MakeImageCurrent(github, "sha256:1") })
@@ -118,16 +120,16 @@ func TestWhatIsKnownOfAnImageIsGivenBack(t *testing.T) {
 			if n, err := tx.RecordImageStartFailure(github, "sha256:1"); n != 1 || err != nil {
 				t.Errorf("the first start that failed is number %d, %v", n, err)
 			}
-			return tx.RecordRunnerEOL(github, "sha256:1", eol, EOLFromRunpool)
+			return tx.RecordRunnerEOL("2.339.1", eol, EOLFromRunpool)
 		})
 		closed(t.T, s)
 		same(t.T, "the images", all(t.T, enter(t.T, OpenReadOnly, dir)), map[string]Image{
 			github + "@sha256:1": {
-				Reference: github, Digest: "sha256:1", RunnerVersion: "2.339.2", RunnerPublishedAt: published,
-				State: ImageCurrent, StateAt: serving,
-				CheckPassedAt: checked, ConsecutiveStartFailures: 1, RunnerEOLAt: eol, RunnerEOLSource: EOLFromRunpool,
+				Reference: github, Digest: "sha256:1", RunnerVersion: "2.339.1", RunnerPublishedAt: published,
+				State: ImageCurrent, StateChangedAt: serving, LastCheckedAt: checked, CheckPassedAt: checked,
+				ConsecutiveStartFailures: 1, RunnerEOLAt: eol, RunnerEOLSource: EOLFromRunpool, Preexisting: true,
 			},
-			java + "@sha256:1": {Reference: java, Digest: "sha256:1", State: ImageCandidate, StateAt: began},
+			java + "@sha256:1": {Reference: java, Digest: "sha256:1", State: ImageCandidate, StateChangedAt: began},
 		})
 	})
 }
@@ -137,12 +139,22 @@ func TestWhatIsKnownOfAnImageIsGivenBack(t *testing.T) {
 func TestAnImageWithNoNewerVersionHasNoEndOfLife(t *testing.T) {
 	inBubble(t, func(t bubble) {
 		s := enter(t.T, Open, t.TempDir())
-		update(t.T, s, inOrder(proposes("1"),
-			func(tx *Tx) error { return tx.RecordRunnerEOL(java, "1", now().Add(time.Hour), EOLFromRunpool) },
-			func(tx *Tx) error { return tx.RecordRunnerEOL(java, "1", time.Time{}, EOLFromGitHub) }))
-		if i := all(t.T, s)[java+"@1"]; !i.RunnerEOLAt.IsZero() || i.RunnerEOLSource != EOLFromGitHub {
-			t.Errorf("its runner has its end of life at %s, by %q", i.RunnerEOLAt, i.RunnerEOLSource)
+		update(t.T, s, inOrder(proposes("1"), passes("1"),
+			func(tx *Tx) error { return tx.RecordRunnerEOL("2.339.1", now().Add(time.Hour), EOLFromRunpool) },
+			func(tx *Tx) error { return tx.RecordRunnerEOL("2.339.1", time.Time{}, EOLFromGitHub) }))
+		said := all(t.T, s)[java+"@1"]
+		if !said.RunnerEOLAt.IsZero() || said.RunnerEOLSource != EOLFromGitHub {
+			t.Errorf("its runner has its end of life at %s, by %q", said.RunnerEOLAt, said.RunnerEOLSource)
 		}
+		for source, at := range map[EOLSource]time.Time{EOLFromRunpool: {}, "": now(), "another": now()} {
+			update(t.T, s, func(tx *Tx) error { // the change goes on
+				if err := tx.RecordRunnerEOL("2.339.1", at, source); err == nil || code(err) != 0 {
+					t.Errorf("by %q, at %s: %v", source, at, err)
+				}
+				return nil
+			})
+		}
+		same(t.T, "what GitHub said", all(t.T, s)[java+"@1"], said)
 	})
 }
 
@@ -150,9 +162,9 @@ func TestAnImageWithNoNewerVersionHasNoEndOfLife(t *testing.T) {
 // by them.
 func TestTheWordsOfAnImageAreOfTheForm(t *testing.T) {
 	s := enter(t, Open, t.TempDir())
-	update(t, s, proposes("1"))
+	update(t, s, inOrder(proposes("1"), passes("1")))
 	for source, want := range map[EOLSource]string{EOLFromGitHub: "candidate github", EOLFromRunpool: "candidate runpool"} {
-		update(t, s, func(tx *Tx) error { return tx.RecordRunnerEOL(java, "1", time.Time{}, source) })
+		update(t, s, func(tx *Tx) error { return tx.RecordRunnerEOL("2.339.1", now(), source) })
 		var got string
 		if err := s.db.QueryRow("SELECT state || ' ' || runner_eol_source FROM runner_images").Scan(&got); err != nil {
 			t.Fatal(err)
@@ -204,7 +216,7 @@ func TestAnImageThatComesBackBeginsAgain(t *testing.T) {
 		t.pass(time.Minute)
 		update(t.T, s, proposes("1"))
 		same(t.T, "the image", all(t.T, s)[java+"@1"],
-			Image{Reference: java, Digest: "1", State: ImageCandidate, StateAt: now()})
+			Image{Reference: java, Digest: "1", State: ImageCandidate, StateChangedAt: now()})
 		// One that has its state already keeps all that is known of it.
 		update(t.T, s, serves("3"))
 		before := all(t.T, s)
@@ -214,7 +226,7 @@ func TestAnImageThatComesBackBeginsAgain(t *testing.T) {
 	})
 }
 
-func TestAFailedImageSaysSinceWhenAndItsLastTrial(t *testing.T) {
+func TestAFailedImageSaysSinceWhenAndItsLastCheck(t *testing.T) {
 	inBubble(t, func(t bubble) {
 		s := enter(t.T, Open, t.TempDir())
 		first := now()
@@ -223,7 +235,8 @@ func TestAFailedImageSaysSinceWhenAndItsLastTrial(t *testing.T) {
 		update(t.T, s, failsImage("2", "image_refused"))
 		i := all(t.T, s)[java+"@2"]
 		same(t.T, "why", i.ErrorInfo, ErrorInfo{"image_refused", "it has no Docker", first})
-		same(t.T, "its last trial", i.StateAt, now())
+		same(t.T, "since when it is failed", i.StateChangedAt, first)
+		same(t.T, "its last check", i.LastCheckedAt, now())
 		if !i.CheckPassedAt.IsZero() {
 			t.Errorf("it failed, and a check that passed stays from %s", i.CheckPassedAt)
 		}
@@ -249,7 +262,7 @@ func TestAnErrorOfAnImageLeavesItsState(t *testing.T) {
 		i := all(t.T, s)[java+"@1"]
 		same(t.T, "what is wrong", i.ErrorInfo, ErrorInfo{"image_missing", "the registry answers 503", first})
 		same(t.T, "its state", i.State, ImageCurrent)
-		same(t.T, "since when it has it", i.StateAt, first)
+		same(t.T, "since when it has it", i.StateChangedAt, first)
 		update(t.T, s, func(tx *Tx) error { return tx.ClearImageError(java, "1") })
 		same(t.T, "once it is cleared", all(t.T, s)[java+"@1"].ErrorInfo, ErrorInfo{})
 	})
@@ -258,7 +271,7 @@ func TestAnErrorOfAnImageLeavesItsState(t *testing.T) {
 // besides makes two images of another name current, one after the other.
 func besides(tx *Tx) error {
 	for _, digest := range []string{"1", "2"} {
-		if err := errors.Join(tx.ProposeImage(github, digest, "", time.Time{}),
+		if err := errors.Join(tx.ProposeImage(NewImage{Reference: github, Digest: digest}),
 			tx.RecordImageCheckPassed(github, digest, "2.339.1"), tx.MakeImageCurrent(github, digest)); err != nil {
 			return err
 		}
@@ -337,11 +350,11 @@ func TestThePreviousImageComesBack(t *testing.T) {
 		update(t.T, s, goesBack("2"))
 		images := all(t.T, s)
 		same(t.T, "why the other failed", images[java+"@2"].ErrorInfo, ErrorInfo{"start_failing", "3 starts failed", now()})
-		if i := images[java+"@2"]; i.State != ImageFailed || !i.CheckPassedAt.IsZero() {
-			t.Errorf("the other is %s, and its check passed at %s", i.State, i.CheckPassedAt)
+		if i := images[java+"@2"]; i.State != ImageFailed || !i.CheckPassedAt.IsZero() || i.LastCheckedAt != checked {
+			t.Errorf("the other is %s, and its check was at %s and passed at %s", i.State, i.LastCheckedAt, i.CheckPassedAt)
 		}
 		same(t.T, "the previous one", images[java+"@1"], Image{Reference: java, Digest: "1", RunnerVersion: "2.339.1",
-			State: ImageCurrent, StateAt: now(), CheckPassedAt: checked})
+			State: ImageCurrent, StateChangedAt: now(), LastCheckedAt: checked, CheckPassedAt: checked})
 
 		update(t.T, s, inOrder(passes("2"), makesCurrent("2")))
 		fails("2", 1) // those of its last turn are not counted

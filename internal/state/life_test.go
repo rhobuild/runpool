@@ -209,8 +209,8 @@ func TestAGatewayThatFailsSaysSinceWhen(t *testing.T) {
 		same(t.T, "once it is cleared", runners(t.T, s)[0], before)
 		fails("no answer", now())
 		same(t.T, "the other runner", runners(t.T, s)[1], other)
-		if err := s.Update(t.Context(), func(tx *Tx) error { return tx.SetGatewayError(1, "") }); err == nil {
-			t.Error("a failure with no reason was kept")
+		if err := s.Update(t.Context(), func(tx *Tx) error { return tx.SetGatewayError(1, "") }); err == nil || code(err) != 0 {
+			t.Errorf("a failure with no reason: %v; want it refused before SQLite does", err)
 		}
 	})
 }

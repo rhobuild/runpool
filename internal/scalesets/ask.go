@@ -55,8 +55,8 @@ func (k *Keeper) read(ctx context.Context, p *pair) (GitHub, error) {
 	target := targetOf(p.address)
 	var groups []RunnerGroup
 	g, err := k.ask(p.credential, p.address.URL)
-	if err == nil && target.GitHubID == "" {
-		if target.GitHubID, err = g.TargetGitHubID(ctx); err == nil && target.GitHubID == "" {
+	if err == nil && !target.known() {
+		if target.GitHubID, err = g.TargetGitHubID(ctx); err == nil && !target.known() {
 			err = errors.New("GitHub gave the address no id")
 		}
 	}
@@ -78,11 +78,11 @@ func (k *Keeper) read(ctx context.Context, p *pair) (GitHub, error) {
 	return g, errors.Join(failed...)
 }
 
-// targetOf is the target of an address, with no id but for an enterprise, which has its name.
+// targetOf is the target of an address, with no id. That of an enterprise is known by its slug.
 func targetOf(a address.Address) Target {
 	t := Target{Server: a.Host, Scope: a.Scope, URL: a.URL}
 	if a.Scope == address.Enterprise {
-		t.GitHubID = a.Owner
+		t.EnterpriseSlug = a.Owner
 	}
 	return t
 }

@@ -35,11 +35,11 @@ func (v *View) Volumes() ([]Volume, error) {
 		return nil, err
 	}
 	volumes := make([]Volume, len(rows))
-	for i, row := range rows {
+	for i, of := range rows {
+		row := of.CacheVolume
 		volumes[i] = Volume{
-			Name: row.Name, RunnerID: row.RunnerID, LastUsedAt: moment(row.LastUsedAt), Retiring: row.Retiring != 0,
-			Target:    Target{Server: row.Server, Scope: address.Repository, GitHubID: row.TargetGitHubID, URL: row.URL},
-			SizeBytes: row.SizeBytes, MeasuredAt: moment(row.MeasuredAt),
+			Name: row.Name, Target: targetOf(of.Target), RunnerID: row.RunnerID.Int64, LastUsedAt: moment(row.LastUsedAt),
+			Retiring: row.Retiring != 0, SizeBytes: row.SizeBytes, MeasuredAt: moment(row.MeasuredAt),
 		}
 	}
 	return volumes, nil
@@ -48,20 +48,28 @@ func (v *View) Volumes() ([]Volume, error) {
 // TakeVolume gives a runner a cache volume of the repository of its scale set, for
 // itself alone until it is removed: the free one that was used last, or a new one
 // when none is free. It comes before the engine makes the volume, so that there is
-// none there whose row was lost.
+// none there whose row was lost. A runner that has one already is given it again, and
+// nothing changes.
 func (tx *Tx) TakeVolume(runnerID int64) (name string, err error) {
 	taker, err := tx.runnerIn(runnerID, RunnerCreating)
 	if err != nil {
 		return "", err
 	}
-	set, err := tx.scaleSet(taker.ScaleSetID)
+	if name, err = tx.q.VolumeOfRunner(tx.ctx, key(runnerID)); !errors.Is(err, sql.ErrNoRows) {
+		return name, err
+	}
+	set, err := tx.scaleSet(taker.ScaleSetID.Int64)
 	if err != nil {
 		return "", err
 	}
-	if address.Scope(set.Scope) != address.Repository {
-		return "", fmt.Errorf("a cache volume is of one repository, and the scale set %s serves an %s", set.Name, set.Scope)
+	target, err := tx.q.Target(tx.ctx, set.TargetID)
+	if err != nil {
+		return "", err
 	}
-	name, err = tx.q.FreeVolume(tx.ctx, sqlitedb.FreeVolumeParams{Server: set.Server, TargetGitHubID: set.TargetGitHubID})
+	if address.Scope(target.Scope) != address.Repository {
+		return "", fmt.Errorf("a cache volume is of one repository, and the scale set %s serves an %s", set.Name, target.Scope)
+	}
+	name, err = tx.q.FreeVolume(tx.ctx, target.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		name, err = tx.newVolume()
 	}
@@ -69,7 +77,7 @@ func (tx *Tx) TakeVolume(runnerID int64) (name string, err error) {
 		return "", err
 	}
 	return name, tx.q.TakeVolume(tx.ctx, sqlitedb.TakeVolumeParams{
-		Name: name, Server: set.Server, TargetGitHubID: set.TargetGitHubID, URL: set.URL, RunnerID: runnerID, LastUsedAt: stamp(tx.now)})
+		Name: name, TargetID: target.ID, RunnerID: key(runnerID), LastUsedAt: stamp(tx.now)})
 }
 
 // newVolume draws a name, since the engine gives a volume that it has to whoever
@@ -81,6 +89,9 @@ func (tx *Tx) newVolume() (name string, err error) {
 
 // RecordVolumeSize keeps how large a cache volume is.
 func (tx *Tx) RecordVolumeSize(name string, sizeBytes int64) error {
+	if sizeBytes < 0 {
+		return fmt.Errorf("the cache volume %s has %d bytes, which are never less than none", name, sizeBytes)
+	}
 	found, err := tx.q.SetVolumeSize(tx.ctx, sqlitedb.SetVolumeSizeParams{SizeBytes: sizeBytes, MeasuredAt: stamp(tx.now), Name: name})
 	return volumeError(name, found, err)
 }
@@ -102,7 +113,7 @@ func (tx *Tx) ForgetVolume(name string) error {
 	if err != nil {
 		return err
 	}
-	if row.Retiring == 0 || row.RunnerID != 0 {
+	if row.Retiring == 0 || row.RunnerID.Valid {
 		return fmt.Errorf("%w: the cache volume %s still serves", ErrWrongState, name)
 	}
 	return tx.q.DeleteVolume(tx.ctx, name)

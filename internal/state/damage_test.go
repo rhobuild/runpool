@@ -218,6 +218,25 @@ func TestAStoreOfNoInstanceIsDamaged(t *testing.T) {
 	}
 }
 
+// TestARowThatPointsAtNoneIsDamage: a scale set whose target is gone would be in no
+// list, and nobody would delete it at GitHub.
+func TestARowThatPointsAtNoneIsDamage(t *testing.T) {
+	made := t.TempDir()
+	s := enter(t, Open, made)
+	live(t, s)
+	closed(t, s)
+	for _, table := range []string{"targets", "scale_sets", "runners"} {
+		dir := t.TempDir()
+		copied(t, made, dir)
+		byHand(t, dir, "DELETE FROM "+table)
+		err := refused(t, Open, dir)
+		wants(t, err, ErrDamaged)
+		if !strings.Contains(err.Error(), "that points at none of "+table) {
+			t.Errorf("the refusal does not say what is lost: %v", err)
+		}
+	}
+}
+
 // losing makes a table with a row that lost its one value. Every page of it is read, and
 // the fault is what SQLite says of the row.
 const losing = "CREATE TABLE last (text TEXT) STRICT; INSERT INTO last VALUES (NULL); PRAGMA writable_schema = 1;" +

@@ -5,6 +5,7 @@ package state
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,10 +16,11 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 
 	"github.com/rhobuild/runpool/v2/internal/address"
+	"github.com/rhobuild/runpool/v2/internal/state/internal/sqlitedb"
 )
 
 // ofRepository is a set of a repository, whose runners may have a cache volume.
-func ofRepository(githubID string) NewScaleSet {
+func ofRepository(githubID int64) NewScaleSet {
 	return but(func(n *NewScaleSet) {
 		n.Target = Target{Server: "github.com", Scope: address.Repository, GitHubID: githubID, URL: "https://github.com/example/app"}
 	})
@@ -28,7 +30,7 @@ func ofRepository(githubID string) NewScaleSet {
 func caching(t *testing.T) *Store {
 	t.Helper()
 	s := enter(t, Open, t.TempDir())
-	update(t, s, inOrder(adds(ofRepository("71")), made(7)))
+	update(t, s, inOrder(serves("1"), adds(ofRepository(71)), made(7)))
 	return s
 }
 
@@ -48,6 +50,17 @@ func takes(set int64, runner string, volume *string) func(*Tx) error {
 		r, err := tx.AddRunner(n, large)
 		if err == nil {
 			*volume, err = tx.TakeVolume(r.ID)
+		}
+		return err
+	}
+}
+
+// takesAgain is of a runner that has a volume, whose answer may have been lost.
+func takesAgain(runner int64, volume *string) func(*Tx) error {
+	return func(tx *Tx) error {
+		again, err := tx.TakeVolume(runner)
+		if err == nil && again != *volume {
+			err = fmt.Errorf("the runner %d has %s, and then %s", runner, *volume, again)
 		}
 		return err
 	}
@@ -76,15 +89,31 @@ func forgetsVolume(volume string) func(*Tx) error {
 	return func(tx *Tx) error { return tx.ForgetVolume(volume) }
 }
 
+// TestAVolumeHasNoSizeOfLessThanNone, which its writer would have from a measure that
+// failed.
+func TestAVolumeHasNoSizeOfLessThanNone(t *testing.T) {
+	s := caching(t)
+	var volume string
+	update(t, s, takes(1, "a runner", &volume))
+	before := volumes(t, s)
+	update(t, s, func(tx *Tx) error { // the change goes on
+		if err := measures(volume, -1)(tx); err == nil || code(err) != 0 {
+			t.Errorf("it was kept, with %v", err)
+		}
+		return nil
+	})
+	same(t, "the volumes", volumes(t, s), before)
+}
+
 func TestWhatIsKnownOfAVolumeIsGivenBack(t *testing.T) {
 	inBubble(t, func(t bubble) {
 		dir, name := t.TempDir(), ""
 		s := enter(t.T, Open, dir)
 		same(t.T, "a new store", volumes(t.T, s), []Volume{})
-		target := ofRepository("71").Target
-		renamed := ofRepository("71")
+		target := ofRepository(71).Target
+		renamed := ofRepository(71)
 		renamed.Target.URL = "https://github.com/example/renamed"
-		update(t.T, s, inOrder(adds(ofRepository("71")), takes(1, "first", &name)))
+		update(t.T, s, inOrder(serves("1"), adds(ofRepository(71)), takes(1, "first", &name)))
 		if !strings.HasPrefix(name, "runpool-cache-"+s.Instance()+"-") {
 			t.Errorf("the runner gets the volume %s, which does not say whose it is", name)
 		}
@@ -98,10 +127,12 @@ func TestWhatIsKnownOfAVolumeIsGivenBack(t *testing.T) {
 			{finishes(1, End{}), func() {}},
 			{removes(1), func() { want.RunnerID, want.LastUsedAt = 0, now() }},
 			{removes(1), func() {}}, // it is seen again
-			{adds(renamed), func() {}},
-			{takes(1, "second", &name), func() { want.RunnerID, want.LastUsedAt, want.Target.URL = 2, now(), renamed.Target.URL }},
+			{adds(renamed), func() { want.Target.URL = renamed.Target.URL }},
+			{takes(1, "second", &name), func() { want.RunnerID, want.LastUsedAt = 2, now() }},
+			{takesAgain(2, &name), func() {}},
 			{measures(name, 0), func() { want.SizeBytes, want.MeasuredAt = 0, now() }},
 			{retiresVolume(name), func() { want.Retiring = true }},
+			{takesAgain(2, &name), func() {}}, // it is still that of its runner
 			{retiresVolume(name), func() {}},
 		} {
 			t.pass(time.Minute)
@@ -142,8 +173,10 @@ func TestAVolumeHasOneRunner(t *testing.T) {
 		same(t.T, "the volumes, by their last use", []string{have[0].Name, have[1].Name}, []string{one, two})
 		update(t.T, s, takes(1, "three", &two))
 		same(t.T, "beside the one that is taken, the next one has", nextOf(t.T, s, 1), one)
-		if err := s.Update(t.Context(), func(tx *Tx) error { _, err := tx.TakeVolume(3); return err }); code(err) != sqlite3.SQLITE_CONSTRAINT_UNIQUE {
-			t.Errorf("a runner that has one takes another: %v", err)
+		if err := s.Update(t.Context(), func(tx *Tx) error {
+			return tx.q.TakeVolume(tx.ctx, sqlitedb.TakeVolumeParams{Name: one, TargetID: 1, RunnerID: key(3)})
+		}); code(err) != sqlite3.SQLITE_CONSTRAINT_UNIQUE {
+			t.Errorf("a runner that has one is given another: %v", err)
 		}
 		// The other one is the last that is used now, so the names decide nothing.
 		update(t.T, s, takes(1, "four", &one))
@@ -160,14 +193,12 @@ func TestAVolumeHasOneRunner(t *testing.T) {
 func TestAVolumeIsOfOneRepository(t *testing.T) {
 	s := caching(t)
 	var volume string
-	another := ofRepository("71")
+	another := ofRepository(71)
 	another.Profile = "large"
-	elsewhere := ofRepository("71")
+	elsewhere := ofRepository(71)
 	elsewhere.Target.Server = "github.example.com"
-	unknown := ofRepository("71")
-	unknown.Target.Scope = "of a later version"
 	update(t, s, inOrder(takes(1, "first", &volume), finishes(1, End{}), removes(1),
-		adds(another), adds(ofRepository("72")), adds(elsewhere), adds(wanted), adds(unknown)))
+		adds(another), adds(ofRepository(72)), adds(elsewhere), adds(wanted), adds(ofEnterprise("example"))))
 	before := volumes(t, s)
 	if have := nextOf(t, s, 2); have != volume {
 		t.Errorf("another set of the repository gets %s; want %s", have, volume)
@@ -177,7 +208,7 @@ func TestAVolumeIsOfOneRepository(t *testing.T) {
 			t.Errorf("%s gets %s too", what, have)
 		}
 	}
-	shared, other := forJob("of an organization"), forJob("of what is no repository")
+	shared, other := forJob("of an organization"), forJob("of an enterprise")
 	shared.ScaleSetID, other.ScaleSetID = 5, 6
 	for _, n := range []NewRunner{shared, other, forProbe("of no set")} {
 		update(t, s, func(tx *Tx) error { // the change goes on
@@ -200,7 +231,7 @@ func TestAVolumeIsOfOneRepository(t *testing.T) {
 func TestAFormerCopyGivesNoNameAgain(t *testing.T) {
 	dir := t.TempDir()
 	s := enter(t, Open, dir)
-	update(t, s, inOrder(adds(ofRepository("71")), adds(ofRepository("72"))))
+	update(t, s, inOrder(serves("1"), adds(ofRepository(71)), adds(ofRepository(72))))
 	closed(t, s)
 	copied := contents(t, dir)[File]
 	var before, after string

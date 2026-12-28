@@ -71,6 +71,9 @@ func cutLabels(labels []string) (held []string) {
 // RecordJobsUncounted is of the runners of a set that finished before a moment:
 // GitHub counts their jobs no more among the assigned ones of the set.
 func (tx *Tx) RecordJobsUncounted(scaleSetID int64, finishedBefore time.Time) error {
+	if _, err := tx.scaleSet(scaleSetID); err != nil {
+		return err
+	}
 	return tx.q.RecordJobsUncounted(tx.ctx, sqlitedb.RecordJobsUncountedParams{
-		Now: stamp(tx.now), ScaleSetID: scaleSetID, FinishedBefore: stamp(finishedBefore)})
+		Now: stamp(tx.now), ScaleSetID: key(scaleSetID), FinishedBefore: stamp(finishedBefore)})
 }

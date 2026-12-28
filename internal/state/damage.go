@@ -6,6 +6,7 @@ package state
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -14,10 +15,11 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/state/internal/sqlitedb"
 )
 
-// intact has SQLite read every page of a store, and compare each index with its
-// table. One with a damaged page opens like any other, and serves until somebody
-// asks for what is in it. One with an index that lacks rows, as a disk that lost a
-// write leaves it, serves without them and says nothing.
+// intact has SQLite read every page of a store, compare each index with its table,
+// and look for the row at which each key points. One with a damaged page opens like
+// any other, and serves until somebody asks for what is in it. One with an index that
+// lacks rows, as a disk that lost a write leaves it, serves without them and says
+// nothing, and so does one that lost the target of a scale set.
 //
 // It goes by a connection that cannot write, so what is damaged stays as it was
 // found. By such a one SQLite judges the types of a row and what may not be NULL,
@@ -77,9 +79,26 @@ func takesChanges(ctx context.Context, db *sql.DB) error {
 // keeps it from the check itself comes as an error.
 func firstFault(ctx context.Context, db *sql.DB) (string, error) {
 	var found string
-	if err := db.QueryRowContext(ctx, "PRAGMA integrity_check(1)").Scan(&found); err != nil || found == "ok" {
+	if err := db.QueryRowContext(ctx, "PRAGMA integrity_check(1)").Scan(&found); err != nil {
 		return "", err
+	}
+	if found == "ok" {
+		return strayRow(ctx, db)
 	}
 	// A fault of a page comes below a line that names the database.
 	return strings.TrimPrefix(found, "*** in database main ***\n"), nil
+}
+
+// strayRow says which row points at none, if there is one. SQLite judges a key as it
+// writes, and only for a program that has asked it to.
+func strayRow(ctx context.Context, db sqlitedb.DBTX) (string, error) {
+	var from, to string
+	err := db.QueryRowContext(ctx, `SELECT "table", parent FROM pragma_foreign_key_check`).Scan(&from, &to)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("a row of %s that points at none of %s", from, to), nil
 }

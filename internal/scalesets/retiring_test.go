@@ -47,7 +47,7 @@ func TestARetiringSetWaitsForItsRunners(t *testing.T) {
 func TestASetWhoseTargetIsGoneEndsByTime(t *testing.T) {
 	for name, lose := range map[string]func(w *world){
 		"the address is deleted":     func(w *world) { delete(w.targets, one) },
-		"another target has its URL": func(w *world) { w.targets[one] = &target{githubID: "R_9", groups: w.targets[other].groups} },
+		"another target has its URL": func(w *world) { w.targets[one] = &target{githubID: 109, groups: w.targets[other].groups} },
 		"the credential is refused": func(w *world) {
 			w.fails = func(c call) error {
 				if c.url == one {
@@ -92,7 +92,7 @@ func TestASetWhoseTargetIsGoneEndsByTime(t *testing.T) {
 				if w.count("delete") > 0 {
 					t.Error("a set is deleted at an address that is not known to be its own")
 				}
-				if said := w.log.String(); strings.Count(said, "is forgotten") != 1 || !strings.Contains(said, "address="+one+" name="+r.Name) {
+				if said := w.log.String(); strings.Count(said, "is given up") != 1 || !strings.Contains(said, "address="+one+" name="+r.Name) {
 					t.Errorf("the log says\n%s", said)
 				}
 			})
@@ -125,7 +125,7 @@ func TestASetThatStaysAtGitHubIsNotForgotten(t *testing.T) {
 				}
 			}
 			w.run(16 * day)
-			if got := w.codes(); len(w.book.rows) != 2 || got["R_1/Default/small"] == "" || got["R_1/Default/small"] == "scale_set_orphaned" {
+			if got := w.codes(); len(w.book.rows) != 2 || got["101/Default/small"] == "" || got["101/Default/small"] == "scale_set_orphaned" {
 				t.Fatalf("with %v the rows are %+v", err, w.book.rows)
 			}
 			before := w.fails
@@ -136,7 +136,7 @@ func TestASetThatStaysAtGitHubIsNotForgotten(t *testing.T) {
 				return before(c)
 			}
 			w.run(day)
-			if got := w.codes(); len(w.book.rows) != 2 || got["R_1/Default/small"] != "scale_set_orphaned" {
+			if got := w.codes(); len(w.book.rows) != 2 || got["101/Default/small"] != "scale_set_orphaned" {
 				t.Fatalf("after %v and a day with no credential the rows are %+v", err, w.book.rows)
 			}
 			w.fails = refuses // GitHub has it.
@@ -249,7 +249,7 @@ func TestAnEnterpriseHasNoID(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const all = "https://github.com/enterprises/octo"
 		w := newWorld(t, entry(all, "ci", small), entry(one, "", small))
-		w.targets[all] = &target{githubID: "none", groups: w.targets[org].groups}
+		w.targets[all] = &target{groups: w.targets[org].groups}
 		w.run(10 * time.Minute)
 		w.is(all, "2: small")
 		w.entries = w.entries[1:]
@@ -269,7 +269,7 @@ func TestASetIsReachedByAnyCredentialOfItsServer(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const mine = "https://ghes.example.com/octo-org"
 		w := newWorld(t, entry(one, "", small), entry(mine, "ci", small), entry(other, "", small), entry(org, "ci", small), entry(other, "", big))
-		w.targets[mine] = &target{githubID: "O_1", groups: w.targets[org].groups}
+		w.targets[mine] = &target{githubID: 201, groups: w.targets[org].groups}
 		w.entries[1].Credential, w.entries[2].Credential, w.entries[3].Credential = "theirs", "narrow", "wide"
 		w.entries[4].Credential = "narrow"
 		w.run(10 * time.Minute)

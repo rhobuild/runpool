@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -20,6 +21,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/rhobuild/runpool/v2/internal/address"
 	"github.com/rhobuild/runpool/v2/internal/capsule"
 	"github.com/rhobuild/runpool/v2/internal/credential"
 	"github.com/rhobuild/runpool/v2/internal/egress"
@@ -88,6 +90,10 @@ func play(t *testing.T, change func(*simulator.Behavior), body func(s *stand)) {
 		s.job = capsule.Job{Image: image, Wall: engine.WallNone, Uplink: uplink,
 			Limits: engine.Limits{Processors: 2 * engine.Processor, Memory: 4 << 30, Processes: 4096, Log: 10 << 20, Stop: 20 * time.Second, Parent: "one"},
 			Reach:  egress.Reach{Closed: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}}}
+		s.must(s.store.Update(t.Context(), func(tx *state.Tx) error {
+			return errors.Join(tx.ProposeImage(state.NewImage{Reference: "java", Digest: "1"}),
+				tx.RecordImageCheckPassed("java", "1", "2.339.1"), tx.MakeImageCurrent("java", "1"))
+		}))
 		body(s)
 	})
 }
@@ -173,7 +179,9 @@ func (s *stand) set(name string) set {
 	s.must(err)
 	of := set{client: client, name: name, githubID: int64(made.ID)}
 	s.must(s.store.Update(s.Context(), func(tx *state.Tx) error {
-		row, err := tx.EnsureScaleSet(state.NewScaleSet{Target: state.Target{GitHubID: "41"}, Profile: name, Architecture: labels.X64})
+		row, err := tx.EnsureScaleSet(state.NewScaleSet{
+			Target:      state.Target{Server: "github.com", Scope: address.Repository, GitHubID: 41, URL: "https://github.com/" + repository},
+			RunnerGroup: state.RunnerGroup{GitHubID: 1}, Profile: name, Architecture: labels.X64})
 		of.id = row.ID
 		return err
 	}))
@@ -245,8 +253,8 @@ func (s *stand) control(of set, hold *runners.Hold, lasts time.Duration) *contro
 // write gives a runner its row.
 func (s *stand) write(name string, purpose runners.Purpose, of set) (r runners.Runner, err error) {
 	err = s.store.Update(s.Context(), func(tx *state.Tx) error {
-		row, err := tx.AddRunner(state.NewRunner{Name: name, Purpose: state.Purpose(purpose), ScaleSetID: of.id, Profile: of.name,
-			ImageDigest: "sha256:1", Size: state.Resources{NanoCPUs: 1, MemoryBytes: 1}}, state.Resources{NanoCPUs: s.room, MemoryBytes: s.room})
+		row, err := tx.AddRunner(state.NewRunner{Name: name, Purpose: state.Purpose(purpose), ScaleSetID: of.id,
+			ImageReference: "java", ImageDigest: "1", Size: state.Resources{NanoCPUs: 1, MemoryBytes: 1}}, state.Resources{NanoCPUs: s.room, MemoryBytes: s.room})
 		r = runnerOf(row)
 		return err
 	})

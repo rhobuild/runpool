@@ -50,7 +50,7 @@ func TestWhatIsKnownIsGivenBack(t *testing.T) {
 		dir := t.TempDir()
 		s := enter(t.T, Open, dir)
 		same(t.T, "a new store", machine(t.T, s),
-			Host{Disks: []Disk{}, HostCIDRs: []netip.Prefix{}, IsolationFailures: []string{}, UnservedTargets: []UnservedTarget{}})
+			Host{Disks: []Disk{}, HostCIDRs: []netip.Prefix{}, IsolationFailures: []string{}, Admission: Admission{State: AdmissionUnknown}, UnservedTargets: []UnservedTarget{}})
 		t.pass(time.Minute)
 		began := now()
 		update(t.T, s, func(tx *Tx) error {
@@ -58,7 +58,7 @@ func TestWhatIsKnownIsGivenBack(t *testing.T) {
 				func() error { return tx.RecordDisks(disks) },
 				func() error { return tx.RecordHostCIDRs(hostCIDRs) },
 				func() error { return tx.RecordEngine(engine) },
-				func() error { return tx.RecordIsolationCheck(nil) },
+				func() error { return tx.RecordIsolationCheck("userns", nil) },
 				tx.OpenAdmission,
 				func() error { return tx.RecordUnservedTargets(nil) },
 			} {
@@ -73,9 +73,9 @@ func TestWhatIsKnownIsGivenBack(t *testing.T) {
 		same(t.T, "the store", machine(t.T, enter(t.T, OpenReadOnly, dir)), Host{
 			Disks: disks, DisksMeasuredAt: began,
 			HostCIDRs: hostCIDRs, HostCIDRsAppliedAt: began,
-			Engine:             engine,
-			IsolationCheckedAt: began, IsolationFailures: []string{},
-			Admission:       Admission{Open: true, ChangedAt: began},
+			Engine:               engine,
+			CheckedIsolationMode: "userns", IsolationCheckedAt: began, IsolationFailures: []string{},
+			Admission:       Admission{State: AdmissionOpen, ChangedAt: began},
 			UnservedTargets: []UnservedTarget{},
 		})
 	})
@@ -113,16 +113,17 @@ func TestACheckThatFailsSaysSinceWhen(t *testing.T) {
 	inBubble(t, func(t bubble) {
 		s := enter(t.T, Open, t.TempDir())
 		failed := now()
-		update(t.T, s, func(tx *Tx) error { return tx.RecordIsolationCheck([]string{"network", "memory"}) })
+		update(t.T, s, func(tx *Tx) error { return tx.RecordIsolationCheck("userns", []string{"network", "memory"}) })
 		t.pass(time.Minute)
 		last := now()
-		update(t.T, s, func(tx *Tx) error { return tx.RecordIsolationCheck([]string{"memory"}) })
+		update(t.T, s, func(tx *Tx) error { return tx.RecordIsolationCheck("gvisor", []string{"memory"}) })
 		h := machine(t.T, s)
 		same(t.T, "what failed", h.IsolationFailures, []string{"memory"})
 		same(t.T, "the last check", h.IsolationCheckedAt, last)
+		same(t.T, "what it was of", h.CheckedIsolationMode, "gvisor")
 		same(t.T, "since when it fails", h.IsolationFailingSince, failed)
 
-		update(t.T, s, func(tx *Tx) error { return tx.RecordIsolationCheck(nil) })
+		update(t.T, s, func(tx *Tx) error { return tx.RecordIsolationCheck("gvisor", nil) })
 		if h := machine(t.T, s); len(h.IsolationFailures) > 0 || !h.IsolationFailingSince.IsZero() {
 			t.Errorf("a check that passed leaves %v since %s", h.IsolationFailures, h.IsolationFailingSince)
 		}
@@ -136,25 +137,25 @@ func TestAdmissionSaysSinceWhen(t *testing.T) {
 		for _, step := range []struct {
 			name  string
 			do    func(*Tx) error
-			open  bool
+			state AdmissionState
 			code  string
 			since time.Duration // after the first step, each of which is a minute later
 		}{
-			{"it closes before it ever opened", closes("disk_unmeasured", "no measure yet"), false, "disk_unmeasured", 0},
-			{"the same with another message", closes("disk_unmeasured", "the disk left"), false, "disk_unmeasured", 0},
-			{"another reason", closes("disk_low", "10 GiB are free"), false, "disk_low", 2 * time.Minute},
-			{"it opens", (*Tx).OpenAdmission, true, "", 3 * time.Minute},
-			{"it is still open", (*Tx).OpenAdmission, true, "", 3 * time.Minute},
-			{"the former reason comes back", closes("disk_low", "9 GiB are free"), false, "disk_low", 5 * time.Minute},
+			{"it closes before it ever opened", closes("disk_unmeasured", "no measure yet"), AdmissionClosed, "disk_unmeasured", 0},
+			{"the same with another message", closes("disk_unmeasured", "the disk left"), AdmissionClosed, "disk_unmeasured", 0},
+			{"another reason", closes("disk_low", "10 GiB are free"), AdmissionClosed, "disk_low", 2 * time.Minute},
+			{"it opens", (*Tx).OpenAdmission, AdmissionOpen, "", 3 * time.Minute},
+			{"it is still open", (*Tx).OpenAdmission, AdmissionOpen, "", 3 * time.Minute},
+			{"the former reason comes back", closes("disk_low", "9 GiB are free"), AdmissionClosed, "disk_low", 5 * time.Minute},
 		} {
 			update(t.T, s, step.do)
 			a := machine(t.T, s).Admission
-			if a.Open && a.Message != "" {
+			if a.State == AdmissionOpen && a.Message != "" {
 				t.Errorf("%s: it is open, and the message is %q", step.name, a.Message)
 			}
-			if a.Open != step.open || a.Code != step.code || a.ChangedAt.Sub(start.Truncate(time.Millisecond)) != step.since {
-				t.Errorf("%s: open is %t and the code %q since %s; want %t, %q and %s", step.name,
-					a.Open, a.Code, a.ChangedAt.Sub(start), step.open, step.code, step.since)
+			if a.State != step.state || a.Code != step.code || a.ChangedAt.Sub(start.Truncate(time.Millisecond)) != step.since {
+				t.Errorf("%s: it is %s with the code %q since %s; want %s, %q and %s", step.name,
+					a.State, a.Code, a.ChangedAt.Sub(start), step.state, step.code, step.since)
 			}
 			t.pass(time.Minute)
 		}
@@ -190,7 +191,22 @@ func TestAnUnservedTargetIsToldSinceWhen(t *testing.T) {
 		keeps(unserved(app, "", "credential_refused", "GitHub answered 403", first))
 		keeps()
 		t.pass(time.Minute)
-		keeps(unserved(app, "", "credential_refused", "GitHub answered 403", now())) // it was served meanwhile
+		again := now()
+		keeps(unserved(app, "", "credential_refused", "GitHub answered 403", again), // it was served meanwhile
+			unserved(site, "builders", "runner_group_missing", "", again))
+
+		// The capitals of an address and of a group say nothing.
+		t.pass(time.Minute)
+		keeps(unserved("https://github.com/Example/App", "", "credential_refused", "GitHub answered 403", again),
+			unserved(site, "Builders", "runner_group_missing", "", again))
+		update(t.T, s, func(tx *Tx) error { // the change goes on
+			if tx.RecordUnservedTargets([]UnservedTarget{unserved(app, "", "credential_refused", "", again), unserved(site, "", "unreachable", "", again),
+				unserved("https://github.com/example/APP", "", "unreachable", "", again)}) == nil {
+				t.Error("one of them is there twice")
+			}
+			return nil
+		})
+		same(t.T, "how many there are after that", len(machine(t.T, s).UnservedTargets), 2)
 
 		t.pass(time.Minute)
 		update(t.T, s, func(tx *Tx) error {
@@ -254,7 +270,9 @@ func TestWhatNeverWasIsZeroInARow(t *testing.T) {
 	same(t, "read again", []time.Time{moment(0), moment(1)}, []time.Time{{}, at})
 }
 
-// TestAFailureWithNoReasonIsRefused: in the row it would be the same as none.
+// TestAFailureWithNoReasonIsRefused: in the row it would be the same as none, and so
+// would an engine with no name. And a check that does not say of which isolation it was
+// would be taken for one of another.
 func TestAFailureWithNoReasonIsRefused(t *testing.T) {
 	s := enter(t, Open, t.TempDir())
 	for name, do := range map[string]func(*Tx) error{
@@ -263,9 +281,11 @@ func TestAFailureWithNoReasonIsRefused(t *testing.T) {
 		"targets": func(tx *Tx) error {
 			return tx.RecordUnservedTargets([]UnservedTarget{{URL: "https://github.com/example"}})
 		},
+		"a check of no isolation": func(tx *Tx) error { return tx.RecordIsolationCheck("", []string{"memory"}) },
+		"an engine with no name":  func(tx *Tx) error { return tx.RecordEngine(Engine{Version: "29.10.2"}) },
 	} {
-		if err := s.Update(t.Context(), do); err == nil {
-			t.Errorf("%s: it was kept", name)
+		if err := s.Update(t.Context(), do); err == nil || code(err) != 0 {
+			t.Errorf("%s: %v; want it refused before SQLite does", name, err)
 		}
 	}
 }
@@ -278,7 +298,7 @@ func TestAnUnknownFieldIsRefused(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			closed(t, enter(t, Open, dir))
-			byHand(t, dir, "UPDATE host SET engine_json = '"+text+"'")
+			byHand(t, dir, "PRAGMA ignore_check_constraints = 1; UPDATE host SET engine_json = '"+text+"'")
 			if err := enter(t, OpenReadOnly, dir).View(t.Context(), func(v *View) error {
 				h, err := v.Host()
 				if err == nil {

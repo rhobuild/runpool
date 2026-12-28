@@ -22,12 +22,12 @@ UPDATE host SET host_cidrs_json = @host_cidrs_json, host_cidrs_applied_at = @hos
 UPDATE host SET engine_json = @engine_json WHERE id = 1;
 
 -- name: SetIsolationCheck :exec
-UPDATE host SET isolation_checked_at = @isolation_checked_at, isolation_failures_json = @isolation_failures_json,
-    isolation_failing_since = @isolation_failing_since
+UPDATE host SET checked_isolation_mode = @checked_isolation_mode, isolation_checked_at = @isolation_checked_at,
+    isolation_failures_json = @isolation_failures_json, isolation_failing_since = @isolation_failing_since
 WHERE id = 1;
 
 -- name: SetAdmission :exec
-UPDATE host SET admission_code = @admission_code, admission_message = @admission_message,
+UPDATE host SET admission_state = @admission_state, admission_code = @admission_code, admission_message = @admission_message,
     admission_changed_at = @admission_changed_at
 WHERE id = 1;
 

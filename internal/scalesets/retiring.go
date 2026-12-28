@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/address"
@@ -54,8 +53,8 @@ func (k *Keeper) stay(ctx context.Context) (map[int64]bool, error) {
 }
 
 // end takes a set that is retiring one step on. It waits until none of its runners is left and its
-// session is closed, then has GitHub delete it, and last ends its row, by which alone somebody
-// knows whose it is. Its error is of the book alone.
+// session is closed, then has GitHub delete it, and last writes it down as retired, since by its
+// row alone somebody knows whose it is. Its error is of the book alone.
 func (k *Keeper) end(ctx context.Context, r Row, stays bool, wanted []Wanted) error {
 	w := k.ways[r.ID]
 	if w == nil {
@@ -88,12 +87,12 @@ func (k *Keeper) end(ctx context.Context, r Row, stays bool, wanted []Wanted) er
 	// One that GitHub only fails to tell of may still be there.
 	untold := errors.Is(err, errUnreached) || errorInfoOf(err, githubFailing).Code == credentialRefused
 	if untold && !there && over && r.ErrorInfo.Code == setOrphaned && time.Since(r.ErrorInfo.Since) >= lapses {
-		k.Log.Warn("a scale set is forgotten, and GitHub may still have it", "address", r.Target.URL, "name", r.Name, "error", err)
+		k.Log.Warn("a scale set is given up, and GitHub may still have it", "address", r.Target.URL, "name", r.Name, "error", err)
 		err = nil
 	}
 	if err == nil {
-		if err := k.Book.ForgetScaleSet(ctx, r.ID); err != nil {
-			return fmt.Errorf("end the row of the scale set %s: %w", r.Name, err)
+		if err := k.Book.MarkScaleSetRetired(ctx, r.ID); err != nil {
+			return fmt.Errorf("write down that the scale set %s is retired: %w", r.Name, err)
 		}
 		delete(k.ways, r.ID)
 		k.tell(r.Name, nil)
@@ -152,7 +151,7 @@ func isAt(ctx context.Context, g GitHub, t Target) error {
 		return err
 	}
 	githubID, err := g.TargetGitHubID(ctx)
-	if err == nil && !strings.EqualFold(githubID, t.GitHubID) {
+	if err == nil && githubID != t.GitHubID {
 		err = fmt.Errorf("%w: its address is of another one now", errUnreached)
 	}
 	return err

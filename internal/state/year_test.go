@@ -25,6 +25,7 @@ type year struct {
 	s      *Store
 	day    int      // of work
 	serves ScaleSet // since the last Monday, by the label of that week
+	image  string   // the current one, by its digest
 	made   uint32
 }
 
@@ -42,7 +43,7 @@ func TestAYearKeepsItsSize(t *testing.T) {
 		}
 		var before map[string]int
 		for y.day = range late + 1 {
-			update(t.T, y.s, inOrder(y.machine, y.sets, y.runners, y.target, y.images, y.cleans, goesBy(kept)))
+			update(t.T, y.s, inOrder(y.machine, y.images, y.sets, y.runners, y.target, y.cleans, goesBy(kept)))
 			if y.day == early {
 				before = weighs(t.T, y.s)
 			}
@@ -102,14 +103,15 @@ func (y *year) machine(tx *Tx) error {
 	unserved := []UnservedTarget{{URL: fmt.Sprintf("https://github.com/example/app-%03d", y.day),
 		ErrorInfo: ErrorInfo{Code: "credential_refused", Message: "GitHub answers 401"}}}
 	return errors.Join(tx.RecordDisks(disks), tx.RecordDisksError("the disk does not answer"),
-		tx.RecordHostCIDRs(hostCIDRs), tx.RecordEngine(engine), tx.RecordIsolationCheck(nil), tx.RecordIsolationCheck([]string{"memory"}),
+		tx.RecordHostCIDRs(hostCIDRs), tx.RecordEngine(engine), tx.RecordIsolationCheck("userns", nil), tx.RecordIsolationCheck("userns", []string{"memory"}),
 		tx.OpenAdmission(), tx.CloseAdmission("disk_low", "10 GiB are free"),
 		tx.RecordUnservedTargets(nil), tx.RecordUnservedTargets(unserved),
 		tx.RecordHeartbeat(LoopDisk, ""), tx.RecordHeartbeat(LoopDisk, "the disk does not answer"))
 }
 
-// sets has one that stays all the year, and beside it one whose labels change each
-// Monday, so another one serves in its place. Each week jobs ask by a new word.
+// sets has one of an enterprise that stays all the year, and beside it one whose labels
+// change each Monday, so another one serves in its place. Each week jobs ask by a new
+// word.
 func (y *year) sets(tx *Tx) error {
 	if y.day%7 != 0 {
 		return nil
@@ -120,7 +122,7 @@ func (y *year) sets(tx *Tx) error {
 		}
 	}
 	word := fmt.Sprintf("week-%02d", y.day/7)
-	stays, err := tx.EnsureScaleSet(wanted)
+	stays, err := tx.EnsureScaleSet(ofEnterprise("example"))
 	if err != nil {
 		return err
 	}
@@ -155,7 +157,7 @@ func finishesWith(end End) func(int64) func(*Tx) error {
 // runners has one each day, and each way to finish in a week.
 func (y *year) runners(tx *Tx) error {
 	n, code := forJob(y.name()), 1
-	n.ScaleSetID = y.serves.ID
+	n.ScaleSetID, n.ImageDigest = y.serves.ID, y.image
 	switch y.day % 7 {
 	case 0: // GitHub never says that its job is over, and a later number has it no more
 		return lives(tx, n, provisions, registers, says, finishesWith(End{}), removes, isAbsent)
@@ -165,7 +167,8 @@ func (y *year) runners(tx *Tx) error {
 	case 2:
 		return lives(tx, n, provisions, registers, finishesWith(End{NoJob: true}), removes, isAbsent)
 	case 3:
-		return lives(tx, forProbe(n.Name), provisions, finishesWith(End{}), removes)
+		n.Purpose, n.ScaleSetID, n.Profile = ForProbe, 0, "standard"
+		return lives(tx, n, provisions, finishesWith(End{}), removes)
 	}
 	job := Job{Repository: "example/app", Name: "test", RunID: 12_345_678_000 + int64(y.day), Labels: []string{"gpu"}, Result: "failed"}
 	return lives(tx, n, provisions, registers, says,
@@ -183,12 +186,12 @@ func (y *year) target(tx *Tx) error {
 	if y.day%7 != 0 {
 		return nil
 	}
-	set, err := tx.EnsureScaleSet(ofRepository(fmt.Sprintf("9%03d", y.day)))
+	set, err := tx.EnsureScaleSet(ofRepository(9000 + int64(y.day)))
 	if err != nil {
 		return err
 	}
 	n := forJob(y.name())
-	n.ScaleSetID = set.ID
+	n.ScaleSetID, n.ImageDigest = set.ID, y.image
 	caches := func(id int64) func(*Tx) error {
 		return func(tx *Tx) error {
 			volume, err := tx.TakeVolume(id)
@@ -207,11 +210,12 @@ func (y *year) images(tx *Tx) error {
 	case 1:
 		return inOrder(proposes(digest), failsImage(digest, "isolation_check_failed"))(tx)
 	case 4:
-		if err := errors.Join(tx.ProposeImage(other, digest, "", tx.now), tx.RetireImages(other)); err != nil {
+		if err := errors.Join(tx.ProposeImage(NewImage{Reference: other, Digest: digest, RunnerVersion: "2.339.1", RunnerPublishedAt: tx.now}), tx.RetireImages(other)); err != nil {
 			return err
 		}
 	}
-	return inOrder(serves(digest), finishesJob(digest), func(tx *Tx) error { return tx.RecordRunnerEOL(java, digest, tx.now, EOLFromRunpool) })(tx)
+	y.image = digest
+	return inOrder(serves(digest), finishesJob(digest), func(tx *Tx) error { return tx.RecordRunnerEOL("2.339.1", tx.now, EOLFromRunpool) })(tx)
 }
 
 // cleans ends what is retiring, and what nobody uses any more. Where GitHub answers,
@@ -228,7 +232,7 @@ func (y *year) cleans(tx *Tx) error {
 	all, failed := tx.ScaleSets()
 	for _, set := range all {
 		if set.State == ScaleSetRetiring && (set.Code == "" || !set.Since.After(long)) {
-			failed = errors.Join(failed, tx.ForgetScaleSet(set.ID))
+			failed = errors.Join(failed, tx.MarkScaleSetRetired(set.ID))
 		}
 	}
 	was, lost := tx.Images()

@@ -60,14 +60,11 @@ func change(ctx context.Context, tx *sql.Tx, has int, forms []string) error {
 	if err := build(ctx, tx, has, forms); err != nil {
 		return err
 	}
-	var from, to string
-	switch err := tx.QueryRowContext(ctx, `SELECT "table", parent FROM pragma_foreign_key_check`).Scan(&from, &to); {
-	case err == nil:
-		return fmt.Errorf("it would leave a row of %s that points at none of %s", from, to)
-	case !errors.Is(err, sql.ErrNoRows):
-		return err
+	stray, err := strayRow(ctx, tx)
+	if err == nil && stray != "" {
+		err = fmt.Errorf("it would leave %s", stray)
 	}
-	return nil
+	return err
 }
 
 // build makes each form that a store lacks, in the change of its caller, and

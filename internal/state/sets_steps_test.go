@@ -20,7 +20,8 @@ func TestAStepOfASetOutOfItsPlaceChangesNothing(t *testing.T) {
 		known := append([]ScaleSetState{ScaleSetRetiring}, wantedStill...)
 		stores := map[ScaleSetState]*Store{}
 		for state, steps := range map[ScaleSetState]func(*Tx) error{
-			none:             inOrder(adds(wanted), retires, deletes),
+			none:             func(*Tx) error { return nil },
+			ScaleSetRetired:  inOrder(adds(wanted), made(7), retires, isRetired),
 			ScaleSetCreating: adds(wanted),
 			ScaleSetServing:  inOrder(adds(wanted), made(7)),
 			ScaleSetFailed:   inOrder(adds(wanted), failsSet("scale_set_refused", "another has its labels")),
@@ -44,7 +45,7 @@ func TestAStepOfASetOutOfItsPlaceChangesNothing(t *testing.T) {
 			"error":            {errs("credential_refused", ""), []ScaleSetState{ScaleSetCreating, ScaleSetServing, ScaleSetRetiring}},
 			"error cleared":    {clears, []ScaleSetState{ScaleSetCreating, ScaleSetServing, ScaleSetRetiring}},
 			"retiring":         {retires, wantedStill},
-			"forgotten":        {deletes, []ScaleSetState{ScaleSetRetiring}},
+			"retired":          {isRetired, []ScaleSetState{ScaleSetRetiring}},
 			"contact":          {func(tx *Tx) error { return tx.RecordContact(1) }, known},
 			"assigned jobs":    {func(tx *Tx) error { return tx.RecordAssignedJobs(1, 2) }, known},
 			"requested labels": {func(tx *Tx) error { return tx.RecordRequestedLabels(1, []string{"gpu"}) }, known},
@@ -53,7 +54,7 @@ func TestAStepOfASetOutOfItsPlaceChangesNothing(t *testing.T) {
 		} {
 			for state, s := range stores {
 				before, want := sets(t.T, s), error(nil)
-				if state == none {
+				if state == none || state == ScaleSetRetired {
 					want = ErrNotFound
 				} else if !slices.Contains(step.states, state) {
 					want = ErrWrongState
@@ -77,16 +78,19 @@ func TestAStepOfASetOutOfItsPlaceChangesNothing(t *testing.T) {
 // TestAFailedSetServesAgain once nothing is in its way, and tells its reason no
 // more.
 func TestAFailedSetServesAgain(t *testing.T) {
-	s := enter(t, Open, t.TempDir())
-	update(t, s, inOrder(adds(wanted), made(7), failsSet("scale_set_refused", "another has its labels")))
-	have := sets(t, s)[0]
-	if have.State != ScaleSetFailed || have.Code != "scale_set_refused" || have.Message != "another has its labels" || have.GitHubID != 7 {
-		t.Fatalf("it is %+v; want one that failed, and why", have)
-	}
-	same(t, "one that is still wanted", ensures(t, s, wanted), have)
-	update(t, s, made(9))
-	have.State, have.GitHubID, have.ErrorInfo = ScaleSetServing, 9, ErrorInfo{}
-	same(t, "once GitHub has it", sets(t, s)[0], have)
+	inBubble(t, func(t bubble) {
+		s := enter(t.T, Open, t.TempDir())
+		update(t.T, s, inOrder(adds(wanted), made(7), failsSet("scale_set_refused", "another has its labels")))
+		have := sets(t.T, s)[0]
+		if have.State != ScaleSetFailed || have.Code != "scale_set_refused" || have.Message != "another has its labels" || have.GitHubID != 7 {
+			t.Fatalf("it is %+v; want one that failed, and why", have)
+		}
+		same(t.T, "one that is still wanted", ensures(t.T, s, wanted), have)
+		t.pass(time.Minute)
+		update(t.T, s, made(9))
+		have.State, have.StateChangedAt, have.GitHubID, have.ErrorInfo = ScaleSetServing, now(), 9, ErrorInfo{}
+		same(t.T, "once GitHub has it", sets(t.T, s)[0], have)
+	})
 }
 
 // TestAnErrorMovesNoSet: one that serves goes on serving what it can.
@@ -99,7 +103,7 @@ func TestAnErrorMovesNoSet(t *testing.T) {
 			update(t, s, made(7))
 		case ScaleSetRetiring:
 			update(t, s, retires)
-		case ScaleSetCreating, ScaleSetFailed:
+		case ScaleSetCreating, ScaleSetFailed, ScaleSetRetired:
 		}
 		before := sets(t, s)[0]
 		update(t, s, errs("credential_refused", "GitHub answers 401"))
@@ -112,7 +116,7 @@ func TestAnErrorMovesNoSet(t *testing.T) {
 }
 
 // TestAnErrorOfASetKeepsItsBeginning while it is told again, also when what it says
-// changes, or when the set comes to fail for it.
+// changes, or when the set comes to fail for it. Its state has a moment of its own.
 func TestAnErrorOfASetKeepsItsBeginning(t *testing.T) {
 	inBubble(t, func(t bubble) {
 		s := enter(t.T, Open, t.TempDir())
@@ -127,12 +131,13 @@ func TestAnErrorOfASetKeepsItsBeginning(t *testing.T) {
 		tells(errs("unreachable", "no answer"), ErrorInfo{"unreachable", "no answer", began})
 		tells(errs("unreachable", "it answers 502"), ErrorInfo{"unreachable", "it answers 502", began})
 		tells(made(8), ErrorInfo{"unreachable", "it answers 502", began}) // GitHub had lost it
+		failed := now()
 		tells(failsSet("unreachable", "for an hour"), ErrorInfo{"unreachable", "for an hour", began})
 		second := now()
 		tells(failsSet("scale_set_refused", ""), ErrorInfo{Code: "scale_set_refused", Since: second})
 		tells(failsMadeOtherwise(9, "scale_set_refused", "one label"), ErrorInfo{"scale_set_refused", "one label", second})
-		if have := sets(t.T, s)[0]; have.State != ScaleSetFailed || have.GitHubID != 9 {
-			t.Errorf("one that was made otherwise is %+v", have)
+		if have := sets(t.T, s)[0]; have.State != ScaleSetFailed || have.StateChangedAt != failed || have.GitHubID != 9 {
+			t.Errorf("one that was made otherwise is %+v; want it to have failed at %s", have, failed)
 		}
 		if err := s.Update(t.Context(), failsMadeOtherwise(0, "scale_set_refused", "")); err == nil {
 			t.Error("a set with no id was made")

@@ -6,6 +6,7 @@ package scalesets
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/address"
@@ -43,12 +44,13 @@ type Parts struct {
 // Book is where the sets are written down. Each call is one change, which may have been made
 // when it gives an error, so the rows are read again before anything is told twice.
 type Book interface {
-	// ScaleSets gives every set, the oldest first.
+	// ScaleSets gives every set that is not retired, the oldest first.
 	ScaleSets(ctx context.Context) ([]Row, error)
 	// EnsureScaleSet gives the set that is wanted, with its URL and the name of its group as they
 	// are now. When there is none it makes one, whose name no other set of this store ever has.
 	EnsureScaleSet(ctx context.Context, w Wanted) (Row, error)
-	// MarkScaleSetServing keeps the id of a set that GitHub has, which serves from then on.
+	// MarkScaleSetServing keeps the id of a set that GitHub has, which serves from then on. No
+	// other set of the target has that id until it is retired.
 	MarkScaleSetServing(ctx context.Context, id int64, githubID int) error
 	// FailScaleSet has a set fail, and keeps why.
 	FailScaleSet(ctx context.Context, id int64, code, message string) error
@@ -61,10 +63,11 @@ type Book interface {
 	ClearScaleSetError(ctx context.Context, id int64) error
 	// RetireScaleSet is of a set that nobody wants any more.
 	RetireScaleSet(ctx context.Context, id int64) error
-	// ForgetScaleSet ends the row of a set that is retiring, once neither the machine nor GitHub
-	// has a runner of it.
-	ForgetScaleSet(ctx context.Context, id int64) error
-	// RecordUnservedTargets keeps the whole list of those that have no set to say why.
+	// MarkScaleSetRetired is of a set that was retiring and that GitHub has no more, or that is
+	// given up, once neither the machine nor GitHub has a runner of it. Nothing gives it again.
+	MarkScaleSetRetired(ctx context.Context, id int64) error
+	// RecordUnservedTargets keeps the whole list of those that have no set to say why. No two
+	// have the same address and group, in any capitals.
 	RecordUnservedTargets(ctx context.Context, targets []UnservedTarget) error
 
 	// Runners are those that are not over: the machine or GitHub may still have each.
@@ -79,6 +82,11 @@ type UnservedTarget struct {
 	ErrorInfo
 }
 
+// is says whether two are of one address and group, whose names have any capitals.
+func (t UnservedTarget) is(other UnservedTarget) bool {
+	return strings.EqualFold(t.URL, other.URL) && strings.EqualFold(t.RunnerGroup, other.RunnerGroup)
+}
+
 // Runner is what a set waits for before it is deleted.
 type Runner struct {
 	ID, ScaleSetID      int64     // the rows of the two
@@ -91,7 +99,7 @@ type Runner struct {
 type GitHub interface {
 	// TargetGitHubID is the id of what the address names, which another name does not change. It
 	// is not asked of an enterprise, which has none.
-	TargetGitHubID(ctx context.Context) (string, error)
+	TargetGitHubID(ctx context.Context) (int64, error)
 	// Groups gives every runner group of the address. A repository has one, the default.
 	Groups(ctx context.Context) ([]RunnerGroup, error)
 	// MakeSet is sent once. A set that comes with an error is there and is not the one that was

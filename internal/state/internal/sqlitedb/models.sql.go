@@ -9,15 +9,13 @@ import (
 )
 
 type CacheVolume struct {
-	Name           string
-	Server         string
-	TargetGitHubID string
-	URL            string
-	RunnerID       int64
-	LastUsedAt     int64
-	Retiring       int64
-	SizeBytes      int64
-	MeasuredAt     int64
+	Name       string
+	TargetID   int64
+	RunnerID   sql.NullInt64
+	LastUsedAt int64
+	Retiring   int64
+	SizeBytes  int64
+	MeasuredAt int64
 }
 
 type Host struct {
@@ -30,9 +28,11 @@ type Host struct {
 	HostCIDRsJSON         string
 	HostCIDRsAppliedAt    int64
 	EngineJSON            string
+	CheckedIsolationMode  string
 	IsolationCheckedAt    int64
 	IsolationFailuresJSON string
 	IsolationFailingSince int64
+	AdmissionState        string
 	AdmissionCode         string
 	AdmissionMessage      string
 	AdmissionChangedAt    int64
@@ -52,9 +52,11 @@ type Runner struct {
 	ID                          int64
 	Name                        string
 	Purpose                     string
-	ScaleSetID                  int64
+	ScaleSetID                  sql.NullInt64
 	Profile                     string
+	ImageReference              string
 	ImageDigest                 string
+	RunnerVersion               string
 	NanoCPUs                    int64
 	MemoryBytes                 int64
 	SwapBytes                   int64
@@ -82,23 +84,22 @@ type RunnerImage struct {
 	RunnerVersion            string
 	RunnerPublishedAt        int64
 	State                    string
-	StateAt                  int64
+	StateChangedAt           int64
 	ErrorCode                string
 	ErrorMessage             string
 	ErrorSince               int64
+	LastCheckedAt            int64
 	CheckPassedAt            int64
 	ConsecutiveStartFailures int64
 	RunnerEOLAt              int64
 	RunnerEOLSource          string
+	Preexisting              int64
 }
 
 type ScaleSet struct {
 	ID                        int64
 	Name                      string
-	Server                    string
-	Scope                     string
-	TargetGitHubID            string
-	URL                       string
+	TargetID                  int64
 	RunnerGroupGitHubID       int64
 	RunnerGroupName           string
 	Profile                   string
@@ -107,6 +108,7 @@ type ScaleSet struct {
 	LabelsLastRequestedAtJSON string
 	GitHubID                  int64
 	State                     string
+	StateChangedAt            int64
 	ErrorCode                 string
 	ErrorMessage              string
 	ErrorSince                int64
@@ -114,5 +116,15 @@ type ScaleSet struct {
 	AssignedJobsCountedAt     int64
 	LastContactAt             int64
 	ConsecutiveStartFailures  int64
+	StartFailingSince         int64
 	StartRetryAt              int64
+}
+
+type Target struct {
+	ID             int64
+	Server         string
+	Scope          string
+	GitHubID       int64
+	EnterpriseSlug string
+	URL            string
 }

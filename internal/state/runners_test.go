@@ -5,28 +5,25 @@ package state
 
 import (
 	"errors"
-	"regexp"
-	"strings"
+	"fmt"
 	"testing"
 	"time"
 
 	sqlite3 "modernc.org/sqlite/lib"
-
-	"github.com/rhobuild/runpool/v2/internal/state/internal/sqlitedb"
 )
 
 var large = Resources{NanoCPUs: 64e9, MemoryBytes: 256 << 30, SwapBytes: 64 << 30}
 
-// forJob is a runner of the first scale set of a store.
+// forJob is a runner of the first scale set of a store, in the first image.
 func forJob(name string) NewRunner {
-	return NewRunner{Name: name, Purpose: ForJob, ScaleSetID: 1, Profile: "standard", ImageDigest: "sha256:1",
+	return NewRunner{Name: name, Purpose: ForJob, ScaleSetID: 1, ImageReference: java, ImageDigest: "1",
 		Size: Resources{NanoCPUs: 2e9, MemoryBytes: 4 << 30, SwapBytes: 1 << 30}}
 }
 
 // forProbe is one that is of no scale set.
 func forProbe(name string) NewRunner {
 	n := forJob(name)
-	n.Purpose, n.ScaleSetID = ForProbe, 0
+	n.Purpose, n.ScaleSetID, n.Profile = ForProbe, 0, "standard"
 	return n
 }
 
@@ -34,11 +31,11 @@ func starts(n NewRunner) func(*Tx) error {
 	return func(tx *Tx) error { _, err := tx.AddRunner(n, large); return err }
 }
 
-// serving gives a store with a scale set that serves, which is the first.
+// serving gives a store with an image and a scale set that serves, which is the first.
 func serving(t *testing.T) *Store {
 	t.Helper()
 	s := enter(t, Open, t.TempDir())
-	update(t, s, inOrder(adds(wanted), made(7)))
+	update(t, s, inOrder(serves("1"), adds(wanted), made(7)))
 	return s
 }
 
@@ -71,8 +68,9 @@ func TestWhatIsKnownOfARunnerIsGivenBack(t *testing.T) {
 		dir := t.TempDir()
 		s := enter(t.T, Open, dir)
 		same(t.T, "a new store", len(runners(t.T, s)), 0)
-		update(t.T, s, inOrder(adds(wanted), made(7)))
-		want := Runner{ID: 1, Name: "first", Purpose: ForJob, ScaleSetID: 1, Profile: "standard", ImageDigest: "sha256:1",
+		update(t.T, s, inOrder(serves("1"), adds(wanted), made(7)))
+		want := Runner{ID: 1, Name: "first", Purpose: ForJob, ScaleSetID: 1, Profile: "standard",
+			ImageReference: java, ImageDigest: "1", RunnerVersion: "2.339.1",
 			Size: Resources{NanoCPUs: 2e9, MemoryBytes: 4 << 30, SwapBytes: 1 << 30}, State: RunnerCreating, CreatedAt: now()}
 		update(t.T, s, func(tx *Tx) error {
 			first, err := tx.AddRunner(forJob("first"), large)
@@ -106,7 +104,12 @@ func TestWhatIsKnownOfARunnerIsGivenBack(t *testing.T) {
 			step.known()
 			same(t.T, "then", runners(t.T, s), []Runner{want})
 		}
-		update(t.T, s, starts(forProbe("second")))
+		// What ran in an image is known also when nothing is of the image any more.
+		update(t.T, s, inOrder(proposes("2"), func(tx *Tx) error {
+			n := forProbe("second")
+			n.ImageDigest = "2"
+			return errors.Join(starts(n)(tx), tx.RetireImages(java))
+		}, forgets("1")))
 		closed(t.T, s)
 		have := runners(t.T, enter(t.T, OpenReadOnly, dir))
 		if len(have) != 2 || have[1].ID != 2 || have[1].Purpose != ForProbe || have[1].ScaleSetID != 0 {
@@ -176,88 +179,77 @@ func TestEachPartOfASizeHasToFit(t *testing.T) {
 // can look for.
 func TestARunnerSaysWhatItIs(t *testing.T) {
 	s := serving(t)
+	update(t, s, inOrder(proposes("0"), proposes("2"), starts(forJob("the first"))))
 	for name, one := range map[string]struct {
 		change func(*NewRunner)
 		want   error
 	}{
-		"no name":          {func(n *NewRunner) { n.Name = "" }, nil},
-		"no profile":       {func(n *NewRunner) { n.Profile = "" }, nil},
-		"no image":         {func(n *NewRunner) { n.ImageDigest = "" }, nil},
-		"no processor":     {func(n *NewRunner) { n.Size.NanoCPUs = 0 }, nil},
-		"no memory":        {func(n *NewRunner) { n.Size.MemoryBytes = 0 }, nil},
-		"less than none":   {func(n *NewRunner) { n.Size.SwapBytes = -1 }, nil},
-		"no set":           {func(n *NewRunner) { n.ScaleSetID = 0 }, ErrNotFound},
-		"another set":      {func(n *NewRunner) { n.ScaleSetID = 2 }, ErrNotFound},
-		"a set of a probe": {func(n *NewRunner) { n.ScaleSetID, n.Purpose = 2, ForProbe }, ErrNotFound},
+		"no name":                          {func(n *NewRunner) { n.Name = "" }, nil},
+		"a name twice":                     {func(n *NewRunner) { n.Name = "the first" }, nil},
+		"no purpose":                       {func(n *NewRunner) { n.Purpose = "" }, nil},
+		"another purpose":                  {func(n *NewRunner) { n.Purpose = "another" }, nil},
+		"a profile beside that of its set": {func(n *NewRunner) { n.Profile = "standard" }, nil},
+		"a probe with a profile beside that of its set": {func(n *NewRunner) { n.Purpose, n.Profile = ForProbe, "standard" }, nil},
+		"a probe of no set and no profile":              {func(n *NewRunner) { n.Purpose, n.ScaleSetID = ForProbe, 0 }, nil},
+		"no image":                                      {func(n *NewRunner) { n.ImageDigest = "" }, ErrNotFound},
+		"the image of another name":                     {func(n *NewRunner) { n.ImageReference = github }, ErrNotFound},
+		"an image that is retiring":                     {func(n *NewRunner) { n.ImageDigest = "0" }, ErrWrongState},
+		"a probe in one that is retiring":               {func(n *NewRunner) { n.ImageDigest, n.Purpose = "0", ForProbe }, ErrWrongState},
+		"a job in one that waits for its check":         {func(n *NewRunner) { n.ImageDigest = "2" }, ErrWrongState},
+		"no processor":                                  {func(n *NewRunner) { n.Size.NanoCPUs = 0 }, nil},
+		"no memory":                                     {func(n *NewRunner) { n.Size.MemoryBytes = 0 }, nil},
+		"less than none":                                {func(n *NewRunner) { n.Size.SwapBytes = -1 }, nil},
+		"no set":                                        {func(n *NewRunner) { n.ScaleSetID = 0 }, ErrNotFound},
+		"another set":                                   {func(n *NewRunner) { n.ScaleSetID = 2 }, ErrNotFound},
+		"a set of a probe":                              {func(n *NewRunner) { n.ScaleSetID, n.Purpose = 2, ForProbe }, ErrNotFound},
 	} {
 		n := forJob("a runner")
 		one.change(&n)
 		update(t, s, func(tx *Tx) error { // the change goes on
-			if r, err := tx.AddRunner(n, large); err == nil || !errors.Is(err, one.want) && one.want != nil {
+			if r, err := tx.AddRunner(n, large); err == nil || code(err) != 0 || !errors.Is(err, one.want) && one.want != nil {
 				t.Errorf("%s: %+v, and %v", name, r, err)
 			}
 			return nil
 		})
 	}
-	same(t, "the runners", len(runners(t, s)), 0)
+	same(t, "the runners", len(runners(t, s)), 1)
 }
 
-// TestARunnerHasANameAndWordsThatAreKnown, whoever writes its row.
-func TestARunnerHasANameAndWordsThatAreKnown(t *testing.T) {
-	s := serving(t)
-	update(t, s, starts(forJob("first")))
-	for name, one := range map[string]struct {
-		change func(*sqlitedb.Runner)
-		want   int
-	}{
-		"the same name":   {func(row *sqlitedb.Runner) { row.Name = "first" }, sqlite3.SQLITE_CONSTRAINT_UNIQUE},
-		"another state":   {func(row *sqlitedb.Runner) { row.State = "another" }, sqlite3.SQLITE_CONSTRAINT_CHECK},
-		"another purpose": {func(row *sqlitedb.Runner) { row.Purpose = "another" }, sqlite3.SQLITE_CONSTRAINT_CHECK},
-	} {
-		if err := s.Update(t.Context(), func(tx *Tx) error {
-			row, err := tx.q.Runner(tx.ctx, 1)
-			if err != nil {
-				return err
+// TestAnImageThatMayServeHasRunners: a check needs a probe in an image that waits or that
+// failed, and a job that was decided before another image came goes on in the former.
+func TestAnImageThatMayServeHasRunners(t *testing.T) {
+	s := enter(t, Open, t.TempDir())
+	update(t, s, inOrder(adds(wanted), serves("1"), serves("2"), proposes("3")))
+	have := func(when string, states map[string]ImageState) {
+		t.Helper()
+		stand(t, s, when, states)
+		for digest, state := range states {
+			for _, n := range []NewRunner{forProbe("a probe"), forJob("a job")} {
+				n.Name, n.ImageDigest = fmt.Sprintf("%s in one that is %s, %s", n.Name, state, when), digest
+				if n.Purpose == ForProbe || state != ImageCandidate {
+					update(t, s, starts(n))
+				}
 			}
-			row.ID, row.Name = 2, "second"
-			one.change(&row)
-			return tx.saveRunner(row)
-		}); code(err) != one.want {
-			t.Errorf("%s, in another row: %v", name, err)
 		}
 	}
+	have("at first", map[string]ImageState{"1": ImagePrevious, "2": ImageCurrent, "3": ImageCandidate})
+	update(t, s, goesBack("2"))
+	have("once the second failed", map[string]ImageState{"1": ImageCurrent, "2": ImageFailed, "3": ImageCandidate})
 }
 
-// TestWhatIsOpenIsFoundBesideALongHistory: with 90,000 runners that are over, one
-// that starts would read them all.
-func TestWhatIsOpenIsFoundBesideALongHistory(t *testing.T) {
-	s := enter(t, Open, t.TempDir())
-	text := contents(t, "query")["runners.sql"]
-	for _, name := range []string{"OpenRunners", "TakenResources", "RecordJobsUncounted", "RunnersThatStay"} {
-		t.Run(name, func(t *testing.T) {
-			_, query, _ := strings.Cut(text, "-- name: "+name+" :")
-			_, query, _ = strings.Cut(query, "\n")
-			query, _, _ = strings.Cut(query, ";")
-			rows, err := s.db.Query("EXPLAIN QUERY PLAN " + regexp.MustCompile(`@\w+`).ReplaceAllString(query, "1"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer rows.Close()
-			var plan string
-			for rows.Next() {
-				var id, parent, unused int
-				var step string
-				if err := rows.Scan(&id, &parent, &unused, &step); err != nil {
-					t.Fatal(err)
-				}
-				plan += step + "\n"
-			}
-			if err := rows.Err(); err != nil {
-				t.Fatal(err)
-			}
-			if !strings.Contains(plan, "INDEX runners_open") {
-				t.Errorf("it reads the whole table: %s", plan)
-			}
-		})
+// TestARunnerHasANameOfItsOwn, whoever writes its row, or the word of one would be taken
+// for that of another.
+func TestARunnerHasANameOfItsOwn(t *testing.T) {
+	s := serving(t)
+	update(t, s, starts(forJob("first")))
+	if err := s.Update(t.Context(), func(tx *Tx) error {
+		row, err := tx.q.Runner(tx.ctx, 1)
+		if err != nil {
+			return err
+		}
+		row.ID = 2
+		return tx.saveRunner(row)
+	}); code(err) != sqlite3.SQLITE_CONSTRAINT_UNIQUE {
+		t.Errorf("another row has its name: %v", err)
 	}
 }

@@ -4,6 +4,7 @@
 package state
 
 import (
+	"database/sql"
 	"encoding/json/v2"
 	"fmt"
 	"strings"
@@ -41,6 +42,9 @@ func moment(stamp int64) time.Time {
 	}
 	return time.UnixMilli(stamp).UTC()
 }
+
+// key points at a row of another table by its id, and at none when that is 0.
+func key(id int64) sql.NullInt64 { return sql.NullInt64{Int64: id, Valid: id != 0} }
 
 func encode(value any) (string, error) {
 	text, err := json.Marshal(value)

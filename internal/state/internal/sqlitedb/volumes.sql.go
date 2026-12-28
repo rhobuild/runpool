@@ -7,6 +7,7 @@ package sqlitedb
 
 import (
 	"context"
+	"database/sql"
 )
 
 const deleteVolume = `-- name: DeleteVolume :exec
@@ -19,18 +20,12 @@ func (q *Queries) DeleteVolume(ctx context.Context, name string) error {
 }
 
 const freeVolume = `-- name: FreeVolume :one
-SELECT name FROM cache_volumes
-WHERE server = ?1 AND target_github_id = ?2 AND runner_id = 0 AND retiring = 0
+SELECT name FROM cache_volumes WHERE target_id = ?1 AND runner_id IS NULL AND retiring = 0
 ORDER BY last_used_at DESC, name LIMIT 1
 `
 
-type FreeVolumeParams struct {
-	Server         string
-	TargetGitHubID string
-}
-
-func (q *Queries) FreeVolume(ctx context.Context, arg FreeVolumeParams) (string, error) {
-	row := q.db.QueryRowContext(ctx, freeVolume, arg.Server, arg.TargetGitHubID)
+func (q *Queries) FreeVolume(ctx context.Context, targetID int64) (string, error) {
+	row := q.db.QueryRowContext(ctx, freeVolume, targetID)
 	var name string
 	err := row.Scan(&name)
 	return name, err
@@ -49,12 +44,12 @@ func (q *Queries) RetireVolume(ctx context.Context, name string) (int64, error) 
 }
 
 const returnVolume = `-- name: ReturnVolume :exec
-UPDATE cache_volumes SET runner_id = 0, last_used_at = ?1 WHERE runner_id = ?2
+UPDATE cache_volumes SET runner_id = NULL, last_used_at = ?1 WHERE runner_id = ?2
 `
 
 type ReturnVolumeParams struct {
 	LastUsedAt int64
-	RunnerID   int64
+	RunnerID   sql.NullInt64
 }
 
 func (q *Queries) ReturnVolume(ctx context.Context, arg ReturnVolumeParams) error {
@@ -81,26 +76,21 @@ func (q *Queries) SetVolumeSize(ctx context.Context, arg SetVolumeSizeParams) (i
 }
 
 const takeVolume = `-- name: TakeVolume :exec
-INSERT INTO cache_volumes (name, server, target_github_id, url, runner_id, last_used_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-ON CONFLICT (name) DO UPDATE SET url = excluded.url, runner_id = excluded.runner_id, last_used_at = excluded.last_used_at
+INSERT INTO cache_volumes (name, target_id, runner_id, last_used_at) VALUES (?1, ?2, ?3, ?4)
+ON CONFLICT (name) DO UPDATE SET runner_id = excluded.runner_id, last_used_at = excluded.last_used_at
 `
 
 type TakeVolumeParams struct {
-	Name           string
-	Server         string
-	TargetGitHubID string
-	URL            string
-	RunnerID       int64
-	LastUsedAt     int64
+	Name       string
+	TargetID   int64
+	RunnerID   sql.NullInt64
+	LastUsedAt int64
 }
 
 func (q *Queries) TakeVolume(ctx context.Context, arg TakeVolumeParams) error {
 	_, err := q.db.ExecContext(ctx, takeVolume,
 		arg.Name,
-		arg.Server,
-		arg.TargetGitHubID,
-		arg.URL,
+		arg.TargetID,
 		arg.RunnerID,
 		arg.LastUsedAt,
 	)
@@ -108,7 +98,7 @@ func (q *Queries) TakeVolume(ctx context.Context, arg TakeVolumeParams) error {
 }
 
 const volume = `-- name: Volume :one
-SELECT name, server, target_github_id, url, runner_id, last_used_at, retiring, size_bytes, measured_at FROM cache_volumes WHERE name = ?1
+SELECT name, target_id, runner_id, last_used_at, retiring, size_bytes, measured_at FROM cache_volumes WHERE name = ?1
 `
 
 func (q *Queries) Volume(ctx context.Context, name string) (CacheVolume, error) {
@@ -116,9 +106,7 @@ func (q *Queries) Volume(ctx context.Context, name string) (CacheVolume, error) 
 	var i CacheVolume
 	err := row.Scan(
 		&i.Name,
-		&i.Server,
-		&i.TargetGitHubID,
-		&i.URL,
+		&i.TargetID,
 		&i.RunnerID,
 		&i.LastUsedAt,
 		&i.Retiring,
@@ -128,32 +116,53 @@ func (q *Queries) Volume(ctx context.Context, name string) (CacheVolume, error) 
 	return i, err
 }
 
+const volumeOfRunner = `-- name: VolumeOfRunner :one
+SELECT name FROM cache_volumes WHERE runner_id = ?1
+`
+
+func (q *Queries) VolumeOfRunner(ctx context.Context, runnerID sql.NullInt64) (string, error) {
+	row := q.db.QueryRowContext(ctx, volumeOfRunner, runnerID)
+	var name string
+	err := row.Scan(&name)
+	return name, err
+}
+
 const volumes = `-- name: Volumes :many
 
-SELECT name, server, target_github_id, url, runner_id, last_used_at, retiring, size_bytes, measured_at FROM cache_volumes ORDER BY last_used_at, name
+SELECT cache_volumes.name, cache_volumes.target_id, cache_volumes.runner_id, cache_volumes.last_used_at, cache_volumes.retiring, cache_volumes.size_bytes, cache_volumes.measured_at, targets.id, targets.server, targets.scope, targets.github_id, targets.enterprise_slug, targets.url
+FROM cache_volumes JOIN targets ON targets.id = cache_volumes.target_id ORDER BY cache_volumes.last_used_at, cache_volumes.name
 `
+
+type VolumesRow struct {
+	CacheVolume CacheVolume
+	Target      Target
+}
 
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 Rhobuild
-func (q *Queries) Volumes(ctx context.Context) ([]CacheVolume, error) {
+func (q *Queries) Volumes(ctx context.Context) ([]VolumesRow, error) {
 	rows, err := q.db.QueryContext(ctx, volumes)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []CacheVolume{}
+	items := []VolumesRow{}
 	for rows.Next() {
-		var i CacheVolume
+		var i VolumesRow
 		if err := rows.Scan(
-			&i.Name,
-			&i.Server,
-			&i.TargetGitHubID,
-			&i.URL,
-			&i.RunnerID,
-			&i.LastUsedAt,
-			&i.Retiring,
-			&i.SizeBytes,
-			&i.MeasuredAt,
+			&i.CacheVolume.Name,
+			&i.CacheVolume.TargetID,
+			&i.CacheVolume.RunnerID,
+			&i.CacheVolume.LastUsedAt,
+			&i.CacheVolume.Retiring,
+			&i.CacheVolume.SizeBytes,
+			&i.CacheVolume.MeasuredAt,
+			&i.Target.ID,
+			&i.Target.Server,
+			&i.Target.Scope,
+			&i.Target.GitHubID,
+			&i.Target.EnterpriseSlug,
+			&i.Target.URL,
 		); err != nil {
 			return nil, err
 		}
