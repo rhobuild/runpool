@@ -27,7 +27,7 @@ var one = runners.Resources{NanoCPUs: 1, MemoryBytes: 1}
 // pool begins one that serves some sets.
 func (s *stand) pool(sets ...set) *pooled {
 	s.Helper()
-	p := &pooled{s: s, Pool: runners.NewPool(runners.Shared{Book: s.book(), Machine: s.machine(),
+	p := &pooled{s: s, Pool: runners.NewPool(runners.Shared{Book: s.book(), Machine: s.machine(), Passes: func(string) func(error) { return func(error) {} },
 		Whole: runners.Resources{NanoCPUs: s.room, MemoryBytes: s.room}, Instance: "one", Log: s.log})}
 	for _, of := range sets {
 		github, hold := s.asks(of), new(runners.Hold)

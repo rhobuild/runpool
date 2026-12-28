@@ -16,8 +16,14 @@ import (
 
 // limit ends a call on a store that does not answer, its wait included. SQLite
 // hears it between two calls to the disk, and not in a commit: a disk that hangs
-// holds the call for as long as it hangs.
+// holds the call for as long as it hangs, and only Watch tells of it.
 const limit = 5 * time.Second
+
+// Watch has begins called as each View and each Update begins, from now on, and what it
+// gave as that one ends. Behind one that hangs every other ends at its limit, as it does
+// behind many that are slow, so no error says that one never ends. Neither of the two
+// functions may call the store.
+func (s *Store) Watch(begins func() (ends func())) { s.told.Store(&begins) }
 
 // View is one look at the store: all that it reads is of one moment. It is good
 // until the function that it was given to returns.
@@ -57,6 +63,9 @@ func (s *Store) Update(ctx context.Context, do func(*Tx) error) error {
 }
 
 func (s *Store) transact(caller context.Context, readOnly bool, do func(View) error) error {
+	if begins := s.told.Load(); begins != nil {
+		defer (*begins)()()
+	}
 	if !s.running.TryRLock() {
 		return errors.New("the store is being closed")
 	}

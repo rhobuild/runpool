@@ -21,6 +21,7 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/labels"
 	"github.com/rhobuild/runpool/v2/internal/runners"
 	"github.com/rhobuild/runpool/v2/internal/scalesets"
+	"github.com/rhobuild/runpool/v2/internal/state"
 )
 
 // begun is a controller that serves the sets of a configuration by the parts of the product, until
@@ -38,6 +39,8 @@ type begun struct {
 	settle   context.CancelFunc // of who keeps the sets
 	keeper   sync.WaitGroup
 	machines sync.WaitGroup
+	signs    sync.WaitGroup // who watches them, and who writes them
+	stood    chan error     // what the watch says, which is a failure unless the test takes it
 }
 
 // sized is a profile whose runners take so many of the places of the machine.
@@ -70,15 +73,15 @@ func (s *stand) begin(profiles ...config.Profile) *begun {
 
 func (s *stand) beginBy(accounts *account.Accounts, profiles ...config.Profile) *begun {
 	s.Helper()
-	b := &begun{s: s, halt: make(chan struct{}), settle: func() {}}
-	image := s.image
+	b := &begun{s: s, halt: make(chan struct{}), settle: func() {}, stood: make(chan error, 1)}
+	image, beats := s.image, newBeats(s.store.Store, s.log)
 	book := Book{Store: s.store.Store, Image: func(profile string) (runners.Image, bool) {
 		_, none := b.missing.Load(profile)
 		return image, !none
 	}}
 	jobs := s.jobs(profiles...)
 	pool := runners.NewPool(runners.Shared{
-		Book: book, Instance: "one", Log: s.log, Whole: runners.Resources{NanoCPUs: s.room, MemoryBytes: s.room},
+		Book: book, Instance: "one", Passes: beats.counts, Log: beats.log, Whole: runners.Resources{NanoCPUs: s.room, MemoryBytes: s.room},
 		Machine: Machine{Maker: s.maker, Instance: "one", Job: func(ctx context.Context, r runners.Runner) (capsule.Job, error) {
 			job, err := jobs.For(ctx, r)
 			if r.Size.MemoryBytes < capsule.Least().Memory { // It counts places, and is no size of a capsule.
@@ -89,8 +92,13 @@ func (s *stand) beginBy(accounts *account.Accounts, profiles ...config.Profile) 
 	})
 	b.inside, b.stop = context.WithCancel(s.Context())
 	var err error
-	b.servings, err = newServings(b.inside, servingParts{Book: book, Pool: pool, Jobs: jobs, Accounts: accounts, Profiles: profiles, Log: s.log})
+	b.servings, err = newServings(b.inside, servingParts{Book: book, Pool: pool, Jobs: jobs, Accounts: accounts, Profiles: profiles, Beats: beats, Log: beats.log})
 	s.must(err)
+	b.signs.Go(func() {
+		if err := beats.Watch(b.inside); err != nil {
+			b.stood <- err
+		}
+	})
 	b.machines.Go(func() {
 		if err := pool.Run(b.inside, b.halt); err != nil {
 			s.Error(err)
@@ -117,7 +125,8 @@ func (b *begun) keep() *begun {
 		entries = append(entries, entry)
 	}
 	k := scalesets.New(scalesets.Parts{Entries: entries, Architecture: labels.X64, GitHub: Targets{b.Accounts}.At,
-		Hold: b.Accounts.Hold, Book: SetBook{b.Book.Store}, Pool: b, Log: b.s.log})
+		Hold: b.Accounts.Hold, Book: SetBook{b.Book.Store}, Pool: b, Log: b.Log,
+		Passed: b.Beats.begins(state.LoopSessions, "the keeper of the scale sets").passed})
 	var ctx context.Context
 	ctx, b.settle = context.WithCancel(b.s.Context())
 	b.keeper.Go(func() { k.Keep(ctx) })
@@ -146,6 +155,12 @@ func (b *begun) kill() {
 	b.keeper.Wait()
 	b.machines.Wait()
 	b.many.Wait()
+	b.signs.Wait()
+	select {
+	case err := <-b.stood:
+		b.s.Error(err)
+	default:
+	}
 	b.Accounts.Close()
 	b.s.store = b.s.store.Restart()
 }

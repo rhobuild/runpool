@@ -57,17 +57,28 @@ func (v *View) Loops() ([]Loop, error) {
 // nothing. A pass that failed is a heartbeat too. The moment of the first failure
 // stays until a pass is good, also when another thing fails.
 func (tx *Tx) RecordHeartbeat(loop LoopName, failed string) error {
-	if !slices.Contains(loops[:], loop) {
-		return fmt.Errorf("the controller has no loop %q, so nobody would look for its heartbeat", loop)
+	return tx.RecordLoop(Loop{Name: loop, LastHeartbeatAt: tx.now, Error: failed, ErrorSince: tx.now})
+}
+
+// RecordLoop is RecordHeartbeat with moments that are given, for a heartbeat that is
+// written beside its loop. With those of the writing, a store that took nothing for some
+// time would show a loop that stands still as one that has just passed. The first failure
+// may be one of the last controller, which nobody here knows of, so the older one stays.
+func (tx *Tx) RecordLoop(last Loop) error {
+	if !slices.Contains(loops[:], last.Name) {
+		return fmt.Errorf("the controller has no loop %q, so nobody would look for its heartbeat", last.Name)
 	}
-	row, err := tx.q.Loop(tx.ctx, string(loop))
+	row, err := tx.q.Loop(tx.ctx, string(last.Name))
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
 	var since int64
-	if failed != "" {
-		since = tx.since(row.ErrorSince)
+	if last.Error != "" {
+		since = stamp(last.ErrorSince)
+		if row.ErrorSince != 0 {
+			since = min(since, row.ErrorSince)
+		}
 	}
 	return tx.q.SaveLoop(tx.ctx, sqlitedb.SaveLoopParams{
-		Name: string(loop), LastHeartbeatAt: stamp(tx.now), Error: cut(failed), ErrorSince: since})
+		Name: string(last.Name), LastHeartbeatAt: stamp(last.LastHeartbeatAt), Error: cut(last.Error), ErrorSince: since})
 }

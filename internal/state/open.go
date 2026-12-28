@@ -75,6 +75,7 @@ type Store struct {
 	running  sync.RWMutex // each call reads it, and Close writes it
 	undone   atomic.Bool  // SQLite undid a transaction since the last one began
 	keeper   keeper
+	told     atomic.Pointer[func() (ends func())] // as Watch was given it, or nil
 }
 
 // door is what a way in may do, before it gives the store and after.

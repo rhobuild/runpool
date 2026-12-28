@@ -35,16 +35,18 @@ type counted struct {
 }
 
 // pass counts the runners of each set, gives the room out and does what comes of it. It says
-// when the next one has to come, if nothing wakes the loop before. lead has a runner that has its
-// row led beside the loop.
-func (p *Pool) pass(ctx context.Context, lead func(do func(ctx, writing context.Context))) (next time.Time) {
+// when the next one has to come, if nothing wakes the loop before, and what the book refuses by now.
+// lead has a runner that has its row led beside the loop. goesOn is told after each set for which
+// the book may have been asked, since one that gives no answer holds each call for seconds.
+func (p *Pool) pass(ctx context.Context, lead func(do func(ctx, writing context.Context)), goesOn func()) (next time.Time, failed error) {
 	led := p.led()
 	rows, err := p.Book.Runners(ctx)
 	now := time.Now()
 	if err != nil {
 		p.shut()
-		p.warn(ctx, &p.told, fmt.Errorf("read the runners: %w", err))
-		return now.Add(again)
+		err = fmt.Errorf("read the runners: %w", err)
+		p.warn(ctx, &p.told, err)
+		return now.Add(again), err
 	}
 	tellAbsent(rows, led)
 	all := p.count(now, rows, led)
@@ -64,26 +66,29 @@ func (p *Pool) pass(ctx context.Context, lead func(do func(ctx, writing context.
 			continue
 		}
 		one.failed = p.start(ctx, one, lead)
+		goesOn()
 	}
+	var refusals []error
 	for _, one := range trials {
 		if time.Since(one.refused) >= again {
 			p.begin(ctx, one, lead)
 		}
 		if until := one.refused.Add(again); until.After(now) {
-			next = sooner(next, until)
+			next, refusals = sooner(next, until), append(refusals, one.refusal)
 		}
 	}
 	calm := true
 	for _, one := range all {
 		if one.asks() {
 			one.failed = p.keep(ctx, one)
+			goesOn()
 		}
 		if one.failed != nil {
-			one.refused = time.Now()
+			one.refused, one.refusal = time.Now(), one.failed
 			p.warn(ctx, &one.told, one.failed)
 		}
 		if until := one.refused.Add(again); until.After(now) {
-			next, calm = sooner(next, until), false
+			next, calm, refusals = sooner(next, until), false, append(refusals, one.refusal)
 		} else if !one.unwritten {
 			one.told = nil
 		}
@@ -91,7 +96,7 @@ func (p *Pool) pass(ctx context.Context, lead func(do func(ctx, writing context.
 	if calm {
 		p.told = nil
 	}
-	return next
+	return next, errors.Join(refusals...)
 }
 
 // led is whom this controller leads, by the id of the row. A pass asks for it before it reads the

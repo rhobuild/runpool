@@ -122,6 +122,9 @@ func TestTheFirstOfTheConfigurationSays(t *testing.T) {
 				t.Errorf("the set of the group %s is served by the credential %s; want %s", r.RunnerGroup.Name, got, want)
 			}
 		}
+		if last := w.signed[len(w.signed)-1]; last.failed != nil {
+			t.Errorf("the sets serve, and the sign says %v", last.failed)
+		}
 		said := w.log.String()
 		for _, both := range []string{`"` + org + " and " + second + `"`, `"` + third + " and " + org + `"`, `"` + third + " and " + second + `"`} {
 			if strings.Count(said, both) != 1 {

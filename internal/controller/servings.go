@@ -33,6 +33,7 @@ type servingParts struct {
 	Jobs     *jobs // of the machine of that pool
 	Accounts *account.Accounts
 	Profiles []config.Profile
+	Beats    *beats // each listener is in it for as long as he listens
 	Log      *slog.Logger
 }
 

@@ -33,7 +33,8 @@ type world struct {
 	pool *pool // of the controller that runs
 	log  strings.Builder
 
-	calls []call
+	calls  []call
+	signed []signed // the signs of life of the keepers
 	// fails gives an error in place of what a call does, and loses one in place of its answer.
 	fails, loses func(c call) error
 	// killed says at which call the controller ends, and whether that one was still done.
@@ -58,6 +59,12 @@ type set struct {
 type call struct{ what, credential, url, of string }
 
 type kill struct{}
+
+// signed is a sign that the work goes on, and what it says is wrong.
+type signed struct {
+	at     time.Time
+	failed error
+}
 
 const (
 	one, other = "https://github.com/octo-org/one", "https://github.com/octo-org/other"
@@ -93,7 +100,8 @@ func (w *world) run(lasts time.Duration) (died bool) {
 	holds := map[string]*runners.Hold{}
 	k := New(Parts{
 		Entries: w.entries, Architecture: labels.X64, Book: &w.book, Pool: w.pool,
-		Log: slog.New(slog.NewTextHandler(&w.log, nil)),
+		Passed: func(failed error) { w.signed = append(w.signed, signed{time.Now(), failed}) },
+		Log:    slog.New(slog.NewTextHandler(&w.log, nil)),
 		GitHub: func(_ context.Context, credential, url string) (GitHub, error) {
 			return client{w, credential, url}, w.fails(call{"credential", credential, url, ""})
 		},
