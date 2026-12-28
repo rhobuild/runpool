@@ -15,6 +15,7 @@ import (
 
 	"github.com/actions/scaleset"
 
+	"github.com/rhobuild/runpool/v2/internal/githubactions"
 	"github.com/rhobuild/runpool/v2/test/contract/githubactions/evidence"
 	"github.com/rhobuild/runpool/v2/test/contract/githubactions/rest"
 )
@@ -29,94 +30,29 @@ import (
 //   - a message id is positive and stable across redelivery;
 //   - an unacknowledged message is redelivered with identical content,
 //     compared by a fingerprint over every field the product processes;
-//   - an assignment no runner acquires is cancelled and requeued, and
-//     what identity the requeue carries.
+//   - an assignment no runner acquires is cancelled, and its job is not
+//     lost: what brings it back, and with which identity, is recorded.
 //
 // Every message is written down, not only the ones a test is waiting
 // for. A harness that records assignments and discards the rest cannot
-// say afterwards what accompanied them, and the cancellation upstream
-// documents alongside a requeue is one of the kinds it would discard.
+// say afterwards what accompanied them, and the cancellation of an
+// assignment is one of the kinds it would discard.
 //
 // Discipline the harness holds itself to: one explicit token, never the
 // ambient authentication of some CLI; scale sets created under random
 // names, adopted never, deleted by the id this run created; the fixture
 // workflow verified byte-identical to the versioned copy before any
-// dispatch; the one run this suite started is the one run it cancels;
+// dispatch; the runs this suite started are the only ones it cancels;
 // and everything observed lands in a redacted evidence artifact whether
 // the run passes or fails.
 const (
 	identityWorkflow    = "identity.yml"
 	identityFixturePath = ".github/workflows/identity.yml"
-
-	kindAvailable = "JobAvailable"
-	kindAssigned  = "JobAssigned"
-	kindStarted   = "JobStarted"
-	kindCompleted = "JobCompleted"
 )
-
-// observedJob is one job message of any kind. The schema decision is
-// made from recorded values, never from recalled ones.
-//
-// Result and RunnerName are populated on the lifecycle kinds only; a job
-// that no runner ever acquired reports an empty RunnerName, which is
-// itself the observation. QueueTime and ScaleSetAssignTime are what
-// distinguish a delay the provider imposed from one the fixture's own
-// job timeout produced.
-type observedJob struct {
-	Kind               string    `json:"kind"`
-	MessageID          int       `json:"message_id"`
-	Owner              string    `json:"owner"`
-	Repository         string    `json:"repository"`
-	JobID              string    `json:"job_id"`
-	RequestID          int64     `json:"runner_request_id"`
-	RunID              int64     `json:"workflow_run_id"`
-	Result             string    `json:"result,omitempty"`
-	RunnerName         string    `json:"runner_name,omitempty"`
-	QueueTime          time.Time `json:"queue_time"`
-	ScaleSetAssignTime time.Time `json:"scale_set_assign_time"`
-	Fingerprint        string    `json:"fingerprint"`
-}
-
-// fingerprintOf digests every normalized field the product processes
-// from an assignment — not a subset. A redelivery must repeat the
-// delivery byte-for-byte in these terms; differing content under the
-// same natural key is contract drift, and the product's rule for drift
-// is to stop the binding rather than overwrite.
-//
-// The fields added for observation are deliberately outside it: the
-// fingerprint is the redelivery contract, and widening it would change
-// what counts as drift.
-func (a observedJob) fingerprintOf() string {
-	sum := sha256.Sum256(fmt.Appendf(nil, "%s|%s|%s|%d|%d",
-		a.Owner, a.Repository, a.JobID, a.RequestID, a.RunID))
-	return hex.EncodeToString(sum[:])
-}
-
-// observedMessage is one broker delivery: its identity, when it was
-// seen, the demand the broker reported with it, and every job it
-// carried. The statistic rides along because upstream calls it the
-// current state of assigned work, so it is the one figure that says
-// whether a requeue is the same demand or new demand.
-type observedMessage struct {
-	MessageID    int           `json:"message_id"`
-	ObservedAt   time.Time     `json:"observed_at"`
-	AssignedJobs int           `json:"statistics_total_assigned_jobs"`
-	Jobs         []observedJob `json:"jobs"`
-}
-
-// assigned returns the JobAssigned entries of one message.
-func (m observedMessage) assigned() []observedJob {
-	var out []observedJob
-	for _, j := range m.Jobs {
-		if j.Kind == kindAssigned {
-			out = append(out, j)
-		}
-	}
-	return out
-}
 
 type identityFixture struct {
 	client  *scaleset.Client
+	sets    *githubactions.Client
 	api     *rest.Client
 	session *scaleset.MessageSessionClient
 	label   string
@@ -138,6 +74,8 @@ type identityEvidence struct {
 	FixtureSHA256 string            `json:"fixture_sha256"`
 	WorkflowRunID int64             `json:"workflow_run_id"`
 	Messages      []observedMessage `json:"messages"`
+	EmptyPolls    int               `json:"empty_polls"`
+	Lapse         *lapseEvidence    `json:"lapse,omitempty"`
 	Cleanup       map[string]string `json:"cleanup"`
 	Outcome       string            `json:"outcome"`
 }
@@ -183,6 +121,7 @@ func newIdentityFixture(t *testing.T, ctx context.Context) *identityFixture {
 	f.label = "runpool-identity-" + randomHex(t, 5)
 	f.evidence.ScaleSetLabel = f.label
 	gh := newWrapper(t, at)
+	f.sets = gh
 	set, err := gh.EnsureScaleSet(ctx, "", f.label, 0, false, (&intentRecorder{}).record)
 	if err != nil {
 		t.Fatalf("create scale set: %v", err)
@@ -246,100 +185,70 @@ func (f *identityFixture) dispatch(t *testing.T, ctx context.Context) {
 	f.evidence.WorkflowRunID = run
 	t.Logf("dispatched %s on %s targeting %s: run %d", identityWorkflow, f.repo, f.label, run)
 	t.Cleanup(func() {
+		// Asked first, since the cancellation hides whether the run had ended,
+		// and with a limit of its own, so that the cancellation has its time.
+		asking, asked := context.WithTimeout(context.Background(), 25*time.Second)
+		stood := f.standing(asking)
+		asked()
+		t.Logf("cleanup: before it is cancelled, %s", stood)
 		cctx, ccancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer ccancel()
 		if err := f.api.Cancel(cctx, f.repo, run); err != nil {
 			f.evidence.Cleanup["workflow_run"] = err.Error()
 			t.Errorf("cleanup: run %d was not cancelled: %v", run, err)
 		} else {
-			f.evidence.Cleanup["workflow_run"] = fmt.Sprintf("cancelled run %d", run)
+			f.evidence.Cleanup["workflow_run"] = "cancelled; before that, " + stood
 		}
 	})
 }
 
-// record turns one broker message into evidence, whatever it carries.
-// Recording happens before any decision about the message, so a kind no
-// test is waiting for is still written down rather than deleted unseen.
-func (f *identityFixture) record(t *testing.T, msg *scaleset.RunnerScaleSetMessage) observedMessage {
-	t.Helper()
-	out := observedMessage{MessageID: msg.MessageID, ObservedAt: time.Now().UTC()}
-	if msg.Statistics != nil {
-		out.AssignedJobs = msg.Statistics.TotalAssignedJobs
+// standing asks GitHub how the run and its job stand and how many jobs their
+// scale set has, and tells it in words. That number tells a job that the set was
+// not given from one whose message did not come.
+func (f *identityFixture) standing(ctx context.Context) string {
+	run := f.running(ctx)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	switch set, found, err := f.sets.SetByID(ctx, f.evidence.ScaleSetID); {
+	case err != nil:
+		return fmt.Sprintf("%s; GitHub did not tell how many jobs the set has: %v", run, err)
+	case !found || !set.Counted:
+		return run + "; GitHub gives no number of jobs for the set"
+	default:
+		return fmt.Sprintf("%s; the set has %d assigned", run, set.Assigned)
 	}
-	add := func(kind string, b scaleset.JobMessageBase, result, runner string) {
-		j := observedJob{
-			Kind: kind, MessageID: msg.MessageID,
-			Owner: b.OwnerName, Repository: b.RepositoryName,
-			JobID: b.JobID, RequestID: b.RunnerRequestID, RunID: b.WorkflowRunID,
-			Result: result, RunnerName: runner,
-			QueueTime: b.QueueTime, ScaleSetAssignTime: b.ScaleSetAssignTime,
-		}
-		j.Fingerprint = j.fingerprintOf()
-		t.Logf("%s: message=%d job=%s request=%d run=%d result=%q runner=%q",
-			kind, msg.MessageID, j.JobID, j.RequestID, j.RunID, result, runner)
-		out.Jobs = append(out.Jobs, j)
-	}
-	for _, j := range msg.JobAvailableMessages {
-		add(kindAvailable, j.JobMessageBase, "", "")
-	}
-	for _, j := range msg.JobAssignedMessages {
-		add(kindAssigned, j.JobMessageBase, "", "")
-	}
-	for _, j := range msg.JobStartedMessages {
-		add(kindStarted, j.JobMessageBase, "", j.RunnerName)
-	}
-	for _, j := range msg.JobCompletedMessages {
-		add(kindCompleted, j.JobMessageBase, j.Result, j.RunnerName)
-	}
-	f.evidence.Messages = append(f.evidence.Messages, out)
-	return out
 }
 
-// await polls with capacity announced for at most within, recording
-// every message, and stops when stop reports the caller has seen enough.
-// A message stop rejects is acknowledged so the poll makes progress; the
-// one that satisfies it is left pending, because leaving a message
-// unacknowledged is what the redelivery check rests on.
-//
-// It reports whether stop was satisfied rather than failing on its own.
-// An absence is an observation here — a contract that cannot record "the
-// message never came" can only ever measure the cases that went well.
-func (f *identityFixture) await(t *testing.T, ctx context.Context, within time.Duration, stop func(observedMessage) bool) bool {
-	t.Helper()
-	deadline := time.Now().Add(within)
-	for time.Now().Before(deadline) {
-		msg, err := f.session.GetMessage(ctx, f.cursor, 1)
-		if err != nil {
-			t.Fatalf("get message: %v", err)
-		}
-		if msg == nil {
-			continue // empty long poll
-		}
-		if stop(f.record(t, msg)) {
-			return true
-		}
-		// Not what this caller waits for: advance past it so the poll
-		// makes progress. It is already in the evidence.
-		f.cursor = msg.MessageID
-		if err := f.session.DeleteMessage(ctx, msg.MessageID); err != nil {
-			t.Fatalf("delete an unrelated message %d: %v", msg.MessageID, err)
+func (f *identityFixture) running(ctx context.Context) string {
+	number := f.evidence.WorkflowRunID
+	run, err := f.api.Run(ctx, f.repo, number)
+	if err != nil {
+		return fmt.Sprintf("GitHub did not tell how run %d stands: %v", number, err)
+	}
+	said := fmt.Sprintf("run %d is %s", number, inWords(run.Status, run.Conclusion))
+	jobs, err := f.api.Jobs(ctx, f.repo, number)
+	if err != nil {
+		return fmt.Sprintf("%s; GitHub did not tell how its job stands: %v", said, err)
+	}
+	for _, j := range jobs {
+		said += fmt.Sprintf("; its job %s, made at %s, is %s", j.Name, j.Created.Format(time.RFC3339), inWords(j.Status, j.Conclusion))
+		if !j.Completed.IsZero() {
+			said += " at " + j.Completed.Format(time.RFC3339)
 		}
 	}
-	return false
+	return said
 }
 
-// awaitAssignments waits for the first message carrying assignments and
-// leaves it unacknowledged.
-func (f *identityFixture) awaitAssignments(t *testing.T, ctx context.Context, within time.Duration) []observedJob {
-	t.Helper()
-	var seen []observedJob
-	if !f.await(t, ctx, within, func(m observedMessage) bool {
-		seen = m.assigned()
-		return len(seen) > 0
-	}) {
-		t.Fatalf("no assignment arrived within %s; the identity contract is unmeasured", within)
+// inWords tells the status of a run or of a job that no runner was started for.
+func inWords(status, conclusion string) string {
+	switch status {
+	case "completed":
+		return "ended by GitHub as " + conclusion
+	case "queued":
+		return "still queued"
+	default:
+		return status
 	}
-	return seen
 }
 
 // writeEvidence lands the artifact, and a write failure fails the run:
@@ -405,78 +314,6 @@ func TestDeliveryIdentityIsStable(t *testing.T) {
 	// pending for the next run.
 	if err := f.session.DeleteMessage(ctx, second[0].MessageID); err != nil {
 		t.Errorf("acknowledge the observed message: %v", err)
-	}
-}
-
-// TestLapsedAssignmentIsCancelledAndRequeued measures what upstream
-// documents: an assignment no runner acquires in time is cancelled and
-// the job requeued, the cancellation arriving as a JobCompleted with
-// result "canceled".
-//
-// The requeue is asserted, having been observed. The cancellation is
-// recorded and not asserted — which identity it carries decides how the
-// product must close the attempt the lapsed assignment left behind, and
-// a gate cannot demand a fact nobody has measured. The evidence artifact
-// is the deliverable of this test as much as its verdict.
-//
-// It is slow by nature: it waits for GitHub's own timer.
-func TestLapsedAssignmentIsCancelledAndRequeued(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Minute)
-	defer cancel()
-	f := newIdentityFixture(t, ctx)
-	f.dispatch(t, ctx)
-
-	first := f.awaitAssignments(t, ctx, 5*time.Minute)
-	original := first[0]
-
-	// Acknowledge and then never serve it: the assignment is accepted
-	// and no runner ever claims the job, which is what makes the
-	// provider lapse it.
-	f.cursor = original.MessageID
-	if err := f.session.DeleteMessage(ctx, original.MessageID); err != nil {
-		t.Fatalf("acknowledge the first assignment: %v", err)
-	}
-
-	// Both halves may arrive in either order, or together, so the
-	// predicate accumulates across messages rather than matching one.
-	var cancelled, requeued *observedJob
-	f.await(t, ctx, 12*time.Minute, func(m observedMessage) bool {
-		for i, j := range m.Jobs {
-			switch {
-			case j.Kind == kindCompleted && j.JobID == original.JobID:
-				cancelled = &m.Jobs[i]
-			case j.Kind == kindAssigned && j.JobID != original.JobID && j.RunID == original.RunID:
-				requeued = &m.Jobs[i]
-			}
-		}
-		return cancelled != nil && requeued != nil
-	})
-
-	if requeued == nil {
-		t.Fatalf("the job of run %d was never requeued after its assignment lapsed; "+
-			"the provider documents a requeue and the product's recovery assumes one",
-			original.RunID)
-	}
-	t.Logf("requeued under a different job id: %s -> %s (run %d, message %d -> %d, "+
-		"assigned %s -> %s)", original.JobID, requeued.JobID, original.RunID,
-		original.MessageID, requeued.MessageID,
-		original.ScaleSetAssignTime.Format(time.RFC3339), requeued.ScaleSetAssignTime.Format(time.RFC3339))
-
-	// Recorded, not asserted. Whether this arrives at all, and under
-	// which job id, is exactly what the product's cancelIfReady keys on.
-	switch {
-	case cancelled == nil:
-		t.Logf("no JobCompleted for the lapsed job %s reached this session within the window",
-			original.JobID)
-	default:
-		t.Logf("lapsed job %s completed with result %q under message %d",
-			cancelled.JobID, cancelled.Result, cancelled.MessageID)
-	}
-
-	if requeued.MessageID != original.MessageID {
-		if err := f.session.DeleteMessage(ctx, requeued.MessageID); err != nil {
-			t.Errorf("acknowledge the requeue: %v", err)
-		}
 	}
 }
 

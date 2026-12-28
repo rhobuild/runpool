@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rhobuild/runpool/v2/internal/githubactions"
 	"github.com/rhobuild/runpool/v2/internal/githubactions/simulator"
 )
 
@@ -73,52 +74,66 @@ func TestAnEndMayNotBeTold(t *testing.T) {
 	}
 }
 
-// A job that no runner takes in time goes back: its set hears that it was
-// cancelled, and gets it again under another identity.
+// A job that no runner takes in time goes back, and its set hears that it was
+// cancelled.
 func TestAJobThatIsNotTakenGoesBack(t *testing.T) {
 	bubble(t, nil, func(t *testing.T, w *world) {
 		l := w.listen(repository, "linux")
-		run := w.Queue(job("linux"))
-		first := l.poll(1)
-		begin := time.Now()
-		var lapse, again, id = time.Duration(0), time.Duration(0), ""
-		for id == "" {
-			m := l.poll(1)
-			switch {
-			case m == nil:
-			case len(m.Completed) == 1:
-				lapse = time.Since(begin)
-				if x := m.Completed[0]; !x.Canceled || x.RuntimeName != "" || x.SourceWorkloadKey != first.Assigned[0].SourceWorkloadKey {
-					t.Errorf("end = %+v; want the first identity cancelled, with no runner", x)
-				}
-			case len(m.Assigned) == 1:
-				again, id = time.Since(begin), string(m.Assigned[0].SourceWorkloadKey)
-				if m.Assigned[0].SourceRunID != int64(run) || m.Statistics.Assigned != 1 {
-					t.Errorf("assignment = %+v with %+v; want the same run, once", m.Assigned[0], m.Statistics)
-				}
-			}
+		w.Queue(job("linux"))
+		first := l.poll(1).Assigned[0].SourceWorkloadKey
+		var m *githubactions.Message
+		lapse := since(func() { m = l.told(1) })
+		if len(m.Completed) != 1 || m.Statistics.Assigned != 0 {
+			t.Fatalf("message = %+v with %+v; want the end of the job, and none left", m, m.Statistics)
 		}
-		b := simulator.Measured()
-		if lapse != b.Lapse || again != b.Lapse+b.Return || id == string(first.Assigned[0].SourceWorkloadKey) {
-			t.Errorf("back after %s, again after %s as %s; want %s, %s and another identity", lapse, again, id, b.Lapse, b.Lapse+b.Return)
+		if x := m.Completed[0]; !x.Canceled || x.RuntimeName != "" || x.SourceWorkloadKey != first {
+			t.Errorf("end = %+v; want the first identity cancelled, with no runner", x)
+		}
+		if want := simulator.Measured().Lapse; lapse != want {
+			t.Errorf("back after %s; want %s", lapse, want)
 		}
 	})
 }
 
-func TestAJobThatGoesBackTooOftenEnds(t *testing.T) {
+// The set that lost a job gets it again, under another identity.
+func TestAJobThatWentBackIsGivenAgain(t *testing.T) {
 	bubble(t, nil, func(t *testing.T, w *world) {
 		l := w.listen(repository, "linux")
 		run := w.Queue(job("linux"))
-		given := 0
-		for w.Job(run).Result == "" {
-			if m := l.poll(1); m != nil {
-				given += len(m.Assigned)
-			}
+		first := l.poll(1).Assigned[0].SourceWorkloadKey
+		l.told(1)
+		var m *githubactions.Message
+		again := since(func() { m = l.told(1) })
+		if len(m.Assigned) != 1 || m.Statistics.Assigned != 1 {
+			t.Fatalf("message = %+v with %+v; want the job again, once", m, m.Statistics)
 		}
-		if got := w.Job(run); given != 4 || got.Returns != 3 || got.Result != simulator.Canceled {
-			t.Errorf("given %d times, job = %+v; want it given once, back three times and cancelled", given, got)
+		if x := m.Assigned[0]; x.SourceRunID != int64(run) || x.SourceWorkloadKey == first {
+			t.Errorf("assignment = %+v; want the same run under another identity", x)
+		}
+		if want := simulator.Measured().Return; again != want {
+			t.Errorf("again after %s; want %s", again, want)
 		}
 	})
+}
+
+// With no return at all, a job ends the first time that nobody takes it.
+func TestAJobThatGoesBackTooOftenEnds(t *testing.T) {
+	for _, returns := range []int{simulator.Measured().Returns, 0} {
+		bubble(t, func(b *simulator.Behavior) { b.Returns = returns }, func(t *testing.T, w *world) {
+			l := w.listen(repository, "linux")
+			run := w.Queue(job("linux"))
+			given, cancelled := 0, 0
+			for w.Job(run).Result == "" {
+				if m := l.poll(1); m != nil {
+					given += len(m.Assigned)
+					cancelled += len(m.Completed)
+				}
+			}
+			if got := w.Job(run); given != returns+1 || cancelled != given || got.Returns != returns || got.Result != simulator.Canceled {
+				t.Errorf("given %d times and cancelled %d, job = %+v; want it given once, back %d times and ended", given, cancelled, got, returns)
+			}
+		})
+	}
 }
 
 // A job may wait a day from its beginning, also when it went back once.
