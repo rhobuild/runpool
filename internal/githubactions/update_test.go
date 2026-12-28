@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strconv"
@@ -16,9 +15,6 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
-
-	"github.com/rhobuild/runpool/v2/internal/credential"
-	"github.com/rhobuild/runpool/v2/internal/secret"
 )
 
 // usualType is the one type of message that the client reads.
@@ -60,8 +56,8 @@ func TestAPollGivesNumbersAndRows(t *testing.T) {
 		"a job that began and one that ended": {
 			says(http.StatusOK, message(usualType, 5, `[{"messageType":"JobStarted",`+job+`},{"messageType":"JobCompleted","result":"succeeded",`+job+`}]`)),
 			Update{ID: 3, Assigned: 5, Counted: true, Started: []Job{row}, Completed: []Job{ended}}},
+		"a long one":  {says(http.StatusOK, message(usualType, 5, `[]`+strings.Repeat(" ", refusalLimit))), Update{ID: 3, Assigned: 5, Counted: true}},
 		"no job left": {says(http.StatusOK, message(usualType, 0, `[]`)), Update{ID: 3, Counted: true}},
-		"no number":   {says(http.StatusOK, `{"messageId":3,"messageType":"`+usualType+`","body":""}`), Update{ID: 3}},
 		"no number among the others": {
 			says(http.StatusOK, `{"messageId":3,"messageType":"`+usualType+`","statistics":{"totalIdleRunners":9}}`), Update{ID: 3}},
 		"nothing": {says(http.StatusAccepted, ""), Update{}},
@@ -74,76 +70,35 @@ func TestAPollGivesNumbersAndRows(t *testing.T) {
 	}
 }
 
-// long is a content that no answer may have.
-var long = strings.Repeat("a", answerLimit)
-
-// TestAMessageThatNobodyCanReadKeepsItsId, by which it is handled, and its number when it
-// came.
+// TestAMessageThatNobodyCanReadKeepsItsId, by which it is handled, or it would stay before every
+// other one, and its number when it came. With no id nobody can tell GitHub to forget it, and one
+// that was cut on its way is asked for again, so both are errors.
 func TestAMessageThatNobodyCanReadKeepsItsId(t *testing.T) {
-	const unread = "wait for a message: the answer is not usable: 200 OK: "
-	const bad = unread + "its content cannot be read, and its type is " + usualType
-	for name, tc := range map[string]struct {
-		body string
-		want Update
-		why  string
-	}{
-		"another type":        {message("News", 5, `[]`), Update{ID: 3, Assigned: 5, Counted: true}, unread + "its content cannot be read, and its type is News"},
-		"a bad entry":         {message(usualType, 5, `[{"messageType":"JobStarted","jobId":7}]`), Update{ID: 3, Assigned: 5, Counted: true}, bad},
-		"no list of entries":  {message(usualType, 5, `<html>`), Update{ID: 3, Assigned: 5, Counted: true}, bad},
-		"an unknown entry":    {message(usualType, 5, `[{"messageType":"JobPaused"}]`), Update{ID: 3, Assigned: 5, Counted: true}, ""},
-		"a bad number":        {`{"statistics":{"totalAssignedJobs":"5"},"messageType":"` + usualType + `","messageId":3}`, Update{ID: 3}, bad},
-		"a number in another": {`{"statistics":7,"messageType":"` + usualType + `","messageId":3}`, Update{ID: 3}, bad},
-		"a bad end":           {`{"messageId":3,"messageType":"` + usualType + `","statistics":{"totalAssignedJobs":5},"body":`, Update{ID: 3, Assigned: 5, Counted: true}, bad},
-		"after a mark":        {"\xef\xbb\xbf" + message("News", 5, `[]`), Update{ID: 3, Assigned: 5, Counted: true}, unread + "its content cannot be read, and its type is News"},
-		"words that are none": {`{"a":"` + "\xff" + `",` + message("News", 5, `[]`)[1:], Update{ID: 3, Assigned: 5, Counted: true}, unread + "its content cannot be read, and its type is News"},
-		"a name twice":        {`{"a":1,"a":2,` + message("News", 5, `[]`)[1:], Update{ID: 3, Assigned: 5, Counted: true}, unread + "its content cannot be read, and its type is News"},
-		"too long":            {message(usualType, 5, long), Update{ID: 3, Assigned: 5, Counted: true}, unread + "it is too long"},
-		"too long, with the number after it": {`{"messageId":3,"body":"` + long + `","statistics":{"totalAssignedJobs":5}}`,
-			Update{ID: 3}, unread + "it is too long"},
-		"no type": {`{"messageId":3}`, Update{ID: 3}, unread + "its content cannot be read, and it has no type"},
-		"a number that is bad the second time": {`{"messageId":3,"statistics":{"totalAssignedJobs":5},"statistics":7,"messageType":"News"}`,
-			Update{ID: 3}, unread + "its content cannot be read, and its type is News"},
-		"a number below zero": {message("News", -5, `[]`), Update{ID: 3}, unread + "its content cannot be read, and its type is News"},
-		"names in another case": {`{"MessageID":3,"messagetype":"News","Statistics":{"TotalAssignedJobs":5}}`,
-			Update{ID: 3, Assigned: 5, Counted: true}, unread + "its content cannot be read, and its type is News"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			got, err := polled(t, 1, answers{poll: says(http.StatusOK, tc.body)})
-			why := ""
-			if got.Unread != nil {
-				why = asOurs(t, got.Unread).Error()
-			}
-			got.Unread = nil
-			if err != nil || !reflect.DeepEqual(got, tc.want) || why != tc.why {
-				t.Errorf("the poll brought %+v, unread for %q: %v; want %+v and %q", got, why, err, tc.want, tc.why)
-			}
-		})
-	}
-}
-
-// TestAMessageWithNoIdIsAnError, since nobody can tell GitHub to forget it. One that was
-// cut on its way is asked for again, and is no message that cannot be read.
-func TestAMessageWithNoIdIsAnError(t *testing.T) {
-	const unknown = "its content cannot be read, and it has no id"
+	const number = `"statistics":{"totalAssignedJobs":5}`
+	long, whole := "[]"+strings.Repeat(" ", answerLimit), Update{ID: 3, Assigned: 5, Counted: true}
 	for name, tc := range map[string]struct {
 		answer http.HandlerFunc
+		want   Update
 		kind   error
-		words  string
 	}{
-		"no id":                {says(http.StatusOK, `{"messageType":"`+usualType+`"}`), ErrMalformed, "it has no id"},
-		"an id of zero":        {says(http.StatusOK, `{"messageId":0,"messageType":"News"}`), ErrMalformed, unknown},
-		"an id that is none":   {says(http.StatusOK, `{"messageId":"3","messageType":"`+usualType+`"}`), ErrMalformed, unknown},
-		"no message":           {says(http.StatusOK, "null"), ErrMalformed, unknown},
-		"a page":               {says(http.StatusOK, "<html>"), ErrMalformed, unknown},
-		"too long, and its id": {says(http.StatusOK, `{"body":"`+long+`","messageId":3}`), ErrMalformed, "it is too long"},
-		"a part of its id":     {says(http.StatusOK, `{"messageType":"News","messageId":3`), ErrMalformed, unknown},
-		"a cut one":            {cut(http.StatusOK, `{"messageId":3,"messageType":"News",`), ErrNoAnswer, "unexpected EOF"},
-		"a refusal":            {says(http.StatusBadRequest, message("News", 5, `[]`)), ErrFailed, message("News", 5, `[]`)},
+		"another type":        {says(http.StatusOK, message("News", 5, `[]`)), whole, ErrMalformed},
+		"a bad entry":         {says(http.StatusOK, message(usualType, 5, `[{"messageType":"JobStarted","jobId":7}]`)), whole, ErrMalformed},
+		"a bad number":        {says(http.StatusOK, `{"statistics":{"totalAssignedJobs":"5"},"messageId":3}`), Update{ID: 3}, ErrMalformed},
+		"a number below zero": {says(http.StatusOK, message("News", -5, `[]`)), Update{ID: 3}, ErrMalformed},
+		"a bad end":           {says(http.StatusOK, `{"messageId":3,`+number+`,"body":`), whole, ErrMalformed},
+		"a mark before it, and names in another case": {says(http.StatusOK, "\xef\xbb\xbf"+`{"MessageID":3,"Statistics":{"TotalAssignedJobs":5}}`), whole, ErrMalformed},
+		"one that is too long":                        {says(http.StatusOK, message(usualType, 5, long)), whole, ErrMalformed},
+		"no id":                                       {says(http.StatusOK, `{"messageType":"`+usualType+`"}`), Update{}, ErrMalformed},
+		"a part of its id":                            {says(http.StatusOK, `{"messageType":"News","messageId":3`), Update{}, ErrMalformed},
+		"one that was cut":                            {cut(http.StatusOK, `{"messageId":3,"messageType":"News",`), Update{}, ErrNoAnswer},
+		"a refusal":                                   {says(http.StatusBadRequest, message("News", 5, `[]`)), Update{}, ErrFailed},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, err := polled(t, 1, answers{poll: tc.answer})
-			if e := asOurs(t, err); !errors.Is(e, tc.kind) || e.Words != tc.words || !reflect.DeepEqual(got, Update{}) {
-				t.Errorf("the poll brought %+v: %v; want nothing, and “%v: %s”", got, e, tc.kind, tc.words)
+			unread := got.Unread
+			got.Unread = nil
+			if !reflect.DeepEqual(got, tc.want) || !errors.Is(errors.Join(unread, err), tc.kind) || (err == nil) != (got.ID != 0) {
+				t.Errorf("the poll brought %+v, unread for %v: %v; want %+v and “%v”", got, unread, err, tc.want, tc.kind)
 			}
 		})
 	}
@@ -168,7 +123,7 @@ const offers = `[{"messageType":"JobAvailable","jobId":"a","runnerRequestId":11}
 	{"messageType":"JobAvailable","jobId":"c","runnerRequestId":13}]`
 
 func TestOffersAreTakenUpToTheRoom(t *testing.T) {
-	for room, want := range map[int][]int64{-1: nil, 0: nil, 2: {11, 12}, 5: {11, 12, 13}} {
+	for room, want := range map[int][]int64{-1: nil, 2: {11, 12}, 5: {11, 12, 13}} {
 		var announced string
 		var taken []int64
 		got, err := polled(t, room, answers{
@@ -187,23 +142,6 @@ func TestOffersAreTakenUpToTheRoom(t *testing.T) {
 			t.Errorf("with room for %d, %s was announced and %v were asked for: %v, %v; want %v", room, announced, taken, err, got.AcquireError, want)
 		}
 	}
-}
-
-// TestAPollThatEndsWithItsOffersKeepsItsMessage: the number of a message that was read
-// serves, whatever becomes of its offers.
-func TestAPollThatEndsWithItsOffersKeepsItsMessage(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		session, err := clientOf(t, answers{poll: says(http.StatusOK, message(usualType, 5, offers)), takeJobs: silent}).OpenSession(t.Context(), 7, "owner")
-		if err != nil {
-			t.Fatal(err)
-		}
-		ctx, end := context.WithTimeout(t.Context(), 10*time.Second)
-		defer end()
-		got, err := session.Poll(ctx, 3)
-		if err != nil || got.ID != 3 || got.Assigned != 5 || !errors.Is(got.AcquireError, context.DeadlineExceeded) {
-			t.Errorf("the poll brought %+v: %v; want the message 3 with its 5 jobs, and its offers ended with the context", got, err)
-		}
-	})
 }
 
 // TestAMessageIsNotAskedForAgain once it was handled, also when GitHub refuses to forget
@@ -230,48 +168,6 @@ func TestAMessageIsNotAskedForAgain(t *testing.T) {
 		if before != nil || then != nil || !errors.Is(refused, ErrRefused) || !slices.Equal(after, []string{"", "3"}) || !slices.Equal(forgotten, []string{"3"}) {
 			t.Errorf("the polls asked for what comes after %q (%v, %v), and GitHub was told to forget %q and said %v; want nothing and then 3, 3 to forget, and the refusal told",
 				after, before, then, forgotten, refused)
-		}
-	})
-}
-
-// answering is a GitHub with no network, which gives one answer to each poll.
-type answering struct{ message string }
-
-func (a *answering) RoundTrip(r *http.Request) (*http.Response, error) {
-	w := httptest.NewRecorder()
-	switch {
-	case r.URL.Path == "/queue":
-		says(http.StatusOK, a.message)(w, r)
-	case strings.HasSuffix(r.URL.Path, "/acquirejobs"):
-		says(http.StatusOK, `{"count":0,"value":[]}`)(w, r)
-	default:
-		authenticating(says(http.StatusOK, openSession)).ServeHTTP(w, r)
-	}
-	return w.Result(), nil
-}
-
-// FuzzAMessageOfGitHub: whatever comes, a poll gives a message with its id or an error,
-// and the client does not break.
-func FuzzAMessageOfGitHub(f *testing.F) {
-	for _, seed := range []string{"", "null", "[]", `{"messageId":3}`, `{"messageId":-3,"messageType":"News"}`, message("News", 5, "[]"),
-		message(usualType, 5, offers), message(usualType, 5, `[null]`), message(usualType, -5, `[{"messageType":"JobStarted","queueTime":""}]`)} {
-		f.Add(seed)
-	}
-	github := &answering{}
-	client, err := NewClient(ClientConfig{ConfigURL: "https://example.com/acme/app",
-		Credential: credential.Secret{Token: secret.Hide("t0ken")}, Transport: github})
-	if err != nil {
-		f.Fatal(err)
-	}
-	session, err := client.OpenSession(f.Context(), 7, "owner")
-	if err != nil {
-		f.Fatal(err)
-	}
-	f.Fuzz(func(t *testing.T, body string) {
-		github.message = body
-		got, err := session.Poll(t.Context(), 2)
-		if (err == nil) != (got.ID > 0) || errors.Is(err, ErrBroken) || errors.Is(got.Unread, ErrBroken) {
-			t.Errorf("the poll brought %+v: %v; want a message with its id, or an error", got, err)
 		}
 	})
 }

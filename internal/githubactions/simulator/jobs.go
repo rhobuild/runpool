@@ -25,7 +25,7 @@ type Job struct {
 	// With no group, a set of any may serve it.
 	Labels []string
 	Group  string
-	// Lasts is how long it runs. With none, it runs until Finish.
+	// Lasts is how long it runs. With none, it runs until it is cancelled or its runner stops.
 	Lasts time.Duration
 }
 
@@ -112,18 +112,6 @@ func (g *GitHub) known(run Run) *job {
 		panic(fmt.Sprintf("simulator: there is no %s", run))
 	}
 	return j
-}
-
-// Finish ends a job that a runner has, with the result of its steps.
-func (g *GitHub) Finish(run Run, result string) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	defer g.settle()
-	j := g.known(run)
-	if j.state != running {
-		panic(fmt.Sprintf("simulator: no runner has the job of %s", run))
-	}
-	g.finish(j, result)
 }
 
 // Cancel ends a run as a person does on its page. The set hears of it when no

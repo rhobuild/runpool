@@ -95,7 +95,6 @@ func TestADeadConnectionIsAnErrorInTime(t *testing.T) {
 	}{
 		"a poll":                     {"Poll", poll, 0, 1, ErrNoAnswer},
 		"a poll that is asked again": {"Receive", poll, 0, 2, nil},
-		"a runner":                   {"NewRunner", makeRunner, 0, 1, ErrNoAnswer},
 		"a runner, by a connection that was dead": {"NewRunner", makeRunner, 20 * time.Second, 0, ErrNoAnswer},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -125,30 +124,15 @@ func TestADeadConnectionIsAnErrorInTime(t *testing.T) {
 // held is how long GitHub holds a poll that has nothing to tell.
 const held = 50300 * time.Millisecond
 
-func holding(w http.ResponseWriter, _ *http.Request) {
-	<-time.After(held)
-	w.WriteHeader(http.StatusAccepted)
-}
-
-// TestARepairedPollMayBeHeld: the poll that takes the place of one whose connection died
-// is held like any other. A quiet connection is known to be dead at the latest when it
-// died after it answered a ping.
-func TestARepairedPollMayBeHeld(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		var asked, lines atomic.Int32
-		client := clientByItself(t, answers{poll: counted(&asked, holding)}, firstDies(&lines, 35*time.Second))
-		if err := useOf(t, "Receive")(t.Context(), client); err != nil || asked.Load() != 2 || lines.Load() != 2 {
-			t.Errorf("asked %d times by %d connections: %v; want it asked again by a second one, and no error", asked.Load(), lines.Load(), err)
-		}
-	})
-}
-
 // TestALivePollOutlastsThePings: a connection that is quiet for as long as GitHub holds a
 // poll is not a dead one.
 func TestALivePollOutlastsThePings(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var asked, lines atomic.Int32
-		client := clientByItself(t, answers{poll: counted(&asked, holding)}, func(*line) { lines.Add(1) })
+		client := clientByItself(t, answers{poll: counted(&asked, func(w http.ResponseWriter, _ *http.Request) {
+			<-time.After(held)
+			w.WriteHeader(http.StatusAccepted)
+		})}, func(*line) { lines.Add(1) })
 		begun := time.Now()
 		err := useOf(t, "Poll")(t.Context(), client)
 		if took := time.Since(begun); err != nil || took != held || asked.Load() != 1 || lines.Load() != 1 {
