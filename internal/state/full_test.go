@@ -161,7 +161,8 @@ func TestNoStatementIsPrepared(t *testing.T) {
 // disk is one that is filled, and that has room again.
 type disk struct {
 	folder string
-	fails  int // the error that SQLite makes of it
+	asks   func(dir string) error // what a door asks it, when it is no real one
+	fails  int                    // the error that SQLite makes of it
 	fill   func(t *testing.T)
 	free   func(t *testing.T)
 }
@@ -182,10 +183,19 @@ func limited(t *testing.T) disk {
 	dir := t.TempDir()
 	return disk{
 		folder: dir,
-		fails:  sqlite3.SQLITE_IOERR,
+		asks: func(dir string) error {
+			err := tryRoom(dir)
+			if errors.Is(err, syscall.EFBIG) { // the word of the system for this limit
+				return fmt.Errorf("%w: %w", syscall.ENOSPC, err)
+			}
+			return err
+		},
+		fails: sqlite3.SQLITE_IOERR,
 		fill: func(t *testing.T) {
 			log := len(contents(t, dir)[File+"-wal"])
-			set(t, uint64(log)+6000) // one page of a change, and not the next
+			// One page of a change, and neither the next nor the index of the log, which
+			// begins with 32 KiB.
+			set(t, min(uint64(log)+6000, 30000))
 		},
 		free: func(t *testing.T) { set(t, was.Cur) },
 	}
@@ -293,8 +303,10 @@ func livesThrough(t *testing.T, disk disk) {
 	closed(t, s)
 
 	disk.fill(t)
-	if err := refused(t, controller(counted), disk.folder); !strings.Contains(err.Error(), "as when the disk is full") {
-		t.Errorf("a start on a full disk ends with %v", err)
+	err = refused(t, knows(door{mode: makes, locks: true, asks: disk.asks}, counted), disk.folder)
+	wants(t, err, ErrDiskFull)
+	if code(err) == sqlite3.SQLITE_IOERR_SHMSIZE && !strings.Contains(err.Error(), "as when the disk is full") {
+		t.Errorf("who may not ask the disk is told %v", err)
 	}
 	disk.free(t)
 	s = enter(t, controller(counted), disk.folder)

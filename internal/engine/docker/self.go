@@ -55,9 +55,12 @@ func (e *Engine) Self(ctx context.Context) (engine.Self, error) {
 		return engine.Self{}, fmt.Errorf("the container %s: %w", id, err)
 	}
 	self := engine.Self{Container: id, Image: image, Folders: map[string]string{}}
-	// A Docker that was killed takes one with unless-stopped for one that somebody
-	// stopped, and leaves it so.
-	self.Returns = found.HostConfig != nil && found.HostConfig.RestartPolicy.Name == container.RestartPolicyAlways
+	if found.HostConfig != nil {
+		// A Docker that was killed takes one with unless-stopped for one that somebody
+		// stopped, and leaves it so.
+		self.Returns = found.HostConfig.RestartPolicy.Name == container.RestartPolicyAlways
+		self.OnMachine = found.HostConfig.NetworkMode.IsHost()
+	}
 	for _, one := range found.Mounts {
 		if one.Source != "" { // a folder in memory has none
 			self.Folders[one.Destination] = one.Source

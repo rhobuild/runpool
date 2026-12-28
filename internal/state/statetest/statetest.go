@@ -39,7 +39,7 @@ func start(t testing.TB, dir string) *Store {
 	p := &plan{faults: map[Call]*broken{}, calls: map[Call]int{}}
 	s, err := state.OpenThrough(t.Context(), dir, seam.Put(func(sqlite driver.Connector) driver.Connector {
 		return connector{sqlite, p}
-	}))
+	}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
