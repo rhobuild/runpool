@@ -76,6 +76,20 @@ END
 docker build --tag built:1 .
 [ "$(docker run --rm built:1 /bin/busybox cat /www/text)" = "$MARK" ]
 
+# An image for the other architecture is built, and starts: both by an emulator that the
+# job brings. It stays in the kernel of the machine, so a job after the first shows nothing.
+if [ ! -s /cache/jobs ]; then
+	case $(uname -m) in x86_64) other=arm64 named=aarch64 ;; *) other=amd64 named=x86_64 ;; esac
+	docker import /emulators.tar emulators:1
+	# The variable is one of the image that an import leaves out: this emulator looks for a
+	# name that the kernel gives it only so. The program ends well also when it installs
+	# nothing, and the build tells.
+	docker run --rm --privileged --env QEMU_PRESERVE_ARGV0=1 emulators:1 /usr/bin/binfmt --install "$other"
+	docker import --platform "linux/$other" "/$other.tar" other:1
+	printf 'FROM other:1\nRUN uname -m >/machine\n' | docker build --platform "linux/$other" --tag built:2 -
+	[ "$(docker run --rm --platform "linux/$other" built:2 sh -c 'cat /machine; uname -m' | tr '\n' ' ')" = "$named $named " ]
+fi
+
 # What a job leaves in its cache is there for the next one.
 echo "$MARK" >>/cache/jobs
 exit $((40 + $(wc -l </cache/jobs)))
@@ -206,10 +220,14 @@ func (g *ground) left(t *testing.T, runner string) []string {
 }
 
 // A job does here what a workflow asks of its runner, one after another in one lane of the
-// cache. The controller leaves the second one at its work, and another takes it up.
+// cache. The controller leaves the second one at its work, and another takes it up. Once both
+// are gone, the network of the machine is what it was: a rule or a setting that stays would
+// hold for whatever else is on it. So nothing is beside this test.
 func TestJobsRunFromTheirStartToTheirEnd(t *testing.T) {
-	t.Parallel()
 	g := newGround(t)
+	// For the first closed network Docker loads modules of the kernel, and it keeps them.
+	g.gateway(t, "before", g.reach(t))
+	before := rested(t)
 	sum := sha256.New()
 	if _, err := io.Copy(sum, wire.Bytes(8<<20)); err != nil {
 		t.Fatal(err)
@@ -269,6 +287,7 @@ func TestJobsRunFromTheirStartToTheirEnd(t *testing.T) {
 			t.Errorf("the %s job left %q", runner, its)
 		}
 	}
+	comesBack(t, before)
 }
 
 // A job whose own Docker cannot start, or one of whose files has no place in its image, is
