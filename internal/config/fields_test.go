@@ -26,8 +26,8 @@ everyProfile:
   files: {/opt/b: every, /opt/a: every}
   allowPrivateCIDRs: [10.0.1.0/24]
 profiles:
-  - {name: one, labels: [own, other], cpu: 1.5, memory: 5GiB, swap: 6GiB, pids: 7, jobTimeout: 8m, image: example/ci:9, imageCredential: images,
-     env: {C: "", B: own}, files: {/opt/c: own, /opt/b: own}, allowPrivateCIDRs: [10.0.2.0/24]}
+  - {name: one, labels: [own, other], cpu: 1.5, memory: 5GiB, swap: 6GiB, pids: 700, jobTimeout: 8m, image: example/ci:9, imageCredential: images,
+     env: {B: own, C: ""}, files: {/opt/c: own, /opt/b: own}, allowPrivateCIDRs: [10.0.2.0/24]}
   - {name: two, cpu: 1, memory: 1GiB}
 targets:
   - {urls: [https://github.com/acme], runnerGroup: Linux builders, credential: app, profiles: [one, two], unsafePublicRepositories: true}
@@ -64,9 +64,12 @@ const (
 	core = 1_000_000_000
 )
 
+// machine is the architecture of most tests, as Go says it.
+const machine = "amd64"
+
 func parsed(t *testing.T, file string) *File {
 	t.Helper()
-	f, err := Parse("config.yaml", []byte(file))
+	f, err := Parse("config.yaml", []byte(file), machine)
 	if err != nil {
 		t.Fatalf("it is refused:\n%v", err)
 	}
@@ -124,7 +127,7 @@ func TestEachFieldGoesToItsPlace(t *testing.T) {
 				Files:             []Placed{{"/opt/a", "every"}, {"/opt/b", "own"}, {"/opt/c", "own"}},
 				AllowPrivateCIDRs: ranges("10.0.1.0/24", "10.0.2.0/24"),
 			},
-			CPU: 1.5 * core, Memory: 5 * gib, Swap: 6 * gib, PIDs: 7, JobTimeout: 8 * time.Minute,
+			CPU: 1.5 * core, Memory: 5 * gib, Swap: 6 * gib, PIDs: 700, JobTimeout: 8 * time.Minute,
 			Image: "example/ci:9", ImageCredential: "images",
 		}, {
 			Name: "two",
@@ -212,4 +215,13 @@ func TestAnAbsentFieldHasItsDefault(t *testing.T) {
 		History:      History{MaxAge: 2160 * time.Hour},
 		Log:          Log{Level: LevelInfo, Format: FormatJSON},
 	})
+}
+
+// TestAProfileAddsToItsOwnAlone, though those that say nothing have one list.
+func TestAProfileAddsToItsOwnAlone(t *testing.T) {
+	f := parsed(t, two+"everyProfile: {env: {A: a, B: b, C: c}}\n")
+	small, large := append(f.Profiles[0].Env, Variable{"D", "small"}), append(f.Profiles[1].Env, Variable{"D", "large"})
+	if small[3].Value != "small" || large[3].Value != "large" {
+		t.Errorf("one has %v, and the other %v", small, large)
+	}
 }

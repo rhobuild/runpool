@@ -8,10 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/address"
+	"github.com/rhobuild/runpool/v2/internal/labels"
 )
 
 // pair is one address with one credential, and the entries that have both.
@@ -92,7 +92,7 @@ func (e Entry) names(g RunnerGroup) bool {
 	if e.RunnerGroup == "" {
 		return g.Default
 	}
-	return strings.EqualFold(g.Name, e.RunnerGroup)
+	return labels.Fold(g.Name) == labels.Fold(e.RunnerGroup)
 }
 
 func (k *Keeper) wants(e Entry, target Target, group RunnerGroup, unread ErrorInfo) (all []Wanted) {

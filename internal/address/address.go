@@ -6,11 +6,14 @@
 package address
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -41,19 +44,27 @@ type Address struct {
 	URL string
 }
 
-// pages are first segments that GitHub keeps for pages of its own. Its API
-// answers that no account has any of them, so the list refuses no owner.
-var pages = []string{"apps", "marketplace", "notifications", "settings", "sponsors", "topics"}
+// pages are first segments that GitHub keeps for pages of its own, where the page of
+// an account would never show. So the list refuses no owner.
+var pages = []string{"apps", "marketplace", "notifications", "organizations", "settings", "sponsors", "topics", "users"}
 
 var (
-	ownerName      = regexp.MustCompile(`^[A-Za-z0-9-]+$`)
+	organizationName = regexp.MustCompile(`^[A-Za-z0-9-]+$`)
+	// accountName is of an enterprise, or of a person whose account an enterprise
+	// manages: GitHub ends that one with an underscore and a name of the enterprise.
+	// It does not say which characters the name of an enterprise may have. Its site
+	// knows no address of one with a dot, and takes an underscore.
+	accountName    = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 	repositoryName = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
-	// GitHub does not say which characters the name of an enterprise may have.
-	// Its site knows no address of one with a dot, and takes an underscore.
-	enterpriseName = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+	// hostName is a name or an address. In other letters a name has a second form,
+	// which reaches the same server: a full stop of Chinese is a dot for Go's client.
+	hostName = regexp.MustCompile(`^([a-z0-9_-]+(\.[a-z0-9_-]+)*|[0-9a-f:.]*:[0-9a-f:.]*)$`)
 )
 
-var errForm = errors.New("it has to be https://<host>/<owner>, https://<host>/<owner>/<repository> or https://<host>/enterprises/<name>")
+var (
+	errForm = errors.New("it has to be https://<host>/<owner>, https://<host>/<owner>/<repository> or https://<host>/enterprises/<name>")
+	errHost = errors.New("its host has to be an address or a name, in letters from a to z, digits, '-', '_' and single dots, with a port from 1 to 65535 or none")
+)
 
 // Parse reads an address as a browser or a clone shows it. Its error says what
 // is wrong and never repeats what was written, since that may hold a password.
@@ -77,10 +88,14 @@ func Parse(raw string) (Address, error) {
 	if slices.Contains(pages, first) {
 		return Address{}, fmt.Errorf("%q is a reserved route of GitHub and not an owner", first)
 	}
-	a, path, named := Address{Host: oneName(strings.ToLower(u.Host))}, "", ownerName
+	host, err := oneName(u)
+	if err != nil {
+		return Address{}, err
+	}
+	a, path, named := Address{Host: host}, "", organizationName
 	switch {
 	case len(segments) == 2 && first == "enterprises":
-		a.Scope, a.Owner, path, named = Enterprise, segments[1], "enterprises/"+segments[1], enterpriseName
+		a.Scope, a.Owner, path, named = Enterprise, segments[1], "enterprises/"+segments[1], accountName
 	case len(segments) == 2 && first == "orgs": // what a browser shows
 		a.Scope, a.Owner, path = Organization, segments[1], segments[1]
 	case first == "enterprises" || first == "orgs": // no account has either name
@@ -89,10 +104,10 @@ func Parse(raw string) (Address, error) {
 		a.Scope, a.Owner, path = Organization, segments[0], segments[0]
 	case len(segments) == 2:
 		name := strings.TrimSuffix(segments[1], ".git") // a clone has it, and GitHub's API does not take it
-		if !repositoryName.MatchString(name) {
+		if !repositoryName.MatchString(name) || name == "." || name == ".." {
 			return Address{}, errForm
 		}
-		a.Scope, a.Owner, a.Repository, path = Repository, segments[0], name, segments[0]+"/"+name
+		a.Scope, a.Owner, a.Repository, path, named = Repository, segments[0], name, segments[0]+"/"+name, accountName
 	}
 	if !named.MatchString(a.Owner) {
 		return Address{}, errForm
@@ -101,15 +116,30 @@ func Parse(raw string) (Address, error) {
 	return a, nil
 }
 
-// oneName leaves out of a host what makes no other server of it: the port that
-// https has by itself, and the www of github.com, for which GitHub's client asks
-// the same API.
-func oneName(host string) string {
-	host = strings.TrimSuffix(strings.TrimSuffix(host, ":443"), ":")
-	if host == "www.github.com" {
-		return "github.com"
+// oneName gives a server its one name, since what it may be given goes by that name.
+// It leaves out what makes no other server: the dot after a whole name, the port that
+// https has by itself, and the www of github.com, for which GitHub's client asks the
+// same API. An address of IP has the shortest of its forms. No server is refused for
+// which one it is: only a call tells whether it answers as GitHub does.
+func oneName(u *url.URL) (string, error) {
+	name := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if one, err := netip.ParseAddr(name); err == nil {
+		name = one.Unmap().String()
 	}
-	return host
+	port, err := strconv.ParseUint(cmp.Or(u.Port(), "443"), 10, 16)
+	if err != nil || port == 0 || !hostName.MatchString(name) {
+		return "", errHost
+	}
+	switch {
+	case name == "www.github.com":
+		name = "github.com"
+	case strings.Contains(name, ":"): // an address of IPv6
+		name = "[" + name + "]"
+	}
+	if port == 443 {
+		return name, nil
+	}
+	return fmt.Sprintf("%s:%d", name, port), nil
 }
 
 // GitHubRuns reports whether GitHub itself runs a host: its public site, or a

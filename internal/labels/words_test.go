@@ -6,6 +6,7 @@ package labels
 import (
 	"strings"
 	"testing"
+	"unicode"
 )
 
 func TestWhatMayBeAWord(t *testing.T) {
@@ -19,24 +20,46 @@ func TestWhatMayBeAWord(t *testing.T) {
 	}
 }
 
-// TestWhatMayNotBeAWord: each reason has its case, and names what is wrong.
+// TestWhatMayNotBeAWord: each reason has its case. The whole text is compared, since
+// nothing of the word may be in it.
 func TestWhatMayNotBeAWord(t *testing.T) {
+	const (
+		character = "has a character that is no letter from a to z, no digit and none of '.', '_' and '-'"
+		first     = "begins with '.', '_' or '-', and has to begin with a letter or a digit"
+	)
 	for name, tc := range map[string]struct{ word, says string }{
 		"nothing":              {"", "is empty"},
-		"a space":              {"two words", "has ' '"},
-		"a comma":              {"java,large", "has ','"},
-		"a value":              {"cpu=6", "has '='"},
-		"a letter with a sign": {"montaña", "has 'ñ'"},
-		"a sign first":         {"-large", "begins with '-'"},
-		"a dot first":          {".large", "begins with '.'"},
-		"an underscore first":  {"_large", "begins with '_'"},
-		"too long":             {strings.Repeat("a", MaxLength+1), "has 65 characters"},
+		"a space":              {"two words", character},
+		"a comma":              {"java,large", character},
+		"a value":              {"cpu=6", character},
+		"a letter with a sign": {"montaña", character},
+		"a sign first":         {"-large", first},
+		"a dot first":          {".large", first},
+		"an underscore first":  {"_large", first},
+		"too long":             {strings.Repeat("a", MaxLength+1), "has more than 64 characters"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if why := Fault(tc.word); !strings.HasPrefix(why, tc.says) {
-				t.Errorf("Fault(%q) = %q; want it to begin with %q", tc.word, why, tc.says)
+			if why := Fault(tc.word); why != tc.says {
+				t.Errorf("Fault(%q) = %q; want %q", tc.word, why, tc.says)
 			}
 		})
+	}
+}
+
+// TestTwoTextsAreOneAsEqualFoldSays: that is what Go has for two texts that differ by
+// their case alone, and Fold gives them one form, which can be a key.
+func TestTwoTextsAreOneAsEqualFoldSays(t *testing.T) {
+	for r := range unicode.MaxRune + 1 {
+		if unicode.SimpleFold(r) == r { // It has one form alone.
+			continue
+		}
+		one, next := string(r), string(unicode.SimpleFold(r))
+		if Fold(one) != Fold(next) || !strings.EqualFold(one, Fold(one)) {
+			t.Errorf("%q and %q are %q and %q", one, next, Fold(one), Fold(next))
+		}
+	}
+	if got := Fold("Linux ΟΔΌΣ"); got != Fold("LINUX οδός") {
+		t.Errorf("a whole name is %q", got)
 	}
 }
 
@@ -51,8 +74,10 @@ func TestAWordOfTheMachineIsTrue(t *testing.T) {
 		{[]string{"linux", "Linux"}, True, True},
 		{[]string{"x64", "X64", "amd64", "x86_64", "x86-64"}, True, False},
 		{[]string{"arm64", "ARM64", "aarch64"}, False, True},
-		{[]string{"windows", "macos", "macOS", "osx", "darwin", "arm", "x86", "386", "i386", "i686"}, False, False},
-		{[]string{"large", "java", "self-hosted", "cross-arm64", "linux-x64", "ubuntu-latest", ""}, Unsaid, Unsaid},
+		{[]string{"windows", "win", "win32", "win64", "macos", "macOS", "macosx", "mac", "osx", "darwin", "freebsd", "netbsd", "openbsd"}, False, False},
+		{[]string{"arm", "armhf", "armv6", "armv6l", "armv7", "armv7l", "x86", "386", "i386", "i686"}, False, False},
+		{[]string{"loong64", "ppc64", "ppc64le", "riscv64", "s390x"}, False, False},
+		{[]string{"large", "java", "self-hosted", "cross-arm64", "linux-x64", "ubuntu-latest", "android", "wasm", ""}, Unsaid, Unsaid},
 	} {
 		for _, word := range tc.words {
 			for _, machine := range []struct {

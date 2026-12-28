@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -23,25 +24,34 @@ const (
 	aList     = "it has to be a list, as in [one, another], or with a line that begins with - for each"
 	aMapping  = "it has to be a mapping, with a line under it for each name"
 	aRange    = "it has to be a range of IPv4, as in 10.0.5.0/24, or 10.0.5.10/32 for one address"
-	itsFirst  = "a range has to begin with its first address: write that one, or /32 for the address alone"
 	ofProfile = "there is no such field here, and there are name, cpu, memory, swap, pids, jobTimeout, image, imageCredential, " +
 		"labels, env, files, allowPrivateCIDRs"
 )
 
+// edited is a file with other texts in the place of some of its own, which come in
+// pairs.
+func edited(t *testing.T, file string, pairs ...string) string {
+	t.Helper()
+	for i := 0; i < len(pairs); i += 2 {
+		if strings.Count(file, pairs[i]) != 1 {
+			t.Fatalf("%q is not once in the file\n%s", pairs[i], file)
+		}
+		file = strings.Replace(file, pairs[i], pairs[i+1], 1)
+	}
+	return file
+}
+
 // with is the smallest file with another text in the place of one of its own.
 func with(t *testing.T, old, other string) string {
 	t.Helper()
-	if strings.Count(smallest, old) != 1 {
-		t.Fatalf("%q is not once in the smallest file", old)
-	}
-	return strings.Replace(smallest, old, other, 1)
+	return edited(t, smallest, old, other)
 }
 
 // refuses asks for the whole text of a refusal, so nothing of the file is in it
 // that the test does not have.
 func refuses(t *testing.T, file string, want ...string) {
 	t.Helper()
-	f, err := Parse("config.yaml", []byte(file))
+	f, err := Parse("config.yaml", []byte(file), machine)
 	var problems document.Problems
 	if f != nil || !errors.As(err, &problems) {
 		t.Fatalf("it is read as %+v, with the error %v; want it refused with %q", f, err, want)
@@ -120,9 +130,6 @@ func TestAZeroIsAZero(t *testing.T) {
 		t.Errorf("zeros are read as %+v, %+v and %+v", f.Reserve, f.CacheVolumes, f.History)
 	}
 	for file, want := range map[string]string{
-		with(t, "cpu: 1.5", "cpu: 0.0"):                                      "6:10: profiles[0].cpu: ",
-		with(t, "memory: 6GiB", "memory: 0B"):                                "7:13: profiles[0].memory: ",
-		with(t, "cpu: 1.5", "cpu: 1.5\n    pids: 0"):                         "7:11: profiles[0].pids: ",
 		with(t, "cpu: 1.5", "cpu: 1.5\n    jobTimeout: 0h"):                  "7:17: profiles[0].jobTimeout: ",
 		smallest + "cacheVolumes: {maxSize: 0B}\n":                           "15:25: cacheVolumes.maxSize: ",
 		smallest + "cacheVolumes: {maxSizePerRepository: 0B}\n":              "15:38: cacheVolumes.maxSizePerRepository: ",
@@ -167,8 +174,9 @@ func TestEachFieldHasItsForm(t *testing.T) {
 		smallest + "everyProfile: {env: [A]}\n":                                  "15:21: everyProfile.env: " + aMapping,
 		smallest + "everyProfile: {env: {A: [b]}}\n":                             "15:25: everyProfile.env.?: " + oneText,
 		smallest + "network: {denyCIDRs: [10.0.5.10]}\n":                         "15:23: network.denyCIDRs[0]: " + aRange,
-		smallest + "network: {denyCIDRs: ['fd00::/8']}\n":                        "15:23: network.denyCIDRs[0]: " + aRange,
-		smallest + "network: {denyCIDRs: [10.0.5.10/24]}\n":                      "15:23: network.denyCIDRs[0]: " + itsFirst,
+		smallest + "network: {denyCIDRs: ['fd00::/8']}\n":                        "15:23: network.denyCIDRs[0]: fd00::/8 is no range of IPv4, and a job has no other",
+		smallest + "network: {denyCIDRs: [10.0.5.10/24]}\n":                      "15:23: network.denyCIDRs[0]: 10.0.5.10/24 does not begin with its first address, which is 10.0.5.0/24",
+		smallest + "network: {denyCIDRs: [0.0.0.0/0]}\n":                         "15:23: network.denyCIDRs[0]: 0.0.0.0/0 is every address, and a range names some of them",
 	} {
 		refuses(t, file, "config.yaml:"+want)
 	}
@@ -177,8 +185,8 @@ func TestEachFieldHasItsForm(t *testing.T) {
 // TestAFieldIsRequiredWhereItsMappingIs, and a form that a credential does not
 // have asks for nothing.
 func TestAFieldIsRequiredWhereItsMappingIs(t *testing.T) {
-	refuses(t, with(t, "githubTokenFile: /run/token", "registry: {username: bot}"),
-		"config.yaml:14:15: credentials[0].registry.passwordFile: "+required)
+	refuses(t, with(t, "githubTokenFile: /run/token", "githubApp: {clientID: client, installationID: 1}"),
+		"config.yaml:14:16: credentials[0].githubApp.privateKeyFile: "+required)
 	refuses(t, "apiVersion: runpool.rhobuild.com/v2\n",
 		"config.yaml:1:1: isolation: "+required, "config.yaml:1:1: reserve: "+required, "config.yaml:1:1: profiles: "+required,
 		"config.yaml:1:1: targets: "+required, "config.yaml:1:1: credentials: "+required)
@@ -187,8 +195,10 @@ func TestAFieldIsRequiredWhereItsMappingIs(t *testing.T) {
 // TestEachRequiredFieldIsAskedFor: the smallest file has none to spare, and neither
 // have the two forms of a credential that have more than one field.
 func TestEachRequiredFieldIsAskedFor(t *testing.T) {
-	file := with(t, "githubTokenFile: /run/token",
-		"githubApp: {clientID: a, installationID: 1, privateKeyFile: b}\n    registry: {username: a, passwordFile: b}")
+	file := edited(t, smallest, "cpu: 1.5", "cpu: 1.5\n    image: example/ci:9\n    imageCredential: images",
+		"githubTokenFile: /run/token", "githubApp: {clientID: a, installationID: 1, privateKeyFile: /b}\n"+
+			"  - name: images\n    registry: {username: a, passwordFile: /c}")
+	spare := []string{"githubApp", "registry", "image", "imageCredential"}
 	parsed(t, file)
 	top, err := document.Read("config.yaml", []byte(file), names(new(File).fields()))
 	if err != nil {
@@ -196,8 +206,8 @@ func TestEachRequiredFieldIsAskedFor(t *testing.T) {
 	}
 	var walk func(v document.Value)
 	walk = func(v document.Value) {
-		if v.Key != v.Place && v.Name() != "githubApp" && v.Name() != "registry" {
-			_, err := Parse("config.yaml", []byte(instead(file, v.Key, v.Name(), "another")))
+		if v.Key != v.Place && !slices.Contains(spare, v.Name()) {
+			_, err := Parse("config.yaml", []byte(instead(file, v.Key, v.Name(), "another")), machine)
 			if !strings.Contains(fmt.Sprint(err), v.Field+": "+required) {
 				t.Errorf("without %s it is told as\n%v", v.Field, err)
 			}
@@ -228,7 +238,7 @@ func TestNoProblemRepeatsTheFile(t *testing.T) {
 	refused := 0
 	judge := func(place document.Place, text string) {
 		said := func(secret string) string {
-			_, err := Parse("config.yaml", []byte(instead(whole, place, text, secret)))
+			_, err := Parse("config.yaml", []byte(instead(whole, place, text, secret)), machine)
 			return fmt.Sprint(err)
 		}
 		one, other := said("ghp7Qz"), said("z_oB19")
@@ -257,15 +267,15 @@ func TestNoProblemRepeatsTheFile(t *testing.T) {
 	}
 }
 
-// FuzzParse: a problem is in a line that the file has, since a person goes there,
+// FuzzParse: a problem is at a place that the file has, since a person goes there,
 // and one file is always the same configuration or the same refusal.
 func FuzzParse(f *testing.F) {
-	for _, seed := range []string{whole, smallest, "", "apiVersion:", "profiles: [{env: {? [a] : b}}]\n", "targets:\n- urls: [&a x, *a]\n"} {
+	for _, seed := range []string{whole, smallest, two, "", "apiVersion:", "profiles: [{env: {? [a] : b}}]\n", "targets:\n- urls: [&a x, *a]\n"} {
 		f.Add([]byte(seed))
 	}
 	f.Fuzz(func(t *testing.T, file []byte) {
-		read, err := Parse("config.yaml", file)
-		again, other := Parse("config.yaml", file)
+		read, err := Parse("config.yaml", file, machine)
+		again, other := Parse("config.yaml", file, machine)
 		if !reflect.DeepEqual(read, again) || !reflect.DeepEqual(err, other) {
 			t.Errorf("it is read as\n%+v, %v\nand then as\n%+v, %v", read, err, again, other)
 		}
@@ -273,9 +283,14 @@ func FuzzParse(f *testing.F) {
 		if (read == nil) != errors.As(err, &problems) || (read == nil) != (len(problems) > 0) {
 			t.Fatalf("it is read as %+v with the error %v", read, err)
 		}
+		lines := bytes.Split(file, []byte("\n"))
 		for _, p := range problems {
-			if p.Field != "" && (p.Place.Line < 1 || p.Place.Line > bytes.Count(file, []byte("\n"))+1) {
-				t.Errorf("%s has the line %d", p.Field, p.Place.Line)
+			line, column := p.Place.Line, p.Place.Column
+			if line == 0 && column == 0 && p.Field == "" { // of the whole file
+				continue
+			}
+			if line < 1 || line > len(lines) || column < 1 || column > len(lines[line-1])+1 {
+				t.Errorf("%q, of %q, is told at %d:%d", p.What, p.Field, line, column)
 			}
 		}
 	})

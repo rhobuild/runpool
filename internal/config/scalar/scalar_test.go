@@ -45,6 +45,20 @@ func TestASizeHasOneUnit(t *testing.T) {
 	refuses(t, ParseSize, errNegative, "-4GiB")
 }
 
+// TestANumberIsWrittenAsItIsRead, so that a refusal says it as the file would.
+func TestANumberIsWrittenAsItIsRead(t *testing.T) {
+	for _, text := range []string{"0B", "1023B", "1KiB", "1025KiB", "128MiB", "150GiB", "2TiB"} {
+		if size, err := ParseSize(text); err != nil || size.String() != text {
+			t.Errorf("%s is written as %s, %v", text, size, err)
+		}
+	}
+	for _, text := range []string{"0", "0.5", "1.001", "10", "0.000000001"} {
+		if processors, err := ParseProcessors(text); err != nil || processors.String() != text {
+			t.Errorf("%s is written as %s, %v", text, processors, err)
+		}
+	}
+}
+
 // TestNoByteIsRounded: a program that makes a float of a size reads 1.5B as one.
 func TestNoByteIsRounded(t *testing.T) {
 	refuses(t, ParseSize, errSize, "0.5", "0.5GiB", "1.5B", "0.0B")

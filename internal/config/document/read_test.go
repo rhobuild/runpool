@@ -219,6 +219,8 @@ func TestABrokenFileNamesItsLine(t *testing.T) {
 		{"another indent", "env:\n    a: 1\n  b: 2\n", "config.yaml:3:3: a key has to stand here, in line with those above"},
 		{"an open list", "labels: [a,\n  b\nname: c\n", "config.yaml:3:5: a comma or the end is missing before this, in the list or mapping that begins on line 1"},
 		{"an open mapping", "env: {a: 1\n", "config.yaml:2:1: a comma or the end is missing before this, in the list or mapping that begins on line 1"},
+		{"an open list at an end with no line break", "\ufeffa: b\nlabels: [é", "config.yaml:2:11: a comma or the end is missing before this, in the list or mapping that begins on line 2"},
+		{"the same in a second document", "a: b\n---\nlabels: [", "config.yaml:3:10: a value is missing here"},
 		{"two commas", "labels: [a, , b]\n", "config.yaml:1:13: a value is missing here"},
 		{"an open quote", "name: 'a\nmemory: 1\n", "config.yaml:1:7: a quote opens here and is never closed"},
 		{"a path of Windows", `name: "C:\dir"`, `config.yaml:1:10: a \ here begins nothing: put a text that has one in single quotes`},
@@ -249,6 +251,7 @@ func TestAFileBeginsWithAField(t *testing.T) {
 	for file, want := range map[string]string{
 		"":               "config.yaml: " + empty,
 		"# a note\n":     "config.yaml: " + empty,
+		"---":            "config.yaml:1:4: it has to begin with a field, which has a colon and a space after its name",
 		"---\n":          "config.yaml:2:1: it has to begin with a field, which has a colon and a space after its name",
 		"name:a\nenv:\n": "config.yaml:2:4: a colon does not go here: put a text that has one in quotes, or indent the line as those above",
 		"name:a\n":       "config.yaml:1:1: it has to begin with a field, which has a colon and a space after its name",

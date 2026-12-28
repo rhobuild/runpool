@@ -70,6 +70,23 @@ var (
 	errMostWhole      = fmt.Errorf("it is over %d, the largest number that is read", int64(mostWhole))
 )
 
+// String writes a size as ParseSize reads it, by the largest unit that needs no
+// fraction.
+func (s Size) String() string {
+	for _, unit := range []string{"TiB", "GiB", "MiB", "KiB"} {
+		if s != 0 && s%units[unit] == 0 {
+			return fmt.Sprintf("%d%s", s/units[unit], unit)
+		}
+	}
+	return fmt.Sprintf("%dB", int64(s))
+}
+
+// String writes a number of processors as ParseProcessors reads it.
+func (p Processors) String() string {
+	text := fmt.Sprintf("%d.%09d", p/1_000_000_000, p%1_000_000_000)
+	return strings.TrimSuffix(strings.TrimRight(text, "0"), ".")
+}
+
 // ParseSize reads a size, as in 4GiB.
 func ParseSize(text string) (Size, error) {
 	m := sizeForm.FindStringSubmatch(text)

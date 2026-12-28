@@ -24,11 +24,11 @@ import (
 )
 
 const (
-	// cacheFolder is where a job finds what the jobs before it left.
-	cacheFolder = "/cache"
-	// dockerFolder is where the Docker inside keeps all that it has. It cannot be a layer of
+	// CacheFolder is where a job finds what the jobs before it left.
+	CacheFolder = "/cache"
+	// DockerFolder is where the Docker inside keeps all that it has. It cannot be a layer of
 	// a container, on which its own layers would not mount.
-	dockerFolder = "/var/lib/docker"
+	DockerFolder = "/var/lib/docker"
 	// readyTime is how long both containers have to say that they are ready.
 	readyTime = 3 * time.Minute
 	// findTime is how long the engine has to say what a runner has on the machine.
@@ -40,6 +40,16 @@ const (
 // ofGateway is what a gateway takes of the room of its job. The packets of a job are carried
 // by the kernel, so its program has little to do once it is ready.
 var ofGateway = engine.Limits{Processors: 500_000_000, Memory: 128 << 20, Processes: 128, Log: 1 << 20}
+
+// Least gives the least room that a job may have, its gateway included. Beside that one, the
+// runner and the Docker inside get half a processor, 512 MiB and 256 processes. No run has
+// measured what they need. A number that proves too high may be lowered later, and none may
+// be raised: a file that was accepted would be refused.
+func Least() engine.Limits {
+	return engine.Limits{
+		Processors: ofGateway.Processors + engine.Processor/2, Memory: ofGateway.Memory + 512<<20, Processes: ofGateway.Processes + 256,
+	}
+}
 
 // Engine is what a capsule needs of the engine.
 type Engine interface {
@@ -262,9 +272,9 @@ func (m Maker) capsule(life, soon, both context.Context, j Job, network engine.J
 	if order.User == "" {
 		order.User = "root"
 	}
-	volumes := map[string]string{dockerFolder: ""}
+	volumes := map[string]string{DockerFolder: ""}
 	if j.Cache != "" {
-		order.Cache, volumes[cacheFolder] = cacheFolder, j.Cache
+		order.Cache, volumes[CacheFolder] = CacheFolder, j.Cache
 	}
 	limits := j.Limits
 	limits.Processors -= ofGateway.Processors

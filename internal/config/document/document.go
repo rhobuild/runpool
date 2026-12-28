@@ -103,6 +103,8 @@ func (v Value) Inside() []Value {
 type file struct {
 	name   string
 	fields []string // the names that its format has
+	lines  int
+	end    int // the column that follows the last line
 }
 
 func (f *file) value(path string, key, node *yaml.Node) Value {
@@ -114,7 +116,14 @@ func (f *file) value(path string, key, node *yaml.Node) Value {
 	return v
 }
 
-func (f *file) place(line, column int) Place { return Place{File: f.name, Line: line, Column: column} }
+// place holds what the library says to the file, since a person goes there. When the
+// last line has no line break, the library has the end of the file on one after it.
+func (f *file) place(line, column int) Place {
+	if line > f.lines {
+		line, column = f.lines, f.end
+	}
+	return Place{File: f.name, Line: line, Column: column}
+}
 
 // shown is a key as a path has it.
 func (f *file) shown(key string) string {

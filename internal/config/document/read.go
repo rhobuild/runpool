@@ -42,7 +42,9 @@ var deep = fmt.Sprintf("it goes deeper than %d levels", maxLevels)
 // mapping may not have, the mapping comes too, so that its fields can be judged at
 // the same time. What it says is not to be used: an alias has its own name for a text.
 func Read(name string, data []byte, fields []string) (Value, error) {
-	f := &file{name: name, fields: fields}
+	data = bytes.TrimPrefix(data, []byte("\ufeff")) // an editor may put it there, and does not show it
+	last := data[bytes.LastIndexByte(data, '\n')+1:]
+	f := &file{name: name, fields: fields, lines: bytes.Count(data, []byte("\n")) + 1, end: utf8.RuneCount(last) + 1}
 	node, mark, what := parse(data)
 	if what != "" {
 		return Value{}, Problems{{Place: f.place(mark.Line, mark.Column), What: what}}
@@ -67,7 +69,6 @@ func parse(data []byte) (*yaml.Node, yaml.Mark, string) {
 	if len(data) > maxBytes {
 		return nil, yaml.Mark{}, fmt.Sprintf("it has more than %d bytes", maxBytes)
 	}
-	data = bytes.TrimPrefix(data, []byte("\ufeff")) // an editor may put it there, and does not show it
 	if mark, what := illegible(data); what != "" {
 		return nil, mark, what
 	}
