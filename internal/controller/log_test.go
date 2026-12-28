@@ -59,7 +59,8 @@ func TestALogThatHangsHoldsNoSet(t *testing.T) {
 		if is := free(&b.mu); <-log.lines != "a scale set takes no jobs" || !is {
 			s.Fatalf("as the first line is logged the lock is free: %t", is)
 		}
-		s.github.Break(simulator.Poll, simulator.Times(1, http.StatusNotImplemented))
+		// Each poll fails for as long as the log is asked, since one may be cut as its answer comes.
+		heard := s.github.Break(simulator.Poll, simulator.Always(http.StatusNotImplemented))
 		b.Serve(linux)
 		said := map[string]bool{}
 		for range 20 {
@@ -79,6 +80,7 @@ func TestALogThatHangsHoldsNoSet(t *testing.T) {
 				s.Errorf("nobody logged that %s", line)
 			}
 		}
+		heard()
 		mend()
 		close(log.mended)
 		b.leave()
