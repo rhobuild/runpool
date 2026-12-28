@@ -8,6 +8,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -17,26 +18,37 @@ import (
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/address"
+	"github.com/rhobuild/runpool/v2/internal/controller"
+	"github.com/rhobuild/runpool/v2/internal/credential"
 	"github.com/rhobuild/runpool/v2/internal/engine"
 	"github.com/rhobuild/runpool/v2/internal/engine/enginetest"
+	"github.com/rhobuild/runpool/v2/internal/githubactions"
+	"github.com/rhobuild/runpool/v2/internal/githubactions/simulator"
+	"github.com/rhobuild/runpool/v2/internal/secret"
 	"github.com/rhobuild/runpool/v2/internal/state"
 )
 
 // machine has one instance, whose controller has stopped: a runner with a job, the scale set of that one,
 // a cache volume and two images. Two other runners of that set had one and are over, and GitHub may still
-// have the second of them.
+// have the second of them. A configuration has the credential
+// that made the set.
 type machine struct {
 	*testing.T
 	*enginetest.Engine
 	installed
-	instance, cache string
+	instance, cache, config string
+
+	github *simulator.GitHub
+	client *githubactions.Client
+	set    githubactions.Set
 }
 
 func onMachine(t *testing.T, body func(m *machine)) {
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
-		m := &machine{T: t, Engine: enginetest.New(t, enginetest.Machine())}
-		m.installed = installed{t.TempDir(), func(context.Context) (engine.Engine, error) { return m.Engine, nil }}
+		m := &machine{T: t, Engine: enginetest.New(t, enginetest.Machine()), github: simulator.New(simulator.Measured())}
+		m.installed = installed{t.TempDir(), func(context.Context) (engine.Engine, error) { return m.Engine, nil }, alone, m.github.Transport(t)}
+		m.configures()
 		store, err := state.Open(t.Context(), m.folder)
 		m.must(err)
 		m.instance = store.Instance()
@@ -48,9 +60,12 @@ func onMachine(t *testing.T, body func(m *machine)) {
 				return err
 			}
 			set, err := tx.EnsureScaleSet(state.NewScaleSet{
-				Target:      state.Target{Server: "github.com", Scope: address.Repository, GitHubID: 41, URL: "https://github.com/acme/app"},
+				Target:      state.Target{Server: "github.com", Scope: address.Repository, GitHubID: m.github.Number("acme/app"), URL: "https://github.com/acme/app"},
 				RunnerGroup: state.RunnerGroup{GitHubID: 1}, Profile: "linux", Architecture: "x64"})
 			if err != nil {
+				return err
+			}
+			if m.set, err = m.client.MakeSet(t.Context(), 1, set.Name, []string{"linux"}); err != nil {
 				return err
 			}
 			size := state.Resources{NanoCPUs: 1e9, MemoryBytes: 1 << 30}
@@ -74,13 +89,44 @@ func onMachine(t *testing.T, body func(m *machine)) {
 				return err
 			}
 			m.cache, err = tx.TakeVolume(r.ID)
-			return errors.Join(err, tx.RecordVolumeSize(m.cache, 3<<30), tx.MarkScaleSetServing(set.ID, 7), tx.MarkRunnerProvisioned(r.ID),
+			return errors.Join(err, tx.RecordVolumeSize(m.cache, 3<<30), tx.MarkScaleSetServing(set.ID, m.set.ID), tx.MarkRunnerProvisioned(r.ID),
 				tx.MarkRunnerRegistered(r.ID, 9, time.Now().Add(time.Hour)), tx.RecordRunnerBusy(r.ID, time.Now()),
 				tx.RecordJobStarted(set.ID, r.Name, state.Job{Repository: "acme/tools", RunID: 77}))
 		}))
 		m.must(store.Close())
 		body(m)
 	})
+}
+
+// alone gives the state of an instance to a command that takes the place of its controller, on a machine
+// with no other one: only Linux has the names by which two of them would meet.
+func alone(ctx context.Context, dir, instance string, _ controller.Engine) (*state.Store, error) {
+	return state.OpenExisting(ctx, dir, only(instance))
+}
+
+// only takes the place of the controller of one instance, as controller.TakeState does.
+type only string
+
+func (o only) Claim(_ context.Context, found string) (io.Closer, error) {
+	if found != string(o) {
+		return nil, controller.ErrOtherInstance
+	}
+	return io.NopCloser(nil), nil
+}
+func (only) Free(context.Context, string) {}
+
+// configures writes the configuration, and a client by its credential.
+func (m *machine) configures() {
+	m.Helper()
+	token := filepath.Join(m.TempDir(), "token")
+	m.config = filepath.Join(filepath.Dir(token), "config.yaml")
+	text := strings.Replace(strings.Replace(asked, "/run/token", token, 1), ", files: {/etc/hosts.d/one: one}", "", 1)
+	m.must(errors.Join(os.WriteFile(token, []byte(simulator.Token), 0o600), os.WriteFile(m.config, []byte(text), 0o600)))
+	var err error
+	m.client, err = githubactions.NewClient(githubactions.ClientConfig{ConfigURL: "https://github.com/acme/app",
+		Credential: credential.Secret{Token: secret.Hide(simulator.Token)}, Transport: m.via})
+	m.must(err)
+	m.Cleanup(m.client.Close)
 }
 
 func (m *machine) must(err error) {
@@ -236,9 +282,11 @@ func TestAChangeThatWasCutIsLeftToServe(t *testing.T) {
 	onMachine(t, func(m *machine) {
 		m.cut()
 		before := m.files()
-		code, out, errs := m.types()
-		if code != 1 || out != "" || !strings.Contains(errs, "`runpool serve` undoes it when it starts") {
-			t.Errorf("it ends with %d, and says %q and %q", code, out, errs)
+		for _, words := range [][]string{nil, {"--confirm", m.instance, "--scale-sets", "keep"}} {
+			code, out, errs := m.types(words...)
+			if code != 1 || out != "" || !strings.Contains(errs, "`runpool serve` undoes it when it starts") {
+				t.Errorf("with %q it ends with %d, and says %q and %q", words, code, out, errs)
+			}
 		}
 		if !maps.Equal(m.files(), before) {
 			t.Error("the folder of the state changed")

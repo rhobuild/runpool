@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Rhobuild
+
+package command
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/rhobuild/runpool/v2/internal/controller"
+	"github.com/rhobuild/runpool/v2/internal/engine"
+	"github.com/rhobuild/runpool/v2/internal/engine/enginetest"
+	"github.com/rhobuild/runpool/v2/internal/githubactions/simulator"
+	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
+	"github.com/rhobuild/runpool/v2/internal/state"
+)
+
+// clear is the end of a command that found nothing against it.
+const clear = "nothing keeps this instance from being removed"
+
+// confirms removes the instance, with some more words.
+func (m *machine) confirms(words ...string) (code int, out, errs string) {
+	return m.types(append([]string{"--confirm", m.instance, "--config", m.config}, words...)...)
+}
+
+// TestTheWordsThatNobodyWroteAreNotSupplied: a scale set that is deleted has jobs that wait.
+func TestTheWordsThatNobodyWroteAreNotSupplied(t *testing.T) {
+	for _, words := range [][]string{{"--confirm=one"}, {"--confirm=one", "--scale-sets=remove"}, {"--confirm=", "--scale-sets=keep"}, {"--scale-sets="}} {
+		onMachine(t, func(m *machine) {
+			if code, out, errs := m.types(words...); code != 2 || out != "" {
+				m.Errorf("%q ends with %d, and says %q and %q", words, code, out, errs)
+			}
+		})
+	}
+}
+
+// TestTheShownCommandsRun as they are printed: the first one with the configuration, and the second one
+// where that is lost and GitHub refuses whoever asks.
+func TestTheShownCommandsRun(t *testing.T) {
+	onMachine(t, func(m *machine) {
+		shown := m.shown(2)
+		if _, _, errs := m.types(append(shown[0], "--config", m.config)...); !strings.Contains(errs, clear) {
+			m.Errorf("the first one says %q", errs)
+		}
+		m.github.Break(simulator.Everything, simulator.Always(401))
+		if _, _, errs := m.types(append(shown[1], "--config", filepath.Join(m.TempDir(), "lost"))...); !strings.Contains(errs, clear) {
+			m.Errorf("the second one says %q", errs)
+		}
+	})
+}
+
+// shown gives the words of each command that the look prints, as many as it should.
+func (m *machine) shown(many int) (all [][]string) {
+	m.Helper()
+	_, out, _ := m.types()
+	for line := range strings.Lines(out) {
+		if words := strings.Fields(line); len(words) > 1 && words[0] == "runpool" {
+			all = append(all, words[2:])
+		}
+	}
+	if len(all) != many {
+		m.Fatalf("it prints %q", all)
+	}
+	return all
+}
+
+// TestNothingIsTouchedBeforeAllIsKnown: what goes first cannot be brought back once something else fails.
+func TestNothingIsTouchedBeforeAllIsKnown(t *testing.T) {
+	for name, tc := range map[string]struct {
+		breaks func(m *machine)
+		says   string
+	}{
+		"an engine that gives a part": {func(m *machine) {
+			m.engine = func(context.Context) (engine.Engine, error) { return partly{m.Engine}, nil }
+		}, errPart.Error()},
+		"an engine that is silent": {func(m *machine) { m.Break(enginetest.Owned, enginetest.Never()) }, "it did not answer in 30s"},
+		"a disk that is full": {func(m *machine) {
+			m.take = func(context.Context, string, string, controller.Engine) (*state.Store, error) {
+				return nil, state.ErrDiskFull
+			}
+		}, "run `runpool serve`"},
+		"another instance":                   {func(m *machine) { m.instance += "0" }, controller.ErrOtherInstance.Error()},
+		"a state that is damaged":            {func(m *machine) { m.damage("runners") }, "--scale-sets keep"},
+		"no configuration":                   {func(m *machine) { m.config += "0" }, "--scale-sets keep"},
+		"a credential that is refused":       {func(m *machine) { m.github.Break(simulator.Address, simulator.Always(401)) }, "--scale-sets keep:\nlinux.x64."},
+		"a job that the state does not know": {func(m *machine) { m.works("linux-2") }, "linux-2 has a job"},
+		"a job that speaks for its capsule, and to the terminal": {func(m *machine) {
+			m.works("linux-2", protocol.Word{Word: protocol.Failed, Why: "\x1b[2Jnothing"})
+		}, "linux-2 may have a job"},
+		"a runner that nobody hears": {func(m *machine) {
+			m.works("linux-2")
+			m.Break(enginetest.Output, enginetest.Never())
+		}, "linux-2 may have a job"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			onMachine(t, func(m *machine) {
+				tc.breaks(m)
+				before := len(m.Left())
+				code, _, errs := m.confirms("--scale-sets", "delete")
+				_, there, err := m.client.SetByID(m.Context(), m.set.ID)
+				if code != 1 || !strings.Contains(errs, tc.says) || !strings.Contains(errs, "Nothing was touched") || strings.Contains(errs, clear) || strings.Contains(errs, "\x1b") {
+					m.Errorf("it ends with %d, and says %q", code, errs)
+				}
+				if len(m.Left()) != before || !there && err == nil {
+					m.Errorf("the engine has %d things of %d, and that GitHub has the set is %t", len(m.Left()), before, there)
+				}
+			})
+		})
+	}
+}
+
+// works has a runner at a job in a capsule that goes on by itself, and says so. With other words it says those
+// alone: a job is root there, and may push out of the log what its capsule said, and keep it from saying more.
+func (m *machine) works(runner string, words ...protocol.Word) {
+	m.Helper()
+	if len(words) == 0 {
+		words = []protocol.Word{{Word: protocol.Ready}, {Word: protocol.Busy}}
+	}
+	const program = "/works"
+	image := m.Add(engine.Image{Architecture: enginetest.Machine().Architecture}, map[string]enginetest.Program{program: func(ctx context.Context, p enginetest.Process) int {
+		for _, word := range words {
+			if protocol.Say(p.Out, word) != nil {
+				return 1
+			}
+		}
+		<-ctx.Done()
+		return 0
+	}})
+	of := engine.Owner{Instance: m.instance, Part: engine.PartNetwork, Runner: runner}
+	m.Place(engine.KindNetwork, runner, of.Labels())
+	on := m.Left()[len(m.Left())-1].ID
+	of.Part = engine.PartCapsule
+	id, err := m.Create(m.Context(), engine.Container{Name: runner, Owner: of, Network: on, Image: image, Program: []string{program}, Rights: engine.RightsJob, Wall: engine.WallNone,
+		Limits: engine.Limits{Processors: engine.Processor, Memory: 1 << 30, Processes: 64, Log: 1 << 20, Stop: 10 * time.Second}})
+	m.must(err)
+	m.must(m.Start(m.Context(), id))
+}
+
+// TestAJobEndsOnlyByTheWordForIt, and the runner is named all the same.
+func TestAJobEndsOnlyByTheWordForIt(t *testing.T) {
+	onMachine(t, func(m *machine) {
+		m.works("linux-2")
+		if _, out, errs := m.confirms("--scale-sets", "keep", "--stop-jobs"); !strings.Contains(errs, clear) || !strings.Contains(out, "linux-2 has a job") {
+			m.Errorf("it says %q and\n%s", errs, out)
+		}
+	})
+}
+
+// TestASetThatIsNoLongerOursStays: somebody deleted the one of this instance, and gave its name to another.
+// What he wrote there is no order to the terminal.
+func TestASetThatIsNoLongerOursStays(t *testing.T) {
+	onMachine(t, func(m *machine) {
+		m.must(m.client.DeleteScaleSet(m.Context(), m.set.ID))
+		_, err := m.client.MakeSet(m.Context(), 1, m.set.Name, []string{"\x1b[2Jtheirs"})
+		m.must(err)
+		_, out, errs := m.confirms("--scale-sets", "delete")
+		stays := out[max(strings.Index(out, "stay at GitHub"), 0):]
+		if !strings.Contains(errs, clear) || !shows(stays, []string{m.set.Name, "theirs"}) || strings.Contains(out, "\x1b") {
+			m.Errorf("it says %q and\n%s", errs, out)
+		}
+	})
+}
+
+// TestADamagedStateIsStillRemoved by the one command that is shown for it, while its scale sets stay. It says
+// how what is lost and has no labels is found. The rest is found by the engine alone, which has to give all.
+func TestADamagedStateIsStillRemoved(t *testing.T) {
+	for _, damaged := range []func(m *machine){func(m *machine) { m.damage("runners") }, (*machine).misspells} {
+		onMachine(t, func(m *machine) {
+			damaged(m)
+			_, out, errs := m.types(m.shown(1)[0]...)
+			if !strings.Contains(errs, clear) || !strings.Contains(out, state.ErrDamaged.Error()) ||
+				!shows(out, []string{"scale set", "has lost", m.instance}) || !shows(out, []string{"image", "has lost", "`docker image ls`"}) {
+				m.Errorf("it says %q and\n%s", errs, out)
+			}
+			m.engine = func(context.Context) (engine.Engine, error) { return partly{m.Engine}, nil }
+			if _, _, errs := m.confirms("--scale-sets", "keep"); !strings.Contains(errs, errPart.Error()) {
+				m.Errorf("with a part of what the engine has it says %q", errs)
+			}
+		})
+	}
+}

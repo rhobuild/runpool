@@ -89,17 +89,18 @@ func (k *Keeper) unknown(r Row, other error) {
 	k.Log.Warn("GitHub has a scale set that this store does not know", "address", r.Target.URL, "name", r.Name, "error", other)
 }
 
-// differs says why a set of GitHub is not the one that a row asks for, or nothing when it is.
+// differs says why a set of GitHub is not the one that a row asks for, or nothing when it is. What
+// somebody else wrote there is quoted, since a terminal would obey it.
 func differs(set Set, r Row) error {
 	switch {
 	case !strings.EqualFold(set.Name, r.Name):
-		return fmt.Errorf("it is called %s now", set.Name)
+		return fmt.Errorf("it is called %q now", set.Name)
 	case set.RunnerGroupGitHubID != r.RunnerGroup.GitHubID:
 		return errors.New("it is in another runner group")
 	case set.Updates:
 		return errors.New("its runners may update themselves")
 	case !alike(set.Labels, r.Labels):
-		text := fmt.Sprintf("it has the labels [%s] and not [%s]", strings.Join(set.Labels, ", "), strings.Join(r.Labels, ", "))
+		text := fmt.Sprintf("it has the labels %q and not %q", set.Labels, r.Labels)
 		if !address.GitHubRuns(r.Target.Server) {
 			text += ". GitHub Enterprise Server gives a set its name for its one label before 3.18, and up to 3.20 " +
 				"until its administrator turns on DistributedTask.AllowRunnerScaleSetCustomLabels"

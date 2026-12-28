@@ -70,8 +70,9 @@ func (k *Keeper) end(ctx context.Context, r Row, stays bool, wanted []Wanted) er
 		return nil
 	}
 	there := false
-	g, r, err := k.reach(ctx, r, wanted)
+	g, found, err := k.reach(ctx, r, wanted)
 	if err == nil {
+		r = found.Row
 		w.credential, w.url = r.Credential, r.Target.URL
 		// Only now could the pool announce the zero of a set that it never served.
 		if over = k.Pool.Close(r) && !stays; !over {
@@ -79,7 +80,7 @@ func (k *Keeper) end(ctx context.Context, r Row, stays bool, wanted []Wanted) er
 			k.tell(r.Name, nil)
 			return k.note(ctx, r, ErrorInfo{})
 		}
-		there, err = k.remove(ctx, g, r)
+		there, err = k.remove(ctx, g, found)
 		k.hears(r.Target.Server, r.Credential, err)
 	}
 	if ctx.Err() != nil {
@@ -110,11 +111,12 @@ func (k *Keeper) end(ctx context.Context, r Row, stays bool, wanted []Wanted) er
 	return k.note(ctx, r, info)
 }
 
-// reach gives who asks GitHub about the target of a set that is retiring, and the row with the
-// credential and the address by which he does. The entries of that target come first. When none
-// is left it is asked for at its last address, by each credential that is of its server: none
-// ever goes to another one. The id says whether it is still that target.
-func (k *Keeper) reach(ctx context.Context, r Row, wanted []Wanted) (GitHub, Row, error) {
+// reach looks for a set that is to go, and gives who asks GitHub about its target. In the row that it
+// gives are the credential and the address by which he does. The entries of that target come first.
+// When none is left it is asked for at its last address, by each credential that is of its server:
+// none ever goes to another one. The id says whether it is still that target. Whoever reads that may
+// have no right to its sets, so a credential reaches it once GitHub answers about the set itself.
+func (k *Keeper) reach(ctx context.Context, r Row, wanted []Wanted) (GitHub, Found, error) {
 	var ways []way
 	for _, w := range wanted {
 		if w.known() && w.at(r.Target) {
@@ -131,20 +133,24 @@ func (k *Keeper) reach(ctx context.Context, r Row, wanted []Wanted) (GitHub, Row
 		if slices.Contains(ways[:i], w) || k.silent[r.Target.Server] {
 			continue
 		}
+		var found Found
 		g, err := k.ask(ctx, w.credential, w.url)
 		if err == nil {
-			err = isAt(ctx, g, r.Target)
+			if err = isAt(ctx, g, r.Target); err == nil {
+				by := r
+				by.Credential, by.Target.URL = w.credential, w.url
+				found, err = seek(ctx, g, by)
+			}
 			k.hears(r.Target.Server, w.credential, err)
 		}
 		if err == nil {
-			r.Credential, r.Target.URL = w.credential, w.url
-			return g, r, nil
+			return g, found, nil
 		}
 		if unreachable(why) { // One that only failed may reach it later, whatever is said to another one.
 			why = err
 		}
 	}
-	return nil, r, why
+	return nil, Found{Row: r}, why
 }
 
 // unreachable says whether an error is of a target that nobody can ask about by a credential. One
@@ -166,17 +172,14 @@ func isAt(ctx context.Context, g GitHub, t Target) error {
 	return err
 }
 
-// remove deletes the set of a row at GitHub, and says after a failure whether it is there. One
-// that has only the name of the row, and was not made for it, stays: nothing here says whose it is.
-func (k *Keeper) remove(ctx context.Context, g GitHub, r Row) (there bool, err error) {
-	set, found, err := find(ctx, g, r)
-	if err != nil || !found {
-		return false, err
+// remove deletes a set that was found at GitHub, and says after a failure that it is there.
+func (k *Keeper) remove(ctx context.Context, g GitHub, f Found) (there bool, err error) {
+	if f.Other != nil {
+		k.unknown(f.Row, f.Other)
 	}
-	if other := differs(set, r); other != nil && set.GitHubID != r.GitHubID && !madeFor(set, r) {
-		k.unknown(r, other)
+	if !f.There {
 		return false, nil
 	}
-	err = g.DeleteSet(ctx, set.GitHubID)
+	err = g.DeleteSet(ctx, f.Set.GitHubID)
 	return err != nil, err
 }

@@ -163,11 +163,11 @@ func TestASetThatIsNotAsAskedIsDeleted(t *testing.T) {
 		stays  time.Duration // for how long GitHub deletes nothing
 		lost   bool          // the answer, so that it is found by its name
 	}{
-		"fewer labels":                    {func(s *Set) { s.Labels = s.Labels[:1] }, "it has the labels [big]", 0, false},
+		"fewer labels":                    {func(s *Set) { s.Labels = s.Labels[:1] }, `it has the labels ["big"]`, 0, false},
 		"runners that update":             {func(s *Set) { s.Updates = true }, "update themselves", 0, false},
-		"fewer labels, and it stays":      {func(s *Set) { s.Labels = s.Labels[:1] }, "it has the labels [big]", 5 * time.Minute, false},
-		"fewer labels, and a lost answer": {func(s *Set) { s.Labels = s.Labels[:1] }, "it has the labels [big]", 0, true},
-		"its name for its one label":      {func(s *Set) { s.Labels = []string{s.Name} }, "it has the labels [big.x64.", 0, true},
+		"fewer labels, and it stays":      {func(s *Set) { s.Labels = s.Labels[:1] }, `it has the labels ["big"]`, 5 * time.Minute, false},
+		"fewer labels, and a lost answer": {func(s *Set) { s.Labels = s.Labels[:1] }, `it has the labels ["big"]`, 0, true},
+		"its name for its one label":      {func(s *Set) { s.Labels = []string{s.Name} }, `it has the labels ["big.x64.`, 0, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -279,7 +279,7 @@ func TestALabelThatAServerDoesNotTake(t *testing.T) {
 	for server, tells := range map[string]bool{"github.com": false, "octo.ghe.com": false, "ghes.example.com": true} {
 		r := row(1, large(func(w *Wanted) { w.Target.Server = server }))
 		err := differs(Set{GitHubID: 1, RunnerGroupGitHubID: 2, Name: r.Name, Labels: []string{"large"}}, r)
-		if err == nil || !strings.Contains(err.Error(), "it has the labels [large] and not [large, linux]") ||
+		if err == nil || !strings.Contains(err.Error(), `it has the labels ["large"] and not ["large" "linux"]`) ||
 			strings.Contains(err.Error(), "AllowRunnerScaleSetCustomLabels") != tells {
 			t.Errorf("of %s it says %v", server, err)
 		}

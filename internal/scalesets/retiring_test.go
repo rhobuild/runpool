@@ -306,19 +306,22 @@ func TestAnEnterpriseHasNoID(t *testing.T) {
 }
 
 // TestASetIsReachedByAnyCredentialOfItsServer once no entry has its address, and never by one of
-// another server.
+// another server. One that may only read the target, as any may read a public repository, does not end
+// the search.
 func TestASetIsReachedByAnyCredentialOfItsServer(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const mine = "https://ghes.example.com/octo-org"
-		w := newWorld(t, entry(one, "", small), entry(mine, "ci", small), entry(other, "", small), entry(org, "ci", small), entry(other, "", big))
+		w := newWorld(t, entry(one, "", small), entry(mine, "ci", small), entry(other, "", small), entry(org, "release", small), entry(org, "ci", small), entry(other, "", big))
 		w.targets[mine] = &target{githubID: 201, groups: w.targets[org].groups}
-		w.entries[1].Credential, w.entries[2].Credential, w.entries[3].Credential = "theirs", "narrow", "wide"
-		w.entries[4].Credential = "narrow"
+		for i, credential := range []string{"theirs", "narrow", "reader", "wide", "narrow"} {
+			w.entries[i+1].Credential = credential
+		}
 		w.run(10 * time.Minute)
 		w.entries = w.entries[1:]
 		w.calls = nil
+		refused := map[string]string{"narrow": "target id", "reader": "by id"}
 		w.fails = func(c call) error {
-			if c.what == "target id" && c.url == one && c.credential != "wide" {
+			if c.url == one && c.what == refused[c.credential] {
 				return status(404)
 			}
 			return nil
