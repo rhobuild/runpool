@@ -36,6 +36,10 @@ const (
 	FilesFolder = "/runpool/files"
 )
 
+// TryTime is how long a capsule has to try the inside of a job, beside the time that any capsule
+// has to be ready.
+const TryTime = 3 * time.Minute
+
 // ListenerName is the program of GitHub's runner that asks for a job, and its process.
 const ListenerName = "Runner.Listener"
 
@@ -65,6 +69,9 @@ type Order struct {
 	Listener string `json:"listener"`
 	// Cache is the folder that outlives the job, or nothing.
 	Cache string `json:"cache,omitempty"`
+	// Try says that the capsule is ready only once it did what a job does with Docker. It is of a
+	// capsule that gets no job, which would find what is left of it.
+	Try bool `json:"try,omitempty"`
 	// Wait is how many seconds the helper waits for the credential.
 	Wait int `json:"wait"`
 }
