@@ -78,27 +78,34 @@ type stand struct {
 func play(t *testing.T, change func(*simulator.Behavior), body func(s *stand)) {
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
-		machine, behavior := enginetest.Machine(), simulator.Measured()
-		machine.Outlives = true
+		behavior := simulator.Measured()
 		if change != nil {
 			change(&behavior)
 		}
-		s := &stand{T: t, store: statetest.New(t), engine: enginetest.New(t, machine), github: simulator.New(behavior), ends: map[int64]runners.End{}, room: 1,
-			began: map[string]runners.Image{}}
-		s.via, s.log = s.github.Transport(t), slog.New(slog.NewTextHandler(s, nil))
-		image := engine.Image{Architecture: machine.Architecture, User: "runner", Folder: "/home/runner"}
-		image.ID = s.engine.Add(image, map[string]enginetest.Program{protocol.HelperPath: s.helper})
-		own := s.engine.Add(engine.Image{Architecture: machine.Architecture}, map[string]enginetest.Program{"/runpool-helper": guide})
-		uplink, err := s.engine.Uplink(t.Context(), "one")
-		s.must(err)
-		s.maker = capsule.Maker{Engine: s.engine, Image: own, Architecture: machine.Architecture, Files: fstest.MapFS{
-			"runpool-helper": {Data: []byte("the helper"), Mode: 0o755}, "runpool-tools": {Mode: fs.ModeDir | 0o755}}}
-		s.job = capsule.Job{Image: image, Wall: engine.WallNone, Uplink: uplink,
-			Limits: engine.Limits{Processors: 2 * engine.Processor, Memory: 4 << 30, Processes: 4096, Log: 10 << 20, Stop: 20 * time.Second, Parent: "one"},
-			Reach:  egress.Reach{Closed: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}}}
-		s.force("1")
-		body(s)
+		body((&stand{T: t, github: simulator.New(behavior)}).beside(true))
 	})
+}
+
+// beside is another machine for the same GitHub. outlives says whether its containers go on while its
+// engine restarts.
+func (s *stand) beside(outlives bool) *stand {
+	t, machine := s.T, enginetest.Machine()
+	machine.Outlives = outlives
+	s = &stand{T: t, store: statetest.New(t), engine: enginetest.New(t, machine), github: s.github, ends: map[int64]runners.End{}, room: 1,
+		began: map[string]runners.Image{}}
+	s.via, s.log = s.github.Transport(t), slog.New(slog.NewTextHandler(s, nil))
+	image := engine.Image{Architecture: machine.Architecture, User: "runner", Folder: "/home/runner"}
+	image.ID = s.engine.Add(image, map[string]enginetest.Program{protocol.HelperPath: s.helper})
+	own := s.engine.Add(engine.Image{Architecture: machine.Architecture}, map[string]enginetest.Program{"/runpool-helper": guide})
+	uplink, err := s.engine.Uplink(t.Context(), "one")
+	s.must(err)
+	s.maker = capsule.Maker{Engine: s.engine, Image: own, Architecture: machine.Architecture, Files: fstest.MapFS{
+		"runpool-helper": {Data: []byte("the helper"), Mode: 0o755}, "runpool-tools": {Mode: fs.ModeDir | 0o755}}}
+	s.job = capsule.Job{Image: image, Wall: engine.WallNone, Uplink: uplink,
+		Limits: engine.Limits{Processors: 2 * engine.Processor, Memory: 4 << 30, Processes: 4096, Log: 10 << 20, Stop: 20 * time.Second, Parent: "one"},
+		Reach:  egress.Reach{Closed: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}}}
+	s.force("1")
+	return s
 }
 
 // force puts an image of the one reference in force, for the runners that come after.
