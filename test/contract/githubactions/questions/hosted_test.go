@@ -78,12 +78,16 @@ func TestAWordOfGitHubIsAsked(t *testing.T) {
 			leaves(place.RepositoryA, githubs)(o)
 		}
 	}
-	const all, nobody = "20 went to the set, 0 only once it had room for all, and 0 to a machine", "0 went to the set, 20 only once it had room for all, and 0 to a machine"
+	const (
+		all    = "20 went to the set, 0 only once it had room for all, and 0 to a machine"
+		nobody = "0 went to the set, 20 only once it had room for all, and 0 to a machine"
+		theirs = "0 went to the set, 0 only once it had room for all, and 20 to a machine"
+	)
 	answers(t, map[string]asked{
 		"the set keeps its jobs": {question, 20, who(simulator.HostedNever), yes, "with room: of 20 jobs, " + all + " of GitHub's own\nwith none: of 20 jobs, " + nobody},
 		"GitHub runs them when it is full": {question, 20, who(simulator.HostedWithNoRoom), no,
-			"with room: of 20 jobs, " + all + " of GitHub's own\nwith none: of 20 jobs, 0 went to the set, 0 only once it had room for all, and 20 to a machine"},
-		"GitHub runs them all": {question, 20, who(simulator.HostedAlways), no, "with room: of 20 jobs, 0 went to the set, 0 only once it had room for all, and 20 to a machine"},
+			"with room: of 20 jobs, " + all + " of GitHub's own\nwith none: of 20 jobs, " + theirs},
+		"GitHub runs them all": {question, 20, measured(as), no, "with room: of 20 jobs, " + theirs + " of GitHub's own\nwith none: of 20 jobs, " + theirs},
 		"what waited never comes": {question, 20, func(t *testing.T) place.Place {
 			behavior := simulator.Measured()
 			behavior.Hosted, behavior.RaiseDelivers = simulator.HostedNever, false

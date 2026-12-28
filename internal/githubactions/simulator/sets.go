@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // enterprises begins the address of an enterprise. The simulated one owns
@@ -131,6 +132,9 @@ func (g *GitHub) findSets(c *call) answer {
 	return list(found)
 }
 
+// longestName is how many characters the name of a set may have.
+const longestName = 64
+
 func (g *GitHub) createSet(c *call) answer {
 	address, ok := g.tenant(c)
 	if !ok {
@@ -139,6 +143,9 @@ func (g *GitHub) createSet(c *call) answer {
 	var in setView
 	if err := c.read(&in); err != nil {
 		return refuse(http.StatusBadRequest, "", "%v", err)
+	}
+	if utf8.RuneCountInString(in.Name) > longestName {
+		return refuse(http.StatusBadRequest, "", "The name of a runner scale set has at most %d characters.", longestName)
 	}
 	if in.GroupID < 1 || in.GroupID > len(g.groupsOf(address)) {
 		return refuse(http.StatusNotFound, "RunnerGroupNotFoundException", "There is no runner group %d.", in.GroupID)

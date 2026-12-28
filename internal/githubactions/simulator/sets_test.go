@@ -8,8 +8,10 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/rhobuild/runpool/v2/internal/githubactions"
 	"github.com/rhobuild/runpool/v2/internal/githubactions/simulator"
@@ -119,6 +121,23 @@ func TestNamesAreUniqueInAGroupAndLabelsAreNot(t *testing.T) {
 		}
 		if status, _ := s.make(3, "three"); status != http.StatusNotFound {
 			t.Errorf("a group that does not exist: %d; want 404", status)
+		}
+	})
+}
+
+func TestALongNameIsRefused(t *testing.T) {
+	bubble(t, nil, func(t *testing.T, w *world) {
+		s := w.service(repository)
+		for name, want := range map[string]int{
+			strings.Repeat("a", 64): http.StatusOK,
+			strings.Repeat("ñ", 64): http.StatusOK,
+			strings.Repeat("a", 65): http.StatusBadRequest,
+		} {
+			status, _ := s.make(1, name)
+			_, found := s.ask(http.MethodGet, sets+"?runnerGroupId=1&name="+name, nil)
+			if there := found["count"] == 1.0; status != want || there != (want == http.StatusOK) {
+				t.Errorf("a name of %d characters: %d, and the set is there: %t; want %d", utf8.RuneCountInString(name), status, there, want)
+			}
 		}
 	})
 }

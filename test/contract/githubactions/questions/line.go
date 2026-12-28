@@ -42,8 +42,8 @@ func (h heard) clone() heard {
 	return h
 }
 
-// owner is whose each session is. The name of a set would serve, and a question may write one
-// that is too long for it.
+// owner is whose each session is. The name of a set would serve, and a question writes the
+// longest one, which may be too long for it.
 const owner = "runpool"
 
 // open opens the session of a set.

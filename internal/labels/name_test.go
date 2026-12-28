@@ -13,12 +13,12 @@ import (
 // profile is called.
 func TestANameIsReadBack(t *testing.T) {
 	for text, want := range map[string]Name{
-		"runpool-standard.x64.b7f3c1d2-1":                                      {"runpool-standard", X64, "b7f3c1d2", 1},
-		"runpool-standard-arm64.arm64.9c41e2aa-7":                              {"runpool-standard-arm64", ARM64, "9c41e2aa", 7},
-		"a.b-1.x64.00000000-12":                                                {"a.b-1", X64, "00000000", 12},
-		"a.arm64.9c41e2aa-7.x64.b7f3c1d2-1":                                    {"a.arm64.9c41e2aa-7", X64, "b7f3c1d2", 1},
-		"Ends_with-.x64.b7f3c1d2-1":                                            {"Ends_with-", X64, "b7f3c1d2", 1},
-		strings.Repeat("a", MaxLength) + ".arm64.b7f3c1d2-9223372036854775807": {strings.Repeat("a", MaxLength), ARM64, "b7f3c1d2", math.MaxInt64},
+		"runpool-standard.x64.b7f3c1d2-1":                                       {"runpool-standard", X64, "b7f3c1d2", 1},
+		"runpool-standard-arm64.arm64.9c41e2aa-7":                               {"runpool-standard-arm64", ARM64, "9c41e2aa", 7},
+		"a.b-1.x64.00000000-12":                                                 {"a.b-1", X64, "00000000", 12},
+		"a.arm64.9c41e2aa-7.x64.b7f3c1d2-1":                                     {"a.arm64.9c41e2aa-7", X64, "b7f3c1d2", 1},
+		"Ends_with-.x64.b7f3c1d2-1":                                             {"Ends_with-", X64, "b7f3c1d2", 1},
+		strings.Repeat("a", MaxProfile) + ".arm64.b7f3c1d2-9223372036854775807": {strings.Repeat("a", MaxProfile), ARM64, "b7f3c1d2", math.MaxInt64},
 	} {
 		if got := want.String(); got != text {
 			t.Errorf("the name is %s; want %s", got, text)
@@ -45,7 +45,7 @@ func TestWhatIsNoNameOfRunpool(t *testing.T) {
 		"a word":                        "runpool-standard",
 		"no profile":                    ".x64.b7f3c1d2-1",
 		"a profile that nobody has":     "two words.x64.b7f3c1d2-1",
-		"a profile that is too long":    strings.Repeat("a", MaxLength+1) + ".x64.b7f3c1d2-1",
+		"a profile that is too long":    strings.Repeat("a", MaxProfile+1) + ".x64.b7f3c1d2-1",
 		"no architecture":               "standard.b7f3c1d2-1",
 		"Go's name of the architecture": "standard.amd64.b7f3c1d2-1",
 		"another architecture":          "standard.riscv64.b7f3c1d2-1",
@@ -103,13 +103,16 @@ func TestARunnerIsNamedAfterItsProfile(t *testing.T) {
 	}
 }
 
-// TestTheNameOfARunnerIsNeverTooLong: a profile that the configuration accepts
-// would have no runner if GitHub refused its name.
-func TestTheNameOfARunnerIsNeverTooLong(t *testing.T) {
-	for _, length := range []int{50, 51, MaxLength} {
-		want := strings.Repeat("a", 50) + "-b7f3-00000000"
-		if got := Runner(strings.Repeat("a", length), "b7f3c1d2", [5]byte{}); got != want {
-			t.Errorf("a profile of %d characters gives %s; want %s", length, got, want)
+// TestTheLongestNamesFitAtGitHub, which takes 64 characters: a profile that the
+// configuration accepts would have no scale set, or no runner, if one was refused.
+func TestTheLongestNamesFitAtGitHub(t *testing.T) {
+	profile := strings.Repeat("a", MaxProfile)
+	for of, name := range map[string]string{
+		"a scale set": Name{Profile: profile, Architecture: ARM64, Instance: "b7f3c1d2", Number: 99_999_999}.String(),
+		"a runner":    Runner(profile, "b7f3c1d2", [5]byte{}),
+	} {
+		if len(name) > 64 || !strings.HasPrefix(name, profile) {
+			t.Errorf("%s is called %s, of %d characters; want the whole profile, in 64 at the most", of, name, len(name))
 		}
 	}
 }

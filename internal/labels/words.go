@@ -17,6 +17,11 @@ const MaxLength = 64
 // them. The number is Runpool's own, for the same reason.
 const MaxWords = 20
 
+// MaxProfile is the longest name of a profile, in characters. GitHub refuses the name of a
+// scale set that has more than 64, and publishes no limit. On arm64, 16 of them follow the
+// profile, and then come the digits of its number: this leaves 8 for them.
+const MaxProfile = 40
+
 // SelfHosted is the word that GitHub gives to every runner that it does not host,
 // whoever it is of, but for those of a scale set.
 const SelfHosted = "self-hosted"
@@ -42,6 +47,25 @@ func Fold(word string) string {
 // after the text itself. It is empty when it can. It repeats no character of the
 // text, which may be a secret that stands where a word goes.
 func Fault(word string) string {
+	why := misspelt(word)
+	if why == "" && len(word) > MaxLength {
+		return fmt.Sprintf("has more than %d characters", MaxLength)
+	}
+	return why
+}
+
+// ProfileFault is Fault for the name of a profile, a word that the names of its scale
+// sets have to hold whole.
+func ProfileFault(name string) string {
+	why := misspelt(name)
+	if why == "" && len(name) > MaxProfile {
+		return fmt.Sprintf("has more than %d characters, so the name of its scale set may be too long for GitHub: shorten it", MaxProfile)
+	}
+	return why
+}
+
+// misspelt is Fault for a word of any length.
+func misspelt(word string) string {
 	if word == "" {
 		return "is empty"
 	}
@@ -53,9 +77,6 @@ func Fault(word string) string {
 		case i == 0:
 			return "begins with '.', '_' or '-', and has to begin with a letter or a digit"
 		}
-	}
-	if len(word) > MaxLength {
-		return fmt.Sprintf("has more than %d characters", MaxLength)
 	}
 	return ""
 }

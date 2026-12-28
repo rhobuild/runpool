@@ -22,6 +22,14 @@ func oneWord(text string) (string, error) {
 	return text, nil
 }
 
+// profileName takes such a word for the name of a profile.
+func profileName(text string) (string, error) {
+	if fault := labels.ProfileFault(text); fault != "" {
+		return "", errors.New("it " + fault)
+	}
+	return text, nil
+}
+
 // word is one of runs-on, and where the file has it.
 type word struct {
 	text  string
@@ -155,7 +163,7 @@ func (w *wordJudge) either(one word, github int) {
 		w.refuse(one, "it is not true of this machine, which has linux and %s", cmp.Or(labels.Architecture(w.machine), w.machine))
 	case github == 0:
 	case labels.GitHubs(one.text):
-		w.refuse(one, "GitHub has this label for machines of its own, which serve the address on line %d too, and nothing says who gets the job", github)
+		w.refuse(one, "GitHub has this label for machines of its own, which serve the address on line %d too and get the jobs that ask for it alone: use another word", github)
 	case labels.LooksLikeGitHubs(one.text):
 		w.warn(one, "it begins as the labels of GitHub's own machines, which serve the address on line %d too: it may be one of them some day", github)
 	}

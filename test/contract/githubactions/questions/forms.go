@@ -23,8 +23,8 @@ var formsOfALabel = Question{
 	Name: "forms-of-a-label",
 	Asks: "GitHub takes each form of a label and of a name that the configuration and Runpool may write, gives it back equal but for its " +
 		"case, and sends a job by each label.",
-	Else: "The configuration refuses the form that GitHub does not take, or that a job does not reach. A name of a set that is too long " +
-		"has a shorter profile in it.",
+	Else: "The configuration refuses the form that GitHub does not take, or that a job does not reach. When a name of a set is too long, " +
+		"it takes shorter names of profiles.",
 	Whole: 1, Short: 1, Lanes: 1,
 	ask: func(ctx context.Context, at place.Place, rounds, lanes int) (Answer, error) {
 		return judged(ctx, at, rounds, lanes, func(ctx context.Context, r *round) ([]shape, error) {
@@ -46,6 +46,12 @@ type form struct {
 	parts  labels.Name // of a name that Runpool makes of them
 }
 
+// begins is how the longest profile does: with a digit first, and with each other character that
+// a profile may have and the rest of a name may lack.
+const begins = "5A_."
+
+var longestProfile = begins + strings.Repeat("a", labels.MaxProfile-len(begins))
+
 // everyForm has a set for each form, so that one which GitHub refuses says nothing of the
 // others. A word that others may use has one beside it that nobody else has.
 func everyForm() []form {
@@ -60,10 +66,11 @@ func everyForm() []form {
 		label := word()
 		most.labels, most.jobs = append(most.labels, label), append(most.jobs, []string{label})
 	}
-	parts := labels.Name{Profile: strings.Repeat("a", labels.MaxLength), Architecture: labels.ARM64, Instance: digits(), Number: 9_999_999_999}
+	parts := labels.Name{Profile: longestProfile, Architecture: labels.ARM64, Instance: digits(), Number: 99_999_999}
 	name := parts.String()
 	return []form{
 		alone("a label with capitals", "Runpool-A"+word()),
+		alone("a label with a digit first and a hyphen last", "5"+word()+"-"),
 		alone("a label with a dot", word()+".5"),
 		alone("a label with an underscore", word()+"_a"),
 		alone(fmt.Sprintf("a label of %d characters", len(long)), long),
@@ -180,23 +187,24 @@ func writeForms(ctx context.Context, r *round, forms []form) ([]shape, error) {
 }
 
 // longest looks for the longest name of a set that GitHub takes, once it refused one: the same
-// with a shorter profile. When it takes none, what it refuses is not the length. It has nothing
-// to say of a form that is not such a name.
+// with a shorter profile that begins as it does. The limit of a profile, labels.MaxProfile,
+// follows from it. When it takes none, what it refuses is not the length. It has nothing to say
+// of a form that is not such a name.
 func longest(ctx context.Context, r *round, refused labels.Name) (string, error) {
 	profile := refused.Profile
 	if profile == "" {
 		return "", nil
 	}
-	name := func(length int) string {
-		refused.Profile = profile[:length]
+	name := func(more int) string {
+		refused.Profile = profile[:len(begins)+more]
 		return refused.String()
 	}
 	var lost error
-	taken := sort.Search(len(profile)-1, func(less int) bool {
+	taken := sort.Search(len(profile)-len(begins), func(more int) bool {
 		if lost != nil {
 			return true
 		}
-		_, err := r.Set(ctx, here, place.Set{Name: name(less + 1), Labels: []string{word()}})
+		_, err := r.Set(ctx, here, place.Set{Name: name(more), Labels: []string{word()}})
 		if err != nil && !errors.Is(err, place.ErrRefused) {
 			lost = err
 		}
@@ -206,9 +214,9 @@ func longest(ctx context.Context, r *round, refused labels.Name) (string, error)
 	case lost != nil:
 		return "", lost
 	case taken == 0:
-		return fmt.Sprintf(", and one of %d too", len(name(1))), nil
+		return fmt.Sprintf(", and one of %d too", len(name(0))), nil
 	}
-	return fmt.Sprintf(", and the longest that it takes has %d", len(name(taken))), nil
+	return fmt.Sprintf(", and the longest that it takes has %d", len(name(taken-1))), nil
 }
 
 // asWritten says whether GitHub gives a set back as it was asked for, but for the case and
@@ -224,7 +232,7 @@ func asWritten(asked form, is *scaleset.RunnerScaleSet) bool {
 
 // nameARunner registers a runner with the longest name that Runpool gives to one.
 func nameARunner(ctx context.Context, r *round, set int) (shape, error) {
-	name := labels.Runner(strings.Repeat("a", labels.MaxLength), "0123", [5]byte([]byte(rand.Text())))
+	name := labels.Runner(longestProfile, "0123", [5]byte([]byte(rand.Text())))
 	made := shape{told: fmt.Sprintf("a runner with a name of %d characters", len(name))}
 	is, err := r.Runner(ctx, here, set, name)
 	switch {

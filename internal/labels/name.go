@@ -34,7 +34,7 @@ func ParseName(name string) (Name, bool) {
 	profile, architecture := cutLast(rest, ".")
 	number, err := strconv.ParseInt(digits, 10, 64)
 	n := Name{Profile: profile, Architecture: Fold(architecture), Instance: Fold(instance), Number: number}
-	ours := err == nil && number > 0 && Fault(profile) == "" &&
+	ours := err == nil && number > 0 && ProfileFault(profile) == "" &&
 		(n.Architecture == X64 || n.Architecture == ARM64) &&
 		len(n.Instance) == 8 && strings.Trim(n.Instance, "0123456789abcdef") == "" &&
 		Fold(n.String()) == Fold(name) // a number has no sign, and no 0 before it
@@ -60,9 +60,9 @@ var drawn = base32.NewEncoding("0123456789abcdefghjkmnpqrstvwxyz")
 // prints it in the log of the job, where it tells whoever wrote the workflow
 // which profile the job got.
 //
-// It has 64 characters at most, so a profile gives its first 50. GitHub publishes
-// that number for the runners that it hosts, and none for the others:
-// https://docs.github.com/en/rest/actions/hosted-runners
+// It has the profile whole, and with the longest one it is shorter than the 64
+// characters that GitHub publishes for the runners that it hosts. For the others it
+// publishes no limit: https://docs.github.com/en/rest/actions/hosted-runners
 func Runner(profile, instance string, random [5]byte) string {
-	return fmt.Sprintf("%.50s-%.4s-%s", profile, instance, drawn.EncodeToString(random[:]))
+	return fmt.Sprintf("%s-%.4s-%s", profile, instance, drawn.EncodeToString(random[:]))
 }
