@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/egress"
 	"github.com/rhobuild/runpool/v2/test/contract/capsule/prober/wire"
@@ -235,7 +236,41 @@ func TestNothingOfTheMachineAnswersAJob(t *testing.T) {
 	g := newGround(t)
 	o := g.open(t, "machine", g.reach(t))
 	port := answering(t)
+	// For up to two seconds a new address of IPv6 is of no use, in which the kernel asks its link
+	// whether somebody else has it. The containers ask nobody, and each waits until its own holds.
+	// The machine does ask, for the one that it has on the uplink, and does not tell when that is
+	// over. So what answers without a gateway is asked until it does.
+	const both = busybox + " sysctl -w net.ipv6.conf.eth0.accept_dad=0 net.ipv6.conf.eth0.disable_ipv6=0 && " +
+		busybox + " timeout 60 " + busybox + " sh -c 'until " + busybox + " grep -q \" 80 *eth0\" /proc/net/if_inet6; do sleep 0.1; done'"
+	ask(t, "", "exec", o.job, busybox, "sh", "-c", both)
+	apart := name(t, "apart")
+	g.run(t, apart, g.uplink.ID, both)
 	var own []wire.Attempt
+	var four, six bool
+	for limit := time.Now().Add(soon); !four || !six; {
+		own, four, six = addresses(t, port), false, false
+		came := try(t, apart, own...)
+		for i, one := range own {
+			four, six = four || came[i] == wire.Answered && one.To.Addr().Is4(), six || came[i] == wire.Answered && one.To.Addr().Is6()
+		}
+		if time.Now().After(limit) {
+			t.Fatalf("with no gateway the machine answers by IPv4 %t and by IPv6 %t, so not all is judged: %v: %q", four, six, own, came)
+		}
+	}
+	for i, came := range try(t, o.job, own...) {
+		if came == wire.Answered {
+			t.Errorf("the machine answers a job at %s", own[i].To)
+		}
+	}
+	// A service with IPv6 alone fails at once, and a build does not wait for it.
+	if came := try(t, o.job, to("tcp", "2001:db8::1", 443))[0]; came == wire.Answered || came == wire.Silence {
+		t.Errorf("an address of IPv6: %s", came)
+	}
+}
+
+// addresses gives each one that this machine has now, at a port, as a container names it.
+func addresses(t *testing.T, port uint16) (own []wire.Attempt) {
+	t.Helper()
 	links, err := net.Interfaces()
 	if err != nil {
 		t.Fatal(err)
@@ -257,26 +292,7 @@ func TestNothingOfTheMachineAnswersAJob(t *testing.T) {
 			own = append(own, wire.Attempt{Proto: "tcp", To: netip.AddrPortFrom(address, port)})
 		}
 	}
-	const both = busybox + " sysctl -w net.ipv6.conf.eth0.accept_dad=0 net.ipv6.conf.eth0.disable_ipv6=0"
-	ask(t, "", "exec", o.job, busybox, "sh", "-c", both)
-	apart := name(t, "apart")
-	g.run(t, apart, g.uplink.ID, both)
-	var four, six bool
-	for i, came := range try(t, apart, own...) {
-		four, six = four || came == wire.Answered && own[i].To.Addr().Is4(), six || came == wire.Answered && own[i].To.Addr().Is6()
-	}
-	if !four || !six {
-		t.Errorf("with no gateway the machine answers by IPv4 %t and by IPv6 %t, so not all is judged: %v", four, six, own)
-	}
-	for i, came := range try(t, o.job, own...) {
-		if came == wire.Answered {
-			t.Errorf("the machine answers a job at %s", own[i].To)
-		}
-	}
-	// A service with IPv6 alone fails at once, and a build does not wait for it.
-	if came := try(t, o.job, to("tcp", "2001:db8::1", 443))[0]; came == wire.Answered || came == wire.Silence {
-		t.Errorf("an address of IPv6: %s", came)
-	}
+	return own
 }
 
 // answering gives a port at which this machine answers by each of its addresses.

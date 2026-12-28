@@ -42,6 +42,10 @@ trap 'echo "line $LINENO does not hold" >&2; exit 1' ERR
 again() { for _ in {1..100}; do "$@" 2>/dev/null && return; sleep 0.1; done; "$@"; }
 mkdir /tmp/work && cd /tmp/work
 
+# The helper looks for a job each second. So this one does no work before the test has heard
+# of it, or a fast machine would be done before anybody looked.
+until [ -e /tmp/heard ]; do sleep 0.1; done
+
 # What its profile gives is there: each variable over the one of the image, each file of
 # whom it is for, and the settings of its Docker.
 [ "$ImageOS" = "$MARK" ]
@@ -262,16 +266,30 @@ func TestJobsRunFromTheirStartToTheirEnd(t *testing.T) {
 		defer end()
 		ctx, leave := context.WithCancel(life)
 		defer leave()
-		state, err := m.Run(ctx, job, ask, hears.tell(func() {
-			if left {
-				leave()
-			}
-		}))
+		// Whoever tells that a job began may not wait for what is done about it.
+		var going sync.WaitGroup
+		defer going.Wait()
+		goesOn := func() {
+			going.Go(func() {
+				if _, err := docker("", "exec", "runpool-"+g.instance+"-"+runner+"-"+string(engine.PartCapsule), "touch", "/tmp/heard"); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		begun := goesOn
+		if left {
+			begun = leave
+		}
+		state, err := m.Run(ctx, job, ask, hears.tell(begun))
 		if left {
 			if !errors.Is(err, context.Canceled) {
 				t.Fatalf("the controller left the job, and was told %+v, %v", state, err)
 			}
-			state, err = m.Stay(life, g.instance, runner, hears.tell(func() {}))
+			// The job goes on once the other one has heard of it, so it is taken up at its work.
+			var later told
+			state, err = m.Stay(life, g.instance, runner, later.tell(goesOn))
+			_, trouble := later.heard()
+			err = errors.Join(err, trouble)
 		}
 		if err != nil || state.Code != 41+i {
 			t.Fatalf("the %s job ended with %+v, %v; want the code %d", runner, state, err, 41+i)
