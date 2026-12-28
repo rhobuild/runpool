@@ -34,6 +34,23 @@ func intact(ctx context.Context, path string) error {
 	return err
 }
 
+// Intact gives ErrDamaged, with the first fault that it finds, for a store that no
+// controller would serve. It reads all of it, and is for who has one by another door than
+// that of the controller, which asks as it opens.
+func (s *Store) Intact(ctx context.Context) error {
+	if !s.running.TryRLock() {
+		return errClosing
+	}
+	defer s.running.RUnlock()
+	// It reads by a connection of its own, so a look tells first whether the store is still
+	// open: with one that was closed, somebody else may have the folder.
+	err := s.View(ctx, func(*View) error { return nil })
+	if err == nil {
+		err = intactBy(ctx, s.path, reads)
+	}
+	return because(s.path, err)
+}
+
 func intactBy(ctx context.Context, path, mode string) error {
 	db, err := connect(path, mode)
 	if err != nil {
@@ -56,25 +73,6 @@ func intactBy(ctx context.Context, path, mode string) error {
 	return err
 }
 
-// takesChanges refuses a store whose first page asks for a later SQLite. This one opens
-// it for reading alone, whatever it was asked for, and says so at the first change.
-func takesChanges(ctx context.Context, db *sql.DB) error {
-	conn, err := db.Conn(ctx)
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
-	return conn.Raw(func(sqlite any) error {
-		readOnly, err := sqlite.(interface {
-			IsReadOnly(schema string) (bool, error)
-		}).IsReadOnly("main")
-		if readOnly {
-			return fmt.Errorf("%w (its first page asks for a later SQLite)", ErrDamaged)
-		}
-		return err
-	})
-}
-
 // firstFault gives what SQLite finds wrong first in a file, or nothing. Damage that
 // keeps it from the check itself comes as an error.
 func firstFault(ctx context.Context, db *sql.DB) (string, error) {
@@ -82,11 +80,20 @@ func firstFault(ctx context.Context, db *sql.DB) (string, error) {
 	if err := db.QueryRowContext(ctx, "PRAGMA integrity_check(1)").Scan(&found); err != nil {
 		return "", err
 	}
-	if found == "ok" {
-		return strayRow(ctx, db)
+	if found != "ok" {
+		// A fault of a page comes below a line that names the database.
+		return strings.TrimPrefix(found, "*** in database main ***\n"), nil
 	}
-	// A fault of a page comes below a line that names the database.
-	return strings.TrimPrefix(found, "*** in database main ***\n"), nil
+	// SQLite opens a file of a later format for reading alone, whatever it was asked for, and
+	// says so at the first change: https://sqlite.org/fileformat.html#file_format_version_numbers
+	var later bool
+	if err := db.QueryRowContext(ctx, "SELECT substr(data, 19, 1) > x'02' FROM sqlite_dbpage WHERE pgno = 1").Scan(&later); err != nil {
+		return "", err
+	}
+	if later {
+		return "its first page asks for a later SQLite", nil
+	}
+	return strayRow(ctx, db)
 }
 
 // strayRow says which row points at none, if there is one. SQLite judges a key as it

@@ -10,12 +10,13 @@ import (
 	"syscall"
 )
 
-// LockFile is what a controller holds in the folder of its store. Its name
-// never changes, so two versions do not work on one folder at once.
+// LockFile is what a controller holds in the folder of its store, and a command that
+// takes its place. Its name never changes, so two versions do not work on one folder at
+// once.
 const LockFile = "runpool.lock"
 
-// ErrLocked is of a folder that another controller holds.
-var ErrLocked = errors.New("another controller of Runpool uses this folder: stop it first")
+// ErrLocked is of a folder that somebody else holds.
+var ErrLocked = errors.New("a controller of Runpool, or a command that takes its place, uses this folder: stop it first")
 
 // hold takes the lock or refuses at once. The kernel lets go of it when the
 // program ends, however it ends, so a crash leaves nothing to clean.

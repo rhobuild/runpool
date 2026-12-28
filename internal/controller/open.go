@@ -5,6 +5,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -32,11 +33,31 @@ func OpenState(ctx context.Context, dir string, e Engine, log *slog.Logger) (*st
 	return start{engine: e, log: log, take: take, open: state.OpenOn}.state(ctx, dir)
 }
 
-// start is what a controller begins with, and the state.Machine of its store. The two
-// functions are those of the machine.
+// ErrOtherInstance is of a command that names one instance on the folder of another.
+var ErrOtherInstance = errors.New("this state is of another instance than the one that the command names")
+
+// TakeState gives the store of a folder to a command that works in the place of the
+// controller of an instance, as an uninstall does. It has all that OpenState has, so no
+// controller of the instance starts on this machine until the command closes the store,
+// which comes once it asks the engine for nothing more. It makes no store and moves none,
+// and leaves that of another instance as it was. On a full disk it is refused, and nothing
+// is removed: what a controller would remove there says how a runner ended, and the command
+// has not asked yet whether it may go on.
+func TakeState(ctx context.Context, dir, instance string, e Engine) (*state.Store, error) {
+	only := func(ctx context.Context, found string) (io.Closer, error) {
+		if found != instance {
+			return nil, fmt.Errorf("%w (it is of %q, and the command names %q)", ErrOtherInstance, found, instance)
+		}
+		return take(ctx, found)
+	}
+	return start{engine: e, take: only, open: state.OpenExisting}.state(ctx, dir)
+}
+
+// start is what a controller begins with, or a command in its place, and the
+// state.Machine of its store. The two functions are those of the machine.
 type start struct {
 	engine Engine
-	log    *slog.Logger
+	log    *slog.Logger // of what Free removes, which is of a controller alone
 	take   func(ctx context.Context, instance string) (io.Closer, error)
 	open   func(ctx context.Context, dir string, on state.Machine) (*state.Store, error)
 }
@@ -48,8 +69,8 @@ func (s start) state(ctx context.Context, dir string) (*state.Store, error) {
 	return s.open(ctx, dir, s)
 }
 
-// onMachine refuses a controller that has a network of its own. There each one gets the
-// name of the instance, and none would hear of another.
+// onMachine refuses a program that has a network of its own. There each one gets the name
+// of the instance, and none would hear of another.
 func (s start) onMachine(ctx context.Context) error {
 	ctx, enough := context.WithTimeout(ctx, answers)
 	defer enough()

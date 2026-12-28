@@ -19,6 +19,8 @@ import (
 // holds the call for as long as it hangs, and only Watch tells of it.
 const limit = 5 * time.Second
 
+var errClosing = errors.New("the store is being closed")
+
 // Watch has begins called as each View and each Update begins, from now on, and what it
 // gave as that one ends. Behind one that hangs every other ends at its limit, as it does
 // behind many that are slow, so no error says that one never ends. Neither of the two
@@ -53,9 +55,9 @@ func (s *Store) View(ctx context.Context, do func(*View) error) error {
 // this program does not find it, and the next start may, unless another one was
 // kept since.
 //
-// While do runs it has the only connection, so it calls neither Update nor View:
-// they would wait for it until their limit. It does not call Close, which waits for
-// do.
+// While do runs it has the only connection, so it calls neither Update, View nor
+// Intact: they would wait for it until their limit. It does not call Close, which
+// waits for do.
 func (s *Store) Update(ctx context.Context, do func(*Tx) error) error {
 	return s.transact(ctx, false, func(v View) error {
 		return do(&Tx{v, time.Now().UTC().Truncate(time.Millisecond)})
@@ -67,7 +69,7 @@ func (s *Store) transact(caller context.Context, readOnly bool, do func(View) er
 		defer (*begins)()()
 	}
 	if !s.running.TryRLock() {
-		return errors.New("the store is being closed")
+		return errClosing
 	}
 	defer s.running.RUnlock()
 	ctx, cancel := context.WithTimeout(caller, limit)

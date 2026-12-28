@@ -14,7 +14,7 @@ import (
 
 func TestOneControllerHoldsAVolume(t *testing.T) {
 	dir := t.TempDir()
-	for first, by := range map[string]opener{"open": Open, "existing": OpenExisting} {
+	for first, by := range map[string]opener{"open": Open, "existing": existing} {
 		if first == "existing" {
 			closed(t, enter(t, Open, dir)) // it makes none
 		}

@@ -242,7 +242,10 @@ func TestADoorThatWritesGivesAStoreThatTakesChanges(t *testing.T) {
 		for kind, may := range map[string]struct {
 			of   string
 			mode os.FileMode
-		}{"the file": {File, 0o400}, "the log": {File + "-wal", 0o400}, "the index of the log": {File + "-shm", 0o400}, "the folder": {".", 0o500}} {
+		}{
+			"the file": {File, 0o400}, "the log": {File + "-wal", 0o400}, "the index of the log": {File + "-shm", 0o400}, "the folder": {".", 0o500},
+			"the file, nor read": {File, 0}, "the log, nor read": {File + "-wal", 0}, "the index, nor read": {File + "-shm", 0},
+		} {
 			t.Run(name+"/"+kind, func(t *testing.T) {
 				dir := folder(t, killed)
 				if err := os.Chmod(filepath.Join(dir, may.of), may.mode); err != nil {
@@ -252,6 +255,9 @@ func TestADoorThatWritesGivesAStoreThatTakesChanges(t *testing.T) {
 				s, err := by(t.Context(), dir)
 				if err != nil {
 					wants(t, err, fs.ErrPermission)
+					if may.of != "." && !strings.Contains(err.Error(), ": "+may.of+" may not be ") {
+						t.Errorf("the refusal does not say which file it is: %v", err)
+					}
 					return
 				}
 				defer s.Close()
