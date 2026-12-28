@@ -18,6 +18,7 @@ type Entry struct {
 	Address     address.Address
 	RunnerGroup string // the runner group by its name, or empty at a repository
 	Credential  string // the name of the one by which GitHub is asked
+	CacheVolume bool   // each job there gets a cache volume, which a repository alone may ask for
 	Profiles    []Profile
 }
 

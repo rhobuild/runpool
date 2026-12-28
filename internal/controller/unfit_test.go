@@ -63,6 +63,51 @@ func TestAProfileThatNeverFitsIsSaid(t *testing.T) {
 	})
 }
 
+// TestAWrongFileClosesItsProfileAlone: the row of its set and the log say which file it is, once, and
+// no job of it is taken until a controller reads the file right. The machine serves the others, and
+// what is wrong of the size of the same profile is told beside it. The row has the name of the profile
+// in the capitals of before.
+func TestAWrongFileClosesItsProfileAlone(t *testing.T) {
+	for name, tc := range map[string]struct {
+		places int64 // of the profile
+		says   []string
+	}{
+		"it fits":         {1, []string{"the files of the profile java: runpool.yaml:7:5: profiles[1].files: it is a folder"}},
+		"it does not fit": {2, []string{"the files of the profile java: ", "the profile java can never run on this machine"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			play(t, nil, func(s *stand) {
+				b := s.begin(sized("Java", 1), sized("linux", 1)).keep()
+				s.pass(5 * time.Minute)
+				b.leave()
+				s.files = map[string]config.Files{"java": wrong}
+				b = s.begin(sized("java", tc.places), sized("linux", 1)).keep()
+				s.pass(5 * time.Minute)
+				waits, beside := s.runs(time.Minute, "java"), s.runs(time.Minute, "linux")
+				s.pass(5 * time.Minute)
+				java, linux := s.sets()[0], s.sets()[1]
+				for _, says := range tc.says {
+					if !strings.Contains(java.ErrorInfo.Message, says) || strings.Count(s.logged(), says) != 1 {
+						s.Errorf("its row says %+v, and the log %s; want %q", java.ErrorInfo, s.logged(), says)
+					}
+				}
+				if java.ErrorInfo.Code != configInvalid || linux.ErrorInfo.Code != "" || !s.succeeded(beside) || !s.github.Job(waits).Assigned.IsZero() {
+					s.Errorf("the rows say %+v and %+v, and the jobs are %+v and %+v", java.ErrorInfo, linux.ErrorInfo, s.github.Job(waits), s.github.Job(beside))
+				}
+				b.leave()
+				s.files = nil
+				b = s.begin(sized("java", 1), sized("linux", 1)).keep()
+				s.pass(5 * time.Minute)
+				if e := s.errorOf(java); e.Code != "" || !s.succeeded(waits) {
+					s.Errorf("with the file as it should be its row says %+v, and its job is %+v", e, s.github.Job(waits))
+				}
+				b.leave()
+				s.quiet(simulator.JobWaits)
+			})
+		})
+	}
+}
+
 // TestAReasonIsThatOfNow, also when it begins as the one of the last controller, and a set beside it
 // serves. The reason has the name of the profile as the file has it now.
 func TestAReasonIsThatOfNow(t *testing.T) {
@@ -180,7 +225,7 @@ func TestWhatTheStoreRefusesIsWrittenLater(t *testing.T) {
 			b.Serve(two)
 			s.pass(time.Minute)
 		}
-		if n := strings.Count(s.logged(), "the state does not take which profiles can never run here"); n != 1 {
+		if n := strings.Count(s.logged(), "the state does not take which profiles take no job here"); n != 1 {
 			s.Errorf("the log says %d times that the store refuses: %s", n, s.logged())
 		}
 		mend()

@@ -19,9 +19,9 @@ import (
 const (
 	// again is how long the book or the machine is left before it is asked once more.
 	again = 5 * time.Second
-	// removes is how long one try to remove a runner may take, and stops one to end it,
-	// which is longer than the time that any runner has to cancel its job.
-	removes, stops = 30 * time.Second, 5 * time.Minute
+	// removes is how long one try to remove a runner may take, and stops one to end it: the machine
+	// gives the runner its time, and may be slow beside that.
+	removes, stops = 30 * time.Second, Ends + 4*time.Minute
 	// While the book does not have how a runner finished, only its containers would say it after a
 	// kill. They stay for as long as tells after the book refused, since they may be what fills its
 	// disk, and for as long as answers more while it gives no answer, since it may only be slow.

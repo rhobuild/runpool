@@ -93,6 +93,20 @@ func TestAProfileThatLeftTheFileOpensNothing(t *testing.T) {
 	})
 }
 
+// TestAProfileInOtherCapitalsIsTheSame: what it opens is open to its jobs, whichever capitals a row and
+// the file have.
+func TestAProfileInOtherCapitalsIsTheSame(t *testing.T) {
+	open(t, nil, func(o *office) {
+		o.moves(lan, branch, depot)
+		o.told()
+		r := o.begins("r1", "OPENS")
+		o.closes("a job that begins", r, depot)
+		o.profiles[1].Name = "Opens"
+		o.restart(0)
+		o.closes("after a restart", r, depot)
+	})
+}
+
 // TestWhatTheOperatorDeniesIsDenied to every job, also to one whose profile left the file.
 func TestWhatTheOperatorDeniesIsDenied(t *testing.T) {
 	denied := []netip.Prefix{netip.MustParsePrefix("7.7.7.0/24")}

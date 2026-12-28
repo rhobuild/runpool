@@ -44,6 +44,7 @@ type Wanted struct {
 	Architecture string
 	Labels       []string  // the name of the profile and those beside it, in any order and case
 	Credential   string    // by which GitHub is asked. Another one makes no other set
+	CacheVolume  bool      // its jobs get a cache volume. It is of Runpool alone, so it makes no other set
 	Unread       ErrorInfo // why an id is missing, once GitHub was asked
 }
 
@@ -78,7 +79,7 @@ type Row struct {
 type Plan struct {
 	Make []Wanted // those that have no row
 	// Same are the rows of the others, with what may change of a set that stays the same: the
-	// address, the name of the group and the credential.
+	// address, the name of the group, the credential and whether its jobs get a cache volume.
 	Same   []Row
 	Retire []Retirement // the rows that are not wanted as they are
 }
@@ -103,7 +104,9 @@ func (l Retirement) unread() (Wanted, bool) {
 }
 
 // Compare holds what is wanted against the rows. It passes over those that are retiring: when
-// such a set is wanted again it is made beside the one that goes.
+// such a set is wanted again it is made beside the one that goes. Two that are wanted may be one set,
+// as when a repository is there by a former name too. Then the first that is known says all that may
+// differ.
 func Compare(wanted []Wanted, rows []Row) Plan {
 	var p Plan
 	for _, r := range rows {
@@ -111,7 +114,8 @@ func Compare(wanted []Wanted, rows []Row) Plan {
 			continue
 		}
 		if i := slices.IndexFunc(wanted, r.is); i >= 0 {
-			r.Target, r.RunnerGroup, r.Credential = wanted[i].Target, wanted[i].RunnerGroup, wanted[i].Credential
+			w := wanted[i]
+			r.Target, r.RunnerGroup, r.Credential, r.CacheVolume = w.Target, w.RunnerGroup, w.Credential, w.CacheVolume
 			p.Same = append(p.Same, r)
 			continue
 		}
@@ -127,12 +131,12 @@ func Compare(wanted []Wanted, rows []Row) Plan {
 		if i := slices.IndexFunc(l.After, inGroup); i >= 0 {
 			l.After = l.After[i : i+1]
 		}
-		if len(l.After) > 0 {
+		if len(l.After) > 0 { // GitHub may refuse a credential that is only guessed, and nobody would refuse a volume.
 			l.Credential = l.After[0].Credential
 		}
 		for _, some := range [][]Wanted{wanted, l.After} { // The last that is of the target itself.
 			if i := slices.IndexFunc(some, func(w Wanted) bool { return w.at(r.Target) }); i >= 0 {
-				l.Credential, l.Target.URL = some[i].Credential, some[i].Target.URL
+				l.Credential, l.Target.URL, l.CacheVolume = some[i].Credential, some[i].Target.URL, some[i].CacheVolume
 			}
 		}
 		p.Retire = append(p.Retire, l)

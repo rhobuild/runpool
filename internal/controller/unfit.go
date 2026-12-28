@@ -10,21 +10,22 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/state"
 )
 
-// configInvalid is the code of a set whose profile can never run on this machine. The machine serves
-// the others, so the file is not refused for it.
+// configInvalid is the code of a set whose profile takes no job on this machine for what the
+// configuration says of it: it can never run there, or a file of it is wrong. The machine serves the
+// others, so the configuration is not refused for it.
 const configInvalid = "config_invalid"
 
-// judge keeps in the row of a set why its profile can never run here, or that it can, and gives that
+// judge keeps in the row of a set why its profile takes no job here, or that it does, and gives that
 // reason when it is another one than the last. What it finds in the row may be of a controller before
 // this one. One change of a set goes on at a time, beside the calls, and what the store refuses is
 // found again when the set is next served. The lock is held.
-func (s *servings) judge(one *serving, never error) (news error) {
+func (s *servings) judge(one *serving, unfit error) (news error) {
 	var info scalesets.ErrorInfo
-	if never != nil {
-		info = scalesets.ErrorInfo{Code: configInvalid, Message: never.Error()}
+	if unfit != nil {
+		info = scalesets.ErrorInfo{Code: configInvalid, Message: unfit.Error()}
 	}
 	if info.Message != one.unfit {
-		one.unfit, news = info.Message, never
+		one.unfit, news = info.Message, unfit
 	}
 	if one.writes || !lacks(one.row.ErrorInfo, info) {
 		return news
@@ -32,7 +33,7 @@ func (s *servings) judge(one *serving, never error) (news error) {
 	one.writes = true
 	s.many.Go(func() {
 		err := s.note(one.id, info)
-		s.tells(&s.refused, "which profiles can never run here", err)
+		s.tells(&s.refused, "which profiles take no job here", err)
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		one.writes = false

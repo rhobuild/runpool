@@ -16,6 +16,7 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/engine"
 	"github.com/rhobuild/runpool/v2/internal/gateway"
 	"github.com/rhobuild/runpool/v2/internal/hostnet"
+	"github.com/rhobuild/runpool/v2/internal/labels"
 )
 
 // unheard is after how long an engine that does not say its networks is taken for silent.
@@ -40,15 +41,16 @@ type finding struct {
 	asked  time.Time // when the look began
 	err    error     // why the networks are not known, and then the next three say nothing
 	uplink engine.Network
-	reach  map[string]egress.Reach // by the name of a profile, and "" is of any that the file has not
+	reach  map[string]egress.Reach // as networks.allowed has the profiles, and "" is of any that the file has not
 	others []netip.Prefix          // the networks of the machine that are not of its engine
 	next   chan struct{}           // closed when another finding takes its place
 }
 
 // of gives the rules for the jobs of a profile. One that left the file opens nothing, whatever it
-// opened when a job of it began, since nobody allows that any more.
+// opened when a job of it began, since nobody allows that any more. One that has other capitals there
+// is the same.
 func (f *finding) of(profile string) rules {
-	reach, there := f.reach[profile]
+	reach, there := f.reach[labels.Fold(profile)]
 	if !there {
 		reach = f.reach[""]
 	}

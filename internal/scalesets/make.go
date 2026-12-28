@@ -27,7 +27,7 @@ func (k *Keeper) ensure(ctx context.Context, g GitHub, w Wanted, rows []Row) err
 		if err != nil {
 			return fmt.Errorf("write down a scale set of %s: %w", w.Profile, err)
 		}
-		r.Credential = w.Credential
+		r.Credential, r.CacheVolume = w.Credential, w.CacheVolume
 		set, found, err := find(ctx, g, r)
 		if err != nil {
 			return k.fails(ctx, r, err)

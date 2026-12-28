@@ -26,7 +26,7 @@ type pair struct {
 }
 
 // visit has GitHub hold what is wanted of a pair. What fails for one set stops no other, unless
-// the others would meet the same.
+// the others would meet the same. A set that another pair wants too is as Compare gives it for both.
 func (k *Keeper) visit(ctx context.Context, p *pair) error {
 	g, err := k.read(ctx, p)
 	k.hears(p.address.Host, p.credential, err)
@@ -35,11 +35,14 @@ func (k *Keeper) visit(ctx context.Context, p *pair) error {
 	if err != nil {
 		return errors.Join(append(failed, fmt.Errorf("read the scale sets: %w", err))...)
 	}
-	plan := Compare(p.wanted, rows)
+	plan := Compare(k.wanted(), rows)
 	for _, r := range plan.Same {
 		plan.Make = append(plan.Make, r.Wanted)
 	}
 	for _, w := range plan.Make {
+		if !slices.ContainsFunc(p.wanted, w.same) {
+			continue
+		}
 		err := k.ensure(ctx, g, w, rows)
 		failed = append(failed, err)
 		if !k.hears(p.address.Host, p.credential, err) {
@@ -98,7 +101,7 @@ func (e Entry) names(g RunnerGroup) bool {
 func (k *Keeper) wants(e Entry, target Target, group RunnerGroup, unread ErrorInfo) (all []Wanted) {
 	for _, p := range e.Profiles {
 		all = append(all, Wanted{Target: target, RunnerGroup: group, Profile: p.Name, Architecture: k.Architecture,
-			Labels: append([]string{p.Name}, p.Labels...), Credential: e.Credential, Unread: unread})
+			Labels: append([]string{p.Name}, p.Labels...), Credential: e.Credential, CacheVolume: e.CacheVolume, Unread: unread})
 	}
 	return all
 }

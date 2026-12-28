@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/capsule"
+	"github.com/rhobuild/runpool/v2/internal/config"
 	"github.com/rhobuild/runpool/v2/internal/egress"
 	"github.com/rhobuild/runpool/v2/internal/engine"
 	"github.com/rhobuild/runpool/v2/internal/engine/enginetest"
@@ -48,10 +49,13 @@ type stand struct {
 
 	// lag is how late the helper says that its runner has a job, and stays is how long it
 	// goes on when its runner ended. slow is how late it is ready, and broken says that it can start
-	// no runner. far is how long a request takes to GitHub.
-	lag, stays, slow, far time.Duration
-	broken                bool
-	refuses               protocol.Word // what the helper says instead of being ready, or nothing
+	// no runner. cancels is how long a runner takes to end its job once it is stopped, and far how long
+	// a request takes to GitHub.
+	lag, stays, slow, cancels, far time.Duration
+	broken                         bool
+	refuses                        protocol.Word // what the helper says instead of being ready, or nothing
+
+	files map[string]config.Files // of each profile that has any, by its name
 
 	mu     sync.Mutex
 	image  runners.Image            // in force for each profile
