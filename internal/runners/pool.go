@@ -30,7 +30,11 @@ type Shared struct {
 	Whole, Reserve Resources
 	Swap           error
 	Instance       string // whose runners these are, for their names
-	Log            *slog.Logger
+	// Passes takes up one who works for the pool, by the name that a person calls him, and gives what
+	// he tells once each pass of his has ended: what it failed with, or nothing. In a pass that may take
+	// long he tells after each part what the one before failed with. Neither may wait.
+	Passes func(who string) (passed func(failed error))
+	Log    *slog.Logger
 }
 
 // Served is a scale set that runs here.
@@ -88,12 +92,13 @@ type scaleSet struct {
 	changed chan struct{} // closed when room is another one
 
 	// These are of the loop alone. unwritten says that the book did not take its last runner, and may
-	// take none of any set, refused is when the book last refused something of it, told has what was
-	// logged of that, and named has when each one that is too many was last scaled down. bare says that
-	// its profile had no image when that was last asked, which is logged once.
+	// take none of any set, refused is when the book last refused something of it, and refusal what it
+	// said. told has what was logged of that, and named has when each one that is too many was last
+	// scaled down. bare says that its profile had no image when that was last asked, which is logged once.
 	unwritten bool
 	bare      bool
 	refused   time.Time
+	refusal   error
 	told      reasons
 	named     map[int64]time.Time
 }
@@ -220,14 +225,19 @@ func (p *Pool) Run(ctx context.Context, stop <-chan struct{}) error {
 		case <-writing.Done():
 		}
 	}()
-	k := Keeper{Book: p.Book, Machine: watched{p.Machine, p}, Crew: &p.crew, Life: p.life, Log: p.Log}
+	passed := p.Passes("the count of the runners")
+	k := Keeper{Book: p.Book, Machine: watched{p.Machine, p}, Crew: &p.crew, Life: p.life,
+		Passed: p.Passes("the look for runners that nobody leads"), Log: p.Log}
 	p.many.Go(func() { k.Keep(ctx, writing) })
 	lead := func(do func(ctx, writing context.Context)) { p.many.Go(func() { do(ctx, writing) }) }
+	var last error
 	for {
-		next := p.pass(ctx, lead)
+		next, failed := p.pass(ctx, lead, func() { passed(last) })
 		if ctx.Err() != nil {
 			return nil
 		}
+		last = failed
+		passed(last)
 		if err := p.lost(); err != nil {
 			return err
 		}

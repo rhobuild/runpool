@@ -121,8 +121,9 @@ func (k *Keeper) ask(ctx context.Context, credential, url string) (GitHub, error
 // hears reads in an error what holds for more than the call that it is of, and says whether to
 // ask on. A server that did not answer is left alone until the next pass, or each question
 // would wait for as long. When GitHub asks to wait, nothing more is asked by that credential for
-// a time, whatever it is for.
+// a time, whatever it is for. Each part of a pass that waits for GitHub comes through here.
 func (k *Keeper) hears(server, credential string, err error) bool {
+	k.goesOn()
 	if failure, failed := errors.AsType[*Failure](err); failed && failure.Status == 0 {
 		k.silent[server] = true
 	}

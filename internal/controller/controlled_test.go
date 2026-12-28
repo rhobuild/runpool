@@ -172,7 +172,8 @@ func (c *controlled) keep(others ...*controlled) {
 	for _, other := range others {
 		other.Crew, lives[other.of.id] = c.Crew, other.Life
 	}
-	k := runners.Keeper{Book: c.Book, Machine: c.Machine, Crew: c.Crew, Life: func(id int64) *runners.Life { return lives[id] }, Log: c.s.log}
+	k := runners.Keeper{Book: c.Book, Machine: c.Machine, Crew: c.Crew, Life: func(id int64) *runners.Life { return lives[id] },
+		Passed: func(error) {}, Log: c.s.log}
 	c.many.Go(func() { k.Keep(c.ctx, c.writing) })
 }
 

@@ -53,7 +53,7 @@ func play(t *testing.T, places int64, body func(b *bench)) {
 // begin makes the pool of a controller. The machine has one core more, which is its reserve.
 func (b *bench) begin(places int64) {
 	b.Pool = NewPool(Shared{Book: b.book, Machine: b.engine, Whole: Resources{(places + 1) * 1e9, 1 << 50, 0}, Reserve: Resources{NanoCPUs: 1e9},
-		Instance: "b7f3c1d2", Log: slog.New(slog.NewTextHandler(b, nil))})
+		Instance: "b7f3c1d2", Passes: func(string) func(error) { return func(error) {} }, Log: slog.New(slog.NewTextHandler(b, nil))})
 	b.Admit(true)
 }
 

@@ -103,8 +103,9 @@ func (k *Keeper) tellUnserved(ctx context.Context, plan Plan) error {
 	return nil
 }
 
-// tellDoubles logs the addresses that turn out to be of one target and ask for the same set in two
-// ways, since only the first of them has what it asks for, as Compare says.
+// tellDoubles logs once the addresses that turn out to be of one target and ask for the same set in two
+// ways, since only the first of them has what it asks for, as Compare says. It is no failure: the set
+// serves.
 func (k *Keeper) tellDoubles(wanted []Wanted) {
 	for i, w := range wanted {
 		first := slices.IndexFunc(wanted[:i], w.same)
@@ -113,7 +114,11 @@ func (k *Keeper) tellDoubles(wanted []Wanted) {
 		}
 		if of := wanted[first]; of.Credential != w.Credential || of.CacheVolume != w.CacheVolume {
 			// Both are named, since a third one may share a set with each of the two before it.
-			k.tell(w.Target.URL+" and "+of.Target.URL, errors.New("they are two names of one, and the credential and the cache volume of the second hold for both"))
+			both := w.Target.URL + " and " + of.Target.URL
+			if !k.doubles[both] {
+				k.Log.Warn("two addresses are of one target, and the credential and the cache volume of the second hold for both", "at", both)
+			}
+			k.doubles[both] = true
 		}
 	}
 }

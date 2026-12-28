@@ -38,6 +38,7 @@ type trial struct {
 
 	// These are of the loop alone, as those of a scale set.
 	refused time.Time
+	refusal error
 	told    reasons
 }
 
@@ -140,7 +141,7 @@ func (p *Pool) begin(ctx context.Context, one *trial, lead func(do func(ctx, wri
 	}
 	r, err := p.add(ctx, Runner{Profile: one.Profile, Image: one.Image, Size: one.Size, Purpose: Probe})
 	if err != nil {
-		one.refused = time.Now()
+		one.refused, one.refusal = time.Now(), err
 		p.warn(ctx, &one.told, err)
 	}
 	p.mu.Lock()

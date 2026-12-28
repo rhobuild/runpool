@@ -76,6 +76,7 @@ func (k *Keeper) end(ctx context.Context, r Row, stays bool, wanted []Wanted) er
 		// Only now could the pool announce the zero of a set that it never served.
 		if over = k.Pool.Close(r) && !stays; !over {
 			w.failures = 0
+			k.tell(r.Name, nil)
 			return k.note(ctx, r, ErrorInfo{})
 		}
 		there, err = k.remove(ctx, g, r)

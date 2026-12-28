@@ -9,6 +9,7 @@ import (
 
 	"github.com/rhobuild/runpool/v2/internal/controller/listen"
 	"github.com/rhobuild/runpool/v2/internal/githubactions"
+	"github.com/rhobuild/runpool/v2/internal/state"
 )
 
 // hearing is somebody who listens to one scale set of GitHub, by one credential at one address.
@@ -36,6 +37,8 @@ func (h *hearing) leave() {
 // hear listens to a set until it is told to leave. Then the set gets whom it needs next, if it does.
 func (s *servings) hear(one *serving, h *hearing) {
 	id, messages := one.id, Messages{s.Book.Store}
+	pulse := s.Beats.begins(state.LoopSessions, "the scale set "+h.name)
+	defer pulse.ends()
 	loop := listen.Loop{
 		Open:  func(ctx context.Context, _ error) (listen.Session, error) { return s.open(ctx, h) },
 		Room:  func() (int, <-chan struct{}) { return s.Pool.Room(id) },
@@ -52,6 +55,7 @@ func (s *servings) hear(one *serving, h *hearing) {
 				h.open = p.Open
 			}
 			s.adjust(one)
+			pulse.passed(p.Failed)
 		},
 		Log: s.Log.With("scaleSet", h.name),
 	}

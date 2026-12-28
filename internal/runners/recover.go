@@ -81,7 +81,10 @@ type Keeper struct {
 	// Life leads the runners of a scale set, by the row of the set, and by zero those of none. It
 	// is nil when this controller has none for the set.
 	Life func(scaleSetID int64) *Life
-	Log  *slog.Logger
+	// Passed is told once each look has ended, and what it failed with. A look that has much to remove
+	// may take long, and tells after each part what the one before failed with. It may not wait.
+	Passed func(failed error)
+	Log    *slog.Logger
 }
 
 // Keep looks at once, each minute, and sooner after a look that failed. It comes back once
@@ -89,11 +92,14 @@ type Keeper struct {
 func (k *Keeper) Keep(ctx, writing context.Context) {
 	var found sync.WaitGroup
 	defer found.Wait()
+	var last error
 	for told := (reasons{}); ; {
-		wait, err := each, k.look(ctx, writing, &found)
+		wait, err := each, k.look(ctx, writing, &found, func() { k.Passed(last) })
 		if ctx.Err() != nil {
 			return
 		}
+		last = err
+		k.Passed(last)
 		if err == nil {
 			told = nil
 		} else if wait = again; told.news(err) {
@@ -106,8 +112,9 @@ func (k *Keeper) Keep(ctx, writing context.Context) {
 }
 
 // look gives each runner that it finds to the Life of its set, and removes what is of no runner.
-// It does nothing when the machine or the book does not say all that it has.
-func (k *Keeper) look(ctx, writing context.Context, found *sync.WaitGroup) error {
+// It does nothing when the machine or the book does not say all that it has. goesOn is told after
+// each removal.
+func (k *Keeper) look(ctx, writing context.Context, found *sync.WaitGroup, goesOn func()) error {
 	// The rows are read last. A runner has its row before the machine has anything of it, so
 	// what was found of one that began meanwhile has it. And it has its leader until its last
 	// step is written, so a row that is still open had nobody, or has one that Lead sees.
@@ -141,6 +148,7 @@ func (k *Keeper) look(ctx, writing context.Context, found *sync.WaitGroup) error
 		if err := k.remove(ctx, name); err != nil {
 			failed = append(failed, fmt.Errorf("remove what is left of %s: %w", name, err))
 		}
+		goesOn()
 	}
 	return errors.Join(failed...)
 }

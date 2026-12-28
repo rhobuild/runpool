@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -30,14 +31,15 @@ type Keeper struct {
 	pairs    []*pair
 	silent   map[string]bool   // the servers that did not answer in this pass
 	ways     map[int64]*way    // to the sets that are retiring, by their rows
-	told     map[string]string // what was last logged of each thing
+	told     map[string]string // what was last logged of each thing that fails
+	doubles  map[string]bool   // each two names of one target that were logged
 	unserved []UnservedTarget  // as the book has them, once wrote says so
 	wrote    bool
 }
 
 // New prepares to keep the sets. What it was given stays the same for as long as it lives.
 func New(p Parts) *Keeper {
-	k := &Keeper{Parts: p, silent: map[string]bool{}, ways: map[int64]*way{}, told: map[string]string{}}
+	k := &Keeper{Parts: p, silent: map[string]bool{}, ways: map[int64]*way{}, told: map[string]string{}, doubles: map[string]bool{}}
 	for _, e := range p.Entries {
 		of := k.pairOf(e)
 		if of == nil {
@@ -73,6 +75,7 @@ func (k *Keeper) Keep(ctx context.Context) {
 			k.tell("rows", err)
 		}
 		k.look(ctx)
+		k.goesOn()
 		next := time.Now().Add(each)
 		for _, p := range k.pairs {
 			if p.next.Before(next) {
@@ -85,6 +88,16 @@ func (k *Keeper) Keep(ctx context.Context) {
 		case <-time.After(time.Until(next)):
 		}
 	}
+}
+
+// goesOn says that the work does, with what fails by now as it was logged. A pass may ask GitHub and
+// the book hundreds of things and wait long for each answer, and still nothing hangs.
+func (k *Keeper) goesOn() {
+	var failed []error
+	for _, about := range slices.Sorted(maps.Keys(k.told)) {
+		failed = append(failed, fmt.Errorf("%s: %s", about, k.told[about]))
+	}
+	k.Passed(errors.Join(failed...))
 }
 
 // look asks GitHub about each pair that is due. One that fails stops no other, and waits
@@ -148,6 +161,7 @@ func (k *Keeper) settle(ctx context.Context) error {
 	var failed []error
 	for _, l := range plan.Retire {
 		failed = append(failed, k.retire(ctx, l, wanted, serves))
+		k.goesOn()
 	}
 	failed = append(failed, k.tellUnserved(ctx, plan))
 	stay, err := k.stay(ctx)
@@ -157,6 +171,7 @@ func (k *Keeper) settle(ctx context.Context) error {
 	for _, r := range rows {
 		if r.State == Retiring {
 			failed = append(failed, k.end(ctx, r, stay[r.ID], wanted))
+			k.goesOn()
 		}
 	}
 	return errors.Join(failed...)
