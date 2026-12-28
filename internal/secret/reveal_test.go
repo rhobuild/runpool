@@ -26,6 +26,8 @@ const root = "../.."
 var revealed = map[string]string{
 	"internal/legacy/capsule/capsule.go Launcher.prepare spec.JITConfig":                        "the input of the capsule that runs the job",
 	"internal/capsule/capsule.go Maker.give credential":                                         "the input of the capsule that runs the job",
+	"internal/capsule/files.go putFiles one.Content":                                            "a file of the capsule that root alone reads, for the job of its profile",
+	"internal/helper/protocol/order.go Order.plain one":                                         "the order, which root alone reads in the capsule, and the programs of the job",
 	"internal/engine/docker/errors.go mute one":                                                 "nowhere: it is looked for in an error, to hide it there",
 	"internal/engine/docker/images.go loginFor login.Password":                                  "Docker, for the registry that it is of",
 	"internal/engine/docker/images.go loginFor login.User":                                      "Docker, for the registry that it is of",

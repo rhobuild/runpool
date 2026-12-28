@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -23,6 +24,7 @@ func TestMain(m *testing.M) {
 	if program, ok := acts[name]; ok {
 		os.Exit(program(cmp.Or(os.Getenv("ACT"), os.Getenv(name))))
 	}
+	syscall.Umask(0o022) // What these tests make is as open as they say, whoever runs them.
 	os.Exit(m.Run())
 }
 

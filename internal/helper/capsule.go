@@ -87,13 +87,14 @@ func (c Capsule) boot(ctx context.Context) (b booted, err error) {
 	if b.order, err = protocol.Decode(text); err != nil {
 		return b, err
 	}
-	if names := lacking(c.at.bin, b.order); len(names) > 0 {
-		return b, lacks(names)
-	}
+	ofImage := lacking(c.at.bin, b.order, b.order.Variables)
 	if b.id, err = lookUp("/etc", b.order.User); err != nil {
+		return b, lacks(ofImage) // The user is among them.
+	}
+	if err := c.at.prepare(ctx, b.order, b.id); err != nil {
 		return b, err
 	}
-	if err := c.at.prepare(b.order, b.id); err != nil {
+	if err := missing(lacking(c.at.bin, b.order, b.order.AllVariables()), ofImage); err != nil {
 		return b, err
 	}
 	if b.docker, err = startDaemon(b.order, c.log); err != nil {

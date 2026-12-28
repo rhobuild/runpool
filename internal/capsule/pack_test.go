@@ -14,6 +14,7 @@ import (
 	"testing/fstest"
 
 	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
+	"github.com/rhobuild/runpool/v2/internal/secret"
 )
 
 func anOrder() protocol.Order {
@@ -27,7 +28,7 @@ func anOrder() protocol.Order {
 // changes neither the helper nor the programs of its Docker, and does not read the order.
 func TestWhatACapsuleIsGivenIsRootsAlone(t *testing.T) {
 	var out bytes.Buffer
-	if err := pack(&out, image(), anOrder()); err != nil {
+	if err := pack(&out, image(), anOrder(), []File{{Path: "/etc/a", Content: secret.Hide(given)}, {Path: "/etc/b", Execute: true}}); err != nil {
 		t.Fatal(err)
 	}
 	type entry struct {
@@ -57,6 +58,9 @@ func TestWhatACapsuleIsGivenIsRootsAlone(t *testing.T) {
 		"runpool/":                   {tar.TypeDir, 0o755, ""},
 		"runpool/order.json":         {tar.TypeReg, 0o600, ""},
 		"runpool/helper":             {tar.TypeReg, 0o755, ""},
+		"runpool/files/":             {tar.TypeDir, 0o755, ""},
+		"runpool/files/0":            {tar.TypeReg, 0o600, ""},
+		"runpool/files/1":            {tar.TypeReg, 0o600, ""},
 		"runpool/bin/":               {tar.TypeDir, 0o755, ""},
 		"runpool/bin/xtables":        {tar.TypeReg, 0o755, ""},
 		"runpool/bin/iptables":       {tar.TypeSymlink, 0o777, "xtables"},
@@ -66,7 +70,7 @@ func TestWhatACapsuleIsGivenIsRootsAlone(t *testing.T) {
 	if !maps.Equal(got, want) {
 		t.Errorf("it holds %v, want %v", got, want)
 	}
-	if text["runpool/helper"] != "the helper" || text["runpool/bin/xtables"] != "the program" {
+	if text["runpool/helper"] != "the helper" || text["runpool/bin/xtables"] != "the program" || text["runpool/files/0"] != given {
 		t.Errorf("the files have %q", text)
 	}
 	if order, err := protocol.Decode([]byte(text["runpool/order.json"])); err != nil || order.Gateway != anOrder().Gateway {
@@ -81,13 +85,13 @@ func TestACapsuleIsNotGivenAPart(t *testing.T) {
 		maps.DeleteFunc(files, func(path string, _ *fstest.MapFile) bool {
 			return path == name || len(path) > len(name) && path[:len(name)] == name
 		})
-		if err := pack(io.Discard, files, anOrder()); err == nil {
+		if err := pack(io.Discard, files, anOrder(), nil); err == nil {
 			t.Errorf("without %s it is packed", name)
 		}
 	}
 	order := anOrder()
 	order.User = ""
-	if err := pack(io.Discard, whole, order); err == nil {
+	if err := pack(io.Discard, whole, order, nil); err == nil {
 		t.Error("an order that names no user is packed")
 	}
 }

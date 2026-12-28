@@ -4,8 +4,11 @@
 package helper
 
 import (
+	"cmp"
+	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -15,27 +18,31 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 )
 
-// TestTheCacheIsOfTheUserOfTheImage: a new volume is root's.
-func TestTheCacheIsOfTheUserOfTheImage(t *testing.T) {
-	for cache, want := range map[string][]string{"/cache": {"/cache is of 1001 and 123"}, "": nil} {
-		root := t.TempDir()
-		put(t, root+"/cgroup.procs", "1\n", 0o644)
-		put(t, root+"/cgroup.controllers", "memory\n", 0o644)
-		put(t, root+"/resolv.conf", "", 0o644)
-		var got []string
-		p := place{
-			cgroup: root, names: root + "/resolv.conf",
-			route: func(netip.Addr) error { return nil },
-			chown: func(path string, user, group int) error {
-				got = append(got, fmt.Sprint(path, " is of ", user, " and ", group))
-				return nil
-			},
+// TestTheUserOfTheImageHasTheCacheAndHisFiles: a new volume is root's, and so is what the
+// controller copied.
+func TestTheUserOfTheImageHasTheCacheAndHisFiles(t *testing.T) {
+	stopped, stop := context.WithCancelCause(t.Context())
+	stop(errors.New("stopped"))
+	for name, test := range map[string]struct {
+		ctx   context.Context
+		cache string
+		why   string
+		want  map[string]string
+	}{
+		"with a cache":        {t.Context(), "/cache", "", map[string]string{"/home": "1001:123", "/home/a": "1001:123", "/cache": "1001:123"}},
+		"with none":           {t.Context(), "", "", map[string]string{"/home": "1001:123", "/home/a": "1001:123"}},
+		"when it has to stop": {stopped, "/cache", "the files of the profile: stopped", map[string]string{}},
+	} {
+		p, owners := rooted(t)
+		put(t, p.root+"/cgroup.procs", "1\n", 0o644)
+		put(t, p.root+"/cgroup.controllers", "memory\n", 0o644)
+		p.cgroup, p.names, p.route = p.root, put(t, p.root+"/resolv.conf", "", 0o644), func(netip.Addr) error { return nil }
+		o := protocol.Order{Cache: test.cache, Files: []protocol.File{given(t, "/home/a", inFile)}}
+		if err := p.prepare(test.ctx, o, identity{home: "/home", user: 1001, group: 123}); fmt.Sprint(err) != cmp.Or(test.why, "<nil>") {
+			t.Errorf("%s it says %v, and not %q", name, err, test.why)
 		}
-		if err := p.prepare(protocol.Order{Cache: cache}, identity{user: 1001, group: 123}); err != nil {
-			t.Error(err)
-		}
-		if !slices.Equal(got, want) {
-			t.Errorf("with the cache %q, %q, and not %q", cache, got, want)
+		if !maps.Equal(owners, test.want) {
+			t.Errorf("%s it gives %v, and not %v", name, owners, test.want)
 		}
 	}
 }

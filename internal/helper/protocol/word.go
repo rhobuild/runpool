@@ -89,8 +89,8 @@ func (w Word) line() ([]byte, error) {
 	return append(line, '\n'), nil
 }
 
-// cut leaves of a long word as much as fits: of the names the first ones, and
-// of the only text that is left its beginning.
+// cut leaves of a long word as much as fits: of the names the first ones, and of
+// the only text that is left its two ends, since a reason says last what went wrong.
 func (w Word) cut() Word {
 	// most is the greatest number, up to a limit, with which the word fits.
 	most := func(limit int, leave func(int)) {
@@ -112,7 +112,9 @@ func (w Word) cut() Word {
 	}
 	if _, err := w.line(); err != nil {
 		whole := *text
-		most(len(whole), func(n int) { *text = strings.ToValidUTF8(whole[:n], "") + " (cut)" })
+		most(len(whole)/2, func(n int) {
+			*text = strings.ToValidUTF8(whole[:n], "") + " (cut) " + strings.ToValidUTF8(whole[len(whole)-n:], "")
+		})
 	}
 	return w
 }

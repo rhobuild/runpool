@@ -77,8 +77,8 @@ func TestWhatIsSaidAlwaysFits(t *testing.T) {
 		}
 	})
 	for name, text := range map[string]string{
-		"one byte more": full + "x", "what takes six bytes": long,
-		"a character of four bytes": "xxxxxxxx" + strings.Repeat("😀", MaxLine), // the line has room for half of one
+		"one byte more": "a" + full[2:] + "bc", "what takes six bytes": long,
+		"a character of four bytes": "xxxxxxxx" + strings.Repeat("😀", MaxLine) + "x", // no cut is between two of them
 	} {
 		t.Run(name, func(t *testing.T) {
 			for _, word := range []Word{{Word: Failed, Why: text}, {Word: Lacks, Names: []string{text}}} {
@@ -87,8 +87,9 @@ func TestWhatIsSaidAlwaysFits(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				left, cut := strings.CutSuffix(strings.Join(got.Names, "")+got.Why, " (cut)")
-				if !cut || !strings.HasPrefix(text, left) || len(line) < MaxLine-6 {
+				// A reason says first of what it is, and last why.
+				first, last, cut := strings.Cut(strings.Join(got.Names, "")+got.Why, " (cut) ")
+				if !cut || !strings.HasPrefix(text, first) || !strings.HasSuffix(text, last) || len(last) < len(first)-4 || len(line) < MaxLine-12 {
 					t.Errorf("%d bytes say %q", len(line), line)
 				}
 				if len(word.Names) > 0 && word.Names[0] != text {

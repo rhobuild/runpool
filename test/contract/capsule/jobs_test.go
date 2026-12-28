@@ -42,6 +42,14 @@ trap 'echo "line $LINENO does not hold" >&2; exit 1' ERR
 again() { for _ in {1..100}; do "$@" 2>/dev/null && return; sleep 0.1; done; "$@"; }
 mkdir /tmp/work && cd /tmp/work
 
+# What its profile gives is there: each variable over the one of the image, each file of
+# whom it is for, and the settings of its Docker.
+[ "$ImageOS" = "$MARK" ]
+[ "$(stat --format '%U %a' /opt/given /opt/given/tell.sh /home/runner/.given /home/runner/.given/file | tr '\n' ' ')" = 'root 755 root 755 runner 755 runner 600 ' ]
+[ "$(/opt/given/tell.sh)" = "$MARK" ]
+[ "$(cat /home/runner/.given/file)" = given ]
+[ "$(docker info --format '{{.Labels}}')" = '[given=yes]' ]
+
 # What a job prints is its own, also in the words of the helper.
 echo '{"word":"failed","why":"'"$MARK"'"}'
 echo "$MARK" >&2
@@ -218,6 +226,12 @@ func TestJobsRunFromTheirStartToTheirEnd(t *testing.T) {
 	for i, runner := range []string{"first", "second"} {
 		job, mark, left := g.work(t, m, runner, image), "mark-of-the-"+runner, runner == "second"
 		job.Cache = lane
+		job.Variables = []secret.Text{secret.Hide("ImageOS=" + mark)}
+		job.Files = []maker.File{
+			{Path: "/etc/docker/daemon.json", Content: secret.Hide(`{"labels": ["given=yes"]}`)},
+			{Path: "/home/runner/.given/file", Content: secret.Hide("given")},
+			{Path: "/opt/given/tell.sh", Content: secret.Hide("#!/bin/sh\necho \"$ImageOS\"\n"), Execute: true},
+		}
 		var hears told
 		asked := 0
 		ask := func(_ context.Context, version string) (secret.Text, error) {
@@ -257,28 +271,38 @@ func TestJobsRunFromTheirStartToTheirEnd(t *testing.T) {
 	}
 }
 
-// A job whose own Docker cannot start is told with the reason, before a credential is asked
-// for, and nothing of it stays.
+// A job whose own Docker cannot start, or one of whose files has no place in its image, is
+// told with the reason before a credential is asked for, and nothing of it stays.
 func TestAJobThatCannotStartLeavesNothing(t *testing.T) {
 	t.Parallel()
 	g := newGround(t)
 	const setting = "no-such-setting"
 	image := g.worker(t, map[string]string{"etc/docker/daemon.json": `{"` + setting + `": true}`})
-	m, hears := g.maker(t), told{}
-	state, err := m.Run(t.Context(), g.work(t, m, "none", image), func(context.Context, string) (secret.Text, error) {
-		t.Error("the credential is asked for")
-		return secret.Hide("none"), nil
-	}, hears.tell(func() {}))
-	if err == nil || !strings.Contains(err.Error(), setting) {
-		t.Fatalf("it is told %+v, %v, and not the setting that Docker refused", state, err)
-	}
-	if its := g.left(t, "none"); !slices.Contains(its, string(engine.PartCapsule)) || !slices.Contains(its, string(engine.PartGateway)) {
-		t.Errorf("before it is removed it has %q, with no capsule or no gateway", its)
-	}
-	if err := m.Remove(t.Context(), g.instance, "none"); err != nil {
-		t.Error(err)
-	}
-	if its := g.left(t, "none"); len(its) != 0 {
-		t.Errorf("it left %q", its)
+	m := g.maker(t)
+	for runner, test := range map[string]struct {
+		files []maker.File
+		why   string
+	}{
+		"none":   {nil, setting},
+		"linked": {[]maker.File{{Path: "/bin/given", Content: secret.Hide("given")}}, "the file /bin/given: /bin is a link to "},
+	} {
+		job, hears := g.work(t, m, runner, image), told{}
+		job.Files = test.files
+		state, err := m.Run(t.Context(), job, func(context.Context, string) (secret.Text, error) {
+			t.Error("the credential is asked for")
+			return secret.Hide("none"), nil
+		}, hears.tell(func() {}))
+		if err == nil || !strings.Contains(err.Error(), test.why) {
+			t.Fatalf("the job %s is told %+v, %v, and not %q", runner, state, err, test.why)
+		}
+		if its := g.left(t, runner); !slices.Contains(its, string(engine.PartCapsule)) || !slices.Contains(its, string(engine.PartGateway)) {
+			t.Errorf("before it is removed it has %q, with no capsule or no gateway", its)
+		}
+		if err := m.Remove(t.Context(), g.instance, runner); err != nil {
+			t.Error(err)
+		}
+		if its := g.left(t, runner); len(its) != 0 {
+			t.Errorf("it left %q", its)
+		}
 	}
 }

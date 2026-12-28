@@ -15,7 +15,11 @@ import (
 	"io"
 	"net/netip"
 	"path"
+	"slices"
+	"strings"
 	"time"
+
+	"github.com/rhobuild/runpool/v2/internal/secret"
 )
 
 // Version is the one form of the order that this helper takes.
@@ -28,6 +32,8 @@ const (
 	// BinFolder holds Runpool's iptables, where the Docker inside finds it
 	// before that of the image.
 	BinFolder = "/runpool/bin"
+	// FilesFolder holds the files of the profile, until the helper puts each in its place.
+	FilesFolder = "/runpool/files"
 )
 
 // ListenerName is the program of GitHub's runner that asks for a job, and its process.
@@ -48,6 +54,11 @@ type Order struct {
 	Folder string `json:"folder"`
 	// Variables are those of the image, each as NAME=value.
 	Variables []string `json:"variables"`
+	// Overrides are those of the profile in the same form, and each wins over the one of
+	// the image with its name. They are hidden from whatever prints an order.
+	Overrides []secret.Text `json:"overrides,omitempty"`
+	// Files are those of the profile.
+	Files []File `json:"files,omitempty"`
 	// Runner is the command that takes the credential and does the job.
 	Runner []string `json:"runner"`
 	// Listener is the program of the image that says the runner's version.
@@ -58,28 +69,60 @@ type Order struct {
 	Wait int `json:"wait"`
 }
 
+// File is one that lies in the capsule already, and where it goes. An order is held in
+// memory and may be printed, so it says nothing of what is in the file.
+type File struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+	// Execute says that whoever may read the file may run it too.
+	Execute bool `json:"execute,omitempty"`
+}
+
+// written is the order as it goes into a capsule, the one form of it that shows the
+// variables of the profile.
+type written struct {
+	Order
+	Overrides []string `json:"overrides,omitempty"`
+}
+
 // Patience is how long the helper waits for the credential.
 func (o Order) Patience() time.Duration { return time.Duration(o.Wait) * time.Second }
+
+// AllVariables gives the variables of the job, for whoever starts a program with them. Of
+// those with one name the last counts, which is the one of the profile.
+func (o Order) AllVariables() []string { return slices.Concat(o.Variables, o.plain()) }
+
+// plain gives the variables of the profile as they are.
+func (o Order) plain() []string {
+	var all []string
+	for _, one := range o.Overrides {
+		all = append(all, one.Reveal())
+	}
+	return all
+}
 
 // Encode writes an order that Decode takes.
 func (o Order) Encode() ([]byte, error) {
 	if err := o.check(); err != nil {
 		return nil, err
 	}
-	return json.Marshal(o)
+	return json.Marshal(written{Order: o, Overrides: o.plain()})
 }
 
 // Decode reads an order. A field that it does not know is an error and not a
 // silence, since the one who wrote it counts on it.
 func Decode(text []byte) (Order, error) {
-	var o Order
-	if err := Take(text, Version, &o); err != nil {
+	var w written
+	if err := Take(text, Version, &w); err != nil {
 		return Order{}, fmt.Errorf("the order: %w", err)
 	}
-	if err := o.check(); err != nil {
+	for _, one := range w.Overrides {
+		w.Order.Overrides = append(w.Order.Overrides, secret.Hide(one))
+	}
+	if err := w.check(); err != nil {
 		return Order{}, err
 	}
-	return o, nil
+	return w.Order, nil
 }
 
 // ErrForm is what is wrong with a text that is not of the form that it was read as.
@@ -123,6 +166,16 @@ func (o Order) check() error {
 		return fmt.Errorf("the order's cache is not a whole path: %q", o.Cache)
 	case o.Wait <= 0:
 		return fmt.Errorf("the order waits %d seconds for the credential", o.Wait)
+	}
+	for i, one := range o.plain() {
+		if strings.IndexByte(one, '=') <= 0 { // A text with no form may be a value.
+			return fmt.Errorf("the variable %d of the profile is no NAME=value", i+1)
+		}
+	}
+	for _, one := range o.Files {
+		if !path.IsAbs(one.From) || !path.IsAbs(one.To) {
+			return fmt.Errorf("the order takes a file from %q to %q, and both have to be whole paths", one.From, one.To)
+		}
 	}
 	return nil
 }

@@ -62,12 +62,13 @@ func credential(ctx context.Context, in io.Reader, patience time.Duration, fell 
 }
 
 // environment is what the runner is given but for its credential. The variables of
-// the image hold. Docker adds a PATH and a HOME to an image that has none, and many
-// programs ask for the other two.
+// the profile and of the image hold. Docker adds a PATH and a HOME to an image that has
+// none, and many programs ask for the other two.
 func environment(o protocol.Order, id identity) []string {
-	or := func(name, value string) string { return name + "=" + cmp.Or(variable(o.Variables, name), value) }
-	return slices.Concat(o.Variables, []string{
-		"PATH=" + imagePath(o.Variables), or("HOME", id.home), or("USER", id.name), or("LOGNAME", id.name),
+	all := o.AllVariables()
+	or := func(name, value string) string { return name + "=" + cmp.Or(variable(all, name), value) }
+	return slices.Concat(all, []string{
+		"PATH=" + imagePath(all), "HOME=" + homeOf(o, id), or("USER", id.name), or("LOGNAME", id.name),
 	})
 }
 

@@ -21,9 +21,9 @@ const (
 )
 
 // pack writes a plain tar with what a capsule is given before it starts: the helper, its
-// order and the programs that the Docker inside needs. files is the root of the
-// controller's own image. All of it is root's, and nobody else may write it.
-func pack(out io.Writer, files fs.FS, order protocol.Order) error {
+// order, the programs that the Docker inside needs and the files of the profile. files is
+// the root of the controller's own image. All of it is root's, and nobody else may write it.
+func pack(out io.Writer, files fs.FS, order protocol.Order, given []File) error {
 	text, err := order.Encode()
 	if err != nil {
 		return err
@@ -36,6 +36,9 @@ func pack(out io.Writer, files fs.FS, order protocol.Order) error {
 		return err
 	}
 	if err := file(archive, files, helperFile, protocol.HelperPath); err != nil {
+		return err
+	}
+	if err := putFiles(archive, given); err != nil {
 		return err
 	}
 	err = fs.WalkDir(files, toolsFolder, func(name string, entry fs.DirEntry, err error) error {

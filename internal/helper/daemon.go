@@ -45,13 +45,14 @@ type daemon struct {
 	read chan struct{}
 }
 
-// startDaemon starts the Docker of the image, with the variables of the image
+// startDaemon starts the Docker of the image, with the variables of the job
 // and no option: one that an operator's daemon.json also has would stop it.
 func startDaemon(o protocol.Order, log io.Writer) (*daemon, error) {
-	path := dockerPath(protocol.BinFolder, o.Variables)
+	variables := o.AllVariables()
+	path := dockerPath(protocol.BinFolder, variables)
 	program, ok := find("dockerd", path)
 	if !ok {
-		return nil, errors.New("the image has no dockerd")
+		return nil, errors.New("there is no dockerd on its path")
 	}
 	reader, writer, err := os.Pipe()
 	if err != nil {
@@ -59,7 +60,7 @@ func startDaemon(o protocol.Order, log io.Writer) (*daemon, error) {
 	}
 	d := &daemon{done: make(chan struct{}), read: make(chan struct{})}
 	cmd := exec.Command(program) //nolint:noctx // a stop must not end it while the runner says goodbye
-	cmd.Env = slices.Concat(o.Variables, []string{"PATH=" + path})
+	cmd.Env = append(variables, "PATH="+path)
 	cmd.Stdout, cmd.Stderr = writer, writer
 	err = cmd.Start()
 	_ = writer.Close() // Docker has its own.

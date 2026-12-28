@@ -4,6 +4,7 @@
 package helper
 
 import (
+	"context"
 	"fmt"
 	"net/netip"
 	"os"
@@ -15,6 +16,7 @@ import (
 // place is where a capsule finds what it works with, and what the kernel lets
 // its root alone do. A test has a place of its own.
 type place struct {
+	root      string // where the paths of the files of the profile begin
 	order     string // the file of the order
 	bin       string // the folder of Runpool's programs
 	cgroup    string // the folder of the capsule's own cgroup
@@ -30,14 +32,14 @@ type place struct {
 // inside is the place of a capsule in its container.
 func inside() place {
 	return place{
-		order: protocol.Path, bin: protocol.BinFolder, socket: Socket,
+		root: "/", order: protocol.Path, bin: protocol.BinFolder, socket: Socket,
 		cgroup: "/sys/fs/cgroup", names: "/etc/resolv.conf", processes: "/proc",
 		route: route, chown: os.Chown, run: (*exec.Cmd).Run, start: (*exec.Cmd).Start,
 	}
 }
 
 // prepare does what has to be true before Docker starts.
-func (p place) prepare(o protocol.Order, id identity) error {
+func (p place) prepare(ctx context.Context, o protocol.Order, id identity) error {
 	if err := delegate(p.cgroup, writeFile); err != nil {
 		return err
 	}
@@ -45,6 +47,9 @@ func (p place) prepare(o protocol.Order, id identity) error {
 		return err
 	}
 	if err := resolve(p.names, o.Gateway); err != nil {
+		return err
+	}
+	if err := p.deliver(ctx, o, id); err != nil {
 		return err
 	}
 	if o.Cache == "" {
