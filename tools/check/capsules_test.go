@@ -32,7 +32,7 @@ func TestTheCapsulesStartOnTheMachineThatIsNamed(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			files := map[string]string{
 				built: "to come", host + "context": "default", host + "networks/bridge": "",
-				capsules + "/Dockerfile": "FROM job:1 AS job\nFROM --platform=linux/amd64 other:1 AS other\nFROM job\n",
+				capsules + "/Dockerfile": "FROM job:1 AS job\nFROM --platform=linux/amd64 other:1 AS other\nFROM --platform=linux/arm64 other:1 AS third\nFROM job\n",
 				// The engine has the image, and the base of each stage that has one of its own.
 				suite: aSuite + "func TestRuns(t *testing.T) {\n\tif os.Getenv(\"RUNPOOL_IMAGE_CONTRACT\") != \"runpool-check:image\" {\n\t\tt.Error(os.Environ())\n\t}\n" +
 					"\tif all, err := os.ReadDir(\"../../../engine/bases\"); len(all) != 3 {\n\t\tt.Error(all, err)\n\t}\n}\n",

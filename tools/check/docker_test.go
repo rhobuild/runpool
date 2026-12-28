@@ -143,7 +143,11 @@ func standForDocker(args []string) int {
 		keep(host+"tags/"+args[2], args[1])
 		return 0
 	case "pull":
-		keep(host+"bases/"+args[len(args)-1], "")
+		image, platform := args[len(args)-1], strings.Join(args[2:len(args)-1], " ")
+		if has, brought := here(host + "bases/" + image); brought && has != platform {
+			return refuse(1, "cannot overwrite digest", image)
+		}
+		keep(host+"bases/"+image, platform)
 		return 0
 	case "load":
 		return standForLoad(args[1:])

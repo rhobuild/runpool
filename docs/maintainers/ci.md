@@ -155,8 +155,9 @@ gives itself.
 
 The image of `test/contract/capsule` installs two packages of Ubuntu, and there `apt-get`
 tries each download again by itself. Two of its bases are one image, for two
-architectures. The store `overlay2` keeps the one that came last, so BuildKit brings the
-other during the build, and tries again by itself.
+architectures. The store `overlay2` refuses a digest that it has for another one, so only
+the first is pulled before. BuildKit brings the other during the build, and tries again by
+itself.
 
 Nothing else is tried again. A build, a test or a comparison can fail for a
 fault of the tree, and a second try that passes would hide it. So a step that
