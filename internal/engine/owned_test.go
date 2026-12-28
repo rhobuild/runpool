@@ -15,8 +15,17 @@ import (
 )
 
 // TestThePartsAreExactlyThese: the values are on what is there already, and a
-// controller finds by them what the one before it made.
+// controller finds by them, among the objects of one kind, what the one before it made.
 func TestThePartsAreExactlyThese(t *testing.T) {
+	kinds := map[Part]ObjectKind{
+		PartCapsule: KindContainer, PartGateway: KindContainer, PartProof: KindContainer,
+		PartNetwork: KindNetwork, PartUplink: KindNetwork, PartWork: KindVolume, PartCache: KindVolume, "": "", "another": "",
+	}
+	for part, want := range kinds {
+		if got := part.Kind(); got != want {
+			t.Errorf("the part %q is of the kind %q, want %q", part, got, want)
+		}
+	}
 	for part, want := range map[Part]string{
 		PartCapsule: "capsule", PartGateway: "gateway", PartNetwork: "network", PartUplink: "uplink",
 		PartWork: "work", PartCache: "cache", PartProof: "proof",

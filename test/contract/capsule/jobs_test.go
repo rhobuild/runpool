@@ -185,15 +185,13 @@ func (g *ground) work(t *testing.T, m maker.Maker, runner string, image engine.I
 // left names what a runner has on the engine.
 func (g *ground) left(t *testing.T, runner string) []string {
 	t.Helper()
-	all, err := g.engine.Owned(t.Context(), g.instance)
+	all, err := g.engine.Owned(t.Context(), engine.Owner{Instance: g.instance, Runner: runner})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var its []string
 	for _, one := range all {
-		if one.Owner.Runner == runner {
-			its = append(its, string(one.Owner.Part))
-		}
+		its = append(its, string(one.Owner.Part))
 	}
 	slices.Sort(its)
 	return its

@@ -179,6 +179,7 @@ func TestAJobOutlivesItsGateway(t *testing.T) {
 // TestOneRunnerIsStoppedAndNoOther: it has the time of its limits, and then the engine ends it.
 func TestOneRunnerIsStoppedAndNoOther(t *testing.T) {
 	play(t, nil, nil, func(t *testing.T, s *stage) {
+		s.maker.Engine = deaf{s.Engine, ofAll}
 		time.AfterFunc(time.Minute, func() {
 			if err := s.maker.Stop(t.Context(), "one", "r1"); err != nil {
 				t.Error(err)
@@ -211,6 +212,7 @@ func TestOneRunnerIsStoppedAndNoOther(t *testing.T) {
 
 func TestOneRunnerIsRemovedAndNoOther(t *testing.T) {
 	play(t, nil, nil, func(t *testing.T, s *stage) {
+		s.maker.Engine = deaf{s.Engine, ofAll}
 		left := func() map[string]int {
 			by := map[string]int{}
 			for _, one := range s.Left() {

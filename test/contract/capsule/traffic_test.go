@@ -127,15 +127,16 @@ func TestAJobHasALimitOfConnections(t *testing.T) {
 			t.Errorf("%s the job holds %d connections, want %d, and of the next one: %s", moment, total, limit, now.Next)
 		}
 		if moment == "at first" {
-			if code, said := o.renew(t, g.reach(t, "10.78.0.0/16")); code != 0 {
-				t.Fatalf("the policy is not in force: %d: %s", code, said)
+			if err := o.renew(t, g.reach(t, "10.78.0.0/16")); err != nil {
+				t.Fatal(err)
 			}
 		}
 	}
 }
 
 // Two jobs at once have each its own policy, also while both change; and one that closes
-// an address cuts what is open to it, and nothing else.
+// an address cuts what is open to it, and nothing else. What was asked for before it opens
+// that address no more, though it comes later.
 func TestEachJobHasThePolicyOfItsProfile(t *testing.T) {
 	t.Parallel()
 	g := newGround(t)
@@ -157,8 +158,8 @@ func TestEachJobHasThePolicyOfItsProfile(t *testing.T) {
 				o     *opened
 				reach []string
 			}{{one, []string{"10.77.0.0/16", more}}, {two, []string{more}}} {
-				if code, said := change.o.renew(t, g.reach(t, change.reach...)); code != 0 {
-					wrong = append(wrong, said)
+				if err := change.o.renew(t, g.reach(t, change.reach...)); err != nil {
+					wrong = append(wrong, err.Error())
 				}
 			}
 		}
@@ -183,8 +184,23 @@ func TestEachJobHasThePolicyOfItsProfile(t *testing.T) {
 	if now := h.told(t); now.Open[at] != 10 || now.Next != wire.Answered {
 		t.Errorf("after the changes the first job holds %v", now)
 	}
-	if code, said := one.renew(t, g.reach(t)); code != 0 {
-		t.Fatalf("the policy is not in force: %d: %s", code, said)
+	if err := one.renew(t, g.reach(t)); err != nil {
+		t.Fatal(err)
+	}
+	late := one.policy
+	late.Asked, late.Reach = 1, g.reach(t, "10.77.0.0/16")
+	line, err := late.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	inside := []string{"exec", "--interactive", one.Gateway}
+	if _, err := docker(string(line)+"\n", append(inside, "/runpool-helper", "policy")...); code(err) != 1 {
+		t.Errorf("a policy that comes late ends with %v", err)
+	}
+	// The step of a program that read the order before another one changed it.
+	const step = "*filter\n:POLICY - [0:0]\n-X ASKED-0\nCOMMIT\n"
+	if _, err := docker(step, append(inside, "/runpool-tools/iptables-restore", "--noflush")...); code(err) < 1 {
+		t.Errorf("a step from an order that is not in force ends with %v", err)
 	}
 	if now := h.told(t); now.Open[at] != 0 || now.Open[netip.MustParseAddrPort(open+":443")] != 10 || now.Next != wire.Refused {
 		t.Errorf("once the office is closed the first job holds %v", now)
@@ -211,15 +227,15 @@ func TestAFaultInTheRulesIsSeen(t *testing.T) {
 			if fault.open != nil && fault.open(t, o) {
 				t.Fatal("it is open before the fault")
 			}
-			if code, said := o.renew(t, o.policy.Reach); code != 0 {
-				t.Fatalf("a gateway with no fault refuses its policy: %d: %s", code, said)
+			if err := o.renew(t, o.policy.Reach); err != nil {
+				t.Fatalf("with no fault: %v", err)
 			}
 			ask(t, "", slices.Concat([]string{"exec", o.beside, "/ubuntu"}, fault.rule)...)
 			if fault.open != nil && !fault.open(t, o) {
 				t.Error("the judge does not see what the fault opens")
 			}
-			if code, said := o.renew(t, g.reach(t, "10.78.0.0/16")); code == 0 {
-				t.Errorf("the gateway takes a policy over the fault: %s", said)
+			if err := o.renew(t, g.reach(t, "10.78.0.0/16")); err == nil || !strings.Contains(err.Error(), "its program ended with 1:") {
+				t.Errorf("the gateway takes a policy over the fault, or was not given it: %v", err)
 			}
 		})
 	}

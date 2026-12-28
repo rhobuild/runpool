@@ -2,6 +2,7 @@
 :INPUT DROP [0:0]
 :FORWARD DROP [0:0]
 :OUTPUT DROP [0:0]
+:ASKED-0 - [0:0]
 :OPEN - [0:0]
 :POLICY - [0:0]
 -A INPUT -i lo -j ACCEPT

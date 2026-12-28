@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rhobuild/runpool/v2/test/contract/capsule/rules"
 )
@@ -41,7 +42,7 @@ func (k *kernel) run(_ context.Context, input, name string, arguments ...string)
 	}
 	head, body, _ := strings.Cut(strings.TrimSuffix(input, "COMMIT\n"), "\n")
 	table := strings.TrimSuffix(name, "-restore") + " " + strings.TrimPrefix(head, "*")
-	var stays, chains []string
+	var stays, chains, gone []string
 	var there []string // the chains that a jump may go to
 	if slices.Contains(arguments, "--noflush") {
 		for line := range strings.Lines(k.kept[table]) {
@@ -49,6 +50,13 @@ func (k *kernel) run(_ context.Context, input, name string, arguments ...string)
 		}
 	}
 	for line := range strings.Lines(body) {
+		if name, goes := strings.CutPrefix(line, "-X "); goes {
+			if name = strings.TrimSpace(name); !slices.Contains(there, name) {
+				return "", fmt.Errorf("Chain '%s' does not exist", name)
+			}
+			gone, body = append(gone, name), strings.Replace(body, line, "", 1)
+			continue
+		}
 		if strings.HasPrefix(line, ":") {
 			chains, there = append(chains, chain(line)), append(there, chain(line))
 		}
@@ -59,7 +67,7 @@ func (k *kernel) run(_ context.Context, input, name string, arguments ...string)
 	}
 	if slices.Contains(arguments, "--noflush") {
 		for line := range strings.Lines(k.kept[table]) {
-			if !slices.Contains(chains, chain(line)) { // One that is named again begins empty.
+			if !slices.Contains(slices.Concat(chains, gone), chain(line)) { // One that is named again begins empty.
 				stays = append(stays, line)
 			}
 		}
@@ -101,6 +109,12 @@ func told(kept string) string {
 
 func ours(p Policy) []table { return tables(p, links, []netip.Addr{netip.MustParseAddr("10.9.9.9")}) }
 
+// next is what a policy comes to that was asked for at some time.
+func next(asked int64, p Policy) plan {
+	p.Asked = asked
+	return plan{policy: p, links: links, tables: ours(p)}
+}
+
 func TestRulesThatAreNotThereAreNotInForce(t *testing.T) {
 	change := func(from, to string) func(string) string {
 		return func(text string) string { return strings.Replace(text, from, to, 1) }
@@ -115,7 +129,8 @@ func TestRulesThatAreNotThereAreNotInForce(t *testing.T) {
 		{"a refusal is lost", change("-A POLICY -d 51.3.4.5/32 -i eth1 -j REJECT --reject-with icmp-admin-prohibited\n", ""), "", false},
 		{"a refusal is of another kind", change("icmp-admin-prohibited", "icmp-port-unreachable"), "", false},
 		{"the limit is another", change("--connlimit-above 1024", "--connlimit-above 10240"), "", false},
-		{"a policy lets pass", change("FORWARD DROP [0:0]\n:OUTPUT DROP [0:0]\n:OPEN", "FORWARD ACCEPT [0:0]\n:OUTPUT DROP [0:0]\n:OPEN"), "", false},
+		{"a policy lets pass", change("FORWARD DROP [0:0]\n:OUTPUT DROP [0:0]\n:ASKED", "FORWARD ACCEPT [0:0]\n:OUTPUT DROP [0:0]\n:ASKED"), "", false},
+		{"its order is another", change(":ASKED-0 ", ":ASKED-1 "), "", false},
 		{"a rule more", change("-A FORWARD -j POLICY\n", "-A FORWARD -j ACCEPT\n-A FORWARD -j POLICY\n"), "", false},
 		{"a rule more at the end", change("-A FORWARD -j OPEN\n", "-A FORWARD -j OPEN\n-A FORWARD -j ACCEPT\n"), "", false},
 		{"two rules change places", change("-A FORWARD -j POLICY\n-A FORWARD -j OPEN\n", "-A FORWARD -j OPEN\n-A FORWARD -j POLICY\n"), "", false},
@@ -146,7 +161,7 @@ func TestNothingPassesBeforeItIsJudged(t *testing.T) {
 	if err := install(t.Context(), k.run, ours(policy())); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"ip6tables filter: INPUT FORWARD OUTPUT", "iptables filter: INPUT FORWARD OUTPUT OPEN POLICY", "iptables mangle: ", "iptables nat: "}
+	want := []string{"ip6tables filter: INPUT FORWARD OUTPUT", "iptables filter: INPUT FORWARD OUTPUT ASKED-0 OPEN POLICY", "iptables mangle: ", "iptables nat: "}
 	if !slices.Equal(k.given, want) {
 		t.Errorf("the tables were written as %q", k.given)
 	}
@@ -163,16 +178,68 @@ func TestAnotherPolicyChangesItsOwnChainAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	k.given = nil
-	if err := renew(t.Context(), k.run, renewal(policy(), links), ours(policy())); err != nil || len(k.given) > 0 {
-		t.Errorf("the same policy ends with %v and writes %q", err, k.given)
-	}
 	stricter := policy()
 	stricter.Allowed = nil
-	if err := renew(t.Context(), k.run, renewal(stricter, links), ours(stricter)); err != nil || !slices.Equal(k.given, []string{"iptables filter: POLICY"}) {
+	if err := renew(t.Context(), k.run, next(5, stricter)); err != nil || !slices.Equal(k.given, []string{"iptables filter: ASKED-5 POLICY"}) {
 		t.Errorf("a stricter policy ends with %v and writes %q", err, k.given)
 	}
 	if strings.Contains(k.kept["iptables filter"], "-A POLICY -d 10.7.0.0/16") {
 		t.Error("what the profile allowed is open")
+	}
+}
+
+// TestAPolicyNeverComesOverALaterOne, whenever its program gets to it. An order that is after
+// now is of a clock that was set back, and stops no policy.
+func TestAPolicyNeverComesOverALaterOne(t *testing.T) {
+	ahead := time.Now().Add(time.Hour).UnixNano()
+	k := newKernel()
+	if err := install(t.Context(), k.run, ours(policy())); err != nil {
+		t.Fatal(err)
+	}
+	holds := next(First, policy())
+	for _, one := range []struct {
+		asked int64
+		takes bool
+	}{{First, false}, {5, true}, {3, false}, {5, false}, {First, false}, {9, true}, {ahead, true}, {ahead, false}, {8, true}, {7, false}} {
+		other := policy()
+		other.Denied = ranges(fmt.Sprintf("9.9.%d.0/24", len(k.given))) // which no other has
+		comes := next(one.asked, other)
+		if err := renew(t.Context(), k.run, comes); (err == nil) != one.takes {
+			t.Errorf("one that was asked for at %d, over one at %d, ends with %v", one.asked, holds.policy.Asked, err)
+		}
+		if one.takes {
+			holds = comes
+		}
+		if err := inForce(t.Context(), k.run, holds.tables); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// TestOfTwoProgramsThatCrossOneChangesTheRules: both read the same order.
+func TestOfTwoProgramsThatCrossOneChangesTheRules(t *testing.T) {
+	k := newKernel()
+	if err := install(t.Context(), k.run, ours(policy())); err != nil {
+		t.Fatal(err)
+	}
+	stricter := policy()
+	stricter.Allowed = nil
+	later := next(7, stricter)
+	crossed := false
+	slow := func(ctx context.Context, input, name string, arguments ...string) (string, error) {
+		if name == "iptables-restore" && !crossed {
+			crossed = true
+			if err := renew(ctx, k.run, later); err != nil {
+				t.Error(err)
+			}
+		}
+		return k.run(ctx, input, name, arguments...)
+	}
+	if err := renew(t.Context(), slow, next(5, policy())); err == nil || !crossed {
+		t.Errorf("the earlier one ends with %v", err)
+	}
+	if err := inForce(t.Context(), k.run, later.tables); err != nil {
+		t.Error(err)
 	}
 }
 
@@ -184,6 +251,9 @@ func TestAPolicyThatIsNotInForceIsAnError(t *testing.T) {
 		"another chain is not as it was": func(k *kernel) {
 			k.kept["iptables filter"] = strings.Replace(k.kept["iptables filter"], "-A FORWARD -j POLICY\n", "", 1)
 		},
+		"nobody knows what it follows": func(k *kernel) {
+			k.kept["iptables filter"] = strings.Replace(k.kept["iptables filter"], ":ASKED-0 - [0:0]\n", "", 1)
+		},
 		"nothing is translated": func(k *kernel) { k.kept["iptables nat"] = docker },
 	} {
 		k := newKernel()
@@ -193,7 +263,7 @@ func TestAPolicyThatIsNotInForceIsAnError(t *testing.T) {
 		spoil(k)
 		other := policy()
 		other.Denied = nil
-		if err := renew(t.Context(), k.run, renewal(other, links), ours(other)); err == nil {
+		if err := renew(t.Context(), k.run, next(5, other)); err == nil {
 			t.Errorf("%s: it is said to be in force", name)
 		}
 	}

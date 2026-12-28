@@ -131,8 +131,8 @@ func (e *Engine) user(of *object) *container {
 
 func (e *Engine) MakeVolume(ctx context.Context, name string, o engine.Owner) error {
 	_, err := ask(ctx, e, MakeVolume, func(context.Context) (none, error) {
-		if name == "" || !engine.OneInstance(o.Instance) || o.Part == "" {
-			return none{}, fmt.Errorf("make the volume %q for %+v: it needs a name, an instance and a part", name, o)
+		if name == "" || !engine.OneInstance(o.Instance) || o.Part.Kind() != engine.KindVolume {
+			return none{}, fmt.Errorf("make the volume %q for %+v: it needs a name, an instance and a part of volumes", name, o)
 		}
 		e.mu.Lock()
 		defer e.mu.Unlock()
@@ -149,15 +149,16 @@ func (e *Engine) MakeVolume(ctx context.Context, name string, o engine.Owner) er
 	return err
 }
 
-func (e *Engine) Owned(ctx context.Context, instance string) ([]engine.Object, error) {
+func (e *Engine) Owned(ctx context.Context, of engine.Owner) ([]engine.Object, error) {
 	return ask(ctx, e, Owned, func(context.Context) ([]engine.Object, error) {
 		e.mu.Lock()
 		defer e.mu.Unlock()
-		if instance == "" {
+		if of.Instance == "" {
 			return nil, errors.New("list what an instance has: nobody said which")
 		}
 		return e.list(func(o *object) bool {
-			return o.Owner.Instance != "" && (instance == engine.AnyInstance || o.Owner.Instance == instance)
+			return o.Owner.Instance != "" && (of.Instance == engine.AnyInstance || o.Owner.Instance == of.Instance) &&
+				(of.Part == "" || o.Owner.Part == of.Part) && (of.Runner == "" || o.Owner.Runner == of.Runner)
 		}), nil
 	})
 }

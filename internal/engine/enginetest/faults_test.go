@@ -44,7 +44,7 @@ func TestTheFakeFails(t *testing.T) {
 		"after some that pass": func(t *testing.T, e *Engine, _ Host) {
 			e.Break(Everything, Times(1, errPlayed).After(1))
 			_, first := e.Facts(t.Context())
-			_, second := e.Owned(t.Context(), engine.AnyInstance)
+			_, second := e.Owned(t.Context(), engine.Owner{Instance: engine.AnyInstance})
 			_, third := e.Facts(t.Context())
 			if first != nil || !errors.Is(second, errPlayed) || third != nil {
 				t.Errorf("three calls gave %v, %v and %v", first, second, third)
@@ -92,7 +92,7 @@ func TestTheFakeLosesAnAnswer(t *testing.T) {
 				t.Errorf("it gave %+v, %v", job, err)
 			}
 			var parts []engine.Part
-			all, err := e.Owned(t.Context(), h.Instance)
+			all, err := e.Owned(t.Context(), engine.Owner{Instance: h.Instance})
 			if err != nil {
 				t.Fatal(err)
 			}

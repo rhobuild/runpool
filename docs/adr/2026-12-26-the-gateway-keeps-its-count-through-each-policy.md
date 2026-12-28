@@ -4,7 +4,8 @@
 
 ## Status
 
-Accepted.
+Superseded by
+[A gateway takes no policy that is older than its own](2026-12-28-a-gateway-takes-no-policy-older-than-its-own.md).
 
 ## Context
 

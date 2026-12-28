@@ -43,6 +43,9 @@ const (
 	// named begins the chain POLICY, empty. iptables-restore takes a jump only to a chain
 	// that a line above it names.
 	named = ":POLICY - [0:0]\n"
+	// asked is the name of an empty chain. By it the kernel keeps when the policy that is in
+	// force was asked for.
+	asked = "ASKED-%d"
 )
 
 // tables gives the rules of a policy in the order in which they are written: what decides
@@ -64,7 +67,7 @@ func tables(p Policy, l Links, resolvers []netip.Addr) []table {
 func filter(p Policy, l Links, resolvers []netip.Addr) string {
 	var b strings.Builder
 	rule := func(format string, values ...any) { fmt.Fprintf(&b, "-A "+format+"\n", values...) }
-	b.WriteString(begin + closed + ":OPEN - [0:0]\n" + named)
+	fmt.Fprintf(&b, begin+closed+":"+asked+" - [0:0]\n:OPEN - [0:0]\n"+named, p.Asked)
 
 	rule("INPUT -i lo -j ACCEPT")
 	rule("INPUT -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT")
@@ -117,4 +120,9 @@ func reach(p Policy, l Links) string {
 // renewal is the text that brings a gateway to a new policy, in one step of the kernel. It
 // leaves every other chain as it is, and with OPEN how many connections the job has: the
 // kernel keeps that number in the rule that asks for it, and a new rule begins at none.
-func renewal(p Policy, l Links) string { return begin + named + reach(p, l) + commit }
+//
+// before is the order of the policy in whose place it comes. The chain of that one goes in
+// the same step, and where it is there no more, nothing of the step is done.
+func renewal(before int64, p Policy, l Links) string {
+	return fmt.Sprintf(begin+":"+asked+" - [0:0]\n"+named+"-X "+asked+"\n", p.Asked, before) + reach(p, l) + commit
+}

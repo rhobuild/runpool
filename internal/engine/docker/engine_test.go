@@ -128,7 +128,10 @@ func TestACallEndsWithItsContext(t *testing.T) {
 		"Ranges":      func(ctx context.Context, e *Engine) error { _, err := e.Ranges(ctx); return err },
 		"Changes":     func(ctx context.Context, e *Engine) error { return e.Changes(ctx, func() {}) },
 		"MakeVolume":  func(ctx context.Context, e *Engine) error { return e.MakeVolume(ctx, "lane", cache) },
-		"Owned":       func(ctx context.Context, e *Engine) error { _, err := e.Owned(ctx, "mine"); return err },
+		"Owned": func(ctx context.Context, e *Engine) error {
+			_, err := e.Owned(ctx, engine.Owner{Instance: "mine"})
+			return err
+		},
 		"Remove": func(ctx context.Context, e *Engine) error {
 			return e.Remove(ctx, engine.Object{Kind: engine.KindVolume, ID: "lane", Owner: cache})
 		},
@@ -164,5 +167,23 @@ func TestACallEndsWithItsContext(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestAListThatItsContextCutsIsAnError, also when the last question before that was answered.
+func TestAListThatItsContextCutsIsAnError(t *testing.T) {
+	ctx, leave := context.WithCancel(t.Context())
+	s, _ := everyKind(t, engine.Owner{Instance: "mine"})
+	e := engineOf(t, func(r *http.Request) (int, any, error) {
+		if err := ctx.Err(); err != nil {
+			return 0, nil, err
+		}
+		if strings.HasSuffix(r.URL.Path, "/c/json") { // the last of the containers
+			defer leave()
+		}
+		return s.answer(r)
+	})
+	if got, err := e.Owned(ctx, engine.Owner{Instance: "mine"}); !errors.Is(err, context.Canceled) {
+		t.Errorf("it lists %+v, %v", got, err)
 	}
 }

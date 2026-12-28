@@ -41,6 +41,7 @@ func main() {
 	default:
 		os.Exit(enginetest.Guest(ctx, enginetest.Process{
 			Arguments: args, In: os.Stdin, Out: os.Stdout, Errors: os.Stderr, Files: os.DirFS("/"), Stop: stop,
+			Container: first{},
 		}))
 	}
 	if err != nil {
@@ -64,6 +65,18 @@ func openState(ctx context.Context, dir string, stop <-chan struct{}) error {
 	fmt.Println(store.Instance())
 	<-stop
 	return store.Close()
+}
+
+// first writes to the output of the first program of the container, whichever this one is.
+type first struct{}
+
+func (first) Write(p []byte) (int, error) {
+	out, err := os.OpenFile("/proc/1/fd/1", os.O_WRONLY, 0)
+	if err != nil {
+		return 0, err
+	}
+	defer out.Close()
+	return out.Write(p)
 }
 
 // findItself is what a controller does first: it asks the Docker that runs it which

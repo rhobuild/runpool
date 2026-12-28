@@ -123,8 +123,8 @@ type halfBlind struct {
 	runner string
 }
 
-func (h halfBlind) Owned(ctx context.Context, instance string) ([]engine.Object, error) {
-	all, err := h.Engine.Owned(ctx, instance)
+func (h halfBlind) Owned(ctx context.Context, of engine.Owner) ([]engine.Object, error) {
+	all, err := h.Engine.Owned(ctx, of)
 	return slices.DeleteFunc(all, func(o engine.Object) bool {
 		return o.Owner.Runner == h.runner && o.Owner.Part == engine.PartCapsule
 	}), errors.Join(err, errors.New("one container cannot be read"))

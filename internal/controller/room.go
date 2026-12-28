@@ -25,7 +25,7 @@ const clears = 5 * time.Minute
 func (s start) Free(ctx context.Context, instance string) {
 	asked, enough := context.WithTimeout(ctx, answers)
 	defer enough()
-	all, err := s.engine.Owned(asked, instance)
+	all, err := s.engine.Owned(asked, engine.Owner{Instance: instance})
 	if err != nil {
 		s.log.Warn("the disk has no room for the state, and the engine does not say all that this instance has", "error", err)
 	}

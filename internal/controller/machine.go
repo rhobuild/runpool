@@ -46,7 +46,7 @@ func (m Machine) Remove(ctx context.Context, name string) error {
 }
 
 func (m Machine) Owned(ctx context.Context) ([]string, error) {
-	all, err := m.Maker.Engine.Owned(ctx, m.Instance)
+	all, err := m.Maker.Engine.Owned(ctx, engine.Owner{Instance: m.Instance})
 	names := map[string]bool{}
 	for _, one := range all {
 		names[one.Owner.Runner] = true

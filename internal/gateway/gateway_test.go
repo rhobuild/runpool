@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 )
@@ -112,7 +113,7 @@ func TestAGatewayThatDoesNotServeEnds(t *testing.T) {
 		why   string
 	}{
 		"the policy is of a later form": {line: later, code: protocol.OtherForm, why: "version 2"},
-		"the policy was cut":            {line: `{"version":1,`, code: protocol.OtherForm, why: "unexpected EOF"},
+		"the policy was cut":            {line: `{"version":1,`, code: 1, why: "the policy did not come whole: EOF after 13 bytes"},
 		"its rules are not kept": {line: line(t, policy()), code: 1, why: "not in force",
 			spoil: func(k *kernel, _ *place) { k.spoil = func(string) string { return "" } }},
 		"it is on no network of the job": {line: line(t, policy()), code: 1, why: "the job's side",
@@ -157,16 +158,19 @@ func TestAGatewayThatDoesNotServeEnds(t *testing.T) {
 
 func TestAnotherPolicyReachesAGatewayThatRuns(t *testing.T) {
 	stricter := policy()
-	stricter.Allowed = nil
+	stricter.Allowed, stricter.Asked = nil, 1
+	older := stricter
+	older.Asked = First
 	for name, test := range map[string]struct {
 		line string
 		code int
 	}{
 		"a stricter one":      {line(t, stricter), 0},
-		"with no end of line": {strings.TrimSpace(line(t, stricter)), 0},
+		"with no end of line": {strings.TrimSpace(line(t, stricter)), 1},
+		"no later one":        {line(t, older), 1},
 		"one of a later form": {strings.Replace(line(t, stricter), `"version":1`, `"version":2`, 1), protocol.OtherForm},
 		"one of another job":  {strings.Replace(line(t, stricter), "10.1.0.0/24", "10.3.0.0/24", 1), 1},
-		"nothing":             {"", protocol.OtherForm},
+		"nothing":             {"", 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			k := newKernel()
@@ -186,6 +190,31 @@ func TestAnotherPolicyReachesAGatewayThatRuns(t *testing.T) {
 			if err := inForce(t.Context(), k.run, ours(now)); err != nil {
 				t.Error(err)
 			}
+		})
+	}
+}
+
+// TestARenewalEndsInItsTime, which begins before its policy came, or whoever asked for it
+// would not hear why it is not in force.
+func TestARenewalEndsInItsTime(t *testing.T) {
+	for name, comes := range map[string]time.Duration{"no policy comes": time.Hour, "the kernel does not answer": ApplyTime / 2} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				at, _, _ := stand(t, newKernel())
+				at.run = func(ctx context.Context, _, _ string, _ ...string) (string, error) {
+					<-ctx.Done()
+					return "", ctx.Err()
+				}
+				in, writer := io.Pipe()
+				defer func() { _ = in.Close() }() // Nobody reads any more.
+				given := line(t, policy())
+				time.AfterFunc(comes, func() { _, _ = io.WriteString(writer, given) }) //nolint:errcheck // nobody may read it
+				began := time.Now()
+				var log bytes.Buffer
+				if code := (Renewal{in: in, log: &log, at: at}).Run(t.Context()); code != 1 || log.Len() == 0 || time.Since(began) != ApplyTime {
+					t.Errorf("after %s it ends with %d and logs %q", time.Since(began), code, &log)
+				}
+			})
 		})
 	}
 }
