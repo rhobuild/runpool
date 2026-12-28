@@ -74,10 +74,10 @@ func CheckRange(one netip.Prefix) error {
 // CheckAllowance says why a range cannot be allowed. An allowance is for what somebody
 // names, so one that opens more than its author can have meant is refused.
 func CheckAllowance(one netip.Prefix, denied []netip.Prefix) error {
-	if by := covers(nowhere, one); by.IsValid() {
+	if by := Covers(nowhere, one); by.IsValid() {
 		return fmt.Errorf("%s cannot be allowed: no connection reaches %s", one, by)
 	}
-	if by := covers(denied, one); by.IsValid() {
+	if by := Covers(denied, one); by.IsValid() {
 		return fmt.Errorf("%s cannot be allowed: %s is denied, and that wins", one, by)
 	}
 	if one.Overlaps(linkLocal) && !one.IsSingleIP() {
@@ -91,8 +91,8 @@ func CheckAllowance(one netip.Prefix, denied []netip.Prefix) error {
 	return nil
 }
 
-// covers gives the range that holds the whole of one, and none if there is none.
-func covers(ranges []netip.Prefix, one netip.Prefix) netip.Prefix {
+// Covers gives the range that holds the whole of one, and none if there is none.
+func Covers(ranges []netip.Prefix, one netip.Prefix) netip.Prefix {
 	for _, by := range ranges {
 		if by.Bits() <= one.Bits() && by.Contains(one.Addr()) {
 			return by

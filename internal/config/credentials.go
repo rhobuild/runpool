@@ -135,7 +135,8 @@ func (j judge) credentials() {
 	o.tell("no credential has this name", "nothing uses this credential")
 }
 
-// credential reads what one is, and holds each file to what one may have.
+// credential reads what one is, and holds each file to what one may have. That others may read one is
+// told whatever its mode is now: what makes the file again may give it another one.
 func (o opening) credential(i int) {
 	entry := item("credentials", i)
 	name, named := o.once(entry + ".name")
@@ -154,6 +155,9 @@ func (o opening) credential(i int) {
 		if line := o.given.elsewhere("the form of "+one.file, field.has, file.Place.Line); line != 0 {
 			o.wrong(file, "a file has the private key of an App, or it has a token or a password, and line %d takes this one for the other", line)
 		}
+	}
+	if open, is := o.once(entry + ".unsafeFilePermissions"); is && o.Credentials[i].UnsafeFilePermissions {
+		o.Warnings = append(o.Warnings, document.Problem{Place: open.Place, Field: open.Field, What: "the file of this credential is used whoever else may read or change it"})
 	}
 	if !named {
 		return

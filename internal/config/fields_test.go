@@ -159,6 +159,8 @@ func TestEachFieldGoesToItsPlace(t *testing.T) {
 		History:      History{MaxAge: 14 * time.Hour},
 		Log:          Log{Level: LevelDebug, Format: FormatText},
 		Network:      Network{DenyCIDRs: ranges("10.0.3.0/24"), UnsafePrivateNetworks: true},
+		Warnings: document.Problems{at(18, 71, "credentials[1].unsafeFilePermissions").
+			wrong("the file of this credential is used whoever else may read or change it")},
 	})
 }
 

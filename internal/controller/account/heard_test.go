@@ -15,7 +15,6 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/rhobuild/runpool/v2/internal/config"
 	"github.com/rhobuild/runpool/v2/internal/githubactions"
 	"github.com/rhobuild/runpool/v2/internal/githubactions/simulator"
 	"github.com/rhobuild/runpool/v2/internal/secret"
@@ -59,18 +58,6 @@ func TestWhoIsRefusedHearsWhatIsWrongWithTheFile(t *testing.T) {
 			t.Errorf("after a good reading a refusal is told as %q", told)
 		}
 	})
-}
-
-// TestAFileThatOthersMayUseIsWarnedOf at the start, before it is read and whatever its mode is.
-func TestAFileThatOthersMayUseIsWarnedOf(t *testing.T) {
-	var log strings.Builder
-	New([]config.Credential{
-		{Name: "open", GitHubTokenFile: "/run/open", UnsafeFilePermissions: true},
-		{Name: "closed", GitHubTokenFile: "/run/closed"},
-	}, subsystem, nil, slog.New(slog.NewTextHandler(&log, nil)))
-	if said := log.String(); strings.Count(said, "\n") != 1 || !strings.Contains(said, "level=WARN") || !strings.Contains(said, "/run/open") {
-		t.Errorf("the log has %q; want one warning, of the file that is open", said)
-	}
 }
 
 // lone is a log that nobody may wait for: who writes there has the lock of no account.
