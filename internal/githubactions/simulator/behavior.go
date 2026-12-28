@@ -18,6 +18,19 @@ const (
 	AtOnce
 )
 
+// Hosted is which jobs GitHub runs on machines of its own, among those that ask
+// for a label of these machines and that a scale set may serve too.
+type Hosted int
+
+const (
+	// HostedAlways runs every one there.
+	HostedAlways Hosted = iota
+	// HostedWithNoRoom runs there those that no set has room for.
+	HostedWithNoRoom
+	// HostedNever leaves them all to the sets.
+	HostedNever
+)
+
 // Behavior is what a test may change of GitHub: what it has changed by
 // itself, what nobody has measured, and how long it takes. marks.go says
 // what each field rests on. A test begins from Measured.
@@ -34,6 +47,9 @@ type Behavior struct {
 	// MostRoomFirst gives a job to the set with the most room. Without
 	// it, the set that was made first is filled first.
 	MostRoomFirst bool
+	// Hosted is who gets a job that asks for a label of GitHub's own machines
+	// while a set holds that label.
+	Hosted Hosted
 	// DropsLabels keeps only the name of a set as its label.
 	DropsLabels bool
 
@@ -74,6 +90,7 @@ func Measured() Behavior {
 	return Behavior{
 		Hold:           50300 * time.Millisecond,
 		RaiseDelivers:  true,
+		Hosted:         HostedAlways,
 		Started:        NextPoll,
 		Completed:      Untold,
 		Lapse:          300400 * time.Millisecond,

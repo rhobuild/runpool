@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       whole:
-        description: Ask as many times as it takes to decide, for half an hour or so
+        description: Ask as many times as it takes to decide, for 40 to 70 minutes by how soon GitHub makes each run, with up to 40 short jobs on machines of GitHub's own
         type: boolean
         default: false
 

@@ -135,6 +135,15 @@ var calls = []struct {
 		},
 	},
 	{
+		name: "read the groups of an organization", method: http.MethodGet, address: "/orgs/acme/actions/runner-groups?per_page=100&page=1",
+		route:  "/orgs/{organization}/actions/runner-groups?per_page=100&page=1",
+		answer: `{"total_count":2,"runner_groups":[{"id":1,"name":"Default"},{"id":3,"name":"some"}]}`, gives: "[1 3]",
+		call: func(ctx context.Context, c *rest.Client) (string, error) {
+			there, err := c.Groups(ctx, "acme")
+			return fmt.Sprint(there), err
+		},
+	},
+	{
 		name: "read the repositories of a group", method: http.MethodGet, address: "/orgs/acme/actions/runner-groups/3/repositories?per_page=100&page=1",
 		route:  "/orgs/{organization}/actions/runner-groups/{group}/repositories?per_page=100&page=1",
 		answer: `{"total_count":2,"repositories":[{"id":7,"full_name":"acme/app"},{"id":8,"full_name":"acme/site"}]}`, gives: "[7 8]",

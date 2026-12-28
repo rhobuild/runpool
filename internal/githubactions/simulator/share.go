@@ -16,7 +16,12 @@ func (g *GitHub) share() {
 		if j.state != waiting {
 			continue
 		}
-		if s := g.choose(j); s != nil {
+		s := g.choose(j)
+		if g.keeps(j, s != nil) {
+			g.host(j)
+			continue
+		}
+		if s != nil {
 			g.served(s)
 			told[s] = append(told[s], g.assign(j, s))
 		}
@@ -58,8 +63,9 @@ func (g *GitHub) assignedTo(s *scaleSet) int {
 }
 
 // serves reports whether a set may have a job: it is at the job's repository
-// or above it, its group admits the repository, and it holds every label that
-// the job asks for, in any order and case.
+// or above it, its group admits the repository and is the one that the job
+// names, if it names one, and it holds every label that the job asks for, in
+// any order and case.
 func (g *GitHub) serves(s *scaleSet, j *job) bool {
 	repository := strings.ToLower(j.Repository)
 	owner, _, _ := strings.Cut(repository, "/")
@@ -70,6 +76,9 @@ func (g *GitHub) serves(s *scaleSet, j *job) bool {
 		if of := g.groupOf(s); !of.admits(repository, j.Public) {
 			return false
 		}
+	}
+	if j.Group != "" && !strings.EqualFold(j.Group, g.groupOf(s).Name) {
+		return false
 	}
 	for _, asked := range j.Labels {
 		if !slices.ContainsFunc(s.labels, func(l label) bool { return strings.EqualFold(l.Name, asked) }) {

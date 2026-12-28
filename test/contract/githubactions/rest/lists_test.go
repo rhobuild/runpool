@@ -6,6 +6,7 @@ package rest_test
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -54,5 +55,16 @@ func TestAListIsReadToItsEnd(t *testing.T) {
 				t.Errorf("it asked for %d pages; want %d", asked, test.asked)
 			}
 		})
+	}
+}
+
+// Each kind of list has its own part of a page, and none may keep the last page alone.
+func TestTheGroupsOfEveryPageAreRead(t *testing.T) {
+	c := github(t, rest.Fixed("a-token"), func(w http.ResponseWriter, r *http.Request) {
+		pages := map[string]string{"1": `{"id":7}`, "2": `{"id":8}`} // and nothing after them
+		fmt.Fprintf(w, `{"total_count":2,"runner_groups":[%s]}`, pages[r.URL.Query().Get("page")])
+	})
+	if groups, err := c.Groups(t.Context(), "acme"); err != nil || !slices.Equal(groups, []int64{7, 8}) {
+		t.Errorf("it gave the groups %v, and %v; want one of each page", groups, err)
 	}
 }

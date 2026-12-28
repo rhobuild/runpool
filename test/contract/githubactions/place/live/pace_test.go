@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -65,6 +66,39 @@ func TestCallsAreOneTurnApart(t *testing.T) {
 		all.Wait()
 		if got, want := g.after(begun), []time.Duration{0, aTurn, 2 * aTurn, 3 * aTurn}; !slices.Equal(got, want) {
 			g.Errorf("GitHub was asked after %v; want %v", got, want)
+		}
+	})
+}
+
+// Whoever asks again has to wait behind those that ask for the first time, and one that
+// leaves takes no turn.
+func TestCallsGoInTheOrderInWhichTheyCame(t *testing.T) {
+	bubble(t, func(g *github) {
+		p, begun := g.place(), time.Now()
+		var all sync.WaitGroup
+		for run := range int64(5) {
+			all.Go(func() {
+				ctx, end := context.WithCancel(g.Context())
+				defer end()
+				if run == 2 {
+					time.AfterFunc(aTurn, end)
+				}
+				for range 3 {
+					if _, err := p.Jobs(ctx, place.Batch{Run: run, In: place.RepositoryA}); (err != nil) != (run == 2) {
+						g.Errorf("the call of %d gave %v", run, err)
+					}
+				}
+			})
+			synctest.Wait()
+		}
+		all.Wait()
+		var got []string
+		for _, one := range g.since(begun) {
+			got = append(got, strings.TrimSuffix(strings.TrimPrefix(one, "GET jobs-a/actions/runs/"), "/jobs"))
+		}
+		// The first one asked again before the second came.
+		if want := []string{"0", "0", "1", "3", "4", "0", "1", "3", "4", "1", "3", "4"}; !slices.Equal(got, want) {
+			g.Errorf("GitHub was asked for the runs %q; want %q", got, want)
 		}
 	})
 }

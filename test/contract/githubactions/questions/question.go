@@ -8,9 +8,7 @@ package questions
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"sync"
 
 	"github.com/rhobuild/runpool/v2/test/contract/githubactions/place"
 )
@@ -22,9 +20,20 @@ type Question struct {
 	// it does not.
 	Asks, Else string
 	// Whole is the rounds of an answer that decides, and Short those that only
-	// show that the answer has not changed.
+	// show that the answer has not changed. With no short one it is only asked whole.
 	Whole, Short int
-	Ask          func(ctx context.Context, at place.Place, rounds int) (Answer, error)
+	// Lanes is how many of its rounds go at once, and is a part of Lanes. A question
+	// that takes them all is asked alone.
+	Lanes int
+	ask   func(ctx context.Context, at place.Place, rounds, lanes int) (Answer, error)
+}
+
+// Ask gives the answer of a GitHub after so many rounds.
+func (q Question) Ask(ctx context.Context, at place.Place, rounds int) (Answer, error) {
+	if rounds < 1 || q.Lanes < 1 || q.Lanes > Lanes {
+		return Answer{}, fmt.Errorf("%s was asked for in %d rounds, %d at once; it takes one, and no more than %d go at once", q.Name, rounds, q.Lanes, Lanes)
+	}
+	return q.ask(ctx, at, rounds, q.Lanes)
 }
 
 // Answer is what a GitHub did. One that does not hold is an answer too.
@@ -32,42 +41,16 @@ type Answer struct {
 	Holds bool
 	// Saw has the figures, and no name of anything.
 	Saw []string
+	// Amiss is what went wrong beside the answer: why each lost round gave nothing, and
+	// what GitHub would not end after one. It may tell names.
+	Amiss []error
 }
 
-// All is every question, in the order in which they are asked.
-var All = []Question{readingAtZero, raiseDelivers, numberIsKept}
+// All is every question, in the order in which they begin.
+var All = []Question{readingAtZero, raiseDelivers, numberIsKept,
+	labelsChooseTheSet, labelBeforeItsSet, groupAndLabel, oneWordAtTwoLevels, aWordOfGitHub, formsOfALabel}
 
-// lanes is how many rounds are asked at once. Each has a scale set of its own.
-const lanes = 10
-
-// judged asks round after round until it has as many as it needs. GitHub refuses
-// a call now and then, and a round that lost one says nothing. When more than one
-// in five are lost, there is no answer: those that are left would pass for all.
-func judged[T any](ctx context.Context, rounds int, round func(ctx context.Context, number int) (T, error)) ([]T, error) {
-	type result struct {
-		one T
-		err error
-	}
-	var all []T
-	var lost []error
-	for asked := 0; len(all) < rounds; {
-		wave := make([]result, min(lanes, rounds-len(all)))
-		var group sync.WaitGroup
-		for i := range wave {
-			group.Go(func() { wave[i].one, wave[i].err = round(ctx, asked+i) })
-		}
-		group.Wait()
-		asked += len(wave)
-		for _, r := range wave {
-			if r.err != nil {
-				lost = append(lost, r.err)
-			} else {
-				all = append(all, r.one)
-			}
-		}
-		if len(lost) > 0 && (ctx.Err() != nil || len(lost) > (rounds+4)/5) {
-			return nil, fmt.Errorf("%d of %d rounds gave nothing to judge: %w", len(lost), asked, errors.Join(lost...))
-		}
-	}
-	return all, nil
-}
+// Lanes is how many rounds go at once, of all the questions that are asked side by
+// side. Each has scale sets of its own, and all wait for the same turns at the REST
+// API: with more of them, a run would not be seen to have its jobs in time.
+const Lanes = 10

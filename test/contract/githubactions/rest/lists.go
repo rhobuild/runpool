@@ -18,9 +18,12 @@ type page struct {
 		ID   int64      `json:"id"`
 		Name Repository `json:"full_name"`
 	} `json:"repositories"`
+	Groups []struct {
+		ID int64 `json:"id"`
+	} `json:"runner_groups"`
 }
 
-func (p page) length() int { return len(p.Jobs) + len(p.Repositories) }
+func (p page) length() int { return len(p.Jobs) + len(p.Repositories) + len(p.Groups) }
 
 // list reads a whole list, which GitHub gives in pages of at most a hundred.
 // One that comes short is an error, and so is one that changes meanwhile, whose
@@ -40,6 +43,7 @@ func (c *Client) list(ctx context.Context, route string, names *strings.Replacer
 		all.Total = next.Total
 		all.Jobs = append(all.Jobs, next.Jobs...)
 		all.Repositories = append(all.Repositories, next.Repositories...)
+		all.Groups = append(all.Groups, next.Groups...)
 		if all.length() == next.Total {
 			return all, nil
 		}
