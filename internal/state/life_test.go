@@ -14,7 +14,9 @@ import (
 func provisions(id int64) func(*Tx) error {
 	return func(tx *Tx) error { return tx.MarkRunnerProvisioned(id) }
 }
-func says(id int64) func(*Tx) error    { return func(tx *Tx) error { return tx.RecordRunnerBusy(id) } }
+func says(id int64) func(*Tx) error {
+	return func(tx *Tx) error { return tx.RecordRunnerBusy(id, tx.now) }
+}
 func removes(id int64) func(*Tx) error { return func(tx *Tx) error { return tx.MarkRunnerRemoved(id) } }
 func isAbsent(id int64) func(*Tx) error {
 	return func(tx *Tx) error { return tx.RecordRunnerAbsent(id) }
@@ -146,6 +148,7 @@ func TestOnlyARegisteredRunnerMayStillBeCounted(t *testing.T) {
 	} {
 		s := serving(t)
 		update(t, s, inOrder(append([]func(*Tx) error{starts(one.runner)}, one.steps...)...))
+		one.end.At = time.Now().Add(-time.Minute) // It is told late, and each moment is that of its end.
 		update(t, s, finishes(1, one.end))
 		have := keptRunner(t, s, 1)
 		uncounted, absent := have.AbsentFromAssignedJobsSince, have.AbsentAtGitHubSince

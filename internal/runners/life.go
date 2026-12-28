@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"strings"
 	"sync"
 	"time"
 
@@ -20,6 +22,12 @@ const (
 	// removes is how long one try to remove a runner may take, and stops one to end it,
 	// which is longer than the time that any runner has to cancel its job.
 	removes, stops = 30 * time.Second, 5 * time.Minute
+	// While the book does not have how a runner finished, only its containers would say it after a
+	// kill. They stay for as long as tells after the book refused, since they may be what fills its
+	// disk, and for as long as answers more while it gives no answer, since it may only be slow.
+	tells, answers = 15 * time.Second, 5 * time.Minute
+	// grace is how long the book may still be asked once the controller stops.
+	grace = 5 * time.Second
 )
 
 // Parts is what the runners of one scale set are led with.
@@ -31,7 +39,10 @@ type Parts struct {
 	Crew       *Crew         // of the machine
 	ScaleSetID int64         // the row of the scale set
 	Lasts      time.Duration // how long a runner has once it is registered
-	Log        *slog.Logger
+	// Wake is told each time that the book took a step of a runner, since the set may start another.
+	// It may not wait.
+	Wake func()
+	Log  *slog.Logger
 }
 
 // Life leads the runners of one scale set.
@@ -59,25 +70,27 @@ func (l *Life) Next() (Purpose, time.Time) {
 }
 
 // Start makes a runner that Crew.Add just wrote down, and leads it to its end as Lead does.
-func (l *Life) Start(ctx context.Context, r Runner) {
+func (l *Life) Start(ctx, writing context.Context, r Runner) {
 	one := lead(r)
 	one.starts = true
-	l.lead(ctx, one)
+	l.lead(ctx, writing, one)
 }
 
 // Lead takes a runner of an earlier controller from where its row stands to its end, and
-// comes back when neither the machine nor GitHub has it. No error ends a runner that may
-// have a job: what fails is asked again. When the context ends everything stays as it is,
-// for the next controller, which takes away one that was still being made. It does nothing
-// for one that is led already.
-func (l *Life) Lead(ctx context.Context, r Runner) {
+// comes back when neither the machine nor GitHub has it, and the book says so. No error ends
+// a runner that may have a job: what fails is asked again. When ctx ends everything stays as
+// it is, for the next controller, which takes away one that was still being made. What the book
+// does not have by then it is asked to take once more, for which writing has to go on for a while
+// after ctx. Lead does nothing for one that is led already.
+func (l *Life) Lead(ctx, writing context.Context, r Runner) {
 	if l.Crew.claim(r.Name) {
-		l.lead(ctx, lead(r))
+		l.lead(ctx, writing, lead(r))
 	}
 }
 
-func (l *Life) lead(ctx context.Context, one *led) {
-	defer l.Crew.release(one.Name)
+func (l *Life) lead(ctx, writing context.Context, one *led) {
+	one.written.ctx = writing
+	defer l.release(one)
 	if one.State == Removed { // Only GitHub may have it, and it waits for nobody else.
 		l.deregister(ctx, one)
 		return
@@ -85,11 +98,6 @@ func (l *Life) lead(ctx context.Context, one *led) {
 	l.mu.Lock()
 	l.led[one.ID] = one
 	l.mu.Unlock()
-	defer func() {
-		l.mu.Lock()
-		defer l.mu.Unlock()
-		delete(l.led, one.ID)
-	}()
 
 	running, over := context.WithCancel(ctx)
 	defer over()
@@ -105,18 +113,56 @@ func (l *Life) lead(ctx context.Context, one *led) {
 		return
 	}
 	end := one.end(exit, err)
-	l.judge(ctx, one, end, err)
-	l.write(ctx, one, "that it is finished", func(ctx context.Context) error { return l.Book.MarkRunnerFinished(ctx, one.ID, end) })
-	// Its place waits for the machine alone: a GitHub that does not answer would keep it.
+	var finished <-chan struct{}
+	if one.State != Finished { // Or the book has how it did, since an earlier controller.
+		l.judge(ctx, one, end, err)
+		one.finish(end)
+		finished = l.write(ctx, one, "that it is finished", func(ctx context.Context) error { return l.Book.MarkRunnerFinished(ctx, one.ID, end) })
+	}
+	// Its place waits for the machine and the book alone: a GitHub that does not answer would keep it.
 	beside.Go(func() { l.deregister(ctx, one) })
+	if finished != nil {
+		l.outlast(ctx, one, end, finished)
+	}
 	if l.insist(ctx, one, "remove it from the machine", soon, func(ctx context.Context) error {
 		ctx, enough := context.WithTimeout(ctx, removes)
 		defer enough()
 		return l.Machine.Remove(ctx, one.Name)
 	}) {
+		l.Crew.cleared(one.Name)
 		l.write(ctx, one, "that it is removed", func(ctx context.Context) error { return l.Book.MarkRunnerRemoved(ctx, one.ID) })
 	}
 	beside.Wait()
+}
+
+// outlast has the containers of a runner stay until the book has how it finished, or for as long
+// as answers and tells say. Then the log is what has it.
+func (l *Life) outlast(ctx context.Context, one *led, end End, finished <-chan struct{}) {
+	select {
+	case <-finished:
+	case <-one.refused.is:
+	case <-time.After(answers):
+	}
+	select {
+	case <-finished:
+	case <-time.After(tells):
+		if ctx.Err() == nil { // A controller that stops removes nothing.
+			l.Log.Warn("a runner leaves the machine before the book has how it finished", "runner", one.Name, "end", end)
+		}
+	}
+}
+
+// release lets a runner go once nothing of it is left to write, or a Keeper would find its row and
+// have it led twice.
+func (l *Life) release(one *led) {
+	one.written.wait()
+	if left := one.written.left; len(left) > 0 {
+		l.Log.Warn("the controller ends before the book has all of a runner", "runner", one.Name, "left", strings.Join(left, ", "), "error", one.written.why)
+	}
+	l.mu.Lock()
+	delete(l.led, one.ID)
+	l.mu.Unlock()
+	l.Crew.release(one.Name)
 }
 
 // run stays with a runner until it finishes.
@@ -204,7 +250,7 @@ func (l *Life) judge(ctx context.Context, one *led, end End, err error) {
 		l.write(ctx, one, "that a start failed", func(ctx context.Context) error { return l.Book.RecordStartFailure(ctx, l.ScaleSetID, wait) })
 	case !one.isRegistered(): // Why it got no credential is told, and nothing of it is a failure of the machine.
 	case err != nil:
-		l.trouble(one, "nobody saw how it finished", err)
+		l.trouble(one, "learn how it finished", err)
 	case end.StopReason == ScaledDown:
 		l.pause.mend(&l.pause.other)
 		if !one.hadJob() && one.freed.Sub(one.RegisteredAt) >= idleLimit {
@@ -220,11 +266,18 @@ func (l *Life) judge(ctx context.Context, one *led, end End, err error) {
 }
 
 // noneWaited is a moment at which no job of the set waited, for Number.Shown: GitHub would have
-// given it to a runner that it let go then. It is told before the row says that it finished.
+// given it to a runner that it let go then. It is told before known says that it finished.
 func (l *Life) noneWaited() time.Time {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.idle
+}
+
+// whom adds the runners that are led now.
+func (l *Life) whom(all map[int64]*led) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	maps.Copy(all, l.led)
 }
 
 // worked is of a runner that the machine started.
@@ -237,7 +290,8 @@ func (l *Life) worked(ctx context.Context, one *led) {
 // works is of a runner that has a job.
 func (l *Life) works(ctx context.Context, one *led) {
 	l.pause.mend(&l.pause.other)
-	l.write(ctx, one, "that it has a job", func(ctx context.Context) error { return l.Book.RecordRunnerBusy(ctx, one.ID) })
+	at := time.Now()
+	l.write(ctx, one, "that it has a job", func(ctx context.Context) error { return l.Book.RecordRunnerBusy(ctx, one.ID, at) })
 }
 
 // limit stops a runner when that is due, or sooner when GitHub completed its job. Each of
@@ -277,17 +331,13 @@ func (l *Life) stop(ctx context.Context, one *led) {
 	})
 }
 
-func (l *Life) write(ctx context.Context, one *led, what string, do func(context.Context) error) {
-	l.insist(ctx, one, "write down "+what, soon, do)
-}
-
 func soon(int) time.Duration { return again }
 
 // insist does something until it is done or the context ends, and waits longer or not
-// after some failures. It tells each reason once, and not at each try.
+// after some failures.
 func (l *Life) insist(ctx context.Context, one *led, what string, wait func(failures int) time.Duration, do func(context.Context) error) (done bool) {
-	told := ""
-	for failures := 1; ; failures++ {
+	var told reasons
+	for failures := 1; ctx.Err() == nil; failures++ {
 		err := do(ctx)
 		if err == nil {
 			return true
@@ -295,14 +345,14 @@ func (l *Life) insist(ctx context.Context, one *led, what string, wait func(fail
 		if ctx.Err() != nil {
 			return false
 		}
-		if err.Error() != told {
-			told = err.Error()
+		if told.news(err) {
 			l.trouble(one, what, err)
 		}
 		if errors.Is(err, ErrOver) || rest(ctx, wait(failures)) != nil {
 			return false
 		}
 	}
+	return false
 }
 
 func (l *Life) trouble(one *led, what string, err error) {

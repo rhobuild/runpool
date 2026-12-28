@@ -4,6 +4,7 @@
 package state
 
 import (
+	"cmp"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -15,8 +16,9 @@ import (
 
 // End is how a runner finished.
 type End struct {
-	ExitCode   *int   // nil when nobody saw it
-	StopReason string // why Runpool stopped it, when it did
+	At         time.Time // when it was seen to finish, or zero for now
+	ExitCode   *int      // nil when it is not known
+	StopReason string    // why Runpool stopped it, when it did
 	// NoJob is of one that was listened to all its life and never said that it
 	// has a job. Any other may have had one, which GitHub may still count.
 	NoJob bool
@@ -49,24 +51,25 @@ func (tx *Tx) MarkRunnerRegistered(id, githubID int64, stopDueAt time.Time) erro
 	return tx.saveRunner(row)
 }
 
-// RecordRunnerBusy keeps when a runner first said that it has a job. Before it is
-// registered it can have none.
-func (tx *Tx) RecordRunnerBusy(id int64) error {
-	return tx.changeRunner(id, func(row *sqlitedb.Runner) { row.FirstBusyAt = tx.since(row.FirstBusyAt) }, RunnerRegistered)
+// RecordRunnerBusy keeps when a runner first said that it has a job, which may be a while
+// ago for a store that refused it until now. Before it is registered it can have none.
+func (tx *Tx) RecordRunnerBusy(id int64, at time.Time) error {
+	return tx.changeRunner(id, func(row *sqlitedb.Runner) { row.FirstBusyAt = cmp.Or(row.FirstBusyAt, stamp(at)) }, RunnerRegistered)
 }
 
 // MarkRunnerFinished keeps how a runner finished. One that cannot have had a job is
 // in no count of GitHub, and one that GitHub was never asked for is not there, so
 // nothing more is waited for.
 func (tx *Tx) MarkRunnerFinished(id int64, end End) error {
+	at := cmp.Or(stamp(end.At), stamp(tx.now))
 	return tx.moveRunner(id, RunnerFinished, func(row *sqlitedb.Runner) {
 		if RunnerState(row.State) == RunnerCreating || Purpose(row.Purpose) == ForProbe {
-			row.AbsentAtGitHubSince = stamp(tx.now)
+			row.AbsentAtGitHubSince = at
 		}
 		if row.RegisteredAt == 0 || end.NoJob && !hadJob(*row) {
-			row.AbsentFromAssignedJobsSince = stamp(tx.now)
+			row.AbsentFromAssignedJobsSince = at
 		}
-		row.FinishedAt, row.StopReason = stamp(tx.now), cut(end.StopReason)
+		row.FinishedAt, row.StopReason = at, cut(end.StopReason)
 		if end.ExitCode != nil {
 			row.ExitCode = sql.NullInt64{Int64: int64(*end.ExitCode), Valid: true}
 		}

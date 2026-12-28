@@ -104,7 +104,7 @@ func TestARunnerThatTheStoreDoesNotHave(t *testing.T) {
 		c := s.control(s.set("linux"), new(runners.Hold), day)
 		over := make(chan struct{})
 		go func() {
-			c.Lead(c.ctx, runners.Runner{ID: 99, Name: "runner-99", Purpose: runners.Job, State: runners.Finished})
+			c.Lead(c.ctx, c.writing, runners.Runner{ID: 99, Name: "runner-99", Purpose: runners.Job, State: runners.Finished})
 			close(over)
 		}()
 		s.pass(time.Minute)

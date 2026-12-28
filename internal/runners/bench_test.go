@@ -24,6 +24,7 @@ type bench struct {
 	hub    *hub
 	ctx    context.Context    // of the controller
 	ends   context.CancelFunc // and its end
+	quits  chan struct{}      // closed when the pool is to stop
 	over   chan error         // what Run gave
 	many   sync.WaitGroup     // whoever listens
 
@@ -76,12 +77,12 @@ func (b *bench) serve(r *remote) error {
 // run starts the controller, with whoever listens to each of its sets.
 func (b *bench) run() {
 	b.ctx, b.ends = context.WithCancel(b.Context())
-	b.over = make(chan error, 1)
+	b.quits, b.over = make(chan struct{}), make(chan error, 1)
 	for _, r := range b.hub.sets {
 		b.listen(b.ctx, r)
 	}
 	pool, ctx := b.Pool, b.ctx
-	go func() { b.over <- pool.Run(ctx) }()
+	go func() { b.over <- pool.Run(ctx, b.quits) }()
 	b.pass(0)
 }
 
@@ -124,16 +125,23 @@ func (b *bench) listen(ctx context.Context, r *remote) {
 	})
 }
 
-// stop ends the controller, which gives no error, and nothing else. Then nobody leads a runner.
+// stop ends the controller in order, which gives no error, and nothing else. Then nobody leads a
+// runner.
 func (b *bench) stop() {
 	b.Helper()
-	b.ends()
-	b.many.Wait()
+	close(b.quits)
 	if err := <-b.over; err != nil {
 		b.Errorf("the pool ended with %v", err)
 	}
+	b.ends()
+	b.many.Wait()
 	if led := b.crew.names(); len(led) != 0 {
 		b.Errorf("the pool is over, and somebody leads %v", led)
+	}
+	for _, s := range b.sets {
+		if n := len(s.life.led); n != 0 {
+			b.Errorf("the pool is over, and the set %d leads %d runners", s.ScaleSetID, n)
+		}
 	}
 	b.ends = nil
 }
@@ -143,6 +151,12 @@ func (b *bench) restart(places int64, away time.Duration) {
 	b.Helper()
 	b.stop()
 	b.pass(away)
+	b.start(places)
+}
+
+// start begins one more controller, for the sets that GitHub has.
+func (b *bench) start(places int64) {
+	b.Helper()
 	b.begin(places)
 	for _, r := range b.hub.sets {
 		if err := b.serve(r); err != nil {

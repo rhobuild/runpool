@@ -23,7 +23,7 @@ const (
 // Crew is whom one controller leads, over all the scale sets of its machine.
 type Crew struct {
 	mu  sync.Mutex
-	led map[string]bool // by the name of the runner
+	led map[string]bool // by the name of the runner, and whether the machine may still have some of it
 }
 
 // Add writes the row of a new runner, which Start leads next. It is led since before its
@@ -41,7 +41,7 @@ func (c *Crew) Add(name string, write func() (Runner, error)) (Runner, error) {
 func (c *Crew) claim(name string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.led[name] {
+	if _, led := c.led[name]; led {
 		return false
 	}
 	if c.led == nil {
@@ -49,6 +49,14 @@ func (c *Crew) claim(name string) bool {
 	}
 	c.led[name] = true
 	return true
+}
+
+// cleared is of a runner that is led and of which the machine has nothing more. What an engine
+// still makes of it is of nobody, though its row may not say yet that it is removed.
+func (c *Crew) cleared(name string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.led[name] = false
 }
 
 func (c *Crew) release(name string) {
@@ -77,22 +85,21 @@ type Keeper struct {
 }
 
 // Keep looks at once, each minute, and sooner after a look that failed. It comes back once
-// the context ended and nobody whom it found is led any more.
-func (k *Keeper) Keep(ctx context.Context) {
+// ctx ended and nobody whom it found is led any more, for which it needs writing as Lead does.
+func (k *Keeper) Keep(ctx, writing context.Context) {
 	var found sync.WaitGroup
 	defer found.Wait()
-	for told := ""; ; {
-		wait, now := each, ""
-		if err := k.look(ctx, &found); err != nil {
-			wait, now = again, err.Error()
-		}
+	for told := (reasons{}); ; {
+		wait, err := each, k.look(ctx, writing, &found)
 		if ctx.Err() != nil {
 			return
 		}
-		if now != "" && now != told {
-			k.Log.Warn("the look for runners that nobody leads failed", "error", now)
+		if err == nil {
+			told = nil
+		} else if wait = again; told.news(err) {
+			k.Log.Warn("the look for runners that nobody leads failed", "error", err)
 		}
-		if told = now; rest(ctx, wait) != nil {
+		if rest(ctx, wait) != nil {
 			return
 		}
 	}
@@ -100,7 +107,7 @@ func (k *Keeper) Keep(ctx context.Context) {
 
 // look gives each runner that it finds to the Life of its set, and removes what is of none.
 // It does nothing when the machine or the book does not say all that it has.
-func (k *Keeper) look(ctx context.Context, found *sync.WaitGroup) error {
+func (k *Keeper) look(ctx, writing context.Context, found *sync.WaitGroup) error {
 	// The rows are read last. A runner has its row before the machine has anything of it, so
 	// what was found of one that began meanwhile has it. And it has its leader until its last
 	// step is written, so a row that is still open had nobody, or has one that Lead sees.
@@ -128,7 +135,7 @@ func (k *Keeper) look(ctx context.Context, found *sync.WaitGroup) error {
 			failed = append(failed, fmt.Errorf("nobody leads the scale set of %s", r.Name))
 			continue
 		}
-		found.Go(func() { life.Lead(ctx, r) })
+		found.Go(func() { life.Lead(ctx, writing, r) })
 	}
 	for _, name := range remove {
 		if err := k.remove(ctx, name); err != nil {
@@ -151,13 +158,16 @@ func join(rows []Runner, there []string, led map[string]bool) (lead []Runner, re
 	states := map[string]State{}
 	for _, r := range rows {
 		states[r.Name] = r.State
-		if !led[r.Name] && (r.State != Removed || r.AbsentAtGitHubSince.IsZero()) {
+		if _, leads := led[r.Name]; !leads && (r.State != Removed || r.AbsentAtGitHubSince.IsZero()) {
 			lead = append(lead, r)
 		}
 	}
 	for _, name := range there {
-		// Whoever leads one that is removed waits for GitHub alone.
-		if state, known := states[name]; state == Removed || !known && !led[name] {
+		// Whoever leads one that is removed, or of which the machine was cleared, waits for GitHub
+		// and for the book alone.
+		state, known := states[name]
+		has, leads := led[name]
+		if state == Removed || !has && (leads || !known) {
 			remove = append(remove, name)
 		}
 	}

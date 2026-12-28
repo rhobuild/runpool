@@ -50,7 +50,7 @@ type Runner struct {
 	AbsentFromAssignedJobsSince time.Time // since when the assigned jobs of its set, which GitHub counts, have none of it
 	AbsentAtGitHubSince         time.Time // since when GitHub has no such runner
 
-	ExitCode   *int   // nil while nobody has seen it
+	ExitCode   *int   // nil while it is not known
 	StopReason string // why Runpool stopped it, when it did
 
 	GatewayError      string // why its gateway could not be brought up to date
@@ -74,8 +74,8 @@ const (
 	RunnerCreating    RunnerState = "creating"    // GitHub has not been asked for it
 	RunnerProvisioned RunnerState = "provisioned" // GitHub may have it, by its name
 	RunnerRegistered  RunnerState = "registered"  // it may take a job at any moment, or has it
-	RunnerFinished    RunnerState = "finished"    // its containers are still there
-	RunnerRemoved     RunnerState = "removed"     // and now they are not
+	RunnerFinished    RunnerState = "finished"    // the machine may still have something of it
+	RunnerRemoved     RunnerState = "removed"     // and now it has nothing
 )
 
 // Runners gives the runners that are not over, the oldest first: each that is not

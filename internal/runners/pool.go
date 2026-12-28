@@ -52,6 +52,7 @@ type Pool struct {
 	Shared
 	crew  Crew
 	seats Seats         // of the loop alone
+	told  reasons       // of the loop alone: what was logged of a book that cannot be read
 	woken chan struct{} // the loop has something to look at
 	many  sync.WaitGroup
 
@@ -74,9 +75,12 @@ type scaleSet struct {
 	room     int
 	changed  chan struct{} // closed when room is another one
 
-	// These are of the loop alone. unwritten says that the book did not take its last runner, and
-	// named has when each one that is too many was last scaled down.
+	// These are of the loop alone. unwritten says that the book did not take its last runner, refused
+	// is when the book last refused something of it, told has what was logged of that, and named has
+	// when each one that is too many was last scaled down.
 	unwritten bool
+	refused   time.Time
+	told      reasons
 	named     map[int64]time.Time
 }
 
@@ -95,8 +99,8 @@ func (p *Pool) Serve(s Served) error {
 	p.mu.Lock()
 	if p.sets[s.ScaleSetID] == nil {
 		p.sets[s.ScaleSetID] = &scaleSet{Served: s, never: why != "", changed: make(chan struct{}), life: New(Parts{
-			Book: waking{p.Book, p.wake}, Machine: p.Machine, GitHub: s.GitHub, Hold: s.Hold, Crew: &p.crew,
-			ScaleSetID: s.ScaleSetID, Lasts: s.Lasts, Log: p.Log,
+			Book: p.Book, Machine: p.Machine, GitHub: s.GitHub, Hold: s.Hold, Crew: &p.crew,
+			ScaleSetID: s.ScaleSetID, Lasts: s.Lasts, Wake: p.wake, Log: p.Log,
 		}, s.Last)}
 	}
 	p.mu.Unlock()
@@ -149,28 +153,36 @@ func (p *Pool) Admit(open bool) {
 	p.wake()
 }
 
-// Run leads the runners of the machine until the context ends, which ends no runner. It gives
-// an error when the engine does not answer any more, and ends none then either. It comes back
-// when nobody leads a runner any more.
-func (p *Pool) Run(ctx context.Context) error {
-	ctx, stop := context.WithCancel(ctx)
+// Run leads the runners of the machine until stop is closed, which ends no runner. It gives an
+// error when the engine does not answer any more, and ends none then either. It comes back when
+// nobody leads a runner any more: for what the book does not have by then it is asked once more, in
+// a few seconds. When ctx ends, everything stays as it is.
+func (p *Pool) Run(ctx context.Context, stop <-chan struct{}) error {
+	writing, enough := context.WithCancel(ctx)
+	defer enough()
+	ctx, end := context.WithCancel(ctx)
 	defer p.many.Wait()
-	defer stop()
+	defer end()
+	go func() {
+		select {
+		case <-stop:
+			end()
+		case <-ctx.Done():
+		}
+		select {
+		case <-time.After(grace):
+			enough()
+		case <-writing.Done():
+		}
+	}()
 	k := Keeper{Book: p.Book, Machine: watched{p.Machine, p}, Crew: &p.crew, Life: p.life, Log: p.Log}
-	p.many.Go(func() { k.Keep(ctx) })
-	for told := ""; ; {
-		next, err := p.pass(ctx)
+	p.many.Go(func() { k.Keep(ctx, writing) })
+	start := func(l *Life, r Runner) { p.many.Go(func() { l.Start(ctx, writing, r) }) }
+	for {
+		next := p.pass(ctx, start)
 		if ctx.Err() != nil {
 			return nil
 		}
-		now := ""
-		if err != nil {
-			now = err.Error()
-		}
-		if now != "" && now != told {
-			p.Log.Warn("the runners could not all be counted or started", "error", now)
-		}
-		told = now
 		if err := p.lost(); err != nil {
 			return err
 		}
@@ -238,21 +250,4 @@ func (w watched) Owned(ctx context.Context) ([]string, error) {
 		w.pool.silent = began
 	}
 	return names, err
-}
-
-// waking is the book of the runners that a pool leads. It wakes the loop when each one finishes,
-// whose job may be out of the number, and again when its place is free.
-type waking struct {
-	Book
-	wake func()
-}
-
-func (b waking) MarkRunnerFinished(ctx context.Context, id int64, end End) error {
-	defer b.wake()
-	return b.Book.MarkRunnerFinished(ctx, id, end)
-}
-
-func (b waking) MarkRunnerRemoved(ctx context.Context, id int64) error {
-	defer b.wake()
-	return b.Book.MarkRunnerRemoved(ctx, id)
 }

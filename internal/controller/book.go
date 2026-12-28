@@ -27,8 +27,8 @@ func (b Book) MarkRunnerRegistered(ctx context.Context, id, githubID int64, stop
 	return b.keep(ctx, func(tx *state.Tx) error { return tx.MarkRunnerRegistered(id, githubID, stopDueAt) })
 }
 
-func (b Book) RecordRunnerBusy(ctx context.Context, id int64) error {
-	return b.keep(ctx, func(tx *state.Tx) error { return tx.RecordRunnerBusy(id) })
+func (b Book) RecordRunnerBusy(ctx context.Context, id int64, at time.Time) error {
+	return b.keep(ctx, func(tx *state.Tx) error { return tx.RecordRunnerBusy(id, at) })
 }
 
 func (b Book) MarkRunnerFinished(ctx context.Context, id int64, end runners.End) error {

@@ -26,8 +26,10 @@ type memory struct {
 	rows  map[int64]*Runner
 	said  map[int64]Number   // of each set
 	stood map[int64]Standing // of each set
-	// ends counts how the runners finished, and fails is the error of each call that it names.
+	// ends counts how the runners finished, asked the calls that change something, and fails is the
+	// error of each call that it names.
 	ends  map[string]int
+	asked int
 	fails map[string]error
 	// after has what is done once a call was written, and before it gives its answer.
 	after map[string]func()
@@ -38,18 +40,44 @@ func stamp() time.Time { return time.Now().Truncate(tick) }
 
 var errDisk = errors.New("the disk is full")
 
-// change does something to a row, or to all when its id is 0.
-func (m *memory) change(call string, id int64, do func(r *Runner)) error {
+// keep does what a call asks for, unless it fails.
+func (m *memory) keep(call string, do func()) error {
 	m.mu.Lock()
 	err, after := m.fails[call], m.after[call]
 	if err == nil {
-		m.all(id, do)
+		do()
+	}
+	if call != "runners" {
+		m.asked++
 	}
 	m.mu.Unlock()
 	if err == nil && after != nil {
 		after()
 	}
 	return err
+}
+
+// changes is how many were asked of it.
+func (m *memory) changes() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.asked
+}
+
+// keepsIn has the names of these calls kept in the order in which they are written.
+func (m *memory) keepsIn(written *[]string, calls ...string) {
+	for _, call := range calls {
+		m.after[call] = func() {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			*written = append(*written, call)
+		}
+	}
+}
+
+// change does something to a row, or to all when its id is 0.
+func (m *memory) change(call string, id int64, do func(r *Runner)) error {
+	return m.keep(call, func() { m.all(id, do) })
 }
 
 // all is of whoever holds the lock.
@@ -81,13 +109,13 @@ func (m *memory) MarkRunnerRegistered(_ context.Context, id, githubID int64, sto
 	})
 }
 
-func (m *memory) RecordRunnerBusy(_ context.Context, id int64) error {
-	return m.change("busy", id, func(r *Runner) { r.FirstBusyAt = stamp() })
+func (m *memory) RecordRunnerBusy(_ context.Context, id int64, at time.Time) error {
+	return m.change("busy", id, func(r *Runner) { r.FirstBusyAt = at.Truncate(tick) })
 }
 
 func (m *memory) MarkRunnerFinished(_ context.Context, id int64, end End) error {
 	return m.change("finished", id, func(r *Runner) {
-		r.State, r.FinishedAt = Finished, stamp()
+		r.State, r.FinishedAt = Finished, end.At.Truncate(tick)
 		if end.NoJob {
 			r.AbsentFromAssignedJobsSince = r.FinishedAt
 		}
@@ -124,22 +152,15 @@ func (m *memory) heard(set int64, assigned int, completed []string) {
 }
 
 func (m *memory) RecordAssignedJobs(_ context.Context, scaleSetID int64, assigned int) error {
-	m.heard(scaleSetID, assigned, nil)
-	return m.change("assigned", -1, nil) // Of no row, for whoever waits for the call.
+	return m.keep("assigned", func() { m.said[scaleSetID] = Number{AssignedJobs: assigned, CountedAt: stamp()} })
 }
 
 func (m *memory) RecordStartFailure(_ context.Context, scaleSetID int64, wait time.Duration) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.stood[scaleSetID] = Standing{m.stood[scaleSetID].Failures + 1, stamp().Add(wait)}
-	return nil
+	return m.keep("failed", func() { m.stood[scaleSetID] = Standing{m.stood[scaleSetID].Failures + 1, stamp().Add(wait)} })
 }
 
 func (m *memory) RecordStart(_ context.Context, scaleSetID int64) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	delete(m.stood, scaleSetID)
-	return nil
+	return m.keep("started", func() { delete(m.stood, scaleSetID) })
 }
 
 // stands is how the last starts of a set went.
@@ -157,6 +178,7 @@ func (m *memory) Runners(context.Context) (all []Runner, err error) {
 func (m *memory) AddRunner(_ context.Context, r Runner, room Resources) (Runner, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.asked++
 	if err := m.fails["add"]; err != nil {
 		return Runner{}, err
 	}

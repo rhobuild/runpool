@@ -79,6 +79,7 @@ func TestWhatIsKnownOfARunnerIsGivenBack(t *testing.T) {
 		})
 		code, stopDue := 137, now().Add(8*time.Hour)
 		job := Job{Repository: "example/app", Name: "test", RunID: 123, Labels: []string{"standard", "gpu"}}
+		seen := func() time.Time { return now().Add(-30 * time.Second) } // of what is told late
 		for _, step := range []struct {
 			do    func(*Tx) error
 			known func()
@@ -88,13 +89,15 @@ func TestWhatIsKnownOfARunnerIsGivenBack(t *testing.T) {
 				func() {
 					want.State, want.RegisteredAt, want.GitHubID, want.StopDueAt = RunnerRegistered, now(), 9, stopDue
 				}},
-			{func(tx *Tx) error { return tx.RecordRunnerBusy(1) }, func() { want.FirstBusyAt = now() }},
+			{func(tx *Tx) error { return tx.RecordRunnerBusy(1, seen()) }, func() { want.FirstBusyAt = seen() }},
 			{func(tx *Tx) error { return tx.RecordJobStarted("first", job) }, func() { want.Job = job }},
 			{func(tx *Tx) error { return tx.SetGatewayError(1, "it does not answer") },
 				func() { want.GatewayError, want.GatewayErrorSince = "it does not answer", now() }},
-			{func(tx *Tx) error { return tx.MarkRunnerFinished(1, End{ExitCode: &code, StopReason: "job_timeout"}) },
+			{func(tx *Tx) error {
+				return tx.MarkRunnerFinished(1, End{At: seen(), ExitCode: &code, StopReason: "job_timeout"})
+			},
 				func() {
-					want.State, want.FinishedAt, want.ExitCode, want.StopReason = RunnerFinished, now(), &code, "job_timeout"
+					want.State, want.FinishedAt, want.ExitCode, want.StopReason = RunnerFinished, seen(), &code, "job_timeout"
 				}},
 			{func(tx *Tx) error { return tx.MarkRunnerRemoved(1) }, func() { want.State, want.RemovedAt = RunnerRemoved, now() }},
 			{func(tx *Tx) error { return tx.RecordRunnerAbsent(1) }, func() { want.AbsentAtGitHubSince = now() }},

@@ -117,7 +117,8 @@ func TestARestartBetweenAnyTwoSteps(t *testing.T) {
 }
 
 // TestWhatHappensWithNoController is found by the next one: a job that ended has its code, and
-// a container that was taken away leaves a runner of which nobody knows how it ended.
+// a container that was taken away leaves a runner of which nobody knows how it ended. Each finished
+// when that was seen, since the count holds it against what GitHub says from then on.
 func TestWhatHappensWithNoController(t *testing.T) {
 	for name, code := range map[string]*int{"the job ends": new(0), "its container is taken away": nil} {
 		t.Run(name, func(t *testing.T) {
@@ -135,7 +136,7 @@ func TestWhatHappensWithNoController(t *testing.T) {
 				c.next(func() {})
 				s.pass(time.Second)
 				r := s.rows()[id]
-				if (r.ExitCode == nil) != (code == nil) || code != nil && *r.ExitCode != *code || r.StopReason != "" || r.State != state.RunnerRemoved {
+				if (r.ExitCode == nil) != (code == nil) || code != nil && *r.ExitCode != *code || r.StopReason != "" || r.State != state.RunnerRemoved || time.Since(r.FinishedAt) > time.Second {
 					s.Errorf("the store has %+v", r)
 				}
 				s.pass(time.Hour)
