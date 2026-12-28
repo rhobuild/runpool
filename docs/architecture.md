@@ -64,8 +64,8 @@ import it. The controller's part is computing the policy and handing it over.
 `internal/engine` has two vocabularies. The controller speaks the one of
 `engine.go`. The interface `Engine`, with the types in the files beside it, is
 everything that Runpool may ask of an engine, by its property and never by the
-name of a driver. `internal/capsule` alone asks through it, and no program runs
-that yet.
+name of a driver. The packages of version 2 ask through it, each for what it
+needs, and no program runs them yet.
 
 The tree above is what hangs off the three binaries. Seven things under
 `internal/` hang off none, and are not meant to. Two run through `go run`:

@@ -117,7 +117,7 @@ func (m Maker) renew(ctx context.Context, guide engine.Object, asked int64, upli
 	var dropped int64
 	// By its input, since a policy may be longer than an argument.
 	err = within(ctx, renewTime, "its program did not answer", func(ctx context.Context) (err error) {
-		code, said, dropped, err = m.Engine.Run(ctx, guide.ID, []string{"/" + helperFile, "policy"}, append(line, '\n'), protocol.MaxLine)
+		code, said, dropped, err = m.Engine.Run(ctx, guide.ID, []string{Helper, "policy"}, append(line, '\n'), protocol.MaxLine)
 		return err
 	})
 	if err != nil || code == 0 {
