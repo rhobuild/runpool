@@ -90,34 +90,38 @@ func (o *offering) RoundTrip(q *http.Request) (*http.Response, error) {
 // TestASetRestsWithItsCredential: GitHub asked one set to wait, in any of its calls, and another one
 // with the same credential does not open meanwhile.
 func TestASetRestsWithItsCredential(t *testing.T) {
-	limit := simulator.Limited(1, 3*time.Minute)
-	in := func(route simulator.Route) func(*stand, *begun, scalesets.Row) {
-		return func(s *stand, _ *begun, _ scalesets.Row) { s.github.Break(route, limit) }
+	// GitHub says it to each call until somebody has heard it: a poll may be cut as its answer comes.
+	limit := simulator.Limited(1000, 3*time.Minute)
+	in := func(route simulator.Route) func(*stand, *begun, scalesets.Row) func() {
+		return func(s *stand, _ *begun, _ scalesets.Row) func() { return s.github.Break(route, limit) }
 	}
-	for name, asks := range map[string]func(s *stand, b *begun, first scalesets.Row){
+	for name, asks := range map[string]func(s *stand, b *begun, first scalesets.Row) (heard func()){
 		"a poll":                in(simulator.Poll),
 		"an acknowledgement":    in(simulator.Acknowledge),
 		"the start of a runner": in(simulator.JIT),
-		"an offer": func(s *stand, _ *begun, _ scalesets.Row) {
+		"an offer": func(s *stand, _ *begun, _ scalesets.Row) func() {
 			s.via.(*offering).on.Store(true)
 			s.pass(time.Minute) // The next poll is by it.
+			return func() {}
 		},
-		"an opening": func(s *stand, b *begun, first scalesets.Row) {
-			s.github.Break(simulator.Open, limit)
+		"an opening": func(s *stand, b *begun, first scalesets.Row) func() {
+			heard := s.github.Break(simulator.Open, limit)
 			b.Close(first)
 			s.pass(0) // The pool finds no runner of it.
 			b.Close(first)
 			b.Serve(first)
+			return heard
 		},
-		"the end of a session": func(s *stand, b *begun, first scalesets.Row) {
-			s.github.Break(simulator.Close, limit)
+		"the end of a session": func(s *stand, b *begun, first scalesets.Row) func() {
+			heard := s.github.Break(simulator.Close, limit)
 			b.Close(first)
 			s.pass(0)
 			b.Close(first)
+			return heard
 		},
-		"the end of a silent one": func(s *stand, _ *begun, _ scalesets.Row) {
-			s.github.Break(simulator.Close, limit)
+		"the end of a silent one": func(s *stand, _ *begun, _ scalesets.Row) func() {
 			s.github.Break(simulator.Poll, simulator.Times(80, http.StatusNotImplemented))
+			return s.github.Break(simulator.Close, limit)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -127,9 +131,10 @@ func TestASetRestsWithItsCredential(t *testing.T) {
 				b := s.begin(sized("linux", 1), sized("java", 1))
 				b.Serve(first)
 				s.pass(time.Second)
-				asks(s, b, first)
+				heard := asks(s, b, first)
 				run := s.runs(time.Minute, "linux")
 				s.until("the credential rests", func() bool { return b.Accounts.Hold("token").Until().After(time.Now()) })
+				heard()
 				before := s.calls(simulator.Open)
 				b.Serve(first)
 				b.Serve(second)
