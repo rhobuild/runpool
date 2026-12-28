@@ -78,7 +78,7 @@ func live(t *testing.T, s *Store) {
 	t.Helper()
 	update(t, s, func(tx *Tx) error {
 		return errors.Join(tx.RecordDisks(disks), tx.RecordDisksError("the disk does not answer"),
-			tx.RecordHostCIDRs(hostCIDRs), tx.RecordEngine(engine), tx.RecordIsolationCheck("userns", []string{"memory"}),
+			tx.RecordHostCIDRs(hostCIDRs), tx.RecordEngine(engine), tx.RecordIsolationCheck("userns", []string{"udp over IPv6"}, []string{"memory"}),
 			tx.CloseAdmission("disk_low", "10 GiB are free"),
 			tx.RecordUnservedTargets([]UnservedTarget{{URL: "https://github.com/example", ErrorInfo: ErrorInfo{Code: "credential_refused"}}}))
 	})

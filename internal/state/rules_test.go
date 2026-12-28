@@ -20,7 +20,7 @@ var brokenRules = map[string][]string{
 	"host_instance":        {"UPDATE host SET instance = ''"},
 	"host_admission_state": {"UPDATE host SET admission_state = 'half open'"},
 	"host_json": slices.Concat(noList("host", "disks_json"), noList("host", "host_cidrs_json"), noObject("host", "engine_json"),
-		noList("host", "isolation_failures_json"), noList("host", "unserved_targets_json")),
+		noList("host", "isolation_unheard_json"), noList("host", "isolation_failures_json"), noList("host", "unserved_targets_json")),
 	"host_disks": {
 		"UPDATE host SET disks_measured_at = 0",
 		"UPDATE host SET disks_error = ''",
@@ -28,9 +28,10 @@ var brokenRules = map[string][]string{
 	"host_host_cidrs": {"UPDATE host SET host_cidrs_applied_at = 0"},
 	"host_isolation": {
 		"UPDATE host SET checked_isolation_mode = ''",
-		"UPDATE host SET isolation_checked_at = 0, isolation_failures_json = '[]', isolation_failing_since = 0",
-		"UPDATE host SET isolation_checked_at = 0, checked_isolation_mode = ''",
+		"UPDATE host SET isolation_checked_at = 0, isolation_unheard_json = '[]', isolation_failures_json = '[]', isolation_failing_since = 0",
+		"UPDATE host SET isolation_checked_at = 0, checked_isolation_mode = '', isolation_unheard_json = '[]'",
 		"UPDATE host SET isolation_failures_json = '[]'",
+		"UPDATE host SET isolation_checked_at = 0, checked_isolation_mode = '', isolation_failures_json = '[]', isolation_failing_since = 0",
 		"UPDATE host SET isolation_failing_since = 0"},
 	"host_admission": {
 		"UPDATE host SET admission_code = '', admission_message = ''",

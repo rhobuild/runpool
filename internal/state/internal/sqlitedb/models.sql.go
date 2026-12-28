@@ -30,6 +30,7 @@ type Host struct {
 	EngineJSON            string
 	CheckedIsolationMode  string
 	IsolationCheckedAt    int64
+	IsolationUnheardJSON  string
 	IsolationFailuresJSON string
 	IsolationFailingSince int64
 	AdmissionState        string

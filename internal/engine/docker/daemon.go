@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/system"
 	"github.com/moby/moby/client"
 	"github.com/moby/moby/client/pkg/security"
@@ -15,9 +16,25 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/engine"
 )
 
-// Facts asks two questions, since only the answer about the version has the
-// architecture in the words of Go.
+// Facts asks a Docker that refuses the question by a connection of its own. Nothing
+// but the version of the API can be wrong in it, so an older Docker has taken the
+// place of the one that this program knew, and is to be told from one that is away.
 func (e *Engine) Facts(ctx context.Context) (engine.Facts, error) {
+	facts, err := e.facts(ctx)
+	if !cerrdefs.IsInvalidArgument(err) {
+		return facts, err
+	}
+	cli, err := connect(ctx)
+	if err != nil {
+		return engine.Facts{}, ofDocker(ctx, err)
+	}
+	defer cli.Close()
+	return (&Engine{cli: cli}).facts(ctx)
+}
+
+// facts asks two questions, since only the answer about the version has the
+// architecture in the words of Go.
+func (e *Engine) facts(ctx context.Context) (engine.Facts, error) {
 	info, err := e.info(ctx)
 	if err != nil {
 		return engine.Facts{}, err

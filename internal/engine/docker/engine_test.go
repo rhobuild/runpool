@@ -6,6 +6,7 @@ package docker
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -60,6 +61,37 @@ func TestADockerThatIsOfNoUseIsToldFromOneThatIsNotThere(t *testing.T) {
 				t.Errorf("got %v; want it to say that Docker is away: %v", err, c.away)
 			}
 		})
+	}
+}
+
+// TestAnOlderDockerInThePlaceOfAnotherSaysWhatItIs, though it refuses the API of the one before: taken
+// for one that is away, nobody would begin again with it.
+func TestAnOlderDockerInThePlaceOfAnotherSaysWhatItIs(t *testing.T) {
+	version, speaks := "29.11.0", "1.57"
+	of := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Api-Version", speaks)
+		w.Header().Set("Content-Type", "application/json")
+		if asked, _, is := strings.Cut(strings.TrimPrefix(r.URL.Path, "/v"), "/"); is && asked > speaks {
+			w.WriteHeader(http.StatusBadRequest)
+			fmt.Fprintf(w, `{"message":"client version %s is too new. Maximum supported API version is %s"}`, asked, speaks)
+			return
+		}
+		fmt.Fprintf(w, `{"Version":%q,"Arch":"arm64","CgroupVersion":"2"}`, version)
+	}))
+	t.Cleanup(of.Close)
+	t.Setenv(client.EnvOverrideHost, strings.Replace(of.URL, "http", "tcp", 1))
+	t.Setenv(client.EnvOverrideAPIVersion, "")
+	t.Setenv(client.EnvOverrideCertPath, "")
+	e, err := NewEngine(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	for range 2 {
+		if facts, err := e.Facts(t.Context()); err != nil || facts.Version != version {
+			t.Errorf("got %+v, %v; want the version %s", facts, err, version)
+		}
+		version, speaks = "29.10.1", "1.55"
 	}
 }
 

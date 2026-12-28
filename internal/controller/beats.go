@@ -156,23 +156,27 @@ func (b *beats) signs(now time.Time) (all []state.Loop) {
 		one := state.Loop{Name: loop, LastHeartbeatAt: now.Add(-time.Since(last.at))}
 		if fail := slices.DeleteFunc(who, func(p *pulse) bool { return p.failed == "" }); len(fail) > 0 {
 			first := slices.MinFunc(fail, func(p, other *pulse) int { return p.since.Compare(other.since) })
-			one.Error, one.ErrorSince = textOf(fail), now.Add(-time.Since(first.since))
+			var names, reasons []string
+			for _, p := range fail {
+				names, reasons = append(names, p.who), append(reasons, p.failed)
+			}
+			one.Error, one.ErrorSince = textOf(names, reasons), now.Add(-time.Since(first.since))
 		}
 		all = append(all, one)
 	}
 	return all
 }
 
-// textOf says who fails, and with what. The state keeps the beginning of a long text, so when there
+// textOf says what fails, and why each does. The state keeps the beginning of a long text, so when there
 // are several all their names come before the first reason.
-func textOf(fail []*pulse) string {
-	var names, reasons []string
-	for _, p := range fail {
-		names, reasons = append(names, p.who), append(reasons, p.who+": "+p.failed)
+func textOf(names, reasons []string) string {
+	var all []string
+	for i, name := range names {
+		all = append(all, name+": "+reasons[i])
 	}
-	text := strings.Join(reasons, "; ")
-	if len(fail) > 1 {
-		text = fmt.Sprintf("%d fail (%s): %s", len(fail), strings.Join(names, ", "), text)
+	text := strings.Join(all, "; ")
+	if len(all) > 1 {
+		text = fmt.Sprintf("%d fail (%s): %s", len(all), strings.Join(names, ", "), text)
 	}
 	return text
 }

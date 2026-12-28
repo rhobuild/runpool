@@ -23,7 +23,8 @@ UPDATE host SET engine_json = @engine_json WHERE id = 1;
 
 -- name: SetIsolationCheck :exec
 UPDATE host SET checked_isolation_mode = @checked_isolation_mode, isolation_checked_at = @isolation_checked_at,
-    isolation_failures_json = @isolation_failures_json, isolation_failing_since = @isolation_failing_since
+    isolation_unheard_json = @isolation_unheard_json, isolation_failures_json = @isolation_failures_json,
+    isolation_failing_since = @isolation_failing_since
 WHERE id = 1;
 
 -- name: SetAdmission :exec

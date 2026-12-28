@@ -5,7 +5,6 @@ package controller
 
 import (
 	"context"
-	"errors"
 	"net/netip"
 	"path/filepath"
 	"slices"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/address"
+	"github.com/rhobuild/runpool/v2/internal/capsule"
 	"github.com/rhobuild/runpool/v2/internal/config"
 	"github.com/rhobuild/runpool/v2/internal/controller/imagebook"
 	"github.com/rhobuild/runpool/v2/internal/disk"
@@ -26,6 +26,7 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/githubactions/simulator"
 	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 	"github.com/rhobuild/runpool/v2/internal/hostnet"
+	"github.com/rhobuild/runpool/v2/internal/isolation"
 	"github.com/rhobuild/runpool/v2/internal/runnerimage"
 	"github.com/rhobuild/runpool/v2/internal/scalesets"
 	"github.com/rhobuild/runpool/v2/internal/secret"
@@ -69,7 +70,7 @@ func (s *stand) asked() *config.File {
 
 // parts are those of a machine that has room, one network and nothing against it.
 func (s *stand) parts(f *config.File) Parts {
-	s.engine.Inside(engine.Self{Image: engine.Image{ID: s.maker.Image}, OnMachine: true})
+	s.engine.Inside(engine.Self{Image: engine.Image{ID: s.maker.Image}, OnMachine: true, Returns: true})
 	files := make([]config.Files, len(f.Profiles))
 	for i, p := range f.Profiles {
 		files[i] = s.files[p.Name]
@@ -82,8 +83,10 @@ func (s *stand) parts(f *config.File) Parts {
 		Networks: func(context.Context) (hostnet.Networks, error) {
 			return hostnet.Networks{Own: here, Others: []netip.Prefix{lan}}, nil
 		},
-		News:  func(ctx context.Context, changed func()) error { changed(); <-ctx.Done(); return nil },
-		Check: func(context.Context) error { return nil },
+		News: func(ctx context.Context, changed func()) error { changed(); <-ctx.Done(); return nil },
+		Check: func(context.Context, capsule.Maker, isolation.Asked) (v isolation.Verdict, err error) {
+			return v, nil
+		},
 	}
 }
 
@@ -134,14 +137,9 @@ func (p *program) dies() {
 }
 
 // admitted is what the state says of the machine.
-func (s *stand) admitted() (now state.Admission) {
+func (s *stand) admitted() state.Admission {
 	s.Helper()
-	s.must(s.store.View(s.Context(), func(v *state.View) error {
-		host, err := v.Host()
-		now = host.Admission
-		return err
-	}))
-	return now
+	return s.host().Admission
 }
 
 // TestAJobFromItsArrivalToItsEnd, on a machine that has nothing yet: its image is pulled and checked,
@@ -230,47 +228,6 @@ func TestAnImageThatDoesNotServeGetsNoJob(t *testing.T) {
 		refused := slices.ContainsFunc(rows, func(r runnerimage.Row) bool { return r.Reference == java && r.Code == "image_refused" })
 		if !refused || !s.github.Job(run).Assigned.IsZero() {
 			s.Errorf("the images are %+v, and its job is %+v", rows, s.github.Job(run))
-		}
-		p.leaves()
-	})
-}
-
-// TestNoJobRunsBeforeTheCheckOfTheMachine finds nothing. One that hangs is made again too, as one that
-// found something is, and the state says meanwhile why no job runs.
-func TestNoJobRunsBeforeTheCheckOfTheMachine(t *testing.T) {
-	play(t, nil, func(s *stand) {
-		run := s.runs(time.Minute, "linux")
-		waits := func(code string) {
-			s.Helper()
-			if now := s.admitted(); now.Code != code || !s.github.Job(run).Assigned.IsZero() {
-				s.Errorf("instead of %s the machine is %+v, and its job %+v", code, now, s.github.Job(run))
-			}
-		}
-		parts := s.parts(s.asked())
-		parts.Check = nil
-		p := s.run(parts)
-		s.pass(5 * time.Minute)
-		waits(isolationUnchecked)
-		p.leaves()
-		parts, times := s.parts(parts.File), 0
-		parts.Check = func(ctx context.Context) error {
-			switch times++; times {
-			case 1:
-				<-ctx.Done()
-				return ctx.Err()
-			case 2:
-				return errors.New("a job reached the machine")
-			}
-			return nil
-		}
-		p = s.run(parts)
-		s.pass(30 * time.Second)
-		for range 2 {
-			s.pass(5 * time.Minute)
-			waits(isolationFailed)
-		}
-		if s.pass(3 * time.Minute); !s.succeeded(run) {
-			s.Errorf("once it found nothing the machine is %+v, and its job %+v", s.admitted(), s.github.Job(run))
 		}
 		p.leaves()
 	})

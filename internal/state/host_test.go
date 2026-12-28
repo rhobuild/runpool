@@ -50,7 +50,7 @@ func TestWhatIsKnownIsGivenBack(t *testing.T) {
 		dir := t.TempDir()
 		s := enter(t.T, Open, dir)
 		same(t.T, "a new store", machine(t.T, s),
-			Host{Disks: []Disk{}, HostCIDRs: []netip.Prefix{}, IsolationFailures: []string{}, Admission: Admission{State: AdmissionUnknown}, UnservedTargets: []UnservedTarget{}})
+			Host{Disks: []Disk{}, HostCIDRs: []netip.Prefix{}, IsolationUnheard: []string{}, IsolationFailures: []string{}, Admission: Admission{State: AdmissionUnknown}, UnservedTargets: []UnservedTarget{}})
 		t.pass(time.Minute)
 		began := now()
 		update(t.T, s, func(tx *Tx) error {
@@ -58,7 +58,7 @@ func TestWhatIsKnownIsGivenBack(t *testing.T) {
 				func() error { return tx.RecordDisks(disks) },
 				func() error { return tx.RecordHostCIDRs(hostCIDRs) },
 				func() error { return tx.RecordEngine(engine) },
-				func() error { return tx.RecordIsolationCheck("userns", nil) },
+				func() error { return tx.RecordIsolationCheck("userns", []string{"udp over IPv6"}, nil) },
 				tx.OpenAdmission,
 				func() error { return tx.RecordUnservedTargets(nil) },
 			} {
@@ -74,7 +74,7 @@ func TestWhatIsKnownIsGivenBack(t *testing.T) {
 			Disks: disks, DisksMeasuredAt: began,
 			HostCIDRs: hostCIDRs, HostCIDRsAppliedAt: began,
 			Engine:               engine,
-			CheckedIsolationMode: "userns", IsolationCheckedAt: began, IsolationFailures: []string{},
+			CheckedIsolationMode: "userns", IsolationCheckedAt: began, IsolationUnheard: []string{"udp over IPv6"}, IsolationFailures: []string{},
 			Admission:       Admission{State: AdmissionOpen, ChangedAt: began},
 			UnservedTargets: []UnservedTarget{},
 		})
@@ -113,17 +113,17 @@ func TestACheckThatFailsSaysSinceWhen(t *testing.T) {
 	inBubble(t, func(t bubble) {
 		s := enter(t.T, Open, t.TempDir())
 		failed := now()
-		update(t.T, s, func(tx *Tx) error { return tx.RecordIsolationCheck("userns", []string{"network", "memory"}) })
+		update(t.T, s, func(tx *Tx) error { return tx.RecordIsolationCheck("userns", nil, []string{"network", "memory"}) })
 		t.pass(time.Minute)
 		last := now()
-		update(t.T, s, func(tx *Tx) error { return tx.RecordIsolationCheck("gvisor", []string{"memory"}) })
+		update(t.T, s, func(tx *Tx) error { return tx.RecordIsolationCheck("gvisor", nil, []string{"memory"}) })
 		h := machine(t.T, s)
 		same(t.T, "what failed", h.IsolationFailures, []string{"memory"})
 		same(t.T, "the last check", h.IsolationCheckedAt, last)
 		same(t.T, "what it was of", h.CheckedIsolationMode, "gvisor")
 		same(t.T, "since when it fails", h.IsolationFailingSince, failed)
 
-		update(t.T, s, func(tx *Tx) error { return tx.RecordIsolationCheck("gvisor", nil) })
+		update(t.T, s, func(tx *Tx) error { return tx.RecordIsolationCheck("gvisor", nil, nil) })
 		if h := machine(t.T, s); len(h.IsolationFailures) > 0 || !h.IsolationFailingSince.IsZero() {
 			t.Errorf("a check that passed leaves %v since %s", h.IsolationFailures, h.IsolationFailingSince)
 		}
@@ -251,6 +251,7 @@ func TestTheNamesInsideAColumnAreOfTheForm(t *testing.T) {
 			"host_cidrs_json": `["10.0.0.0/24","192.168.1.0/24"]`,
 			"engine_json": `{"id":"one","name":"docker","version":"29.10.2","architecture":"arm64","liveRestore":true,` +
 				`"capacity":{"nanoCPUs":8000000000,"memoryBytes":25000000000,"swapBytes":1073741824}}`,
+			"isolation_unheard_json":  `["udp over IPv6"]`,
 			"isolation_failures_json": `["memory"]`,
 			"unserved_targets_json":   `[{"url":"https://github.com/example","runnerGroup":"","code":"credential_refused","message":"","since":"2000-01-01T00:00:00Z"}]`,
 		} {
@@ -281,7 +282,7 @@ func TestAFailureWithNoReasonIsRefused(t *testing.T) {
 		"targets": func(tx *Tx) error {
 			return tx.RecordUnservedTargets([]UnservedTarget{{URL: "https://github.com/example"}})
 		},
-		"a check of no isolation": func(tx *Tx) error { return tx.RecordIsolationCheck("", []string{"memory"}) },
+		"a check of no isolation": func(tx *Tx) error { return tx.RecordIsolationCheck("", nil, []string{"memory"}) },
 		"an engine with no name":  func(tx *Tx) error { return tx.RecordEngine(Engine{ID: "one", Architecture: "arm64"}) },
 		"an engine with no ID":    func(tx *Tx) error { return tx.RecordEngine(Engine{Name: "docker", Architecture: "arm64"}) },
 		"an engine for nothing":   func(tx *Tx) error { return tx.RecordEngine(Engine{ID: "one", Name: "docker"}) },

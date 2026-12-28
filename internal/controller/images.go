@@ -27,12 +27,17 @@ const RunnerImage = "ghcr.io/actions/actions-runner:2.339.1@sha256:c42d2486c3e48
 // runner has to be ready, so what hangs says itself what it is.
 const trying = finds + 4*time.Minute
 
+// smallest gives the profiles from the smallest to the largest.
+func smallest(all []config.Profile) []config.Profile {
+	return slices.SortedStableFunc(slices.Values(all), func(a, b config.Profile) int {
+		return cmp.Or(cmp.Compare(a.Memory, b.Memory), cmp.Compare(a.CPU, b.CPU))
+	})
+}
+
 // imagesOf prepares to keep the images of the profiles. A login and a check are tried in this order,
 // and the check of the smallest one takes the least room from the jobs.
 func (c *controller) imagesOf(all []config.Profile) *runnerimage.Keeper {
-	all = slices.SortedStableFunc(slices.Values(all), func(a, b config.Profile) int {
-		return cmp.Or(cmp.Compare(a.Memory, b.Memory), cmp.Compare(a.CPU, b.CPU))
-	})
+	all = smallest(all)
 	profiles := make([]runnerimage.Profile, len(all))
 	for i, one := range all {
 		profiles[i] = runnerimage.Profile{Name: one.Name, Image: one.Image, Credential: one.ImageCredential}
@@ -49,8 +54,9 @@ func (c *controller) imagesOf(all []config.Profile) *runnerimage.Keeper {
 				_, has := c.images.Of(one.Name)
 				changed, had[one.Name] = changed || has != had[one.Name], has
 			}
-			if changed { // Its scale sets wait for that, or have to close.
+			if changed { // Its scale sets wait for that, or have to close, and the check of the machine needs one.
 				c.sets.Wake()
+				poke(c.imaged)
 			}
 		},
 	})

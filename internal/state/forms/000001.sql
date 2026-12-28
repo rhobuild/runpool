@@ -39,10 +39,11 @@ CREATE TABLE host (
     -- The images below are of this one: another ID or architecture retires them all.
     engine_json              TEXT NOT NULL DEFAULT '{}',
 
-    -- The last check of the machine, passed or not: under which isolation it ran, and
-    -- what failed in it.
+    -- The last check of the machine, passed or not: under which isolation it ran, by which
+    -- ways the machine heard no container at all, and what failed in it.
     checked_isolation_mode   TEXT NOT NULL DEFAULT '',
     isolation_checked_at     INTEGER NOT NULL DEFAULT 0,
+    isolation_unheard_json   TEXT NOT NULL DEFAULT '[]',
     isolation_failures_json  TEXT NOT NULL DEFAULT '[]',
     isolation_failing_since  INTEGER NOT NULL DEFAULT 0,
 
@@ -68,12 +69,14 @@ CREATE TABLE host (
     CONSTRAINT host_json CHECK (json_valid(disks_json) AND json_type(disks_json) = 'array'
         AND json_valid(host_cidrs_json) AND json_type(host_cidrs_json) = 'array'
         AND json_valid(engine_json) AND json_type(engine_json) = 'object'
+        AND json_valid(isolation_unheard_json) AND json_type(isolation_unheard_json) = 'array'
         AND json_valid(isolation_failures_json) AND json_type(isolation_failures_json) = 'array'
         AND json_valid(unserved_targets_json) AND json_type(unserved_targets_json) = 'array'),
     CONSTRAINT host_disks CHECK ((disks_measured_at <> 0 OR disks_json = '[]') AND (disks_error = '') = (disks_error_since = 0)),
     CONSTRAINT host_host_cidrs CHECK (host_cidrs_applied_at <> 0 OR host_cidrs_json = '[]'),
     CONSTRAINT host_isolation CHECK ((checked_isolation_mode = '') = (isolation_checked_at = 0)
-        AND (isolation_failures_json = '[]') = (isolation_failing_since = 0) AND (isolation_checked_at <> 0 OR isolation_failing_since = 0)),
+        AND (isolation_failures_json = '[]') = (isolation_failing_since = 0) AND (isolation_checked_at <> 0 OR isolation_failing_since = 0)
+        AND (isolation_checked_at <> 0 OR isolation_unheard_json = '[]')),
     CONSTRAINT host_admission CHECK ((admission_state = 'closed') = (admission_code <> '') AND (admission_code <> '' OR admission_message = '')
         AND (admission_state = 'unknown') = (admission_changed_at = 0))
 ) STRICT;
