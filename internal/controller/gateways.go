@@ -135,7 +135,8 @@ func (n *networks) step(ctx context.Context, o *outlet) (news <-chan struct{}, w
 	}
 	switch {
 	case !lacks && sure:
-		o.wait, o.stays, o.reason = 0, false, ""
+		o.stays.over()
+		o.wait, o.reason = 0, ""
 		n.says(o, "")
 		if may {
 			return now.next, rereads
@@ -185,7 +186,8 @@ func (n *networks) give(ctx context.Context, o *outlet, now *finding, most time.
 		// one, but not after the clock was set back. Then the rules are given again until the clock
 		// has passed that call, or its program is over.
 		o.is, o.gave, o.gaveBy = o.gets, began, clock
-		o.wait, o.stays, o.reason = 0, false, "" // What comes next is another trouble.
+		o.stays.over()
+		o.wait, o.reason = 0, ""
 		if o.sure = clock.After(o.lost) || time.Now().After(o.stray); !o.sure {
 			news, wait = now.next, rereads
 		}

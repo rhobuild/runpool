@@ -49,10 +49,10 @@ type Book interface {
 	// EnsureScaleSet gives the set that is wanted, with its URL and the name of its group as they
 	// are now. When there is none it makes one, whose name no other set of this store ever has.
 	EnsureScaleSet(ctx context.Context, w Wanted) (Row, error)
-	// MarkScaleSetServing keeps the id of a set that GitHub has, which serves from then on. No
-	// other set of the target has that id until it is retired.
+	// MarkScaleSetServing keeps the id of a set that GitHub has, which serves by it from then on
+	// until it is retired. No other set of the target has that id meanwhile.
 	MarkScaleSetServing(ctx context.Context, id int64, githubID int) error
-	// FailScaleSet has a set fail, and keeps why.
+	// FailScaleSet has a set fail that does not serve, and keeps why.
 	FailScaleSet(ctx context.Context, id int64, code, message string) error
 	// FailScaleSetMadeOtherwise has a set fail that GitHub has and that is not as it was asked
 	// for. It keeps its id too, in the same change.
@@ -61,7 +61,10 @@ type Book interface {
 	// ClearScaleSetError ends it.
 	SetScaleSetError(ctx context.Context, id int64, code, message string) error
 	ClearScaleSetError(ctx context.Context, id int64) error
-	// RetireScaleSet is of a set that nobody wants any more.
+	// Kept is what a row has of a message, which may be no more than its beginning.
+	Kept(message string) string
+	// RetireScaleSet is of a set that nobody wants any more, or that GitHub lost. When it is wanted
+	// EnsureScaleSet makes another one beside it.
 	RetireScaleSet(ctx context.Context, id int64) error
 	// MarkScaleSetRetired is of a set that was retiring and that GitHub has no more, or that is
 	// given up, once neither the machine nor GitHub has a runner of it. Nothing gives it again.
@@ -133,7 +136,8 @@ type Set struct {
 // Pool serves the sets. Neither call waits. Each is told again while it holds, with the set as
 // it is then, so what was told last is what counts.
 type Pool interface {
-	// Serve lets a set take jobs, and says whether it has an open session.
+	// Serve lets a set take jobs, and says whether it does by now: it has an open session, and
+	// nothing else keeps it closed. Until then the set of before keeps the labels of both.
 	Serve(r Row) (open bool)
 	// Close lets it take none, also one that was never served here: it announces zero, its
 	// runners go on to their end, and then its session is closed. It says whether nothing of

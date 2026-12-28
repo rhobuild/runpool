@@ -16,7 +16,8 @@ import (
 func TestAStepOfASetOutOfItsPlaceChangesNothing(t *testing.T) {
 	inBubble(t, func(t bubble) {
 		const none ScaleSetState = "not there"
-		wantedStill := []ScaleSetState{ScaleSetCreating, ScaleSetServing, ScaleSetFailed}
+		unserved := []ScaleSetState{ScaleSetCreating, ScaleSetFailed}
+		wantedStill := append([]ScaleSetState{ScaleSetServing}, unserved...)
 		known := append([]ScaleSetState{ScaleSetRetiring}, wantedStill...)
 		stores := map[ScaleSetState]*Store{}
 		for state, steps := range map[ScaleSetState]func(*Tx) error{
@@ -39,9 +40,9 @@ func TestAStepOfASetOutOfItsPlaceChangesNothing(t *testing.T) {
 			do     func(*Tx) error
 			states []ScaleSetState
 		}{
-			"serving":          {made(8), wantedStill},
-			"failed":           {failsSet("scale_set_refused", ""), wantedStill},
-			"made otherwise":   {failsMadeOtherwise(8, "scale_set_refused", ""), wantedStill},
+			"serving":          {made(8), unserved},
+			"failed":           {failsSet("scale_set_refused", ""), unserved},
+			"made otherwise":   {failsMadeOtherwise(8, "scale_set_refused", ""), unserved},
 			"error":            {errs("credential_refused", ""), []ScaleSetState{ScaleSetCreating, ScaleSetServing, ScaleSetRetiring}},
 			"error cleared":    {clears, []ScaleSetState{ScaleSetCreating, ScaleSetServing, ScaleSetRetiring}},
 			"retiring":         {retires, wantedStill},
@@ -80,7 +81,7 @@ func TestAStepOfASetOutOfItsPlaceChangesNothing(t *testing.T) {
 func TestAFailedSetServesAgain(t *testing.T) {
 	inBubble(t, func(t bubble) {
 		s := enter(t.T, Open, t.TempDir())
-		update(t.T, s, inOrder(adds(wanted), made(7), failsSet("scale_set_refused", "another has its labels")))
+		update(t.T, s, inOrder(adds(wanted), failsMadeOtherwise(7, "scale_set_refused", "another has its labels")))
 		have := sets(t.T, s)[0]
 		if have.State != ScaleSetFailed || have.Code != "scale_set_refused" || have.Message != "another has its labels" || have.GitHubID != 7 {
 			t.Fatalf("it is %+v; want one that failed, and why", have)
@@ -120,7 +121,7 @@ func TestAnErrorMovesNoSet(t *testing.T) {
 func TestAnErrorOfASetKeepsItsBeginning(t *testing.T) {
 	inBubble(t, func(t bubble) {
 		s := enter(t.T, Open, t.TempDir())
-		update(t.T, s, inOrder(adds(wanted), made(7)))
+		update(t.T, s, adds(wanted))
 		began := now()
 		tells := func(do func(*Tx) error, want ErrorInfo) {
 			t.Helper()
@@ -130,7 +131,6 @@ func TestAnErrorOfASetKeepsItsBeginning(t *testing.T) {
 		}
 		tells(errs("unreachable", "no answer"), ErrorInfo{"unreachable", "no answer", began})
 		tells(errs("unreachable", "it answers 502"), ErrorInfo{"unreachable", "it answers 502", began})
-		tells(made(8), ErrorInfo{"unreachable", "it answers 502", began}) // GitHub had lost it
 		failed := now()
 		tells(failsSet("unreachable", "for an hour"), ErrorInfo{"unreachable", "for an hour", began})
 		second := now()

@@ -54,8 +54,7 @@ func (r Row) takes() bool {
 
 // note keeps what is wrong with a set, or that nothing is any more.
 func (k *Keeper) note(ctx context.Context, r Row, info ErrorInfo) (err error) {
-	// The book may keep no more than the beginning of a long message.
-	told := r.ErrorInfo.Code == info.Code && strings.HasPrefix(info.Message, r.ErrorInfo.Message)
+	told := r.ErrorInfo.Code == info.Code && r.ErrorInfo.Message == k.Book.Kept(info.Message)
 	switch {
 	case told, !r.takes():
 		return nil

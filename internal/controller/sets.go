@@ -61,6 +61,8 @@ func (b SetBook) ClearScaleSetError(ctx context.Context, id int64) error {
 	return b.Store.Update(ctx, func(tx *state.Tx) error { return tx.ClearScaleSetError(id) })
 }
 
+func (b SetBook) Kept(message string) string { return state.Kept(message) }
+
 func (b SetBook) RetireScaleSet(ctx context.Context, id int64) error {
 	return b.Store.Update(ctx, func(tx *state.Tx) error { return tx.RetireScaleSet(id) })
 }

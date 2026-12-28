@@ -14,27 +14,26 @@ import (
 )
 
 // MarkScaleSetServing keeps the id of a set that GitHub has, which begins to serve,
-// and nothing is wrong with it then. One that serves already may get another id,
-// when GitHub had lost it, and what is wrong with that one stays.
+// and nothing is wrong with it then. It has that id until it is retired, since its
+// runners are those of one set of GitHub: when GitHub lost it, another one has a row
+// of its own.
 func (tx *Tx) MarkScaleSetServing(id int64, githubID int) error {
 	return tx.changeScaleSet(id, func(row *sqlitedb.ScaleSet) error {
 		if err := tx.identifyScaleSet(row, githubID); err != nil {
 			return err
 		}
-		if ScaleSetState(row.State) != ScaleSetServing {
-			tx.setScaleSetState(row, ScaleSetServing)
-			putScaleSetError(row, ErrorInfo{})
-		}
+		tx.setScaleSetState(row, ScaleSetServing)
+		putScaleSetError(row, ErrorInfo{})
 		return nil
-	}, ScaleSetCreating, ScaleSetServing, ScaleSetFailed)
+	}, ScaleSetCreating, ScaleSetFailed)
 }
 
-// FailScaleSet has a set fail, and keeps why.
+// FailScaleSet has a set fail that does not serve, and keeps why.
 func (tx *Tx) FailScaleSet(id int64, code, message string) error {
 	return tx.changeScaleSet(id, func(row *sqlitedb.ScaleSet) error {
 		tx.setScaleSetState(row, ScaleSetFailed)
 		return tx.changeScaleSetError(row, code, message)
-	}, ScaleSetCreating, ScaleSetServing, ScaleSetFailed)
+	}, ScaleSetCreating, ScaleSetFailed)
 }
 
 // FailScaleSetMadeOtherwise has a set fail that GitHub has and that is not as it was
@@ -46,7 +45,7 @@ func (tx *Tx) FailScaleSetMadeOtherwise(id int64, githubID int, code, message st
 		}
 		tx.setScaleSetState(row, ScaleSetFailed)
 		return tx.changeScaleSetError(row, code, message)
-	}, ScaleSetCreating, ScaleSetServing, ScaleSetFailed)
+	}, ScaleSetCreating, ScaleSetFailed)
 }
 
 // identifyScaleSet gives a set the id that GitHub has it by, which is of no other set
@@ -101,9 +100,9 @@ func endStartFailures(row *sqlitedb.ScaleSet) {
 	row.ConsecutiveStartFailures, row.StartFailingSince, row.StartRetryAt = 0, 0, 0
 }
 
-// RetireScaleSet is of a set that nobody wants any more, so why it failed, or what
-// was wrong with it or with its starts, is told no more. When it is wanted again
-// EnsureScaleSet makes another one beside it.
+// RetireScaleSet is of a set that nobody wants any more, or that GitHub lost, so why
+// it failed, or what was wrong with it or with its starts, is told no more. When it is
+// wanted EnsureScaleSet makes another one beside it.
 func (tx *Tx) RetireScaleSet(id int64) error {
 	return tx.changeScaleSet(id, func(row *sqlitedb.ScaleSet) error {
 		tx.setScaleSetState(row, ScaleSetRetiring)

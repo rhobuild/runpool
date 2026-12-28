@@ -10,6 +10,7 @@ import (
 	"math"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/state"
@@ -234,13 +235,16 @@ func (a *admission) recall(ctx context.Context) error {
 	if err := a.store.View(ctx, func(v *state.View) (err error) { host, err = v.Host(); return err }); err != nil {
 		return err
 	}
+	found := false
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	for c := range everyCause {
 		if a.said[c] == nil && slices.Contains(everyCause[c].codes, host.Admission.Code) {
-			a.said[c] = &word{code: host.Admission.Code, text: host.Admission.Message, former: true}
-			a.log.Info("no job started on this machine as the last controller ended", "code", host.Admission.Code, "reason", host.Admission.Message)
+			a.said[c], found = &word{code: host.Admission.Code, text: host.Admission.Message, former: true}, true
 		}
+	}
+	a.mu.Unlock()
+	if found { // Whoever speaks meanwhile waits for no log.
+		a.log.Info("no job started on this machine as the last controller ended", "code", host.Admission.Code, "reason", host.Admission.Message)
 	}
 	return nil
 }
@@ -264,15 +268,17 @@ func (a *admission) tell(ctx context.Context, against []word) {
 }
 
 // trouble is something that fails in a loop. It is logged once until it does not fail any more,
-// since the log may be on the disk that is full.
-type trouble bool
+// since the log may be on the disk that is full. Loops that share one need no lock.
+type trouble struct{ goesOn atomic.Bool }
 
 func (t *trouble) say(log *slog.Logger, text string, err error) {
-	if err != nil && !bool(*t) {
+	if before := t.goesOn.Swap(err != nil); err != nil && !before {
 		log.Warn(text, "error", err)
 	}
-	*t = err != nil
 }
+
+// over has what comes next logged as another trouble.
+func (t *trouble) over() { t.goesOn.Store(false) }
 
 // tell is of a store that refuses what a loop writes.
 func (t *trouble) tell(log *slog.Logger, what string, err error) {

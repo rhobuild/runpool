@@ -286,14 +286,20 @@ func TestALabelThatAServerDoesNotTake(t *testing.T) {
 	}
 }
 
-// TestASetThatSomebodyChangedIsMadeAgain: a set that is not there any more comes back under its
-// name, and one that is another now gives its place to a new one.
+// TestASetThatSomebodyChangedIsMadeAgain: one that is not there any more, or that is another now,
+// gives its place to a new one.
 func TestASetThatSomebodyChangedIsMadeAgain(t *testing.T) {
 	for name, change := range map[string]func(w *world){
 		"deleted":       func(w *world) { delete(w.sets, 1) },
 		"other labels":  func(w *world) { w.sets[1].Labels = []string{"big"} },
 		"another group": func(w *world) { w.sets[1].RunnerGroupGitHubID = 3 },
 		"another name":  func(w *world) { w.sets[1].Name = "mine" },
+		"made again": func(w *world) { // with the name and the labels, and an id of its own
+			again := *w.sets[1]
+			again.GitHubID = 9
+			w.sets[9] = &again
+			delete(w.sets, 1)
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -310,19 +316,30 @@ func TestASetThatSomebodyChangedIsMadeAgain(t *testing.T) {
 	}
 }
 
-// TestASetThatSomebodyChangedWaitsForItsRunners, also when it has fewer labels now, as one that
-// GitHub made otherwise than asked.
+// TestASetThatSomebodyChangedWaitsForItsRunners, which stay with its row and its id beside the new
+// one. So does one with fewer labels now, as one that GitHub made otherwise than asked.
 func TestASetThatSomebodyChangedWaitsForItsRunners(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		w := newWorld(t, entry(org, "ci", big))
-		w.run(10 * time.Minute)
-		w.sets[1].Labels = []string{"big"}
-		w.book.runners = []Runner{{ID: 1, ScaleSetID: w.book.rows[0].ID}}
-		w.run(time.Hour)
-		if w.sets[1] == nil || w.book.rows[0].State != Retiring || !w.serves("java") {
-			t.Errorf("while its runner works GitHub has %v, and the rows are %+v", w.sets, w.book.rows)
-		}
-	})
+	for name, change := range map[string]func(w *world){
+		"fewer labels": func(w *world) { w.sets[1].Labels = []string{"big"} },
+		"deleted":      func(w *world) { delete(w.sets, 1) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				w := newWorld(t, entry(org, "ci", big))
+				w.run(10 * time.Minute)
+				change(w)
+				left := len(w.sets)
+				w.book.runners = []Runner{{ID: 1, ScaleSetID: w.book.rows[0].ID}}
+				w.run(time.Hour)
+				if first := w.book.rows[0]; len(w.sets) != left+1 || first.State != Retiring || first.GitHubID != 1 || !w.serves("java") {
+					t.Errorf("while its runner works GitHub has %v, and the rows are %+v", w.sets, w.book.rows)
+				}
+				w.book.runners = nil
+				w.run(time.Hour)
+				w.is(org, "2: big java linux")
+			})
+		})
+	}
 }
 
 // TestALostSetIsMissedSoon: GitHub loses a set while its controller runs, and the session that
@@ -351,8 +368,8 @@ func TestALostSetIsMissedSoon(t *testing.T) {
 	})
 }
 
-// TestASetThatFailedTakesNoMoreJobs, though this controller served it.
-func TestASetThatFailedTakesNoMoreJobs(t *testing.T) {
+// TestALostSetTakesNoMoreJobs, also when GitHub refuses to make another one.
+func TestALostSetTakesNoMoreJobs(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newWorld(t, entry(one, "", small))
 		start := time.Now()
