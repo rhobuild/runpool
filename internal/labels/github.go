@@ -10,7 +10,8 @@ import (
 
 // GitHubs reports whether a word is, whole, a label that GitHub publishes for
 // machines of its own. A job that asks for one expects what those machines
-// have, and nothing says who gets it when a set holds the label too.
+// have, and gets one of them also when a set holds the label. GitHub does not
+// document that: internal/githubactions/simulator/marks.go has what was seen.
 //
 // The list is the one of 2026-12-25, of these two pages:
 // https://docs.github.com/en/actions/reference/runners/github-hosted-runners

@@ -41,7 +41,7 @@ type other struct {
 	cancels error
 
 	mu      sync.Mutex
-	sets    map[string]place.Set
+	sets    []place.Set // in the order in which they were made
 	asked   []place.Job
 	last    time.Time      // when the last run was queued
 	waiting map[int64]bool // the runs that nobody cancelled
@@ -53,7 +53,7 @@ func otherwise(change func(*other)) func(*testing.T) place.Place {
 }
 
 func doing(t *testing.T, behavior simulator.Behavior, change func(*other)) *other {
-	o := &other{Place: simulated.New(t, behavior), t: t, sets: map[string]place.Set{}, waiting: map[int64]bool{}}
+	o := &other{Place: simulated.New(t, behavior), t: t, waiting: map[int64]bool{}}
 	change(o)
 	return o
 }
@@ -68,7 +68,7 @@ func (o *other) Client(at place.Address) (*scaleset.Client, error) {
 func (o *other) Set(ctx context.Context, at place.Address, asked place.Set) (*scaleset.RunnerScaleSet, error) {
 	<-time.After(o.makes)
 	o.mu.Lock()
-	o.sets[asked.Name] = asked
+	o.sets = append(o.sets, asked)
 	o.mu.Unlock()
 	if o.puts != nil {
 		asked.Group = o.puts(asked.Group)

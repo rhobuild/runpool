@@ -45,7 +45,8 @@ type Behavior struct {
 	// the set has.
 	OpensAtZero bool
 	// MostRoomFirst gives a job to the set with the most room. Without
-	// it, the set that was made first is filled first.
+	// it, the set that was made first is filled first. Either way those of
+	// the repository come before those of its owners.
 	MostRoomFirst bool
 	// Hosted is who gets a job that asks for a label of GitHub's own machines
 	// while a set holds that label.

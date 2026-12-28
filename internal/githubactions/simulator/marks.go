@@ -45,7 +45,8 @@ var marks = []mark{
 	{does: "accepts a secret for its own use and address alone", shown: "TestASecretServesForItsOwnUse",
 		assumed: nobodyMeasure},
 	{does: "knows an App by the key that signs for it, for ten minutes at the most", shown: "TestAnAppIsKnownByItsKey",
-		assumed: appsPage + ". The weekly contract uses a token and no App."},
+		assumed: appsPage + ". Each question signs in as an App with its key. What GitHub does with another key, or with a longer " +
+			"time, is not measured."},
 	{does: "gives an App no secret for an account where it is not installed", shown: "TestAnAppServesItsOwnAccount",
 		assumed: nobodyMeasure},
 	{does: "ends the token of the service an hour after it was given", fields: []string{"TenantLife"},
@@ -61,9 +62,10 @@ var marks = []mark{
 	{does: "tells of an address to a person and to an App that is installed there", shown: "TestAnAddressIsReadByWhomItLetsIn",
 		assumed: "Here an App has every permission. Which ones each call takes is in " + groupsCalls + ", and nobody has measured it."},
 	{does: "tells of each group of an address whether it is open to all, and to public repositories, and lists those that were chosen",
-		shown: "TestAGroupTellsWhomItAdmits",
-		assumed: groupsCalls + ". That the number of a group is the one that the Actions service gives, and that the list of a group " +
-			"that is open to all is empty, is not measured."},
+		shown:    "TestAGroupTellsWhomItAdmits",
+		measured: []string{"group-and-label"},
+		assumed: "Measured for the list of those that were chosen, and that the number of a group is the one that the Actions service gives. " +
+			"The rest is in " + groupsCalls + ", but for the list of a group that is open to all: that it is empty is not measured."},
 	{does: "tells of each runner of an address whether it is online and whether it has a job", shown: "TestARunnerIsOnlineWhileItServes",
 		assumed: runnersCalls + ". When a runner that is silent goes offline is not measured, and neither is whether its number " +
 			"is the one that the Actions service gives: here it is another."},
@@ -79,9 +81,14 @@ var marks = []mark{
 		measured: []string{"TestScaleSetSystemLabel"},
 		assumed:  "The client sends the name as the label of a set that has none, so what GitHub does by itself is not measured."},
 	{does: "keeps the labels that a set is given, without its name", shown: "TestLabelsComeBackWithoutTheName",
-		measured: []string{"TestObservationCustomLabelsAreReturnedWithoutName"},
-		assumed: "It takes every word as a label, and every one as the name of a set or a runner. Which ones GitHub refuses, by " +
-			"their letters, their length or their count, is not measured."},
+		measured: []string{"TestObservationCustomLabelsAreReturnedWithoutName", "forms-of-a-label"},
+		assumed: "Here it takes every word, and any number of them. Measured for capitals, a dot, an underscore, 64 characters, self-hosted, " +
+			"ARM64 and 20 labels on one set, but not whether the capitals come back. Which words GitHub refuses is not measured."},
+	{does: "refuses with a 400 a set whose name has more than 64 characters", shown: "TestALongNameIsRefused",
+		measured: []string{"forms-of-a-label"},
+		assumed: "The run 52209257889 of that question looked for the longest one, among names of small letters, digits, dots and a hyphen. " +
+			"GitHub's refusal there says that a name has 64 characters or less and none of \", /, :, <, >, \\, |, * and ?. Here it takes these too. " +
+			"What GitHub does with one of them, and whether it counts characters or their bytes, is not measured. The words of the refusal are the simulator's own."},
 	{does: "accepts an update of the labels and changes none", shown: "TestAnUpdateLeavesTheLabels",
 		measured: []string{"TestObservationScaleSetLabelsAreFixedAtCreation"}},
 	{does: "lets an update forbid a runner to update itself", shown: "TestTheProductAdoptsASet",
@@ -102,29 +109,36 @@ var marks = []mark{
 	{does: "ends empty the polls of a set that was deleted", shown: "TestADeletedSetHearsNothing",
 		assumed: nobodyMeasure},
 
-	{does: "gives a set the jobs whose labels it holds, in any order and case", shown: "TestASetServesAJobWhoseLabelsItHolds",
-		measured: []string{"TestObservationJobReachesScaleSetWithSupersetLabels"},
-		assumed: "The order and the case are not measured. Neither is that a set gets no job by its name when that is none of its " +
-			"labels, nor that self-hosted is a label like any other."},
+	{does: "gives a set the jobs whose labels it holds, in any order and case, where self-hosted is one like any other and its own name is none",
+		shown: "TestASetServesAJobWhoseLabelsItHolds", measured: []string{"TestObservationJobReachesScaleSetWithSupersetLabels",
+			"labels-choose-the-set", "one-word-at-two-levels", "forms-of-a-label"}},
 	{does: "gives a job that names a runner group to the sets of that group alone", shown: "TestAJobMayNameAGroup",
-		assumed: choosingPage + ", for runners. That it holds for the sets is not measured."},
+		measured: []string{"group-and-label"},
+		assumed: "Measured for the sets of an organization. Which jobs with a group reach one of a repository, whose group is the default one, " +
+			"is not measured, and neither is that the case of the name does not count, nor that a job waits for a group that is not there."},
 	{does: "runs on machines of its own the jobs that ask for one of their labels alone, also when a set holds it", fields: []string{"Hosted"},
-		shown: "TestAWordOfGitHubGoesToItsOwnMachines",
-		assumed: choosingPage + ", when no set holds the label. Who gets the job when one does is not measured, and neither is how " +
-			"soon such a machine begins."},
-	{does: "lets a list wait that no set holds, and tells nobody", shown: "TestAListThatNoSetHoldsWaits",
-		assumed: nobodyMeasure},
+		shown: "TestAWordOfGitHubGoesToItsOwnMachines", measured: []string{"a-word-of-github"},
+		assumed: choosingPage + ", when no set holds the label. When one does, it is measured for ubuntu-24.04 and a set of the repository. " +
+			"Who gets a job that asks for another label or a group too is not measured, and neither is how soon such a machine begins."},
+	{does: "lets a list wait until a set holds it, and tells nobody before", shown: "TestAListThatNoSetHoldsWaits",
+		measured: []string{"label-before-its-set", "labels-choose-the-set", "one-word-at-two-levels"},
+		assumed:  "Measured for half a minute. GitHub then takes up to 2.9 s to give the job to a new set, and the simulator none."},
 	{does: "shares the jobs of two sets by the room of each, and fills the first that was made", fields: []string{"MostRoomFirst"},
-		shown: "TestTwoSetsShareByTheirRoom", assumed: "Four runs in " + sharedSets + " fit it. " +
-			"Whether a set of a repository comes before one of its organization is not measured."},
+		shown: "TestTwoSetsShareByTheirRoom", measured: []string{"labels-choose-the-set"},
+		assumed: "GitHub does so most of the time. Of 20 jobs that any of three sets of a repository could have, each with room for all, 18 went to " +
+			"the first and 2 to the second. Whether it goes by their age is not known. That another gets what the first has no room for fits four runs in " + sharedSets + "."},
+	{does: "gives a job to a set of its repository before one of its organization, whichever is older", shown: "TestASetOfTheRepositoryComesFirst",
+		measured: []string{"one-word-at-two-levels"},
+		assumed: "Measured while both had room for every job. That the other gets what the first has no room for, and which of an organization " +
+			"and its enterprise comes first, is not measured."},
 	{does: "gives a set no more than it announced, and takes nothing back when it announces less", shown: "TestTheLastNumberIsTheRoom",
 		measured: []string{"2026-08-11-advertised-capacity.md", "number-is-kept", "reading-at-zero"},
-		assumed: "That nothing is taken back is measured for zero alone, with one job. For a lower number that is not zero it is " +
-			"read in " + sharedSets + "."},
+		assumed:  "That nothing is taken back later than half a minute after the lower number, or once a job of the set begins or ends, is not measured."},
 	{does: "goes by the last number while the set has no session", shown: "TestTheNumberStaysWithNoSession",
 		assumed: "Read in " + sharedSets + ", for a session that was deleted."},
 	{does: "gives a set of a group the jobs of the repositories that the group admits", shown: "TestAGroupAdmitsRepositories",
-		assumed: groupsPage + "."},
+		measured: []string{"group-and-label"},
+		assumed:  "Measured for a repository that the group lists. That it keeps out the others, and the public ones, is in " + groupsPage + "."},
 	{does: "gives a set of an enterprise the jobs of its organizations", shown: "TestAnEnterpriseServesItsOrganizations",
 		assumed: groupsPage + ". No suite reaches an enterprise."},
 
@@ -182,7 +196,9 @@ var marks = []mark{
 		measured: []string{"TestOrganizationJitAssignmentNotBound"},
 		assumed:  "The weekly contract saw 5.3 to 13.0 s from the start until the set was told."},
 	{does: "registers a runner before it starts, and forgets it when it is asked to", shown: "TestARunnerIsRegisteredBeforeItStarts",
-		measured: []string{"TestRepositoryScaleSetAndJitRunner"}},
+		measured: []string{"TestRepositoryScaleSetAndJitRunner", "forms-of-a-label"},
+		assumed: "Here it takes every name. The run 52203333676 of that question had one of 64 characters taken, and which ones GitHub refuses " +
+			"is not measured."},
 	{does: "tells a set how many runners it has, and how many of them have a job or wait for one", shown: "TestASetIsToldOfItsRunners",
 		assumed: "The client gives the names of the numbers. What each one counts is not measured."},
 	{does: "refuses a second runner of one name", shown: "TestTwoRunnersOfOneName",

@@ -45,8 +45,14 @@ func TestAJobRunsToItsEnd(t *testing.T) {
 
 // An end that is not told leaves the set with the number of its last message.
 func TestAnEndMayNotBeTold(t *testing.T) {
-	for how, want := range map[simulator.Notice]int{simulator.Untold: 0, simulator.NextPoll: 1} {
-		bubble(t, func(b *simulator.Behavior) { b.Completed = how }, func(t *testing.T, w *world) {
+	for how, c := range map[string]struct {
+		change func(*simulator.Behavior)
+		want   int
+	}{
+		"as it was measured": {nil, 0},
+		"with the next poll": {func(b *simulator.Behavior) { b.Completed = simulator.NextPoll }, 1},
+	} {
+		bubble(t, c.change, func(t *testing.T, w *world) {
 			l := w.listen(repository, "linux")
 			run := w.Queue(job("linux"))
 			l.poll(1)
@@ -60,8 +66,8 @@ func TestAnEndMayNotBeTold(t *testing.T) {
 					told += len(m.Completed)
 				}
 			}
-			if told != want || w.Job(run).Result != simulator.Failed {
-				t.Errorf("%v: told %d times, job = %+v; want %d", how, told, w.Job(run), want)
+			if told != c.want || w.Job(run).Result != simulator.Failed {
+				t.Errorf("%s: told %d times, job = %+v; want %d", how, told, w.Job(run), c.want)
 			}
 		})
 	}

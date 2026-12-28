@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/githubactions/simulator"
+	"github.com/rhobuild/runpool/v2/internal/labels"
 	"github.com/rhobuild/runpool/v2/test/contract/githubactions/place"
 	"github.com/rhobuild/runpool/v2/test/contract/githubactions/place/simulated"
 )
@@ -31,8 +32,27 @@ func goesByName(o *other) {
 	runsOn(func(asks place.RunsOn) place.RunsOn {
 		o.mu.Lock()
 		defer o.mu.Unlock()
-		if set, ok := o.sets[asks.Labels[0]]; ok {
-			asks.Labels = set.Labels
+		for _, set := range o.sets {
+			if set.Name == asks.Labels[0] {
+				asks.Labels = set.Labels
+				break
+			}
+		}
+		return asks
+	})(o)
+}
+
+// goesByTheAge has a job reach the set that was made first of those that hold its labels,
+// whatever address it is of.
+func goesByTheAge(o *other) {
+	runsOn(func(asks place.RunsOn) place.RunsOn {
+		o.mu.Lock()
+		defer o.mu.Unlock()
+		for _, set := range o.sets {
+			if (labels.Set{Labels: set.Labels}).Holds(asks.Labels) {
+				asks.Labels = set.Labels
+				break
+			}
 		}
 		return asks
 	})(o)

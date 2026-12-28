@@ -19,7 +19,7 @@ func TestAWordIsTrueAndOfOneProfile(t *testing.T) {
 		ofOthers = "other runners have this word too, so it gets no profile alone: it may be a label"
 		ofName   = "line 5 has it as the name of a profile, which gets that one and no other"
 		untrue   = "it is not true of this machine, which has linux and x64"
-		hosted   = "GitHub has this label for machines of its own, which serve the address on line %d too, and nothing says who gets the job"
+		hosted   = "GitHub has this label for machines of its own, which serve the address on line %d too and get the jobs that ask for it alone: use another word"
 		twice    = "line 5 has this name too, and a name gets one profile"
 		tooMany  = "a profile has at most 20 words, with its name and those of everyProfile, and this is one more"
 	)
@@ -36,6 +36,11 @@ func TestAWordIsTrueAndOfOneProfile(t *testing.T) {
 	refusals(t, map[string]judged{
 		"a label with a space": {
 			large("»team a"), "profiles[1].labels[0]: it has a character that is no letter from a to z, no digit and none of '.', '_' and '-'",
+		},
+		"a label that is too long": {large("»" + strings.Repeat("a", labels.MaxLength+1)), "profiles[1].labels[0]: it has more than 64 characters"},
+		"a name that is too long": {
+			small(strings.Repeat("a", labels.MaxProfile+1)),
+			fmt.Sprintf("profiles[0].name: it has more than %d characters, so the name of its scale set may be too long for GitHub: shorten it", labels.MaxProfile),
 		},
 		"a name twice, with other capitals": {
 			changed(t, "name: large", "name: »Small", "[large]", "[Small]"), "profiles[1].name: " + twice,
@@ -81,7 +86,13 @@ func TestAWordIsTrueAndOfOneProfile(t *testing.T) {
 		},
 		"a word over the most in all, once": {every(words(19) + ", »java"), "everyProfile.labels[19]: " + tooMany},
 	})
-	t.Run("the most words are read", func(t *testing.T) { accepted(t, judged{file: large(words(18)) + "everyProfile: {labels: [linux]}\n"}) })
+	for name, file := range map[string]string{
+		"the most words are read":   large(words(18)) + "everyProfile: {labels: [linux]}\n",
+		"the longest label is read": large(strings.Repeat("a", labels.MaxLength)),
+		"the longest name is read":  edited(t, small(strings.Repeat("a", labels.MaxProfile)), "»", ""),
+	} {
+		t.Run(name, func(t *testing.T) { accepted(t, judged{file: file}) })
+	}
 }
 
 // TestTheMachineSaysWhichWordIsTrue, in each spelling of its architecture.

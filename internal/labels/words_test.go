@@ -37,12 +37,29 @@ func TestWhatMayNotBeAWord(t *testing.T) {
 		"a dot first":          {".large", first},
 		"an underscore first":  {"_large", first},
 		"too long":             {strings.Repeat("a", MaxLength+1), "has more than 64 characters"},
+		"long, with a space":   {strings.Repeat("a", MaxLength) + " ", character},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if why := Fault(tc.word); why != tc.says {
 				t.Errorf("Fault(%q) = %q; want %q", tc.word, why, tc.says)
 			}
 		})
+	}
+}
+
+// TestTheNameOfAProfileIsAShorterWord, and is refused with what a word is, but for its length.
+func TestTheNameOfAProfileIsAShorterWord(t *testing.T) {
+	for name, says := range map[string]string{
+		"runpool-standard":                   "",
+		strings.Repeat("a", MaxProfile):      "",
+		strings.Repeat("a", MaxProfile+1):    "has more than 40 characters, so the name of its scale set may be too long for GitHub: shorten it",
+		strings.Repeat("a", MaxLength) + " ": Fault(" "),
+		"-large":                             Fault("-large"),
+		"":                                   Fault(""),
+	} {
+		if why := ProfileFault(name); why != says {
+			t.Errorf("ProfileFault(%q) = %q; want %q", name, why, says)
+		}
 	}
 }
 

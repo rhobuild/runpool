@@ -76,7 +76,7 @@ func (s *Shared) fields() []field {
 
 func (p *Profile) fields() []field {
 	return append([]field{
-		{name: "name", required: true, text: put(&p.Name, oneWord)},
+		{name: "name", required: true, text: put(&p.Name, profileName)},
 		{name: "cpu", required: true, text: put(&p.CPU, processorsOfJob)},
 		{name: "memory", required: true, text: put(&p.Memory, memoryOfJob)},
 		{name: "swap", preset: "0B", text: put(&p.Swap, scalar.ParseSize)},

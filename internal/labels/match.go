@@ -48,7 +48,9 @@ func (s Set) Holds(asked []string) bool {
 }
 
 // Who gives the sets that may get a job that asks for these labels, in the
-// order in which they came. GitHub chooses among them, and nothing says which.
+// order in which they came. GitHub chooses among them, and documents no order: it
+// was seen to take a set of the repository before one of the organization, as
+// internal/githubactions/simulator/marks.go says.
 func Who(asked []string, sets []Set) []Set {
 	var who []Set
 	for _, s := range sets {
