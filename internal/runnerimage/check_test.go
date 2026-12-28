@@ -75,9 +75,9 @@ func TestADayIsADayWhateverTheClockSays(t *testing.T) {
 	})
 }
 
-// TestAProfileThatWasCorrected has its image at the next start: what was refused may have been its
-// variables or its files. One that is refused again is left for a day.
-func TestAProfileThatWasCorrected(t *testing.T) {
+// TestAnImageThatWasRefusedIsCheckedAtEachStart, since the next controller may ask it for less. One that is
+// refused again is left for a day.
+func TestAnImageThatWasRefusedIsCheckedAtEachStart(t *testing.T) {
 	play(t, func(w *world) {
 		w.checking(refusing(errNoDocker))
 		w.first()
@@ -146,7 +146,7 @@ func TestACheckIsLeftWithItsImage(t *testing.T) {
 		w.book.put = -day // a day went by, so it is tried again
 		var ended atomic.Bool
 		w.checking(func(ctx context.Context, image string) (string, error) {
-			if image == "third" {
+			if image != "second" {
 				return version, nil
 			}
 			<-ctx.Done()
@@ -155,7 +155,7 @@ func TestACheckIsLeftWithItsImage(t *testing.T) {
 		})
 		w.serve(ofJava)
 		w.wait(30 * time.Minute)
-		w.checkedWere("first for java", "second for java", "second for java")
+		w.checkedWere("first for java", "second for java", "first for java", "second for java")
 		w.publish(java, "third")
 		w.wait(33 * time.Minute)
 		w.gives("java", "third")

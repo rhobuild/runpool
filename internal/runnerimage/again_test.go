@@ -17,8 +17,8 @@ import (
 	. "github.com/rhobuild/runpool/v2/internal/runnerimage"
 )
 
-// TestAnImageComesOnceItsMachineIsWell, after hours in which each try failed. A registry that failed for as
-// long is asked no sooner for it.
+// TestAnImageComesOnceItsMachineIsWell, after hours in which each try failed, and to each of its profiles. A
+// registry that failed for as long is asked no sooner for it.
 func TestAnImageComesOnceItsMachineIsWell(t *testing.T) {
 	checks := func(w *world) func() {
 		w.checking(func(ctx context.Context, _ string) (string, error) {
@@ -42,12 +42,13 @@ func TestAnImageComesOnceItsMachineIsWell(t *testing.T) {
 			play(t, func(w *world) {
 				w.publish(java, "first")
 				mend := c.fails(w)
-				w.serve(Profile{Name: "java", Image: java})
+				w.serve(ofJava, Profile{Name: "large", Image: java})
 				w.wait(5*time.Hour + 50*time.Minute)
 				mend()
 				w.keeper.Mended()
 				w.wait(10 * time.Minute)
 				w.gives("java", c.want)
+				w.gives("large", c.want)
 				w.wait(time.Hour)
 				w.gives("java", "first")
 			})

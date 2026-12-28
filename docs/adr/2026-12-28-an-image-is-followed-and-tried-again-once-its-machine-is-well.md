@@ -4,7 +4,8 @@
 
 ## Status
 
-Accepted.
+Superseded by
+[An image serves a profile once its jobs work in it](2026-12-28-an-image-serves-a-profile-once-its-jobs-work-in-it.md).
 
 ## Context
 

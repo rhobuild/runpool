@@ -92,7 +92,7 @@ func (s *stand) beginBy(accounts *account.Accounts, profiles ...config.Profile) 
 	})
 	b.inside, b.stop = context.WithCancel(s.Context())
 	var err error
-	b.servings, err = newServings(b.inside, servingParts{Book: book, Pool: pool, Jobs: jobs, Accounts: accounts, Profiles: profiles, Beats: beats, Log: beats.log})
+	b.servings, err = newServings(b.inside, servingParts{Book: book, Pool: pool, Jobs: jobs, Unfit: func(string) (bool, error) { return true, nil }, Accounts: accounts, Profiles: profiles, Beats: beats, Log: beats.log})
 	s.must(err)
 	b.signs.Go(func() {
 		if err := beats.Watch(b.inside); err != nil {

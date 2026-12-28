@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rhobuild/runpool/v2/internal/runnerimage"
 	"github.com/rhobuild/runpool/v2/internal/state"
 )
 
@@ -91,13 +90,9 @@ func (j *judgement) began() time.Time {
 	return j.Host.ControllerHeardSince
 }
 
-// imageless says whether no image serves, so the check of the machine waits for one, as each job does. What
-// is wrong with the images is told, or that none comes.
-func (j *judgement) imageless() bool {
-	return j.settled() && !slices.ContainsFunc(j.Images, func(one state.Image) bool {
-		return (one.State == state.ImageCurrent || one.State == state.ImagePrevious) && (one.Code == "" || one.Code == runnerimage.RegistryFailing)
-	})
-}
+// imageless says whether no image offers itself to a job, so the check of the machine waits for one, as each
+// job does. What is wrong with the images or with their profiles is told, or that none comes.
+func (j *judgement) imageless() bool { return j.settled() && !slices.ContainsFunc(j.Images, offers) }
 
 // waits says whether the first check of the machine waits for what ends by itself or has a name of its
 // own: an image, or the room that is taken, by jobs or by what cannot be removed. A check that goes on ends

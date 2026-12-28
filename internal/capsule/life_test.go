@@ -81,7 +81,7 @@ func TestTheLastWordsAreAskedForTwice(t *testing.T) {
 			s.Break(enginetest.Output, enginetest.Times(2, engine.ErrUnavailable))
 			up()
 		}()
-		if _, err := s.run(t, "0 after 1s"); err == nil || !strings.Contains(err.Error(), "the capsule: Docker fell") {
+		if _, err := s.run(t, "0 after 1s"); err == nil || !strings.Contains(err.Error(), "the capsule is not ready: Docker fell") {
 			t.Errorf("it says %v", err)
 		}
 	})

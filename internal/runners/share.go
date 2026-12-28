@@ -222,10 +222,22 @@ func (p *Pool) share(now time.Time, rows []Runner, all []*counted) (start []*cou
 		askers, by[one.ScaleSetID] = append(askers, a), one
 	}
 	tries := map[int64]*trial{}
+	asks := func(one *trial) { // as a job that is here, as the probe of a set does
+		askers = append(askers, Asker{ScaleSetID: one.seat, Size: one.Size, Open: true, Needed: 1, Waiting: now})
+		tries[one.seat] = one
+	}
 	for _, one := range p.trials {
-		if one.Size.Fit(most) > 0 { // It asks as a job that is here, as the probe of a set does.
-			askers = append(askers, Asker{ScaleSetID: one.seat, Size: one.Size, Open: true, Needed: 1, Waiting: now})
-			tries[one.seat] = one
+		if !one.Spare && one.Size.Fit(most) > 0 {
+			asks(one)
+		}
+	}
+	for _, one := range slices.Clone(p.trials) {
+		switch {
+		case !one.Spare:
+		case one.Size.Fit(spared(now, free, askers)) > 0:
+			asks(one)
+		default:
+			p.answer(one, ErrNoRoom)
 		}
 	}
 	turn := p.seats.Next(now, free, askers)

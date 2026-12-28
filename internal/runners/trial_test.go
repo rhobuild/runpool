@@ -40,6 +40,36 @@ func TestATrialThatCanNeverRunIsRefusedAtOnce(t *testing.T) {
 	}
 }
 
+// TestATrialThatTakesRoomToSpare begins at once or not at all, so nobody is held up for it. What a job
+// waits for is none to spare.
+func TestATrialThatTakesRoomToSpare(t *testing.T) {
+	play(t, 3, func(b *bench) {
+		small, large := b.set(1, 1), b.set(2, 3)
+		b.run()
+		spares := func(size int64, want error) {
+			t.Helper()
+			began := time.Now()
+			err := b.Probe(b.Context(), Trial{Profile: "java", Size: cores(size), Image: Image{"java", "sha256:1", "2.339.1"}, Lasts: time.Minute, Spare: true,
+				Run: func(context.Context, Runner) error { return nil }})
+			if !errors.Is(err, want) || time.Since(began) != 0 {
+				t.Errorf("one of %d gave %v after %s", size, err, time.Since(began))
+			}
+		}
+		b.queue(small, time.Hour)
+		b.pass(time.Minute)
+		spares(3, ErrNoRoom)
+		spares(2, nil)
+		b.pass(time.Minute)
+		waits := b.queue(large, time.Minute)
+		b.pass(time.Minute)
+		spares(1, ErrNoRoom)
+		b.pass(time.Hour)
+		if waits.over.IsZero() {
+			t.Errorf("the job that waited is %s", waits)
+		}
+	})
+}
+
 // TestTheTimeOfATrialBeginsWithIt, however long it waited for room.
 func TestTheTimeOfATrialBeginsWithIt(t *testing.T) {
 	play(t, 1, func(b *bench) {

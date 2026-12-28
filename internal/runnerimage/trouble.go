@@ -4,6 +4,7 @@
 package runnerimage
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -15,13 +16,14 @@ const (
 	// ImageMissing is of an image that the machine does not have and could not get, with no other
 	// one of its reference that serves. The text names its registry.
 	ImageMissing = "image_missing"
-	// imageRefused is of an image that did not pass its check.
-	imageRefused = "image_refused"
-	// ImageUnchecked is of an image of which nobody knows whether it serves: its check failed, or
-	// the engine did not say whether it is here, and neither is a fault of the image.
+	// ImageRefused is of an image that did not pass its check as any profile: it lacks what a job needs.
+	ImageRefused = "image_refused"
+	// ImageUnchecked is of an image of which nobody knows whether it serves a profile: its check
+	// failed, or the engine did not say whether it is here, and neither is a fault of the image.
 	ImageUnchecked = "image_unchecked"
-	// ProfileInvalid is of an image that nobody can check, since no profile that names it takes a job
-	// on this machine. What is wrong is of the profiles, and whoever serves them says it.
+	// ProfileInvalid is of an image in which no job of any profile works, by what the profiles ask or
+	// give. Of one that serves others it is said for the profile alone, also when that one lacks there what
+	// the others give.
 	ProfileInvalid = "profile_invalid"
 	// StartFailing is of an image that was in force and whose starts failed.
 	StartFailing = "start_failing"
@@ -72,9 +74,10 @@ func (k *Keeper) warn(id ID, t *try, code string, err error) {
 }
 
 // wrongWith says what is wrong with an image that has not failed, by what is so now. What an
-// earlier controller said holds until somebody tried again.
+// earlier controller said holds until somebody tried again, or this one has said something else.
 func (k *Keeper) wrongWith(f *followed, r *Row, seen sights) ErrorInfo {
 	a := f.aim(r.Digest)
+	idle := r.State == Previous && f.now != "" && f.now != r.Digest // The way back is checked only when it is needed.
 	before := func(codes ...string) ErrorInfo {
 		if slices.Contains(codes, r.Code) {
 			return r.ErrorInfo
@@ -92,10 +95,10 @@ func (k *Keeper) wrongWith(f *followed, r *Row, seen sights) ErrorInfo {
 		return before(ImageMissing, RegistryFailing)
 	case !seen.here(r.Digest):
 		return ErrorInfo{ImageUnchecked, "the engine does not say whether it is here: " + seen[r.Digest].err.Error()}
-	case a.check.wrong.Code != "":
-		return a.check.wrong
-	case r.State == Candidate:
-		return before(ImageUnchecked, ProfileInvalid)
+	case f.checkWrong(a).Code != "":
+		return f.checkWrong(a)
+	case !idle && a.noted.Code == "" && a.runner == "" && !f.tried(a) && before(ImageUnchecked, ImageRefused, ProfileInvalid).Code != "":
+		return r.ErrorInfo
 	case r.State == Current && f.ask.wrong.Code != "":
 		return ErrorInfo{RegistryFailing, f.ask.wrong.Message}
 	case r.State == Current && f.now == "":
@@ -129,52 +132,120 @@ func (k *Keeper) note(ctx context.Context, f *followed, has rows, seen sights) (
 	return false, nil
 }
 
-// publish has Of and Missing answer for what is so now. The image before the current one serves
-// while that one is not here, since it is the way back. One that served goes on while the engine
-// does not say whether it is here.
+// checkWrong says what the checks of an image found wrong with it: the first that failed for the
+// machine, or why no profile works in it. What it lacks comes before what a profile spoils: a profile that
+// is corrected does not mend the image. What keeps one profile out of an image that serves others is told
+// of that profile.
+func (f *followed) checkWrong(a *aim) ErrorInfo {
+	var refused, spoilt ErrorInfo
+	for _, profile := range f.profiles {
+		switch one := a.as(profile).wrong; one.Code {
+		case ImageUnchecked:
+			return one
+		case ImageRefused:
+			refused = cmp.Or(refused, one)
+		case ProfileInvalid:
+			spoilt = cmp.Or(spoilt, one)
+		}
+	}
+	if unfit := f.unfit(a); unfit != nil {
+		return ErrorInfo{ImageRefused, unfit.Error()}
+	}
+	if a.runner != "" || !f.tried(a) {
+		return ErrorInfo{}
+	}
+	return cmp.Or(refused, spoilt)
+}
+
+// publish has Of, Expected and Missing answer for what is so now.
 func (k *Keeper) publish(f *followed, has rows, seen sights) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	served := k.serving[f.reference].Digest
-	delete(k.serving, f.reference)
-	delete(k.missing, f.reference)
 	for _, profile := range f.profiles {
-		delete(k.refused, profile)
-	}
-	for _, r := range []*Row{has.current, has.previous} {
-		if r == nil || !seen.here(r.Digest) && (seen.gone(r.Digest) || r.Digest != served) {
-			continue
+		one, why := k.chosen(f, profile, has, seen)
+		delete(k.serving, profile)
+		if k.missing[profile] = why; one.Digest != "" {
+			k.serving[profile] = one
 		}
-		k.serving[f.reference] = Image{r.Reference, r.Digest, r.RunnerVersion}
-		for profile, why := range f.aim(r.Digest).refused {
-			k.refused[profile] = why
-		}
-		return
 	}
-	k.missing[f.reference] = k.lacks(f, has, seen)
 }
 
-// lacks says why a reference has no image that serves, or nothing while one is on its way.
-func (k *Keeper) lacks(f *followed, has rows, seen sights) ErrorInfo {
+// chosen gives the image of a profile, or why it has none: the one in force, unless no job of the profile
+// works there. The one before it serves while that one is not here or is not known to do, since it is the
+// way back. One that served goes on while the engine does not say whether it is here. The lock is held.
+func (k *Keeper) chosen(f *followed, profile string, has rows, seen sights) (one offered, why ErrorInfo) {
+	first := true
+	for _, r := range []*Row{has.current, has.previous} {
+		if r == nil || seen.gone(r.Digest) {
+			continue
+		}
+		c, passed := f.aim(r.Digest).as(profile), offered{Image{r.Reference, r.Digest, r.RunnerVersion}, true}
+		switch {
+		case c.passed && (seen.here(r.Digest) || k.serving[profile] == passed):
+			return passed, ErrorInfo{}
+		case !first:
+			continue
+		case c.refuses():
+			return offered{}, f.refusal(f.aim(r.Digest), profile)
+		case seen.here(r.Digest):
+			why = c.wrong
+		default:
+			why = k.wrongWith(f, r, seen)
+		}
+		one, first = offered{Image: passed.Image}, false
+	}
+	if first {
+		why = k.lacks(f, profile, has, seen)
+	}
+	return one, why
+}
+
+// lacks says why a profile has no image when none of its reference is in force and here, or nothing while
+// one is on its way.
+func (k *Keeper) lacks(f *followed, profile string, has rows, seen sights) ErrorInfo {
 	switch {
 	case has.current != nil:
 		return k.wrongWith(f, has.current, seen)
 	case has.candidate != nil:
-		return k.wrongWith(f, has.candidate, seen)
+		if own := f.refusal(f.aim(has.candidate.Digest), profile); own.Code != "" {
+			return own
+		}
+		why := k.wrongWith(f, has.candidate, seen)
+		if why.Code == ImageRefused || why.Code == ProfileInvalid {
+			return ErrorInfo{} // Another profile was tried, or a controller before tried this one.
+		}
+		return why
 	case has.failed != nil:
 		return has.failed.ErrorInfo
 	}
 	return f.ask.wrong
 }
 
-// blame gives what failed on this machine as the reason for which some references have no image,
+// refusal says what went wrong with an image as a profile. That the image lacks something is said of the
+// image once it is so as each profile, and of the profile once a job works there as another one.
+func (f *followed) refusal(a *aim, profile string) ErrorInfo {
+	one := a.as(profile).wrong
+	switch {
+	case one.Code != ImageRefused:
+	case a.runner != "":
+		return ErrorInfo{ProfileInvalid, "jobs of another profile work in this image. Give this one the variables and the files " +
+			"that it gives them, or name another image: " + one.Message}
+	case !f.each(a, (*checked).refuses):
+		return ErrorInfo{}
+	}
+	return one
+}
+
+// blame gives what failed on this machine as the reason for which some profiles have no image,
 // where no other one is known. It holds until a pass gets through to them.
 func (k *Keeper) blame(err error, those ...*followed) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	for _, f := range those {
-		if _, serves := k.serving[f.reference]; !serves && k.missing[f.reference].Code == "" {
-			k.missing[f.reference] = ErrorInfo{ImageMissing, err.Error()}
+		for _, profile := range f.profiles {
+			if _, is := k.serving[profile]; !is && k.missing[profile].Code == "" {
+				k.missing[profile] = ErrorInfo{ImageMissing, err.Error()}
+			}
 		}
 	}
 }

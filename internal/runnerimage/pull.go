@@ -93,8 +93,10 @@ func (k *Keeper) askDigest(f *followed) {
 func (k *Keeper) unanswered(f *followed) string {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if _, serves := k.serving[f.reference]; serves {
-		return RegistryFailing
+	for _, profile := range f.profiles {
+		if _, is := k.serving[profile]; is {
+			return RegistryFailing
+		}
 	}
 	return ImageMissing
 }
@@ -130,7 +132,7 @@ func (k *Keeper) pull(f *followed, r *Row) {
 				a.had()
 			case errors.Is(err, ErrUnfit):
 				a.pull.again()
-				a.verdict = &verdict{unfit: err}
+				a.unfit = err
 			case errors.Is(err, errLow):
 				k.tell(id, &a.pull, DiskLow, a.cut(free))
 			default:

@@ -57,9 +57,11 @@ func (s *stand) helper(ctx context.Context, p enginetest.Process) int {
 	if err != nil {
 		s.Error(err)
 	}
-	if order.Try && s.cannot != "" {
-		say(failed(s.cannot))
-		return protocol.NoRunner
+	if order.Try && s.tries != nil {
+		if w := s.tries(order); w.Word != "" {
+			say(w)
+			return protocol.NoRunner
+		}
 	}
 	say(protocol.Word{Word: protocol.Ready, Runner: "2.339.1"})
 	line, err := bufio.NewReader(p.In).ReadString('\n')

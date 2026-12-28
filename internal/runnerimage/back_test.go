@@ -4,6 +4,7 @@
 package runnerimage_test
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"testing"
@@ -90,7 +91,7 @@ func TestTheImageBeforeServesWhileTheOneInForceIsMissing(t *testing.T) {
 		w.wait(time.Hour)
 		w.gives("java", "second")
 		w.has("first previous", "second current")
-		w.checkedWere("first for java", "second for java")
+		w.checkedWere("first for java", "second for java", "first for java", "second for java") // each controller, its own
 	})
 }
 
@@ -111,4 +112,81 @@ func TestTheWayBackComesWhenTheOneInForceCannot(t *testing.T) {
 		w.gives("java", "first")
 		w.has("first previous", "second current registry_failing")
 	})
+}
+
+// TestAnImageThatWorksIsFoundBesideOneThatDoesNot: after a restart no job begins on this machine in the image in
+// force, and each try takes minutes to say so. The way back, or the image that the tag has by now, waits until that
+// one was tried once as each profile, and not for its later tries.
+func TestAnImageThatWorksIsFoundBesideOneThatDoesNot(t *testing.T) {
+	for works, broken := range map[string]string{"first": "second", "second": "first"} {
+		t.Run(works, func(t *testing.T) {
+			play(t, func(w *world) {
+				w.publish(java, "first")
+				w.serve(share("one", "two", "three")...)
+				w.wait(time.Minute)
+				w.publish(java, "second")
+				if broken == "second" {
+					w.wait(time.Hour)
+				}
+				w.checkingAs(func(ctx context.Context, _, image string) (string, error) {
+					if image == broken {
+						return "", cmp.Or(after(ctx, 4*time.Minute), errNoNetwork)
+					}
+					return version, nil
+				})
+				w.restart(share("one", "two", "three")...)
+				w.wait(13 * time.Minute)
+				for _, profile := range []string{"one", "two", "three"} {
+					w.gives(profile, works)
+				}
+			})
+		})
+	}
+}
+
+// TestTheWayBackIsNoTroubleOnceNobodyNeedsIt, or a person would be told of it until a job has finished in the one
+// in force: this machine is well again, or the tag has the other one again, also by the next controller.
+func TestTheWayBackIsNoTroubleOnceNobodyNeedsIt(t *testing.T) {
+	for name, needs := range map[string]func(w *world, first, second string){
+		"this machine could check neither": func(w *world, _, _ string) {
+			w.checking(refusing(errNoNetwork))
+			w.restart(ofJava)
+			w.wait(10 * time.Minute)
+			w.has("first previous image_unchecked", "second current image_unchecked")
+			w.checking(lasting(0))
+			w.keeper.Mended()
+		},
+		"the tag had it": func(w *world, first, second string) {
+			w.refusesAgain(first)
+			w.engine.Retag(java, second)
+			w.wait(time.Hour)
+		},
+		"the tag had it, before a restart": func(w *world, first, second string) {
+			w.refusesAgain(first)
+			w.engine.Retag(java, second)
+			w.restart(ofJava)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			play(t, func(w *world) {
+				first, second := w.second()
+				needs(w, first, second)
+				w.wait(time.Minute)
+				w.has("first previous", "second current")
+			})
+		})
+	}
+}
+
+// refusesAgain has the tag go back to the first image, in which no job works any more.
+func (w *world) refusesAgain(first string) {
+	w.Helper()
+	w.checkingAs(func(_ context.Context, _, image string) (string, error) {
+		return version, map[string]error{"first": errNoDocker}[image]
+	})
+	w.restart(ofJava)
+	w.wait(time.Minute)
+	w.engine.Retag(java, first)
+	w.wait(time.Hour)
+	w.has("first previous image_refused", "second current")
 }

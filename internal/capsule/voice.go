@@ -21,6 +21,10 @@ const (
 	lastWords = 10 * time.Second
 )
 
+// ErrUnready is of a capsule that says itself why it takes no job. That may be of what the job is given,
+// of its image or of the machine. After any other error nobody heard a reason of it.
+var ErrUnready = errors.New("the capsule is not ready")
+
 // ErrLacks is of a capsule that says what a job needs and its image has not. It is the one fault that
 // is the same on any machine: a Docker or a runner that fails there may be of a slow one, of its
 // kernel or of its disk, and what they say does not tell which.
@@ -72,7 +76,8 @@ func (v voice) gone() error {
 	return fmt.Errorf("%s ended with %d", v.name, v.last.state.Code)
 }
 
-// ready waits for the word that a container is ready, or gives why it is not.
+// ready waits for the word that a container is ready, or gives why it is not, with the word that says so
+// if it said one.
 func (v voice) ready(ctx context.Context) (protocol.Word, error) {
 	select {
 	case w := <-v.first:

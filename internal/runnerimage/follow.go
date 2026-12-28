@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -35,13 +36,9 @@ func (k *Keeper) step(ctx context.Context, f *followed, has rows, seen sights) (
 			f.aim(r.Digest).had()
 		}
 	}
-	if has.current != nil { // it passed, by whichever reference, so a check that goes on is for nothing
-		check := &f.aim(has.current.Digest).check
-		check.leave()
-		check.well()
-	}
 	defer k.publish(f, has, seen)
 	k.restore(f, has, seen)
+	k.prove(f, has, seen)
 	for _, does := range []func(context.Context, *followed, rows, sights) (bool, error){k.judge, k.goBack, k.follow, k.claim, k.note} {
 		if changed, err := does(ctx, f, has, seen); changed || err != nil {
 			return changed, err
@@ -64,37 +61,85 @@ func (k *Keeper) restore(f *followed, has rows, seen sights) {
 	}
 }
 
-// judge writes down what a check said, or a pull that brought what cannot serve. The steps after it
-// wait until the book took it, so no other check is begun.
-func (k *Keeper) judge(ctx context.Context, f *followed, has rows, _ sights) (changed bool, err error) {
-	for digest, a := range f.aims {
-		if a.verdict == nil {
+// prove has the image that serves checked as each profile that it did not pass as since this program
+// began: what a profile gives to its jobs is read at the start, and may be another thing by now. After it comes
+// the one that the reference has now, which may be what mends it. The way back is checked as those as which this
+// machine could not check either. What failed there as any other one counts no more.
+func (k *Keeper) prove(f *followed, has rows, seen sights) {
+	var all []wanted
+	for _, r := range []*Row{has.current, has.candidate, has.previous} {
+		if r == nil || !seen.here(r.Digest) {
 			continue
 		}
-		r, v := has.of(digest), *a.verdict
-		switch {
-		case r.State == Current || r.State == Previous:
-			// It passed before, so what its pull brought now is another one. With no reason it is in
-			// force already, though the book gave an error.
-			if a.verdict = nil; v.unfit != nil {
-				k.tell(r.ID, &a.pull, ImageMissing, v.unfit)
+		now := r == has.current || f.now == r.Digest || r == has.candidate && f.now == "" && f.ask.wrong.Code != ""
+		for _, profile := range f.profiles {
+			switch c := f.aim(r.Digest).as(profile); {
+			case now || r == has.previous && f.unknown(has, seen, profile):
+				all = append(all, wanted{r, profile})
+			case r == has.previous && c.wrong.Code != "":
+				c.unknown()
 			}
-			continue
-		case v.unfit != nil:
-			err = k.Book.FailImage(ctx, r.ID, ErrorInfo{imageRefused, v.unfit.Error()})
-		default:
-			err = k.Book.PassImage(ctx, r.ID, v.runnerVersion)
 		}
-		if err != nil {
+	}
+	k.check(f, seen, all)
+}
+
+// unknown says whether nobody knows if the jobs of a profile work in the image in force or in the one that is to
+// take its place, since this machine does not have the first or could not check one of them.
+func (f *followed) unknown(has rows, seen sights, profile string) bool {
+	return has.current == nil || !seen.here(has.current.Digest) || slices.ContainsFunc([]*Row{has.current, has.candidate, has.failed}, func(r *Row) bool {
+		return r != nil && f.aim(r.Digest).as(profile).wrong.Code == ImageUnchecked
+	})
+}
+
+// replaces says whether an image may take the place of the one in force: it serves a profile, it was checked
+// as each of them, and none loses by it the only image in which its jobs are known to work, since this
+// machine could not check it as that one. After it back is the way back, or there is none.
+func (f *followed) replaces(a *aim, now, back *Row) bool {
+	works := func(r *Row, profile string) bool { return r != nil && f.aim(r.Digest).as(profile).passed }
+	return a.runner != "" && f.tried(a) && !slices.ContainsFunc(f.profiles, func(profile string) bool {
+		c := a.as(profile)
+		return !c.passed && !c.refuses() && works(now, profile) && !works(back, profile)
+	})
+}
+
+// judge writes down what the checks of an image said, or a pull that brought what cannot serve. The
+// steps after it wait until the book took it, so no other check is begun.
+//
+// An image comes into force once it may take the place of the one of before. When there is none of before, it
+// does as soon as it serves one profile.
+func (k *Keeper) judge(ctx context.Context, f *followed, has rows, seen sights) (changed bool, err error) {
+	alone := true
+	for _, r := range []*Row{has.current, has.previous} {
+		alone = alone && (r == nil || !seen.here(r.Digest))
+		// It passed before, so what its pull brought now is another one.
+		if r == nil || f.aim(r.Digest).unfit == nil {
+			continue
+		}
+		a := f.aim(r.Digest)
+		k.tell(r.ID, &a.pull, ImageMissing, a.unfit)
+		a.unfit = nil
+	}
+	for _, r := range []*Row{has.candidate, has.failed} {
+		if r == nil {
+			continue
+		}
+		a := f.aim(r.Digest)
+		if a.runner != "" && alone || f.replaces(a, has.current, cmp.Or(has.previous, has.current)) {
+			return true, k.enforce(ctx, r, a.runner)
+		}
+		unfit := cmp.Or(a.unfit, f.unfit(a))
+		if unfit == nil {
+			continue
+		}
+		if err := k.Book.FailImage(ctx, r.ID, ErrorInfo{ImageRefused, unfit.Error()}); err != nil {
 			return false, fmt.Errorf("write down what its check said: %w", err)
 		}
-		a.verdict = nil
-		if v.unfit != nil {
-			a.rest(rests)
-			k.warn(r.ID, &a.check, imageRefused, v.unfit)
-		} else {
-			k.Log.Info("new runners begin in an image that passed its check", "image", r.Reference, "digest", digest, "runner", v.runnerVersion)
+		if a.unfit != nil {
+			k.warn(r.ID, &a.pull, ImageRefused, unfit)
 		}
+		a.unfit = nil
+		a.rest(rests)
 		return true, nil
 	}
 	return false, nil
@@ -134,17 +179,14 @@ func (k *Keeper) follow(ctx context.Context, f *followed, has rows, seen sights)
 	if r == nil || has.outdated(r) {
 		return k.propose(ctx, f.id(digest), has, seen)
 	}
-	switch r.State {
+	switch a := f.aim(digest); r.State {
 	case Candidate, Previous:
-		runner, passed := has.elsewhere[digest]
 		switch {
 		case seen.gone(digest):
 			k.pull(f, r)
 		case !seen.here(digest):
-		case r.Passed || passed:
-			return k.enforce(ctx, r, runner)
-		default:
-			k.check(f, r, seen[digest].image)
+		case r.State == Previous && f.replaces(a, has.current, nil):
+			return true, k.enforce(ctx, r, a.runner)
 		}
 	case Failed:
 		return false, k.retry(ctx, f, r, seen)
@@ -162,7 +204,7 @@ func (k *Keeper) asks(f *followed, has rows, seen sights) (waits bool) {
 	}
 	if has.candidate != nil {
 		a := f.aim(has.candidate.Digest)
-		if a.pull.work != nil || a.check.work != nil || f.now == has.candidate.Digest && k.wrongWith(f, has.candidate, seen).Code == "" {
+		if a.pull.work != nil || a.checking() || f.now == has.candidate.Digest && k.wrongWith(f, has.candidate, seen).Code == "" {
 			return false
 		}
 	}
@@ -191,27 +233,20 @@ func (k *Keeper) propose(ctx context.Context, id ID, has rows, seen sights) (cha
 	return true, nil
 }
 
-// enforce has runners begin in an image that needs no check. It passed one, and its name has it
-// again, or that was the last thing that was kept. Or it passed by another reference, with the
-// runner that is given: the same bytes on the same machine.
-func (k *Keeper) enforce(ctx context.Context, r *Row, runner string) (changed bool, err error) {
-	if r.Passed {
-		err = k.Book.MakeImageCurrent(ctx, r.ID)
-	} else {
-		err = k.Book.PassImage(ctx, r.ID, runner)
+// enforce puts an image in force, since its check passed.
+func (k *Keeper) enforce(ctx context.Context, r *Row, runner string) error {
+	if err := k.Book.PassImage(ctx, r.ID, runner); err != nil {
+		return fmt.Errorf("write down that its check passed: %w", err)
 	}
-	if err != nil {
-		return false, fmt.Errorf("put %s in force: %w", r.Digest, err)
-	}
-	k.Log.Info("new runners begin in an image that had passed its check", "image", r.Reference, "digest", r.Digest)
-	return true, nil
+	k.Log.Info("new runners begin in an image that passed its check", "image", r.Reference, "digest", r.Digest, "runner", runner)
+	return nil
 }
 
 // retry has an image that failed tried again, a day after it last did. One that was refused is tried
-// at each start too: that may be for the variables or the files of a profile, which are read there.
+// at each start too: another controller may ask an image for less.
 func (k *Keeper) retry(ctx context.Context, f *followed, r *Row, seen sights) error {
 	a := f.aim(r.Digest)
-	if a.until.IsZero() && r.Code != imageRefused { // its starts failed before this program began
+	if a.until.IsZero() && r.Code != ImageRefused { // its starts failed before this program began
 		a.rest(rests - time.Since(r.TriedAt))
 	}
 	if !k.due(a.until) {
@@ -223,7 +258,11 @@ func (k *Keeper) retry(ctx context.Context, f *followed, r *Row, seen sights) er
 	if seen.gone(r.Digest) {
 		k.pull(f, r)
 	} else if seen.here(r.Digest) {
-		k.check(f, r, seen[r.Digest].image)
+		var all []wanted
+		for _, profile := range f.profiles {
+			all = append(all, wanted{r, profile})
+		}
+		k.check(f, seen, all)
 	}
 	return nil
 }

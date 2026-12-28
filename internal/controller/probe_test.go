@@ -43,7 +43,7 @@ func (p *pooled) tries(digest string, stays time.Duration) *checked {
 	p.many.Go(func() {
 		err := p.Probe(p.s.Context(), runners.Trial{Profile: "linux", Size: one,
 			Image: runners.Image{Reference: "java", Digest: digest}, Lasts: time.Hour, Run: func(ctx context.Context, r runners.Runner) error {
-				version, err := machine.Try(ctx, r, func(err error) {
+				version, err := machine.Try(ctx, r, false, func(err error) {
 					p.s.mu.Lock()
 					defer p.s.mu.Unlock()
 					said.trouble = err
@@ -69,7 +69,7 @@ func TestAnImageIsTriedByAProbe(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
 		says    protocol.Word
-		cannot  string
+		cannot  protocol.Word // to a job, as a try shows
 		slow    time.Duration
 		falls   bool // the engine does for a moment, which ends nothing
 		version string
@@ -78,14 +78,14 @@ func TestAnImageIsTriedByAProbe(t *testing.T) {
 		"it works":            {version: "2.339.1"},
 		"its engine falls":    {slow: time.Minute, falls: true, version: "2.339.1"},
 		"it lacks a program":  {says: lacking, unfit: true},
-		"no job builds in it": {cannot: "a job cannot build an image: docker build: exit status 1, and it said nothing"},
+		"no job builds in it": {cannot: failed(tooOld)},
 		"its Docker is slow":  {says: failed("Docker did not answer: it had 2m0s, and it said nothing"), slow: 2 * time.Minute},
 		"nothing is heard":    {slow: time.Hour},
 	} {
 		t.Run(name, func(t *testing.T) {
 			play(t, nil, func(s *stand) {
 				p := s.pool()
-				s.refuses, s.cannot, s.slow = tc.says, tc.cannot, tc.slow
+				s.refuses, s.tries, s.slow = tc.says, func(protocol.Order) protocol.Word { return tc.cannot }, tc.slow
 				if tc.falls {
 					s.engine.Break(enginetest.Output, enginetest.Times(2, engine.ErrUnavailable))
 				}
