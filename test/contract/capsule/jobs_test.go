@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -340,6 +341,48 @@ func TestAJobThatCannotStartLeavesNothing(t *testing.T) {
 		}
 		if its := g.left(t, runner); len(its) != 0 {
 			t.Errorf("it left %q", its)
+		}
+	}
+}
+
+// The inside of a job is tried before its capsule is ready, with nothing of the internet: no image is
+// pulled for it. What the profile spoils is told as the step that a job cannot do.
+func TestTheInsideOfAJobIsTried(t *testing.T) {
+	t.Parallel()
+	g := newGround(t)
+	image := g.worker(t, map[string]string{})
+	m := g.maker(t)
+	ready := errors.New("it is ready")
+	for runner, test := range map[string]struct {
+		variables []secret.Text
+		settings  string
+		why       string // or it is ready
+	}{
+		"plain": {},
+		// Its containers see all the groups of their Docker, and not their own alone. Its variables name what
+		// a job has and a try has not: a builder that a step makes, and a folder in the cache.
+		"given": {
+			variables: []secret.Text{secret.Hide("BUILDX_BUILDER=made-by-a-job"), secret.Hide("BUILDX_CONFIG=" + maker.CacheFolder + "/buildx")},
+			settings:  `{"default-cgroupns-mode": "host"}`,
+		},
+		"spoilt": {variables: []secret.Text{secret.Hide("DOCKER_API_VERSION=1.0")}, why: "a job cannot make an image: docker import: "},
+	} {
+		job, hears := g.work(t, m, runner, image), told{}
+		job.Try, job.Variables = true, test.variables
+		job.Reach.Denied = []netip.Prefix{netip.MustParsePrefix("0.0.0.0/1"), netip.MustParsePrefix("128.0.0.0/1")}
+		if test.settings != "" {
+			job.Files = []maker.File{{Path: "/etc/docker/daemon.json", Content: secret.Hide(test.settings)}}
+		}
+		life, end := context.WithTimeout(t.Context(), soon) // A try may take longer, and the suite could not clean after it.
+		defer end()
+		state, err := m.Run(life, job, func(context.Context, string) (secret.Text, error) {
+			return secret.Text{}, ready
+		}, hears.tell(func() {}))
+		if errors.Is(err, ready) != (test.why == "") || err == nil || !strings.Contains(err.Error(), test.why) {
+			t.Fatalf("the job %s is told %+v, %v; want %q", runner, state, err, test.why)
+		}
+		if err := m.Remove(t.Context(), g.instance, runner); err != nil {
+			t.Error(err)
 		}
 	}
 }

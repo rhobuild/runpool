@@ -68,21 +68,23 @@ func (p *pooled) tries(digest string, stays time.Duration) *checked {
 func TestAnImageIsTriedByAProbe(t *testing.T) {
 	for name, tc := range map[string]struct {
 		says    protocol.Word
+		cannot  string
 		slow    time.Duration
 		falls   bool // the engine does for a moment, which ends nothing
 		version string
 		unfit   bool
 	}{
-		"it works":           {version: "2.339.1"},
-		"its engine falls":   {slow: time.Minute, falls: true, version: "2.339.1"},
-		"it lacks a program": {says: lacking, unfit: true},
-		"its Docker is slow": {says: failed("Docker did not answer: it had 2m0s, and it said nothing"), slow: 2 * time.Minute},
-		"nothing is heard":   {slow: time.Hour},
+		"it works":            {version: "2.339.1"},
+		"its engine falls":    {slow: time.Minute, falls: true, version: "2.339.1"},
+		"it lacks a program":  {says: lacking, unfit: true},
+		"no job builds in it": {cannot: "a job cannot build an image: docker build: exit status 1, and it said nothing"},
+		"its Docker is slow":  {says: failed("Docker did not answer: it had 2m0s, and it said nothing"), slow: 2 * time.Minute},
+		"nothing is heard":    {slow: time.Hour},
 	} {
 		t.Run(name, func(t *testing.T) {
 			play(t, nil, func(s *stand) {
 				p := s.pool()
-				s.refuses, s.slow = tc.says, tc.slow
+				s.refuses, s.cannot, s.slow = tc.says, tc.cannot, tc.slow
 				if tc.falls {
 					s.engine.Break(enginetest.Output, enginetest.Times(2, engine.ErrUnavailable))
 				}
@@ -90,7 +92,7 @@ func TestAnImageIsTriedByAProbe(t *testing.T) {
 				if r := s.rows()[1]; r.Purpose != state.ForProbe || r.ScaleSetID != 0 || r.Profile != "linux" || r.ImageDigest != "2" {
 					s.Errorf("the store has %+v", r)
 				}
-				s.pass(5 * time.Minute)
+				s.pass(10 * time.Minute)
 				if !probe.over || probe.version != tc.version || (probe.err == nil) != (tc.version != "") || errors.Is(probe.err, runners.ErrUnfit) != tc.unfit {
 					s.Errorf("it gives %q and %v", probe.version, probe.err)
 				}

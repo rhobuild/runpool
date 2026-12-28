@@ -6,6 +6,7 @@ package capsule
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"slices"
 	"strings"
 	"testing"
@@ -203,5 +204,31 @@ func TestOneRunnerIsRemovedAndNoOther(t *testing.T) {
 		if err := s.maker.Remove(t.Context(), "one", ""); err == nil { // which would be all that there is
 			t.Error("with no name it is no error")
 		}
+	})
+}
+
+// TestATryHasATimeAndACacheOfItsOwn: what its profile names may be in the cache that a job has, and a
+// runner of no repository has none.
+func TestATryHasATimeAndACacheOfItsOwn(t *testing.T) {
+	tries := func(ctx context.Context, p enginetest.Process) int {
+		text, err := fs.ReadFile(p.Files, strings.TrimPrefix(protocol.Path, "/"))
+		if err != nil {
+			t.Error(err)
+		}
+		if order, err := protocol.Decode(text); err != nil || !order.Try || order.Cache != CacheFolder {
+			t.Errorf("its order is %+v, %v", order, err)
+		}
+		return waits(ctx, p)
+	}
+	play(t, nil, tries, func(t *testing.T, s *stage) {
+		s.job.Try, s.job.Cache = true, ""
+		const why = "the capsule: it was not ready in 6m0s"
+		if _, err := s.run(t, "0 after 1s"); err == nil || err.Error() != why {
+			t.Errorf("it says %v, want %q", err, why)
+		}
+		if name, has := s.Made()[1].Volumes[CacheFolder]; !has || name != "" {
+			t.Errorf("its cache is %q, and there is one: %t", name, has)
+		}
+		s.clean(t)
 	})
 }

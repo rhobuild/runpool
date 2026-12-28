@@ -29,7 +29,8 @@ const (
 	// DockerFolder is where the Docker inside keeps all that it has. It cannot be a layer of
 	// a container, on which its own layers would not mount.
 	DockerFolder = "/var/lib/docker"
-	// readyTime is how long both containers have to say that they are ready.
+	// readyTime is how long both containers have to say that they are ready. A capsule that tries
+	// the inside of a job has protocol.TryTime more.
 	readyTime = 3 * time.Minute
 	// findTime is how long the engine has to say what a runner has on the machine.
 	findTime = 30 * time.Second
@@ -88,6 +89,9 @@ type Job struct {
 	// one of the image with its name.
 	Variables []secret.Text
 	Files     []File // of its profile
+	// Try has the capsule do what a job does with Docker before it is ready, or say what it could
+	// not. Such a one gets no credential, since a job would find what is left of it.
+	Try bool
 }
 
 // Tell is what is told while a capsule lives. Both may be called at any moment, by more
@@ -111,7 +115,11 @@ func (m Maker) Run(ctx context.Context, j Job, ask Credential, tell Tell) (engin
 	}
 	ctx, end := context.WithCancel(ctx) // What is heard ends with this call, and not with the time to be ready.
 	defer end()
-	soon, late := context.WithTimeoutCause(ctx, readyTime, fmt.Errorf("it was not ready in %s", readyTime))
+	limit := readyTime
+	if j.Try {
+		limit += protocol.TryTime
+	}
+	soon, late := context.WithTimeoutCause(ctx, limit, fmt.Errorf("it was not ready in %s", limit))
 	defer late()
 
 	network, err := m.Engine.OpenJobNetwork(soon, j.Uplink, m.gateway(j))
@@ -270,14 +278,14 @@ func (m Maker) watch(ctx context.Context, gateway voice, tell Tell) {
 func (m Maker) capsule(life, soon, both context.Context, j Job, network engine.JobNetwork, tell Tell) (said voice, runner string, err error) {
 	order := protocol.Order{
 		Version: protocol.Version, Gateway: network.Address, User: j.Image.User, Folder: j.Image.Folder, Variables: j.Image.Variables,
-		Overrides: j.Variables, Files: orders(j.Files),
+		Overrides: j.Variables, Files: orders(j.Files), Try: j.Try,
 		Runner: []string{path.Join(j.Image.Folder, "run.sh")}, Listener: path.Join(j.Image.Folder, "bin", protocol.ListenerName), Wait: patience,
 	}
 	if order.User == "" {
 		order.User = "root"
 	}
 	volumes := map[string]string{DockerFolder: ""}
-	if j.Cache != "" {
+	if j.Cache != "" || j.Try { // A try has an empty one of its own, since what its profile names may be there.
 		order.Cache, volumes[CacheFolder] = CacheFolder, j.Cache
 	}
 	limits := j.Limits

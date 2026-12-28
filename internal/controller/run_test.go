@@ -233,6 +233,21 @@ func TestAnImageThatDoesNotServeGetsNoJob(t *testing.T) {
 	})
 }
 
+// TestASlowTryIsNoFaultOfItsImage: a check of an image has all the time that a runner has to be ready.
+func TestASlowTryIsNoFaultOfItsImage(t *testing.T) {
+	play(t, nil, func(s *stand) {
+		s.slow = 150*time.Second + protocol.TryTime
+		p := s.run(s.parts(s.asked()))
+		s.pass(7 * time.Minute)
+		rows, err := imagebook.Book{Store: s.store.Store}.Images(s.Context())
+		s.must(err)
+		if !slices.ContainsFunc(rows, func(r runnerimage.Row) bool { return r.Reference == java && r.State == runnerimage.Current }) {
+			s.Errorf("the images are %+v, and the log says\n%s", rows, s.logged())
+		}
+		p.leaves()
+	})
+}
+
 // TestEachFieldChangesWhatServeDoes: those that no job has by itself. What the file asked for before a
 // change does not show. Nothing reads CacheVolumes and Target.UnsafePublicRepositories yet, and Log and
 // Warnings are for whoever starts the controller.
