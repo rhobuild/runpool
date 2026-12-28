@@ -67,54 +67,28 @@ func TestClosedAdmissionStartsNobodyAndEndsNoJob(t *testing.T) {
 	})
 }
 
-// TestARetiringSetGoes: it has room for no job, its runner goes on to its end, and then nothing
-// of it is left once GitHub has let that one go. The other places are for the others.
-func TestARetiringSetGoes(t *testing.T) {
-	play(t, 2, func(b *bench) {
-		of, other := b.set(1, 1), b.set(2, 1)
-		b.run()
-		j := b.queue(of, time.Hour)
-		b.pass(time.Minute)
-		b.Retire(1)
-		b.pass(time.Second)
-		never, next := b.queue(of, time.Minute), b.queue(other, time.Minute)
-		b.pass(30 * time.Minute)
-		if room, _ := b.Room(1); room != 0 || b.life(1) == nil {
-			t.Errorf("it has room for %d jobs, and its life is %p", room, b.life(1))
-		}
-		b.hub.is(func() { of.away = true })
-		b.pass(time.Hour)
-		if j.over.IsZero() || b.life(1) == nil {
-			t.Errorf("the job is %s, GitHub may have its runner, and the life of the set is %p", j, b.life(1))
-		}
-		b.hub.is(func() { of.away = false })
-		b.pass(time.Hour)
-		if j.over.Sub(j.began) != time.Hour || !never.began.IsZero() || next.over.IsZero() || b.life(1) != nil {
-			t.Errorf("the jobs are %s, %s and %s", j, never, next)
-		}
-	})
-}
-
-// TestARetiringSetTellsThatItHasNoRoom also when nothing of it is here, and it is forgotten at
-// once: whoever listens to GitHub for it announces the last room until he is told of another.
-func TestARetiringSetTellsThatItHasNoRoom(t *testing.T) {
+// TestANumberThatTheBookRefusesIsWrittenLater, or the next controller would start a runner for a job
+// that this one saw to be gone.
+func TestANumberThatTheBookRefusesIsWrittenLater(t *testing.T) {
 	play(t, 1, func(b *bench) {
-		b.set(1, 1)
+		of := b.set(1, 1)
 		b.run()
-		b.pass(time.Minute)
-		room, changed := b.Room(1)
-		if room != 1 {
-			t.Fatalf("it has room for %d jobs; want 1", room)
+		b.pass(3 * time.Minute)
+		j := b.queue(of, time.Minute)
+		b.pass(boot / 2)
+		b.hub.is(func() { // It goes, and only its runner shows it.
+			j.back.Stop()
+			of.here = nil
+		})
+		b.book.breaks("assigned", errDisk)
+		b.pass(10 * time.Minute)
+		if said := b.served(of).Said; said.AssignedJobs != 1 {
+			t.Fatalf("the book has %+v; want the job that a message said", said)
 		}
-		b.Retire(1)
-		b.pass(0)
-		select {
-		case <-changed:
-		default:
-			t.Error("nobody was told that it has another room")
-		}
-		if room, _ = b.Room(1); room != 0 || b.life(1) != nil {
-			t.Errorf("it has room for %d jobs, and its life is %p", room, b.life(1))
+		b.book.breaks("assigned", nil)
+		b.pass(2 * again)
+		if said := b.served(of).Said; said.AssignedJobs != 0 {
+			t.Errorf("once the book takes it again it has %+v", said)
 		}
 	})
 }

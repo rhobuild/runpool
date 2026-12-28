@@ -11,7 +11,7 @@ import (
 )
 
 // TestAMonth: each day a set comes and another one retires, with jobs all the time. Each job
-// runs, and at the end nothing is left of the runners and of the sets that were there.
+// runs, and at the end nothing is left of the runners. The sets that were there cost next to nothing.
 func TestAMonth(t *testing.T) {
 	const days = 30
 	draw := rand.New(rand.NewPCG(30, 1))
@@ -60,8 +60,8 @@ func TestAMonth(t *testing.T) {
 		if done != queued || len(b.open()) != 0 || b.logged() != "" {
 			t.Errorf("%d jobs of %d ran, the book has %+v, and the log has %q", done, queued, b.open(), b.logged())
 		}
-		if len(b.sets) != 3 || len(b.crew.led) != 0 || len(b.seats.order) > 1 {
-			t.Errorf("the pool serves %d sets, leads %v and has the seats %v", len(b.sets), b.crew.led, b.seats.order)
+		if len(b.crew.led) != 0 || len(b.seats.order) > 1 {
+			t.Errorf("the pool leads %v and has the seats %v", b.crew.led, b.seats.order)
 		}
 	})
 }

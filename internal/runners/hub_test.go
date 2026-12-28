@@ -80,6 +80,16 @@ type remote struct {
 	longest time.Duration
 }
 
+// access is the Access of the set.
+func (r *remote) access() (GitHub, *Hold) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.hold == nil { // Nobody knows its credential.
+		return nil, nil
+	}
+	return r, r.hold
+}
+
 func (r *remote) NewRunner(_ context.Context, name string) (int64, secret.Text, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

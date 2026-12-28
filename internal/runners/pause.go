@@ -66,15 +66,26 @@ func (h *Hold) Heard(err error) (asks bool) {
 	return asks
 }
 
-// wait lasts until GitHub may be asked.
-func (h *Hold) wait(ctx context.Context) error {
+// access gives who asks GitHub about the set, the pause of his credential, and from when on he
+// may. While nobody knows the credential that is always some time from now.
+func (l *Life) access() (g GitHub, hold *Hold, from time.Time) {
+	if g, hold = l.GitHub(); g == nil {
+		return nil, nil, time.Now().Add(each)
+	}
+	return g, hold, hold.Until()
+}
+
+// awaitAccess lasts until GitHub may be asked. The credential may be another one by then, with a
+// pause of its own, so it is looked at each minute.
+func (l *Life) awaitAccess(ctx context.Context) (GitHub, *Hold, error) {
 	for {
-		left := time.Until(h.Until())
+		g, hold, from := l.access()
+		left := time.Until(from)
 		if left <= 0 {
-			return ctx.Err()
+			return g, hold, ctx.Err()
 		}
-		if err := rest(ctx, left); err != nil {
-			return err
+		if err := rest(ctx, min(left, each)); err != nil {
+			return nil, nil, err
 		}
 	}
 }

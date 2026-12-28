@@ -37,12 +37,18 @@ type Shared struct {
 type Served struct {
 	ScaleSetID int64 // its row
 	Profile    string
-	Size       Resources // of each of its runners
-	GitHub     GitHub
-	Hold       *Hold         // of the credential that GitHub is asked with
-	Lasts      time.Duration // how long a runner has once it is registered
-	Said       Number        // the last one of it, as its row has it
-	Last       Standing      // how its last starts went, as its row has it
+	// Size is that of each runner that it starts. It is zero when its profile left the
+	// configuration: nobody says any more what a runner of it takes, so it starts none.
+	Size Resources
+	// Closed is of a set that takes no job and starts nobody, as Close leaves one. So enters one
+	// whose runners are to be led before anybody knows whether it is still wanted.
+	Closed bool
+	GitHub Access
+	Lasts  time.Duration // how long a runner that it starts has once it is registered
+	// Said is its last number, and Last how its last starts went, both as its row has them. They
+	// count as the set enters. After that the pool knows them better than the row.
+	Said Number
+	Last Standing
 }
 
 // Pool runs the scale sets of one machine together. One loop counts the runners of each,
@@ -64,16 +70,17 @@ type Pool struct {
 	why    error
 }
 
-// scaleSet is one that the pool serves.
+// scaleSet is one that the pool has, closed or not. It stays for as long as the pool lives, since
+// whoever serves it again does not say how its starts went.
 type scaleSet struct {
 	Served
-	life  *Life
-	never bool // no runner of its size fits on this machine
+	life *Life
+	fits bool // a runner of its size does on this machine, when it has no other
 
-	open     bool // it has a session
-	retiring bool // nobody wants it any more
-	room     int
-	changed  chan struct{} // closed when room is another one
+	open    bool // it has a session
+	over    bool // the last pass found it closed, and no runner of it
+	room    int
+	changed chan struct{} // closed when room is another one
 
 	// These are of the loop alone. unwritten says that the book did not take its last runner, refused
 	// is when the book last refused something of it, told has what was logged of that, and named has
@@ -89,32 +96,59 @@ func NewPool(s Shared) *Pool {
 	return &Pool{Shared: s, woken: make(chan struct{}, 1), sets: map[int64]*scaleSet{}}
 }
 
-// Serve begins to serve a scale set, and does nothing for one that it has. The error is of a
-// profile that can never run here. Such a set starts nobody and stops no other, and the
-// runners that it has go on to their end.
+// Serve has a scale set as it is told, which may be told again at any time. What is told last counts:
+// who asks GitHub at once, and the rest for the runners that start from the next pass on. So it opens
+// a set that was closed, which goes on from its number and its failures: the pause after a start that
+// failed is not over sooner.
 //
-// Each set that may have a runner is served before Run, which leads no runner of another.
+// The error is of a profile that can never run here. Such a set starts nobody and stops no other,
+// and the runners that it has go on to their end.
+//
+// Each set that may have a runner enters before Run, closed if need be, since nobody leads a runner
+// of another.
 func (p *Pool) Serve(s Served) error {
 	why := Never(s.Size, p.Whole, p.Reserve, p.Swap)
 	p.mu.Lock()
-	if p.sets[s.ScaleSetID] == nil {
-		p.sets[s.ScaleSetID] = &scaleSet{Served: s, never: why != "", changed: make(chan struct{}), life: New(Parts{
-			Book: p.Book, Machine: p.Machine, GitHub: s.GitHub, Hold: s.Hold, Crew: &p.crew,
-			ScaleSetID: s.ScaleSetID, Lasts: s.Lasts, Wake: p.wake, Log: p.Log,
-		}, s.Last)}
+	one := p.sets[s.ScaleSetID]
+	if one == nil {
+		one = &scaleSet{changed: make(chan struct{})}
+		one.life = New(Parts{Book: p.Book, Machine: p.Machine, GitHub: p.accessOf(one), Crew: &p.crew,
+			ScaleSetID: s.ScaleSetID, Wake: p.wake, Log: p.Log}, s.Last)
+		p.sets[s.ScaleSetID] = one
+	} else {
+		s.Said = one.Said
+	}
+	one.Served, one.fits = s, why == ""
+	if s.Closed {
+		one.announce(0)
 	}
 	p.mu.Unlock()
 	p.wake()
-	if why != "" {
+	if why != "" && s.Size != (Resources{}) { // With no size there is no profile to correct.
 		return fmt.Errorf("the profile %s can never run on this machine: %s", s.Profile, why)
 	}
 	return nil
 }
 
-// Retire is of a scale set that nobody wants any more. It has room for no job, and is
-// forgotten once neither the machine nor GitHub has a runner of it.
-func (p *Pool) Retire(scaleSetID int64) {
-	p.tell(scaleSetID, func(s *scaleSet) { s.retiring = true })
+// Close has a scale set take no job and start nobody from now on, until it is served again. Its
+// runners go on to their end, with one that is being written down just now. One that waits for a job
+// does so for as long as in any other set. So a job that GitHub has given to the set by now runs when
+// it has a runner for it, and goes back to GitHub when it has none.
+//
+// It says whether the set is over: the pool never had it, or the last pass found it closed already
+// and that neither the machine nor GitHub has a runner of it. GitHub may still count a job for it
+// then. It may be told again until it is over.
+func (p *Pool) Close(scaleSetID int64) (over bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	s := p.sets[scaleSetID]
+	if s == nil {
+		return true
+	}
+	s.Closed = true
+	s.announce(0)
+	p.wake()
+	return s.over
 }
 
 // Heard takes how many jobs GitHub says that a set has, as a session opens or in a message
@@ -177,7 +211,7 @@ func (p *Pool) Run(ctx context.Context, stop <-chan struct{}) error {
 	}()
 	k := Keeper{Book: p.Book, Machine: watched{p.Machine, p}, Crew: &p.crew, Life: p.life, Log: p.Log}
 	p.many.Go(func() { k.Keep(ctx, writing) })
-	start := func(l *Life, r Runner) { p.many.Go(func() { l.Start(ctx, writing, r) }) }
+	start := func(l *Life, r Runner, lasts time.Duration) { p.many.Go(func() { l.Start(ctx, writing, r, lasts) }) }
 	for {
 		next := p.pass(ctx, start)
 		if ctx.Err() != nil {
@@ -209,6 +243,16 @@ func (p *Pool) wake() {
 	select {
 	case p.woken <- struct{}{}:
 	default: // It has not looked yet since it was woken before.
+	}
+}
+
+// accessOf gives who asks GitHub about a set, as it was told last.
+func (p *Pool) accessOf(s *scaleSet) Access {
+	return func() (GitHub, *Hold) {
+		p.mu.Lock()
+		access := s.GitHub
+		p.mu.Unlock()
+		return access()
 	}
 }
 

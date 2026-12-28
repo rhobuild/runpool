@@ -53,8 +53,8 @@ type Ledger interface {
 	RecordAssignedJobs(ctx context.Context, scaleSetID int64, assigned int) error
 }
 
-// ErrOver is of a step that a runner has behind it, or that is of none: the book would
-// refuse it each time.
+// ErrOver is of a step that a runner has behind it, or that is of no runner or of a scale set
+// that is retired: the book would refuse it each time.
 var ErrOver = errors.New("the book has no such step for it")
 
 // End is how a runner finished.
@@ -130,6 +130,14 @@ type GitHub interface {
 	// RemoveRunner says whether GitHub has no such runner now. It keeps one that has a job.
 	RemoveRunner(ctx context.Context, githubID int64) (absent bool, err error)
 }
+
+// Access gives who asks GitHub about a scale set as things are now, and the pause of the
+// credential by which he does. It is asked for before each question, since a set enters before
+// its credential is known and may get another one. The two come together, or a question by one
+// credential would hold up another. Both are nil while nobody knows the credential, and then
+// GitHub is asked for nothing. It may not wait. It has to answer until its set is closed and over,
+// and is asked for no more after that.
+type Access func() (GitHub, *Hold)
 
 // Limited is an error by which GitHub asks to wait.
 type Limited struct {

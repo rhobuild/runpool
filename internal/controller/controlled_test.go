@@ -85,6 +85,7 @@ type controlled struct {
 	s            *stand
 	of           set
 	late         time.Duration // from the row of a new runner until whoever wrote it goes on
+	lasts        time.Duration // how long a runner has once it is registered
 	ctx, writing context.Context
 	end, kill    context.CancelFunc // of ctx, and of both
 	many         sync.WaitGroup
@@ -103,14 +104,15 @@ func (s *stand) control(of set, hold *runners.Hold, lasts time.Duration) *contro
 		}
 		return err
 	}))
-	c := &controlled{s: s, of: of}
+	c := &controlled{s: s, of: of, lasts: lasts}
+	github := s.asks(of)
 	c.writing, c.kill = context.WithCancel(s.Context())
 	c.ctx, c.end = context.WithCancel(c.writing)
 	c.Life = runners.New(runners.Parts{
 		Book:    noted{Book{s.store.Store}, s},
 		Machine: Machine{Maker: s.maker, Instance: "one", Job: func(context.Context, runners.Runner) (capsule.Job, error) { return s.job, nil }},
-		GitHub:  s.asks(of),
-		Hold:    hold, Crew: new(runners.Crew), ScaleSetID: of.id, Lasts: lasts, Wake: func() {}, Log: s.log,
+		GitHub:  func() (runners.GitHub, *runners.Hold) { return github, hold },
+		Crew:    new(runners.Crew), ScaleSetID: of.id, Wake: func() {}, Log: s.log,
 	}, last)
 	return c
 }
@@ -137,7 +139,7 @@ func (c *controlled) start(purpose runners.Purpose) (id int64) {
 		return r, err
 	})
 	c.s.must(err)
-	c.many.Go(func() { c.Start(c.ctx, c.writing, r) })
+	c.many.Go(func() { c.Start(c.ctx, c.writing, r, c.lasts) })
 	return r.ID
 }
 
