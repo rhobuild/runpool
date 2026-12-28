@@ -34,8 +34,9 @@ CREATE TABLE host (
     host_cidrs_json          TEXT NOT NULL DEFAULT '[]',
     host_cidrs_applied_at    INTEGER NOT NULL DEFAULT 0,
 
-    -- What Docker last said of itself: its name and version, whether the containers go on
-    -- while it starts again, and what it has of the machine. {} until then.
+    -- What Docker last said of itself: its ID, name, version and architecture, whether the
+    -- containers go on while it starts again, and what it has of the machine. {} until then.
+    -- The images below are of this one: another ID or architecture retires them all.
     engine_json              TEXT NOT NULL DEFAULT '{}',
 
     -- The last check of the machine, passed or not: under which isolation it ran, and
@@ -191,7 +192,8 @@ CREATE TABLE runner_images (
     runner_eol_source           TEXT NOT NULL DEFAULT '' CONSTRAINT runner_images_runner_eol_source
         CHECK (runner_eol_source IN ('', 'github', 'runpool')),
 
-    -- 1 when the machine had it before Runpool pulled it, so Runpool never removes it.
+    -- 1 when the machine had it before Runpool pulled it, so Runpool never removes it. Once the
+    -- machine has it no more, what comes in its place is Runpool's.
     preexisting                 INTEGER NOT NULL DEFAULT 0 CONSTRAINT runner_images_preexisting CHECK (preexisting IN (0, 1)),
 
     PRIMARY KEY (reference, digest),

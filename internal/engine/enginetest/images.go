@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/distribution/reference"
 
@@ -54,6 +55,25 @@ func (e *Engine) Publish(tag string, image engine.Image, programs map[string]Pro
 		picture: picture{Image: image, name: name, programs: programs}, tag: reference.TagNameOnly(named).String(), login: login,
 	})
 	return name
+}
+
+// Retag gives a tag to an image that its registry has by the name that Publish gave,
+// as when somebody goes back to one of before.
+func (e *Engine) Retag(tag, name string) {
+	e.t.Helper()
+	named, err := reference.ParseNormalizedNamed(tag)
+	if err != nil {
+		e.t.Fatalf("give the tag %q: %v", tag, err)
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	i := slices.IndexFunc(e.served, func(s *served) bool { return s.name == name })
+	if i < 0 || !strings.HasPrefix(name, reference.TrimNamed(named).String()+"@") {
+		e.t.Fatalf("the registry of %s has no image %s", tag, name)
+	}
+	again := *e.served[i]
+	again.tag = reference.TagNameOnly(named).String()
+	e.served = append(e.served, &again)
 }
 
 func (e *Engine) Digest(ctx context.Context, tag string, login *engine.Login) (string, error) {
@@ -139,7 +159,7 @@ func (e *Engine) Pull(ctx context.Context, name, architecture string, login *eng
 			return engine.Image{}, err
 		}
 		if found.Architecture != architecture {
-			return engine.Image{}, fmt.Errorf("pull %q: it is for %s, and this machine wants %s", name, found.Architecture, architecture)
+			return engine.Image{}, fmt.Errorf("pull %q: %w: it is for %s, and this machine wants %s", name, engine.ErrOtherArchitecture, found.Architecture, architecture)
 		}
 		if e.imageOf(found.ID) == nil {
 			e.images = append(e.images, &found.picture)

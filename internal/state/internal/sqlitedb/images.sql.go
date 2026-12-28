@@ -23,17 +23,6 @@ func (q *Queries) DeleteImage(ctx context.Context, arg DeleteImageParams) error 
 	return err
 }
 
-const hasPulledImage = `-- name: HasPulledImage :one
-SELECT EXISTS (SELECT 1 FROM runner_images WHERE digest = ?1 AND preexisting = 0)
-`
-
-func (q *Queries) HasPulledImage(ctx context.Context, digest string) (bool, error) {
-	row := q.db.QueryRowContext(ctx, hasPulledImage, digest)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const image = `-- name: Image :one
 SELECT reference, digest, runner_version, runner_published_at, state, state_changed_at, error_code, error_message, error_since, last_checked_at, check_passed_at, consecutive_start_failures, runner_eol_at, runner_eol_source, preexisting FROM runner_images WHERE reference = ?1 AND digest = ?2
 `
@@ -157,6 +146,16 @@ type RetireImageParams struct {
 
 func (q *Queries) RetireImage(ctx context.Context, arg RetireImageParams) error {
 	_, err := q.db.ExecContext(ctx, retireImage, arg.Now, arg.Reference, arg.State)
+	return err
+}
+
+const retireImagesOfAnotherEngine = `-- name: RetireImagesOfAnotherEngine :exec
+UPDATE runner_images SET state = 'retiring', state_changed_at = ?1, error_code = '', error_message = '', error_since = 0,
+    check_passed_at = 0, preexisting = 1
+`
+
+func (q *Queries) RetireImagesOfAnotherEngine(ctx context.Context, now int64) error {
+	_, err := q.db.ExecContext(ctx, retireImagesOfAnotherEngine, now)
 	return err
 }
 

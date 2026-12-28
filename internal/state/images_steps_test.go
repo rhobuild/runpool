@@ -52,6 +52,7 @@ func TestAStepOutOfItsPlaceChangesNothing(t *testing.T) {
 			"job finished":  {finishesJob("1"), known},
 			"error":         {func(tx *Tx) error { return tx.SetImageError(java, "1", "image_missing", "") }, waiting},
 			"error cleared": {func(tx *Tx) error { return tx.ClearImageError(java, "1") }, waiting},
+			"claimed":       {func(tx *Tx) error { return tx.ClaimImage(java, "1") }, known},
 			"forgotten":     {forgets("1"), []ImageState{ImageRetiring}},
 		} {
 			for state, s := range stores {
@@ -191,6 +192,47 @@ func TestAnImageStaysWhileARunnerIsInIt(t *testing.T) {
 	stand(t, s, "once nobody is in them", map[string]ImageState{})
 }
 
+// TestAnotherEngineHasPassedNoImage: a state that is moved to another machine tells of images
+// that this one has under the same names, or never had. The same engine in another version has
+// them all.
+func TestAnotherEngineHasPassedNoImage(t *testing.T) {
+	another, other := engine, engine
+	another.ID, other.Architecture = "two", "amd64"
+	for name, next := range map[string]Engine{"another engine": another, "another architecture": other} {
+		s := enter(t, Open, t.TempDir())
+		update(t, s, func(tx *Tx) error { return tx.RecordEngine(engine) })
+		update(t, s, inOrder(serves("1"), serves("2"), proposes("3"), passes("3")))
+		before, newer := all(t, s), engine
+		newer.Version = "30.0.0"
+		update(t, s, func(tx *Tx) error { return tx.RecordEngine(newer) })
+		same(t, "with a newer version", all(t, s), before)
+		update(t, s, func(tx *Tx) error { return tx.RecordEngine(next) })
+		for _, i := range all(t, s) {
+			if i.State != ImageRetiring || !i.CheckPassedAt.IsZero() || !i.Preexisting {
+				t.Errorf("%s: then the image is %+v", name, i)
+			}
+		}
+		update(t, s, proposes("2"))
+		stand(t, s, name, map[string]ImageState{"1": ImageRetiring, "2": ImageCandidate, "3": ImageRetiring})
+	}
+}
+
+// TestAnImageThatIsGoneIsClaimed: it was somebody's, and what comes in its place is Runpool's.
+// It stays so for as long as its row is there, whatever is told of it later.
+func TestAnImageThatIsGoneIsClaimed(t *testing.T) {
+	s := enter(t, Open, t.TempDir())
+	somebodys := NewImage{Reference: java, Digest: "1", Preexisting: true}
+	update(t, s, func(tx *Tx) error { return tx.ProposeImage(somebodys) })
+	if !all(t, s)[java+"@1"].Preexisting {
+		t.Fatal("one that the machine had is taken for one of Runpool")
+	}
+	update(t, s, func(tx *Tx) error { return tx.ClaimImage(java, "1") })
+	update(t, s, func(tx *Tx) error { return tx.ProposeImage(somebodys) })
+	if all(t, s)[java+"@1"].Preexisting {
+		t.Error("it is still somebody's")
+	}
+}
+
 func TestWithNoWayBackTheImageStays(t *testing.T) {
 	s := enter(t, Open, t.TempDir())
 	update(t, s, serves("1"))
@@ -239,7 +281,7 @@ func TestAnImageThatRetiresIsStillKnown(t *testing.T) {
 }
 
 // TestWhatTheMachineHadIsNeverRunpools, or an image of the operator would leave with
-// its row. What Runpool pulled once is its own, by whatever name it is asked for.
+// its row. What Runpool pulled is its own by the name that it pulled it by, and not by another.
 func TestWhatTheMachineHadIsNeverRunpools(t *testing.T) {
 	s := enter(t, Open, t.TempDir())
 	asks := func(reference, digest string, there bool) func(*Tx) error {
@@ -260,7 +302,7 @@ func TestWhatTheMachineHadIsNeverRunpools(t *testing.T) {
 		{"the first, once it comes back", asks(java, "1", false), java + "@1", true},
 		{"the second, once it comes back", asks(java, "2", true), java + "@2", false},
 		{"the first by another name", asks(github, "1", true), github + "@1", true},
-		{"the second by another name", asks(github, "2", true), github + "@2", false},
+		{"the second by another name", asks(github, "2", true), github + "@2", true},
 	} {
 		update(t, s, step.do)
 		i, there := all(t, s)[step.of]

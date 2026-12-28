@@ -119,7 +119,7 @@ func (e *Engine) Pull(ctx context.Context, name, architecture string, login *eng
 		return engine.Image{}, fmt.Errorf("after its pull: %w", err)
 	}
 	if brought.Architecture != architecture {
-		return engine.Image{}, fmt.Errorf("pull %s: it is for %s, and this machine wants %s", pinned, brought.Architecture, architecture)
+		return engine.Image{}, fmt.Errorf("pull %s: %w: it is for %s, and this machine wants %s", pinned, engine.ErrOtherArchitecture, brought.Architecture, architecture)
 	}
 	return brought, nil
 }

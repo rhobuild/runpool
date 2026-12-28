@@ -35,12 +35,16 @@ type Engine interface {
 	// Image reads an image that this machine has.
 	Image(ctx context.Context, name string) (Image, error)
 	// Pull brings an image by a name with its digest, for an architecture in the
-	// words of Go. The login has to be of the registry in that name.
+	// words of Go. The login has to be of the registry in that name. One that came for
+	// another architecture is ErrOtherArchitecture. An engine that saw before that there
+	// is none for this one tells it as any other failure. A registry that wants to be left
+	// alone for a while is ErrLimited, here and in Digest.
 	Pull(ctx context.Context, name, architecture string, login *Login) (Image, error)
 	Images(ctx context.Context) ([]Image, error)
-	// RemoveImage forces nothing: an image that a container has, running or not,
-	// stays, and that is an error.
-	RemoveImage(ctx context.Context, id string) error
+	// RemoveImage takes the ID of an image, or its name with its digest. It forces
+	// nothing: an image that a container has, running or not, stays, and that is an
+	// error.
+	RemoveImage(ctx context.Context, name string) error
 
 	// Uplink gives the network by which the gateways of an instance leave the
 	// machine, and on which none reaches another. The first call makes it. One of

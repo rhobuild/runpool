@@ -58,18 +58,18 @@ func pullOnce(cli *client.Client, options client.ImagePullOptions) func(context.
 
 // worthPullingAgain says whether another try may end in another way. It knows by
 // their kind the answers that stay: an image that is not there, a credential that is
-// refused, a name that is none. The rest is tried again, since a network that failed
-// comes from Docker as a text of no kind. A credential that is refused may come so
-// too: from the image store of containerd, and from the older one while Docker has the
-// manifest of an image that was removed. No text is compared to tell the two, so that
-// one costs two more tries and 4 s.
+// refused, a name that is none, a registry that was asked too often. The rest is tried
+// again, since a network that failed comes from Docker as a text of no kind. A refusal
+// may come so too: from the image store of containerd, and from the older one while
+// Docker has the manifest of an image that was removed. No text is compared to tell the
+// two, so that one costs two more tries and 4 s.
 func worthPullingAgain(err error) bool {
 	switch {
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return false
 	case cerrdefs.IsNotFound(err), cerrdefs.IsUnauthorized(err),
 		cerrdefs.IsPermissionDenied(err), cerrdefs.IsInvalidArgument(err),
-		cerrdefs.IsNotImplemented(err):
+		cerrdefs.IsNotImplemented(err), cerrdefs.IsResourceExhausted(err):
 		return false
 	}
 	return true
