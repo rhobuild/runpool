@@ -7,8 +7,9 @@
 //
 // There are four ways in, and one alone makes a store or moves it to a newer form.
 // That one is of the controller, and has two names: OpenOn is Open on a machine that
-// others share. Each refuses the folder that internal/migration knows, and a file that
-// this package does not know, before it changes anything.
+// others share. A command that takes its place keeps every controller out, and has a way
+// of its own. Each refuses the folder that internal/migration knows, and a file that this
+// package does not know, before it changes anything.
 package state
 
 import (
@@ -60,6 +61,10 @@ var (
 	ErrDamaged = errors.New("the state is damaged: stop Runpool and copy its whole folder before anything else")
 	// ErrOlder is of a store that this version has not moved forward yet.
 	ErrOlder = errors.New("an older version of Runpool wrote this state: `runpool serve` of this version moves it forward when it starts")
+	// ErrCut is of a store with a journal beside it, by which SQLite undoes a change that a
+	// kill cut. One that was a copy until now has it where others have a log. Its pages say
+	// nothing for sure until then, and whoever only looks undoes nothing.
+	ErrCut = errors.New("a change of this state was cut before its end: `runpool serve` undoes it when it starts")
 	// ErrNewer is of a store that a newer version made or moved forward.
 	ErrNewer = errors.New("a newer version of Runpool wrote this state, and it was not changed: start that version, or a newer one")
 )
@@ -92,19 +97,13 @@ type door struct {
 // instance, and moves forward the one of a former version.
 func Open(ctx context.Context, dir string) (*Store, error) { return OpenOn(ctx, dir, nil) }
 
-// OpenOn is Open on a machine that others share. The store claims its instance there, and
-// has it until it is closed. When the disk has no room for what SQLite makes beside a
-// store, the machine is asked for some, and the store is opened once more. All the while
-// the folder is held. No other failure asks for room, and neither does a folder that has
-// no store yet, which has nothing to free.
+// OpenOn is Open on a machine that others share. The store claims its instance there before
+// it is moved, and has it until it is closed. When the disk has no room for what SQLite makes
+// beside a store, the machine is asked for some, and the store is opened once more. All the
+// while the folder is held. No other failure asks for room, and neither does a folder that
+// has no store yet, which has nothing to free.
 func OpenOn(ctx context.Context, dir string, on Machine) (*Store, error) {
 	return open(ctx, dir, door{mode: makes, locks: true, on: on}, forms())
-}
-
-// OpenExisting is of a command that takes the place of the controller. It keeps
-// every controller out, as Open does, and makes and moves nothing.
-func OpenExisting(ctx context.Context, dir string) (*Store, error) {
-	return open(ctx, dir, door{mode: writes, locks: true}, forms())
 }
 
 // OpenBeside is of a command that writes while the controller runs.
@@ -144,12 +143,15 @@ func open(ctx context.Context, dir string, by door, forms []string) (*Store, err
 		}
 		s.lock = lock
 	}
-	err := because(path, s.enter(ctx, by.mode, by.between, forms))
+	err := because(path, s.enter(ctx, by, forms))
+	if err != nil && by.locks {
+		err = by.judge(path, err)
+	}
 	if err != nil && by.mode == makes {
 		err = s.enterFreeing(ctx, by, forms, err)
 	}
 	if err == nil {
-		err = s.claim(ctx, by.on, s.instance)
+		err = s.claim(ctx, by.on, s.instance) // one that was only made now
 	}
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, errors.Join(err, s.Close()))
@@ -159,8 +161,15 @@ func open(ctx context.Context, dir string, by door, forms []string) (*Store, err
 
 // enter judges the file by a connection that cannot write, and only then takes
 // the one that may: to connect for writing changes a file already.
-func (s *Store) enter(ctx context.Context, mode string, between seam.Between, forms []string) error {
-	form, err := look(ctx, s.path, reads, len(forms))
+func (s *Store) enter(ctx context.Context, by door, forms []string) error {
+	mode, how := by.mode, reads
+	if by.locks && mode != makes {
+		// SQLite leaves two files beside a store that it only reads, and a command in the
+		// place of the controller may be refused after this look. The other mode leaves
+		// nothing. It takes no lock, so it is for who holds the folder.
+		how = untouched
+	}
+	form, err := look(ctx, s.path, how, len(forms))
 	former := 0 < form && form < len(forms)
 	switch {
 	case err != nil:
@@ -184,23 +193,30 @@ func (s *Store) enter(ctx context.Context, mode string, between seam.Between, fo
 			return err
 		}
 	}
+	if by.locks && form > 0 {
+		if err := s.claimFirst(ctx, by.on, how); err != nil {
+			return err
+		}
+	}
+	if how == untouched {
+		// SQLite changes the first page of a store that was a copy until now before it finds
+		// no room for the files beside it.
+		if err := by.room(s.path); err != nil {
+			return err
+		}
+	}
 	if former {
 		if err := forward(ctx, s.path, form, forms); err != nil {
 			return fmt.Errorf("move it from form %d to form %d: %w", form, len(forms), err)
 		}
 	}
-	if s.db, err = connectTelling(s.path, mode, func() { s.undone.Store(true) }, between); err != nil {
+	if s.db, err = connectTelling(s.path, mode, func() { s.undone.Store(true) }, by.between); err != nil {
 		return err
 	}
 	// The first read of a connection goes through the whole log that a kill left. It
 	// has the time that it needs, and the calls after it are held to their limit.
 	if _, err := s.db.ExecContext(ctx, "PRAGMA user_version"); err != nil {
 		return err
-	}
-	if mode == makes {
-		if err := takesChanges(ctx, s.db); err != nil {
-			return err
-		}
 	}
 	if form == 0 {
 		if err := s.create(ctx, forms); err != nil {
@@ -234,7 +250,7 @@ func look(ctx context.Context, path, mode string, known int) (int, error) {
 		return 0, nil
 	}
 	id, form, tables, err := numbers(ctx, path, mode)
-	if code(err) == sqlite3.SQLITE_READONLY_ROLLBACK {
+	if wasCut(err) {
 		// SQLite makes a new file with a journal beside it, which stays when the
 		// start is cut there. Only who writes may undo it, and nobody writes before
 		// the file is judged, so it is judged as it is.

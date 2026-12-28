@@ -133,14 +133,12 @@ func TestARunnerWhoseEndIsJustWrittenTakesNoPlace(t *testing.T) {
 		b.hub.is(func() { b.engine.broken = 0 })
 		b.pass(Wait(1)) // The set starts another one, whose boot goes on.
 		var once sync.Once
-		b.book.mu.Lock()
-		b.book.after["runners"] = func() {
+		b.book.then("runners", func() {
 			once.Do(func() {
 				b.book.breaks("finished", nil)
 				<-time.After(again)
 			})
-		}
-		b.book.mu.Unlock()
+		})
 		b.wake()
 		b.pass(2 * time.Minute)
 		if job.over.IsZero() || b.book.last != 2 {

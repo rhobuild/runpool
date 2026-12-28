@@ -4,7 +4,6 @@
 package controller
 
 import (
-	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -49,8 +48,8 @@ func (s *stand) gives(f config.File) (got given) {
 	return got
 }
 
-// TestEachFieldOfTheConfigurationReachesItsJob, one by one, so that none is read and does nothing. A
-// field that nobody says here anything of is an error.
+// TestEachFieldOfTheConfigurationReachesItsJob, one by one, so that none is read and does nothing. Those
+// that are of no job alone are in TestEachFieldChangesWhatServeDoes.
 func TestEachFieldOfTheConfigurationReachesItsJob(t *testing.T) {
 	type field struct {
 		change func(f *config.File, p *config.Profile)
@@ -81,47 +80,15 @@ func TestEachFieldOfTheConfigurationReachesItsJob(t *testing.T) {
 					hidden([]secret.Text{f[0].Content, f[1].Content}, "one", "run")
 			}},
 	}
-	// others are of no job, or reach it by somebody else than who makes it.
-	const (
-		apart  = "each field of it is here by itself"
-		sets   = "it is of the scale sets at GitHub"
-		itself = "it is of the controller itself"
-	)
-	others := map[string]string{
-		"File.Reserve":      "it is what no job gets",
-		"File.EveryProfile": "each profile has it inside",
-		"File.Profiles":     apart, "File.Targets": apart, "Profile.Shared": apart,
-		"File.Credentials":  "no job has one",
-		"File.CacheVolumes": "it says when one that no job has is removed",
-		"File.History":      itself, "File.Log": itself, "File.Warnings": itself,
-		"File.Network":             "whoever is asked for the reach has it",
-		"Profile.Where":            "it is for whoever tells what is wrong with the profile",
-		"Profile.Image":            "the row of a runner has it by its digest",
-		"Profile.ImageCredential":  "it opens the registry of the image",
-		"Shared.Labels":            sets,
-		"Shared.AllowPrivateCIDRs": "whoever is asked for the reach has them, by the name of the profile",
-		"Target.URLs":              sets, "Target.RunnerGroup": sets, "Target.Credential": sets, "Target.Profiles": sets, "Target.UnsafePublicRepositories": sets,
-		"Target.CacheVolume": "it comes with the row of the scale set, when that one is served",
-	}
 	file := func() config.File {
 		return config.File{Isolation: config.None, Profiles: []config.Profile{whole("linux")}}
 	}
 	play(t, nil, func(s *stand) {
-		for _, of := range []reflect.Type{reflect.TypeFor[config.File](), reflect.TypeFor[config.Profile](), reflect.TypeFor[config.Shared](), reflect.TypeFor[config.Target]()} {
-			for i := range of.NumField() {
-				name := of.Name() + "." + of.Field(i).Name
-				one, is := fields[name]
-				if !is {
-					if others[name] == "" {
-						s.Errorf("nothing says where the field %s of the configuration goes", name)
-					}
-					continue
-				}
-				changed := file()
-				one.change(&changed, &changed.Profiles[0])
-				if before, after := s.gives(file()), s.gives(changed); one.is(before) || !one.is(after) {
-					s.Errorf("the field %s reaches nothing: %+v is given before it changes, and %+v after", name, before, after)
-				}
+		for name, one := range fields {
+			changed := file()
+			one.change(&changed, &changed.Profiles[0])
+			if before, after := s.gives(file()), s.gives(changed); one.is(before) || !one.is(after) {
+				s.Errorf("the field %s reaches nothing: %+v is given before it changes, and %+v after", name, before, after)
 			}
 		}
 	})

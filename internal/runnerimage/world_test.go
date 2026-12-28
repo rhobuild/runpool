@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 Rhobuild
 
-package runnerimage
+package runnerimage_test
 
 import (
 	"bytes"
@@ -18,6 +18,7 @@ import (
 
 	"github.com/rhobuild/runpool/v2/internal/engine"
 	"github.com/rhobuild/runpool/v2/internal/engine/enginetest"
+	. "github.com/rhobuild/runpool/v2/internal/runnerimage"
 	"github.com/rhobuild/runpool/v2/internal/secret"
 	"github.com/rhobuild/runpool/v2/internal/state/statetest"
 )
@@ -27,6 +28,8 @@ const (
 	node    = "other.test/ci-node:24"
 	version = "2.339.1"
 	arch    = "arm64"
+
+	day = 24 * time.Hour // for which an image that failed is left
 )
 
 // world is a machine with its store and its engine, and the registries that this one asks.

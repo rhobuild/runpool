@@ -15,5 +15,5 @@ import (
 // take has no answer here: no other system gives a name to one program and takes it back
 // when that one is killed.
 func take(context.Context, string) (io.Closer, error) {
-	return nil, fmt.Errorf("a controller runs on Linux alone, where no other one can have its instance at the same time: this is %s", runtime.GOOS)
+	return nil, fmt.Errorf("this program needs Linux, where no other one can have its instance at the same time: this is %s", runtime.GOOS)
 }

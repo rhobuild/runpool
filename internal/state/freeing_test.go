@@ -100,7 +100,7 @@ func TestAStartOnAFullDiskAsksForRoomOnce(t *testing.T) {
 				}
 				// Whoever made room with the folder free could take away what a controller that
 				// came in between is making.
-				for _, by := range []opener{Open, OpenExisting} {
+				for _, by := range []opener{Open, existing} {
 					wants(t, refused(t, by, on.folder), ErrLocked)
 				}
 				on.free(t)
@@ -340,10 +340,12 @@ func TestTheDiskSaysWhetherItIsFull(t *testing.T) {
 			if code(err)&0xff != sqlite3.SQLITE_CANTOPEN || errors.Is(err, ErrDiskFull) != c.full || (asked == 1) != c.full {
 				t.Errorf("room was asked for %d times, and the refusal is %v", asked, err)
 			}
-			// A command that only tells what there is writes nothing to find out.
-			by.mode, by.locks, by.asks = reads, false, func(string) error { t.Error("a command asked the disk"); return nil }
-			if err := refused(t, knows(by, counted), dir); errors.Is(err, ErrDiskFull) {
-				t.Errorf("a command is refused with %v", err)
+			// A command beside the controller writes nothing to find out.
+			by.locks, by.asks = false, func(string) error { t.Error("a command asked the disk"); return nil }
+			for _, by.mode = range []string{reads, writes} {
+				if err := refused(t, knows(by, counted), dir); errors.Is(err, ErrDiskFull) {
+					t.Errorf("a command is refused with %v", err)
+				}
 			}
 		})
 	}

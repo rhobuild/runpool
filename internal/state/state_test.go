@@ -18,7 +18,7 @@ import (
 type opener func(context.Context, string) (*Store, error)
 
 var openers = map[string]opener{
-	"open": Open, "existing": OpenExisting, "beside": OpenBeside, "read only": OpenReadOnly,
+	"open": Open, "existing": existing, "beside": OpenBeside, "read only": OpenReadOnly,
 }
 
 // enter opens a store that the test closes at its end, if it did not before.

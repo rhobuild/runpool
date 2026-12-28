@@ -61,7 +61,7 @@ func TestACancelledJobFreesItsPlace(t *testing.T) {
 			play(t, tc.places, func(b *bench) {
 				of, other := b.set(1, 1), b.set(2, tc.places)
 				written := 0
-				b.book.after["assigned"] = func() { written++ }
+				b.book.then("assigned", func() { written++ })
 				b.run()
 				b.pass(3 * time.Minute) // A controller scales down nobody as it begins.
 				j := b.queue(of, time.Hour)
@@ -161,7 +161,7 @@ func TestAMessageIsNewerThanWhatARunnerShowed(t *testing.T) {
 				if order == "before it" {
 					b.Book = overtaken{b.book, comes}
 				} else {
-					b.book.after["assigned"] = comes
+					b.book.then("assigned", comes)
 				}
 				b.run()
 				b.set(1, 1) // Nobody listens to it, but for what comes next.
@@ -179,15 +179,15 @@ func TestAMessageIsNewerThanWhatARunnerShowed(t *testing.T) {
 // while the pass still writes that of another set, and the book has the job for the next controller.
 func TestWhatARunnerShowedIsOfThatMoment(t *testing.T) {
 	play(t, 2, func(b *bench) {
-		b.book.after["runners"] = func() { <-time.After(time.Second) } // So one pass finds both.
+		b.book.then("runners", func() { <-time.After(time.Second) }) // So one pass finds both.
 		written := 0
-		b.book.after["assigned"] = func() {
+		b.book.then("assigned", func() {
 			if written++; written == 1 {
 				b.Heard(2, 1, false)
 				b.book.heard(2, 1, nil)
 				<-time.After(tick)
 			}
-		}
+		})
 		b.run()
 		for id := range int64(2) {
 			b.set(id+1, 1) // Nobody listens to it.
@@ -204,10 +204,10 @@ func TestWhatARunnerShowedIsOfThatMoment(t *testing.T) {
 func TestTheEndOfAnIdleRunnerStartsNoOther(t *testing.T) {
 	play(t, 2, func(b *bench) {
 		of := b.set(1, 1)
-		b.book.after["finished"] = func() {
+		b.book.then("finished", func() {
 			b.Session(1, true)
 			<-time.After(time.Second)
-		}
+		})
 		b.run()
 		j := b.queue(of, time.Minute)
 		b.pass(4 * time.Second)

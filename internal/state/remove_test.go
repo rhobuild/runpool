@@ -21,14 +21,14 @@ func uninstalling(t *testing.T) (*Store, string) {
 	t.Helper()
 	dir := lived(t, first)
 	closed(t, enter(t, controller(first, second), dir))
-	for _, name := range []string{"before-form-3.db", "before-form-4.db.partial", "before-form-4.db.partial-journal"} {
+	for _, name := range []string{File + "-journal", "before-form-3.db", "before-form-4.db.partial", "before-form-4.db.partial-journal"} {
 		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
 	s := enter(t, uninstall, dir)
 	enter(t, knows(door{mode: reads}, first, second), dir)
-	has(t, dir, File, File+"-wal", File+"-shm", LockFile,
+	has(t, dir, File, File+"-wal", File+"-shm", File+"-journal", LockFile,
 		"before-form-2.db", "before-form-3.db", "before-form-4.db.partial", "before-form-4.db.partial-journal")
 	return s, dir
 }

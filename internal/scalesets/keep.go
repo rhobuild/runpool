@@ -28,6 +28,7 @@ const (
 // Keeper keeps the scale sets of one machine as its configuration asks.
 type Keeper struct {
 	Parts
+	woken    chan struct{} // the next pass comes at once
 	pairs    []*pair
 	silent   map[string]bool   // the servers that did not answer in this pass
 	ways     map[int64]*way    // to the sets that are retiring, by their rows
@@ -39,7 +40,7 @@ type Keeper struct {
 
 // New prepares to keep the sets. What it was given stays the same for as long as it lives.
 func New(p Parts) *Keeper {
-	k := &Keeper{Parts: p, silent: map[string]bool{}, ways: map[int64]*way{}, told: map[string]string{}, doubles: map[string]bool{}}
+	k := &Keeper{Parts: p, woken: make(chan struct{}, 1), silent: map[string]bool{}, ways: map[int64]*way{}, told: map[string]string{}, doubles: map[string]bool{}}
 	for _, e := range p.Entries {
 		of := k.pairOf(e)
 		if of == nil {
@@ -85,8 +86,18 @@ func (k *Keeper) Keep(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-k.woken:
 		case <-time.After(time.Until(next)):
 		}
+	}
+}
+
+// Wake has the next pass over the sets come at once, as when a profile gets its image. It waits for
+// nobody, and asks GitHub for nothing that is not due.
+func (k *Keeper) Wake() {
+	select {
+	case k.woken <- struct{}{}:
+	default: // It was woken already, and has not looked since.
 	}
 }
 

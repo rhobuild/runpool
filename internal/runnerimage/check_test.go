@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 Rhobuild
 
-package runnerimage
+package runnerimage_test
 
 import (
 	"context"
@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	. "github.com/rhobuild/runpool/v2/internal/runnerimage"
 	"github.com/rhobuild/runpool/v2/internal/state/statetest"
 )
 
@@ -68,7 +69,7 @@ func TestAnImageThatFailedAndIsGone(t *testing.T) {
 		w.wait(time.Minute)
 		w.prune(pinned)
 		w.checking(func(context.Context, string) (string, error) { return version, nil })
-		w.wait(rests - 2*time.Minute)
+		w.wait(day - 2*time.Minute)
 		w.has("first failed image_refused")
 		w.machine()
 		w.wait(2 * time.Minute)
@@ -154,7 +155,7 @@ func TestAReasonThatIsAnotherEachTime(t *testing.T) {
 		if r := w.row("first"); n.Load() < 20 || !strings.HasSuffix(r.Message, fmt.Sprintf("number %d", n.Load())) {
 			w.Errorf("after %d checks the row says %q", n.Load(), r.Message)
 		}
-		if n := w.logged("image_unchecked"); n != mostTold {
+		if n := w.logged("image_unchecked"); n != 10 {
 			w.Errorf("it was told %d times", n)
 		}
 	})
@@ -175,7 +176,7 @@ func TestATroubleOfAnImageThatPassedSince(t *testing.T) {
 		w.gives("java", "second")
 		w.fails("second", 3)
 		w.checking(noNetwork)
-		w.wait(rests + time.Hour)
+		w.wait(day + time.Hour)
 		w.has("first current", "second failed start_failing")
 		if n := w.logged("no network could be made"); n != 2 {
 			w.Errorf("it was told %d times", n)
@@ -194,7 +195,7 @@ func TestACheckIsLeftWithItsImage(t *testing.T) {
 		w.checking(func(context.Context, string) (string, error) { return "", errNoDocker })
 		w.wait(time.Hour)
 		w.stop()
-		w.book.put = -rests // a day went by, so it is tried again
+		w.book.put = -day // a day went by, so it is tried again
 		var ended atomic.Bool
 		w.checking(func(ctx context.Context, image string) (string, error) {
 			if image == "third" {
@@ -250,7 +251,7 @@ func TestARunnerSaysOneVersion(t *testing.T) {
 		w.fails("second", 3)
 		w.wait(time.Minute)
 		w.stop()
-		w.book.put = -rests // a day went by
+		w.book.put = -day // a day went by
 		w.checking(func(context.Context, string) (string, error) { return "9.9.9", nil })
 		w.serve(Profile{Name: "java", Image: java})
 		w.wait(time.Second)
@@ -277,7 +278,7 @@ func TestACheckWhoseAnswerWasLost(t *testing.T) {
 				w.wait(time.Second)
 				w.checking(func(context.Context, string) (string, error) { return version, nil })
 				came := w.loses("first", Current)
-				w.wait(rests + time.Minute)
+				w.wait(day + time.Minute)
 				if !came() {
 					w.Error("no answer was lost")
 				}
