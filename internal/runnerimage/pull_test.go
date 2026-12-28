@@ -120,7 +120,9 @@ func TestNothingIsPulledWhileTheDiskIsLow(t *testing.T) {
 		w.has("first current", "third candidate disk_low")
 		w.machine("first")
 		w.lower(false)
-		w.wait(time.Hour + 33*time.Minute)
+		w.wait(time.Hour + 3*time.Minute)
+		w.has("first current", "third candidate") // It is pulled again.
+		w.wait(30 * time.Minute)
 		w.gives("java", "third")
 		if n := w.logged("disk_low"); n != 3 { // of the second image, of the third, and of its pull
 			w.Errorf("the disk was told %d times", n)

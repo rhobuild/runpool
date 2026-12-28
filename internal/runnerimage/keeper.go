@@ -35,6 +35,8 @@ type Keeper struct {
 	serving map[string]Image     // of each reference that has one here to begin in
 	missing map[string]ErrorInfo // of each other one, once something is known of it
 	refused map[string]ErrorInfo // of each profile that the image of its reference does not serve
+	mended  time.Time            // when this machine last got well of something
+	begun   time.Time            // when its engine last began again
 
 	// These are of the loop alone.
 	followed []*followed
@@ -42,7 +44,7 @@ type Keeper struct {
 	leaving  map[ID]*departure // to have the machine without it
 	paused   map[string]pause  // of a registry that wants to be left alone
 	next     time.Time         // when the next pass comes
-	low      bool              // the disks have no room for another image
+	free     int64             // on the disk of the images, or nothing while it has no room for another one
 	told     told              // what failed on this machine
 }
 
@@ -101,6 +103,25 @@ func (k *Keeper) wake() {
 	}
 }
 
+// Mended says that this machine got well of something that may keep images from being pulled or
+// checked: its engine answers again, or what kept its jobs away is over. What failed for that is tried
+// again without the rest of its wait. It waits for nobody.
+func (k *Keeper) Mended() {
+	k.mu.Lock()
+	k.mended = time.Now()
+	k.mu.Unlock()
+	k.wake()
+}
+
+// Begun says that the engine began again, which mends the machine. Its proxy and its servers of names
+// may be others now, so what a registry did not give is asked for again too.
+func (k *Keeper) Begun() {
+	k.mu.Lock()
+	k.begun = time.Now()
+	k.mu.Unlock()
+	k.Mended()
+}
+
 // Run keeps the images until the context ends, and returns once all that it began has ended.
 // The book is of the engine that answers now, which whoever calls it has recorded there first: an
 // image that passed with another one would serve.
@@ -125,7 +146,7 @@ func (k *Keeper) Run(ctx context.Context) {
 // pass brings each reference one or more steps further, as far as nothing has to be waited for.
 func (k *Keeper) pass(ctx context.Context) {
 	k.next = time.Now().Add(each)
-	if k.low = !k.May(); k.low {
+	if k.free = k.Free(); k.free == 0 {
 		k.endPulls()
 	}
 	whole, cancel := within(ctx, each)
@@ -211,6 +232,14 @@ func (k *Keeper) advance(ctx context.Context, f *followed, all []Row) (said, uns
 		}
 	}
 	return seen.trouble(rows{})
+}
+
+// ready says whether it is time to try something again.
+func (k *Keeper) ready(t *try) bool {
+	k.mu.Lock()
+	mended, begun := k.mended, k.begun
+	k.mu.Unlock()
+	return k.due(t.next(mended, begun))
 }
 
 // due says whether a moment has come. When it has not, the loop passes again by then.

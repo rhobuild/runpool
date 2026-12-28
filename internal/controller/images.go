@@ -47,7 +47,7 @@ func (c *controller) imagesOf(all []config.Profile) *runnerimage.Keeper {
 	return runnerimage.New(runnerimage.Parts{
 		Profiles: profiles, Default: c.Image, Architecture: c.facts.Architecture, Engine: c.Engine, Book: imagebook.Book{Store: c.store},
 		Login: c.accounts.Login, Heard: func(credential string, err error) error { return c.accounts.Heard(credential, nil, err) },
-		May: c.disks.room.Load, Check: c.try, Log: c.Log,
+		Free: c.disks.free.Load, Check: c.try, Log: c.Log,
 		Passed: func(failed error) {
 			passed(failed)
 			changed := false
