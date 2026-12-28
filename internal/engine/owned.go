@@ -34,6 +34,20 @@ const (
 	PartProof   Part = "proof" // a container that tries what the machine promises
 )
 
+// Kind is the one kind of object that a part is of. It is empty for no part, and for one
+// that is not known, of which there may be any.
+func (p Part) Kind() ObjectKind {
+	switch p {
+	case PartCapsule, PartGateway, PartProof:
+		return KindContainer
+	case PartNetwork, PartUplink:
+		return KindNetwork
+	case PartWork, PartCache:
+		return KindVolume
+	}
+	return ""
+}
+
 // Owner is whose an object is. It is what proves that one may be removed, and a
 // name never does.
 type Owner struct {

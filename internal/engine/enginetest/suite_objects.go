@@ -6,7 +6,6 @@ package enginetest
 import (
 	"context"
 	"errors"
-	"maps"
 	"net/netip"
 	"slices"
 	"testing"
@@ -218,9 +217,11 @@ func keepsAVolume(t *testing.T, h Host) {
 	if err := h.Engine.MakeVolume(t.Context(), name, other); !errors.Is(err, engine.ErrForeignResource) {
 		t.Errorf("the volume of another instance gave %v", err)
 	}
-	for _, instance := range []string{"", engine.AnyInstance} {
-		if err := h.Engine.MakeVolume(t.Context(), name+"-lost", engine.Owner{Instance: instance, Part: engine.PartCache}); err == nil {
-			t.Errorf("a volume of the instance %q was made", instance)
+	for _, lost := range []engine.Owner{
+		{Part: engine.PartCache}, {Instance: engine.AnyInstance, Part: engine.PartCache}, {Instance: h.Instance}, {Instance: h.Instance, Part: engine.PartNetwork},
+	} {
+		if err := h.Engine.MakeVolume(t.Context(), name+"-lost", lost); err == nil {
+			t.Errorf("a volume of %+v was made, and nobody would find it", lost)
 		}
 	}
 	if err := h.Engine.MakeVolume(t.Context(), "", owner); err == nil {
@@ -265,43 +266,6 @@ func removesItsWork(t *testing.T, h Host) {
 	}
 	if left := append(h.owned(t, h.Instance, engine.KindContainer), h.owned(t, h.Instance, engine.KindVolume)...); len(left) > 0 {
 		t.Errorf("there is still %+v", left)
-	}
-}
-
-func listsWhatIsOwned(t *testing.T, h Host) {
-	old, strange := h.Instance+"-old", h.Instance+"-strange"
-	labels := engine.Owner{Instance: h.Instance}.Labels() // and no part
-	labels["maintainer"] = "somebody"
-	h.Place(engine.KindVolume, old, labels)
-	h.Place(engine.KindVolume, strange, map[string]string{"maintainer": "somebody"})
-	h.start(t, h.proof("waiter", "waits"))
-	for _, instance := range []string{h.Instance, engine.AnyInstance} {
-		volumes := h.owned(t, instance, engine.KindVolume)
-		found := slices.IndexFunc(volumes, func(o engine.Object) bool { return o.Name == old })
-		if found < 0 {
-			t.Fatalf("of the instance %q the one with no part is not in %+v", instance, volumes)
-		}
-		if !maps.Equal(volumes[found].Labels, labels) {
-			t.Errorf("of its labels %v it tells %v", labels, volumes[found].Labels)
-		}
-		clear(volumes[found].Labels) // an answer is of whoever asked
-		if slices.ContainsFunc(volumes, func(o engine.Object) bool { return o.Name == strange }) {
-			t.Errorf("of the instance %q there is a volume that nobody marked", instance)
-		}
-		if err := h.Engine.Remove(t.Context(), volumes[found]); !errors.Is(err, engine.ErrForeignResource) {
-			t.Errorf("to remove what has no part gave %v", err)
-		}
-		if all := h.owned(t, instance, engine.KindContainer); !slices.ContainsFunc(all, func(o engine.Object) bool {
-			return o.Name == h.Instance+"-waiter" && o.Owner.Part == engine.PartProof && o.State.Running && !o.Made.IsZero()
-		}) {
-			t.Errorf("of the instance %q the container is not in %+v", instance, all)
-		}
-	}
-	if all := h.owned(t, h.Instance+"-other", engine.KindContainer); len(all) > 0 {
-		t.Errorf("another instance has %+v", all)
-	}
-	if all, err := h.Engine.Owned(t.Context(), ""); err == nil {
-		t.Errorf("nobody said whose he asks, and was given %+v", all)
 	}
 }
 

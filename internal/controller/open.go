@@ -20,7 +20,7 @@ const answers = 30 * time.Second
 // Engine is what the start asks of the engine.
 type Engine interface {
 	Self(ctx context.Context) (engine.Self, error)
-	Owned(ctx context.Context, instance string) ([]engine.Object, error)
+	Owned(ctx context.Context, of engine.Owner) ([]engine.Object, error)
 	Remove(ctx context.Context, o engine.Object) error
 }
 

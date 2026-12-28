@@ -62,8 +62,9 @@ type Engine interface {
 	State(ctx context.Context, id string) (engine.State, error)
 	Wait(ctx context.Context, id string) (engine.State, error)
 	Stop(ctx context.Context, id string) error
-	Owned(ctx context.Context, instance string) ([]engine.Object, error)
+	Owned(ctx context.Context, of engine.Owner) ([]engine.Object, error)
 	Remove(ctx context.Context, o engine.Object) error
+	Run(ctx context.Context, gateway string, program []string, input []byte, limit int) (code int, output []byte, dropped int64, err error)
 }
 
 // Maker makes the capsules of one controller.
@@ -159,7 +160,7 @@ func (m Maker) Stay(ctx context.Context, instance, runner string, tell Tell) (en
 	defer end()
 	soon, late := context.WithTimeoutCause(ctx, findTime, fmt.Errorf("the engine did not answer in %s", findTime))
 	defer late()
-	all, err := m.Engine.Owned(soon, instance)
+	all, err := m.Engine.Owned(soon, engine.Owner{Instance: instance, Runner: runner})
 	var id string
 	for _, one := range all {
 		switch {
@@ -185,7 +186,7 @@ func (m Maker) Stay(ctx context.Context, instance, runner string, tell Tell) (en
 // Stop asks the capsule of a runner to end, and the engine ends it when the time of its
 // limits is over. Run or Stay gives how it ended. One that is not there is no error.
 func (m Maker) Stop(ctx context.Context, instance, runner string) error {
-	all, err := m.Engine.Owned(ctx, instance)
+	all, err := m.Engine.Owned(ctx, engine.Owner{Instance: instance, Part: engine.PartCapsule, Runner: runner})
 	for _, one := range all {
 		if one.Kind == engine.KindContainer && one.Owner.Part == engine.PartCapsule && one.Owner.Runner == runner {
 			return m.Engine.Stop(ctx, one.ID)
@@ -201,7 +202,7 @@ func (m Maker) Remove(ctx context.Context, instance, runner string) error {
 	if runner == "" {
 		return errors.New("remove what is of a runner: it has no name, and what has none is of all")
 	}
-	all, err := m.Engine.Owned(ctx, instance)
+	all, err := m.Engine.Owned(ctx, engine.Owner{Instance: instance, Runner: runner})
 	var its []engine.Object
 	for _, one := range all {
 		if one.Owner.Runner == runner {
@@ -231,9 +232,7 @@ func (m Maker) gateway(j Job) engine.Container {
 
 // route gives the gateway its policy, and comes back once the rules of it are in force.
 func (m Maker) route(life, soon context.Context, j Job, network engine.JobNetwork, tell Tell) (said voice, err error) {
-	policy, err := gateway.Policy{
-		Version: gateway.PolicyVersion, Job: network.Range, Uplink: j.Uplink.Range, Reach: j.Reach,
-	}.Encode()
+	policy, err := policyOf(gateway.First, network.Range, j.Uplink, j.Reach)
 	if err != nil {
 		return voice{}, err
 	}

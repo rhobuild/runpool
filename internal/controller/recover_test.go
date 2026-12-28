@@ -177,6 +177,7 @@ func TestWhatNoRowKnowsIsRemoved(t *testing.T) {
 		s.must(s.engine.MakeVolume(s.Context(), "cache", engine.Owner{Instance: "one", Part: engine.PartCache}))
 		s.remains("one", "runner-1")
 		s.remains("one", "runner-7")
+		s.engine.Place(engine.KindNetwork, "late", engine.Owner{Instance: "one", Part: engine.PartNetwork, Runner: "runner-8"}.Labels()) // and nothing else
 		// This one no engine removes, since nothing says what it is for. It keeps no other.
 		s.engine.Place(engine.KindNetwork, "odd", engine.Owner{Instance: "one", Runner: "runner-0"}.Labels())
 		others := s.remains("two", "runner-1")
@@ -184,8 +185,8 @@ func TestWhatNoRowKnowsIsRemoved(t *testing.T) {
 		s.pass(90 * time.Second)
 		s.engine.Break(enginetest.Remove, enginetest.Times(2, engine.ErrUnavailable))
 		s.pass(time.Minute)
-		if a, b := s.has("one", "runner-1"), s.has("one", "runner-7"); a != 0 || b != 0 {
-			s.Errorf("%d and %d things are left", a, b)
+		if a, b, c := s.has("one", "runner-1"), s.has("one", "runner-7"), s.has("one", "runner-8"); a != 0 || b != 0 || c != 0 {
+			s.Errorf("%d, %d and %d things are left", a, b, c)
 		}
 		if n := s.has("two", "runner-1"); n != others || others == 0 {
 			s.Errorf("another instance had %d things, and has %d", others, n)

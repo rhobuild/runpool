@@ -83,7 +83,7 @@ func TestTheHelperStartsAgainInItsOwnProcess(t *testing.T) {
 // TestEachWordStartsItsOwnLife, seen by what each one says of an input with no policy: a
 // gateway says it to the controller too, and a renewal has no word for it.
 func TestEachWordStartsItsOwnLife(t *testing.T) {
-	const why = "the policy: it is of another form: EOF"
+	const why = "the policy did not come whole: EOF after 0 bytes"
 	for name, said := range map[string]string{"gateway": `{"word":"failed","why":"` + why + `"}` + "\n", "policy": ""} {
 		command := program(t, "runpool-helper", name)
 		var words, log strings.Builder
@@ -93,7 +93,7 @@ func TestEachWordStartsItsOwnLife(t *testing.T) {
 			t.Errorf("%s says %q and logs %q", name, &words, &log)
 		}
 		var exit *exec.ExitError
-		if !errors.As(err, &exit) || exit.ExitCode() != 80 {
+		if !errors.As(err, &exit) || exit.ExitCode() != 1 {
 			t.Errorf("%s ends with %v", name, err)
 		}
 	}

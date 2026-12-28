@@ -19,10 +19,11 @@ const GuestPath = "/guest"
 // that no engine started.
 const spoken = 3
 
-// ready is the first line of a guest that waits for something, and unheard is one
-// that it writes where Output does not read.
+// ready is the first line of a guest that waits for something, working is what one says
+// while it goes on, and unheard is one that it writes where Output does not read.
 const (
 	ready   = "ready"
+	working = "working"
 	unheard = "an error of the guest"
 )
 
@@ -69,6 +70,11 @@ func Guest(ctx context.Context, p Process) (code int) {
 	case "refuses to end":
 		fmt.Fprintln(p.Out, ready)
 		<-ctx.Done()
+	case "goes on": // until its container is ended, and says so where that one writes
+		for err == nil && ctx.Err() == nil {
+			_, err = fmt.Fprintln(p.Container, working)
+			<-time.After(10 * time.Millisecond)
+		}
 	default:
 		err = fmt.Errorf("%q is nothing that it does", p.Arguments[0])
 	}

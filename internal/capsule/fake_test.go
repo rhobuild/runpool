@@ -66,13 +66,19 @@ func play(t *testing.T, guide, inside enginetest.Program, body func(t *testing.T
 		s.job = Job{
 			Instance: "one", Runner: "r1", Image: job, Wall: engine.WallNone, Uplink: uplink, Cache: "lane",
 			Limits: engine.Limits{Processors: 2 * engine.Processor, Memory: 4 << 30, Swap: 1 << 30, Processes: 4096, Log: 10 << 20, Stop: 10 * time.Second, Parent: "one-r1"},
-			Reach:  egress.Reach{Closed: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}},
+			Reach:  denies("10.7.7.0/24"),
 		}
 		if err := s.MakeVolume(t.Context(), "lane", engine.Owner{Instance: "one", Part: engine.PartCache}); err != nil {
 			t.Fatal(err)
 		}
 		body(t, s)
 	})
+}
+
+// denies is a reach of every kind of range, with the one that it denies.
+func denies(one string) egress.Reach {
+	of := func(text string) []netip.Prefix { return []netip.Prefix{netip.MustParsePrefix(text)} }
+	return egress.Reach{Denied: of(one), Allowed: of("10.7.0.0/16"), Closed: of("10.0.0.0/8")}
 }
 
 // image is what the controller's own image holds for a capsule.
@@ -201,10 +207,27 @@ type partly struct{ *enginetest.Engine }
 
 var errPart = errors.New("one of them cannot be read")
 
-func (e partly) Owned(ctx context.Context, instance string) ([]engine.Object, error) {
-	all, err := e.Engine.Owned(ctx, instance)
+func (e partly) Owned(ctx context.Context, of engine.Owner) ([]engine.Object, error) {
+	all, err := e.Engine.Owned(ctx, of)
 	return all, errors.Join(err, errPart)
 }
+
+// deaf is an engine that has no answer to some of the questions of what there is.
+type deaf struct {
+	*enginetest.Engine
+	to func(of engine.Owner) bool
+}
+
+func (e deaf) Owned(ctx context.Context, of engine.Owner) ([]engine.Object, error) {
+	if e.to(of) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	return e.Engine.Owned(ctx, of)
+}
+
+// ofAll is a question that a container of any runner takes part in, and hangs with it.
+func ofAll(of engine.Owner) bool { return of.Runner == "" }
 
 // clean removes what the runner has, and says what else there is than what outlives it or
 // is of others.

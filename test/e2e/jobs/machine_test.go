@@ -142,7 +142,7 @@ func (m *machine) job(ctx context.Context, t *testing.T, named string, credentia
 func (m *machine) clear(t *testing.T) {
 	ctx, done := after(t)
 	defer done()
-	left, err := m.engine.Owned(ctx, m.instance)
+	left, err := m.engine.Owned(ctx, engine.Owner{Instance: m.instance})
 	if err != nil {
 		t.Error(err)
 	}

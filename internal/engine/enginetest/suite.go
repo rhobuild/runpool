@@ -59,6 +59,8 @@ func Suite(t *testing.T, on func(t *testing.T, judge func(t *testing.T, h Host))
 		"ends each call with its context":             endsEachCall,
 		"takes no loss of the engine for an end":      losesTheEngine,
 		"runs a program in a gateway alone":           runsInAGateway,
+		"goes on with a program that nobody awaits":   goesOnWithAProgram,
+		"ends a program with its gateway":             endsAProgram,
 		"ends the read of a flood":                    endsAFlood,
 		"keeps no more of an output than its limit":   keepsSomeOutput,
 		"refuses a container that Check refuses":      refusesWhatCheckRefuses,
@@ -71,6 +73,7 @@ func Suite(t *testing.T, on func(t *testing.T, judge func(t *testing.T, h Host))
 		"keeps a volume that has a name":              keepsAVolume,
 		"removes the work of a container with it":     removesItsWork,
 		"lists what each instance has":                listsWhatIsOwned,
+		"lists what an owner has":                     listsWhatAnOwnerHas,
 		"leaves what has another owner":               leavesAnotherOwners,
 		"pulls the image that was named and no other": pullsWhatWasNamed,
 		"obtains a private image with its login":      obtainsAPrivateImage,
@@ -93,7 +96,7 @@ func each(t *testing.T, on func(t *testing.T, judge func(t *testing.T, h Host)),
 // clean takes away what a case made, and says what stays.
 func (h Host) clean(t *testing.T) {
 	ours := func() []engine.Object {
-		all, err := h.Engine.Owned(t.Context(), h.Instance)
+		all, err := h.Engine.Owned(t.Context(), engine.Owner{Instance: h.Instance})
 		if err != nil {
 			t.Errorf("list what the case made: %v", err)
 		}
@@ -163,10 +166,20 @@ func (h Host) wait(t *testing.T, id string) engine.State {
 // told to stop.
 func (h Host) hearsReady(t *testing.T, id string) {
 	t.Helper()
-	ctx, hear := context.WithCancel(inTime(t))
-	defer hear()
-	if _, err := h.Engine.Output(ctx, id, time.Time{}, plenty, func([]byte) { hear() }); !errors.Is(err, context.Canceled) {
-		t.Fatalf("it did not say that it was ready: %v", err)
+	h.hears(t, id, ready, time.Time{})
+}
+
+// hears waits for a line that a container writes from a moment on.
+func (h Host) hears(t *testing.T, id, want string, since time.Time) {
+	t.Helper()
+	ctx, enough := context.WithCancel(inTime(t))
+	defer enough()
+	if _, err := h.Engine.Output(ctx, id, since, plenty, func(line []byte) {
+		if string(line) == want {
+			enough()
+		}
+	}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("it did not say %q: %v", want, err)
 	}
 }
 
@@ -185,7 +198,7 @@ var plenty = engine.Bound{Line: 1 << 10, Bytes: 1 << 20}
 // owned is what an instance has of one kind.
 func (h Host) owned(t *testing.T, instance string, kind engine.ObjectKind) []engine.Object {
 	t.Helper()
-	all, err := h.Engine.Owned(t.Context(), instance)
+	all, err := h.Engine.Owned(t.Context(), engine.Owner{Instance: instance})
 	if err != nil {
 		t.Fatal(err)
 	}

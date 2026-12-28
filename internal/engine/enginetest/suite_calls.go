@@ -69,6 +69,70 @@ func endsEachCall(t *testing.T, h Host) {
 	}
 }
 
+// goesOnWithAProgram holds that a program in a gateway does not end with the call that began
+// it, so what it does may come after what a later one did.
+func goesOnWithAProgram(t *testing.T, h Host) {
+	id := h.start(t, h.gateway("runner"))
+	ctx, leave := context.WithCancel(inTime(t))
+	defer leave()
+	ended := h.goesOn(ctx, t, id)
+	leave()
+	if a := <-ended; !errors.Is(a.err, context.Canceled) {
+		t.Errorf("the call ended with %d, %v", a.code, a.err)
+	}
+	// The end of another container is a moment of the engine's own clock.
+	h.hears(t, id, working, h.wait(t, h.start(t, h.proof("clock", "rests"))).Ended)
+}
+
+// endsAProgram holds that a program ends with its gateway, and that whoever hears its end is
+// soon told that the gateway does not run.
+func endsAProgram(t *testing.T, h Host) {
+	for name, end := range map[string]func(o engine.Object) error{
+		"stopped": func(o engine.Object) error { return h.Engine.Stop(t.Context(), o.ID) },
+		"removed": func(o engine.Object) error { return h.Engine.Remove(t.Context(), o) },
+	} {
+		c, ctx := h.gateway(name), inTime(t)
+		gateway := engine.Object{Kind: engine.KindContainer, ID: h.start(t, c), Name: c.Name, Owner: c.Owner}
+		ended, over := h.goesOn(ctx, t, gateway.ID), make(chan error, 1)
+		go func() { over <- end(gateway) }()
+		if a := <-ended; ctx.Err() != nil || a.err == nil && a.code == 0 {
+			t.Errorf("the program of one that is %s ended with %d, %v", name, a.code, a.err)
+		}
+		for {
+			state, err := h.Engine.State(ctx, gateway.ID)
+			if err == nil && !state.Running || errors.Is(err, engine.ErrNotFound) {
+				break
+			}
+			if err != nil {
+				t.Fatalf("the state of one that is %s is told with %v", name, err)
+			}
+			<-time.After(10 * time.Millisecond)
+		}
+		if err := <-over; err != nil {
+			t.Errorf("one that is %s gave %v", name, err)
+		}
+	}
+}
+
+// answer is how a call of Run ended.
+type answer struct {
+	code int
+	err  error
+}
+
+// goesOn begins a program in a gateway that does not end by itself, and comes back once it
+// is at work.
+func (h Host) goesOn(ctx context.Context, t *testing.T, gateway string) <-chan answer {
+	t.Helper()
+	ended := make(chan answer, 1)
+	go func() {
+		code, _, _, err := h.Engine.Run(ctx, gateway, []string{GuestPath, "goes on"}, nil, 1)
+		ended <- answer{code, err}
+	}()
+	h.hears(t, gateway, working, time.Time{})
+	return ended
+}
+
 // losesTheEngine holds that none of them takes the loss of the engine for an end: a job
 // whose controller believed that would be told as done while it runs.
 func losesTheEngine(t *testing.T, h Host) {

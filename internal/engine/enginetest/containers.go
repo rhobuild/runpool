@@ -29,6 +29,7 @@ type Process struct {
 	Out, Errors io.Writer
 	Files       fs.FS           // from the root: here, those that were copied
 	Stop        <-chan struct{} // closed by the word to end
+	Container   io.Writer       // the output of the program that the container started with
 }
 
 // killed is the code of a program that did not end by itself.
@@ -149,7 +150,7 @@ func (e *Engine) start(c *container) error {
 }
 
 func (c *container) process(program []string, in io.Reader, out, errs io.Writer) Process {
-	return Process{Arguments: program[1:], In: in, Out: out, Errors: errs, Files: c.files, Stop: c.stop}
+	return Process{Arguments: program[1:], In: in, Out: out, Errors: errs, Files: c.files, Stop: c.stop, Container: c.out}
 }
 
 // end is how a container ends, by itself or not. The first one counts.

@@ -18,9 +18,15 @@ import (
 // ready, and a later controller gives it that form while it lives.
 const PolicyVersion = 1
 
+// First is the order of the policy with which a gateway starts. Any other comes after it.
+const First = 0
+
 // Policy is what the controller tells a gateway, always whole and in one line.
 type Policy struct {
 	Version int `json:"version"`
+	// Asked is when the policy was asked for, in nanoseconds of the clock of the machine, and
+	// First in the one with which a gateway starts.
+	Asked int64 `json:"asked"`
 	// Job and Uplink are the ranges of the gateway's two networks. They say which
 	// interface is which: the names of the interfaces do not.
 	Job    netip.Prefix `json:"job"`
@@ -39,7 +45,11 @@ func (p Policy) Encode() ([]byte, error) {
 	if err := p.check(); err != nil {
 		return nil, err
 	}
-	return json.Marshal(p)
+	text, err := json.Marshal(p)
+	if err == nil && len(text) >= maxPolicy { // The end of its line is one byte more.
+		return nil, fmt.Errorf("the policy takes %d bytes, and a gateway reads %d", len(text)+1, maxPolicy)
+	}
+	return text, err
 }
 
 // DecodePolicy reads a policy. A field that it does not know is an error: passing over one
@@ -57,6 +67,9 @@ func DecodePolicy(text []byte) (p Policy, err error) {
 func (p Policy) check() error {
 	if p.Version != PolicyVersion {
 		return fmt.Errorf("the policy has version %d, and not %d", p.Version, PolicyVersion)
+	}
+	if p.Asked < First {
+		return fmt.Errorf("the policy was asked for at %d, before any other", p.Asked)
 	}
 	for _, network := range []netip.Prefix{p.Job, p.Uplink} {
 		if err := egress.CheckRange(network); err != nil {

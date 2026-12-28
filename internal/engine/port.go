@@ -91,18 +91,21 @@ type Engine interface {
 	Stop(ctx context.Context, id string) error
 	// Run starts a program in a gateway that runs, and in no other container. It
 	// keeps the first bytes of all that it writes, up to a limit that has to be
-	// said, and says how many it dropped.
+	// said, and says how many it dropped. The program ends with its gateway, and
+	// goes on when the context of the call ends.
 	Run(ctx context.Context, gateway string, program []string, input []byte, limit int) (code int, output []byte, dropped int64, err error)
 
-	// MakeVolume makes a volume that outlives its containers. One of the same
-	// name and owner serves, and one of another owner is ErrForeignResource.
+	// MakeVolume makes a volume that outlives its containers, for a part that is of
+	// volumes. One of the same name and owner serves, and one of another owner is ErrForeignResource.
 	MakeVolume(ctx context.Context, name string, o Owner) error
-	// Owned lists the containers, networks and volumes of an instance. With
-	// AnyInstance it lists those of all, the ones with no part too. An empty one
-	// is an error, so nobody lists the work of others by forgetting whose he asks.
-	// With any other error it gives what it could read: one that is broken hides
-	// none of the others.
-	Owned(ctx context.Context, instance string) ([]Object, error)
+	// Owned lists the containers, networks and volumes that have all that an owner
+	// says: with an instance alone, those of each part and runner. It asks of nothing
+	// else, nor of another kind than that of the part, so what is wrong there takes
+	// none of its time. With AnyInstance it lists what is of any instance, what has
+	// no part too. An empty instance is an error, so nobody lists the work of others
+	// by forgetting whose he asks. With any other error it gives what it could read:
+	// one that is broken hides none of the others.
+	Owned(ctx context.Context, of Owner) ([]Object, error)
 	// Remove takes an object away: a container also while it runs, and with the
 	// volumes that go with it. It reads the labels again before. One with no part,
 	// or with another owner than o has, is ErrForeignResource. One that is there no

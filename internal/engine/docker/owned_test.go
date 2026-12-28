@@ -45,8 +45,8 @@ func aContainer(id string, labels map[string]string) container.InspectResponse {
 	}
 }
 
-// TestWhatAnInstanceHasIsListed, or what all have, with a part or none. What has
-// no label of ours, or an empty one, is of no instance.
+// TestWhatAnInstanceHasIsListed, or what all have, with a part or none, or of it what a
+// part or a runner has. What has no label of ours, or an empty one, is of no instance.
 func TestWhatAnInstanceHasIsListed(t *testing.T) {
 	capsule := engine.Owner{Instance: "mine", Part: engine.PartCapsule, Runner: "runner"}
 	uplink, cache := engine.Owner{Instance: "mine", Part: engine.PartUplink}, engine.Owner{Instance: "mine", Part: engine.PartCache}
@@ -75,15 +75,36 @@ func TestWhatAnInstanceHasIsListed(t *testing.T) {
 		},
 	}
 	e := engineOf(t, s.answer)
-	for instance, want := range map[string][]engine.Object{
-		"mine": mine, engine.AnyInstance: slices.Concat(mine, ofOthers), "nobody": nil,
+	for of, want := range map[engine.Owner][]engine.Object{
+		{Instance: "mine"}: mine, {Instance: engine.AnyInstance}: slices.Concat(mine, ofOthers), {Instance: "nobody"}: nil,
+		{Instance: "mine", Runner: "runner"}: mine[:1], {Instance: "mine", Part: engine.PartUplink}: mine[1:2],
+		{Instance: engine.AnyInstance, Part: engine.PartCache}: {mine[2], ofOthers[0]}, {Instance: "mine", Part: "another"}: nil, capsule: mine[:1],
 	} {
-		if got, err := e.Owned(t.Context(), instance); err != nil || !reflect.DeepEqual(got, want) {
-			t.Errorf("of the instance %q it lists\n%+v, %v; want\n%+v", instance, got, err, want)
+		if got, err := e.Owned(t.Context(), of); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("of %+v it lists\n%+v, %v; want\n%+v", of, got, err, want)
 		}
 	}
-	if got, err := e.Owned(t.Context(), ""); err == nil {
+	if got, err := e.Owned(t.Context(), engine.Owner{Runner: "runner"}); err == nil {
 		t.Errorf("nobody said whose he asks, and was given %+v", got)
+	}
+}
+
+// TestNothingElseIsAsked: a container of another runner that hangs, or a list of another
+// kind, would take all the time of whoever asks.
+func TestNothingElseIsAsked(t *testing.T) {
+	ours, theirs := engine.Owner{Instance: "mine", Part: engine.PartGateway, Runner: "runner"}, engine.Owner{Instance: "mine", Part: engine.PartGateway, Runner: "another"}
+	s := &stock{t: t, containers: []container.InspectResponse{aContainer("theirs", theirs.Labels()), aContainer("ours", ours.Labels())}}
+	var asked []string
+	e := engineOf(t, func(r *http.Request) (int, any, error) {
+		_, what, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/") // after the version
+		asked = append(asked, what)
+		return s.answer(r)
+	})
+	if got, err := e.Owned(t.Context(), ours); err != nil || len(got) != 1 || got[0].ID != "ours" {
+		t.Errorf("it lists %+v, %v", got, err)
+	}
+	if want := []string{"containers/json", "containers/ours/json"}; !slices.Equal(asked, want) {
+		t.Errorf("it asked for %q; want %q", asked, want)
 	}
 }
 
@@ -118,7 +139,7 @@ func TestTheRangeOfANetworkIsFoundAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	want[out.ID], want[job.ID] = out.Range, job.Range
-	all, err := engineOf(t, s.answer).Owned(t.Context(), "mine")
+	all, err := engineOf(t, s.answer).Owned(t.Context(), engine.Owner{Instance: "mine"})
 	got := map[string]netip.Prefix{}
 	for _, one := range all {
 		if one.Kind == engine.KindNetwork {
@@ -139,7 +160,7 @@ func TestAContainerThatWentIsNotListed(t *testing.T) {
 			s.containers = s.containers[1:]
 		}
 	}
-	if got, err := engineOf(t, s.answer).Owned(t.Context(), "mine"); err != nil || len(got) != 1 || got[0].ID != "stays" {
+	if got, err := engineOf(t, s.answer).Owned(t.Context(), engine.Owner{Instance: "mine"}); err != nil || len(got) != 1 || got[0].ID != "stays" {
 		t.Errorf("got %+v, %v", got, err)
 	}
 }
@@ -151,11 +172,11 @@ func TestWhatCannotBeReadHidesNothingElse(t *testing.T) {
 	broken := aContainer("broken", ours)
 	broken.Created = "today"
 	for name, c := range map[string]struct {
-		answer error
-		want   []string
+		answer    error
+		want, bad []string
 	}{
-		"each is asked":      {nil, []string{"first", "last", "n", "v"}},
-		"the engine is lost": {io.ErrUnexpectedEOF, []string{"first", "n", "v"}},
+		"each is asked":      {nil, []string{"first", "last", "n", "v"}, []string{"broken", "old"}},
+		"the engine is lost": {io.ErrUnexpectedEOF, []string{"first"}, []string{"broken"}},
 	} {
 		s := &stock{t: t,
 			containers: []container.InspectResponse{aContainer("first", ours), broken, aContainer("last", ours)},
@@ -168,29 +189,30 @@ func TestWhatCannotBeReadHidesNothingElse(t *testing.T) {
 			}
 			return s.answer(r)
 		})
-		all, err := e.Owned(t.Context(), "mine")
+		all, err := e.Owned(t.Context(), engine.Owner{Instance: "mine"})
 		var got []string
 		for _, one := range all {
 			got = append(got, one.ID)
 		}
-		if !slices.Equal(got, c.want) || err == nil || !strings.Contains(err.Error(), "broken") || !strings.Contains(err.Error(), "old") {
-			t.Errorf("%s: it lists %q, and says %v; want %q", name, got, err, c.want)
+		if !slices.Equal(got, c.want) || err == nil || slices.ContainsFunc(c.bad, func(one string) bool { return !strings.Contains(err.Error(), one) }) {
+			t.Errorf("%s: it lists %q, and says %v; want %q, and a word of %q", name, got, err, c.want, c.bad)
 		}
 	}
 }
 
-// TestAListThatIsNotWholeIsAnError: what is not in it would never be removed.
+// TestAListThatIsNotWholeIsAnError: what is not in it would never be removed. The others
+// are given all the same.
 func TestAListThatIsNotWholeIsAnError(t *testing.T) {
 	for _, kind := range []string{"containers/json", "networks", "volumes", "containers/c/json"} {
-		s := &stock{t: t, containers: []container.InspectResponse{aContainer("c", engine.Owner{Instance: "mine"}.Labels())}}
+		s, all := everyKind(t, engine.Owner{Instance: "mine"})
 		e := engineOf(t, func(r *http.Request) (int, any, error) {
 			if strings.HasSuffix(r.URL.Path, "/"+kind) {
 				return said(http.StatusInternalServerError, "it says no")
 			}
 			return s.answer(r)
 		})
-		if got, err := e.Owned(t.Context(), "mine"); err == nil {
-			t.Errorf("with no answer about %s it lists %+v", kind, got)
+		if got, err := e.Owned(t.Context(), engine.Owner{Instance: "mine"}); err == nil || len(got) != len(all)-1 {
+			t.Errorf("with no answer about %s it lists %+v, %v", kind, got, err)
 		}
 	}
 }
@@ -207,7 +229,7 @@ func TestWhatCannotBeReadIsAnError(t *testing.T) {
 		"a volume made at no time":    {volumes: []volume.Volume{{Name: "v", Labels: ours, CreatedAt: "today"}}},
 	} {
 		s.t = t
-		if got, err := engineOf(t, s.answer).Owned(t.Context(), "mine"); err == nil {
+		if got, err := engineOf(t, s.answer).Owned(t.Context(), engine.Owner{Instance: "mine"}); err == nil {
 			t.Errorf("%s was listed as %+v", name, got)
 		}
 	}
@@ -345,7 +367,7 @@ func TestAVolumeIsOfWhoMadeIt(t *testing.T) {
 	}
 	asked := len(s.changes)
 	for name, o := range map[string]engine.Owner{
-		"": ours, "of no part": {Instance: "mine"},
+		"": ours, "of no part": {Instance: "mine"}, "of a part of networks": {Instance: "mine", Part: engine.PartUplink},
 		"of no instance": {Part: engine.PartCache}, "of every instance": {Instance: engine.AnyInstance, Part: engine.PartCache},
 	} {
 		if err := e.MakeVolume(t.Context(), name, o); err == nil || len(s.changes) != asked {

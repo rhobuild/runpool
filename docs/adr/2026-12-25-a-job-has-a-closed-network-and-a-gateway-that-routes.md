@@ -65,7 +65,7 @@ A packet that the gateway is asked to forward meets these in order:
   same packet again until it gives up.
 - **The refusals stand before what is open, and go both ways.** What the job sends to a closed range
   is refused, and what comes from one by the uplink is dropped. So a policy that
-  [is renewed](2026-12-26-the-gateway-keeps-its-count-through-each-policy.md) also rules the
+  [is renewed](2026-12-28-a-gateway-takes-no-policy-older-than-its-own.md) also rules the
   connections that are open.
 - **A refusal is an answer,** of the type `icmp-admin-prohibited`, so a client that connects fails
   at once with "no route to host". The kernel limits such answers to a few for each address, so the

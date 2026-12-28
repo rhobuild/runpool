@@ -5,6 +5,7 @@ package capsule_test
 
 import (
 	"encoding/json"
+	"errors"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -16,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	maker "github.com/rhobuild/runpool/v2/internal/capsule"
 	"github.com/rhobuild/runpool/v2/internal/egress"
 	"github.com/rhobuild/runpool/v2/internal/engine"
 	adapter "github.com/rhobuild/runpool/v2/internal/engine/docker"
@@ -135,6 +137,7 @@ func addressOf(t *testing.T, container string) netip.Addr {
 type opened struct {
 	*ground
 	engine.JobNetwork
+	runner  string
 	policy  gateway.Policy
 	job     string     // a container that has every right, as a job has inside its capsule
 	beside  string     // one in the networks of the gateway, which hears all that reaches it
@@ -154,7 +157,7 @@ func (g *ground) open(t *testing.T, runner string, reach egress.Reach) *opened {
 // gateway opens the network of a job with a gateway that is ready.
 func (g *ground) gateway(t *testing.T, runner string, reach egress.Reach) *opened {
 	t.Helper()
-	o := &opened{ground: g}
+	o := &opened{ground: g, runner: runner}
 	named := name(t, runner)
 	t.Cleanup(func() {
 		tidy(t, "rm", "--force", "--volumes", named)
@@ -180,7 +183,11 @@ func (g *ground) gateway(t *testing.T, runner string, reach egress.Reach) *opene
 	}
 	o.outside = own.Addr()
 	o.policy = gateway.Policy{Version: gateway.PolicyVersion, Job: o.Range, Uplink: g.uplink.Range, Reach: reach}
-	if err := g.engine.Input(t.Context(), o.Gateway, o.line(t)); err != nil {
+	line, err := o.policy.Encode()
+	if err == nil {
+		err = g.engine.Input(t.Context(), o.Gateway, string(line))
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 	said := exec.CommandContext(t.Context(), "docker", "logs", "--follow", o.Gateway)
@@ -209,24 +216,15 @@ func (g *ground) goOut(gateway string) error {
 	return err
 }
 
-func (o *opened) line(t *testing.T) string {
-	t.Helper()
-	line, err := o.policy.Encode()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(line)
-}
-
-// renew gives the gateway another reach, and returns the code with which it answers.
-func (o *opened) renew(t *testing.T, reach egress.Reach) (int, string) {
+// renew gives the gateway another reach, as the controller does for a job at its work.
+func (o *opened) renew(t *testing.T, reach egress.Reach) error {
 	t.Helper()
 	o.policy.Reach = reach
-	code, said, _, err := o.engine.Run(t.Context(), o.Gateway, []string{"/runpool-helper", "policy"}, []byte(o.line(t)+"\n"), 1<<16)
-	if err != nil {
-		t.Fatal(err)
+	renewed, err := maker.Maker{Engine: o.engine}.Renew(t.Context(), o.instance, o.runner, o.uplink, reach)
+	if err == nil && !renewed {
+		err = errors.New("no gateway of " + o.runner + " runs")
 	}
-	return code, string(said)
+	return err
 }
 
 // try sends attempts from a container and gives what came of each.

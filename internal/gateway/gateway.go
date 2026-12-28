@@ -20,8 +20,9 @@ import (
 // maxPolicy is how long a policy may be.
 const maxPolicy = 1 << 20
 
-// applyTime is how long the rules have to be written and read back.
-const applyTime = time.Minute
+// ApplyTime is how long the rules have to be written and read back. A program that gives
+// another policy ends in that time, and whoever waits for it longer hears why it failed.
+const ApplyTime = time.Minute
 
 // Settings are those of the kernel that a gateway needs for its networks. It cannot write them
 // itself, so whoever makes its container says them. The mask is the kernel's own without the
@@ -90,7 +91,7 @@ func (g Gateway) serve(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	applying, leave := context.WithTimeout(ctx, applyTime)
+	applying, leave := context.WithTimeout(ctx, ApplyTime)
 	defer leave()
 	if err := install(applying, g.at.run, first.tables); err != nil {
 		return err
@@ -122,13 +123,13 @@ func NewRenewal(in io.Reader, log io.Writer) Renewal {
 // Run brings the gateway to the policy and gives an exit code, which is 0 once the kernel
 // holds every rule of it.
 func (r Renewal) Run(ctx context.Context) int {
+	ctx, leave := context.WithTimeout(ctx, ApplyTime)
+	defer leave()
 	next, err := r.at.plan(ctx, r.in)
 	if err != nil {
 		return r.Refuse(err)
 	}
-	ctx, leave := context.WithTimeout(ctx, applyTime)
-	defer leave()
-	if err := renew(ctx, r.at.run, next.renewal, next.tables); err != nil {
+	if err := renew(ctx, r.at.run, next); err != nil {
 		return r.Refuse(err)
 	}
 	return 0
@@ -147,13 +148,15 @@ func refuse(log io.Writer, why error) int {
 
 // plan is what a policy comes to in one gateway.
 type plan struct {
-	tables  []table
-	renewal string
-	own     netip.Addr // the address of the gateway on the job's network
+	policy Policy
+	links  Links
+	tables []table
+	own    netip.Addr // the address of the gateway on the job's network
 }
 
 // given waits for the one line of input that has a policy. The wait ends too when the
-// gateway is told to end: its input may stay open with nothing in it.
+// gateway is told to end: its input may stay open with nothing in it. A line with no end was
+// cut, and what there is of it says nothing of its form.
 func given(ctx context.Context, in io.Reader) ([]byte, error) {
 	type answer struct {
 		line []byte
@@ -168,8 +171,8 @@ func given(ctx context.Context, in io.Reader) ([]byte, error) {
 	case <-ctx.Done():
 		return nil, fmt.Errorf("no policy came: %w", context.Cause(ctx))
 	case a := <-came:
-		if a.err != nil && !errors.Is(a.err, io.EOF) {
-			return nil, fmt.Errorf("read the policy: %w", a.err)
+		if a.err != nil {
+			return nil, fmt.Errorf("the policy did not come whole: %w after %d bytes", a.err, len(a.line))
 		}
 		return a.line, nil
 	}
@@ -202,7 +205,7 @@ func (at place) plan(ctx context.Context, in io.Reader) (plan, error) {
 	if err != nil {
 		return plan{}, err
 	}
-	return plan{tables: tables(policy, links, servers), renewal: renewal(policy, links), own: own}, nil
+	return plan{policy: policy, links: links, tables: tables(policy, links, servers), own: own}, nil
 }
 
 // listen opens the port of names at one address, in both forms.

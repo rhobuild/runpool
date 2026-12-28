@@ -33,35 +33,61 @@ func labelled(owner engine.Owner) client.Filters {
 	return chosen
 }
 
-func (e *Engine) Owned(ctx context.Context, instance string) ([]engine.Object, error) {
-	if instance == "" {
+func (e *Engine) Owned(ctx context.Context, of engine.Owner) (all []engine.Object, unread error) {
+	if of.Instance == "" {
 		return nil, errors.New("list what an instance has: nobody said which")
 	}
-	ours := labelled(engine.Owner{Instance: instance})
-	containers, err := e.cli.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: ours})
-	if err != nil {
-		return nil, fmt.Errorf("list the containers of %s: %w", instance, ofDocker(ctx, err))
+	for _, one := range []struct {
+		kind engine.ObjectKind
+		list func(context.Context, client.Filters) ([]engine.Object, error)
+	}{{engine.KindContainer, e.containers}, {engine.KindNetwork, e.networks}, {engine.KindVolume, e.volumes}} {
+		if kind := of.Part.Kind(); kind != "" && kind != one.kind {
+			continue
+		}
+		some, err := one.list(ctx, labelled(of))
+		all = append(all, some...)
+		if err != nil {
+			unread = errors.Join(unread, fmt.Errorf("list the %ss of %s: %w", one.kind, of.Instance, err))
+		}
+		if err != nil && (ctx.Err() != nil || errors.Is(err, engine.ErrUnavailable)) { // as the next ones would
+			break
+		}
 	}
-	networks, err := e.cli.NetworkList(ctx, client.NetworkListOptions{Filters: ours})
+	return slices.DeleteFunc(all, func(o engine.Object) bool { return o.Owner.Instance == "" }), unread
+}
+
+func (e *Engine) containers(ctx context.Context, chosen client.Filters) ([]engine.Object, error) {
+	listed, err := e.cli.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: chosen})
 	if err != nil {
-		return nil, fmt.Errorf("list the networks of %s: %w", instance, ofDocker(ctx, err))
+		return nil, ofDocker(ctx, err)
 	}
-	volumes, err := e.cli.VolumeList(ctx, client.VolumeListOptions{Filters: ours})
+	return e.eachOf(ctx, listed.Items)
+}
+
+func (e *Engine) networks(ctx context.Context, chosen client.Filters) (all []engine.Object, err error) {
+	listed, err := e.cli.NetworkList(ctx, client.NetworkListOptions{Filters: chosen})
 	if err != nil {
-		return nil, fmt.Errorf("list the volumes of %s: %w", instance, ofDocker(ctx, err))
+		return nil, ofDocker(ctx, err)
 	}
-	all, err := e.eachOf(ctx, containers.Items)
-	for _, one := range networks.Items {
+	for _, one := range listed.Items {
 		all = append(all, networkObject(one.Network))
 	}
-	for _, one := range volumes.Items {
-		read, unread := volumeObject(one)
-		if unread == nil {
+	return all, nil
+}
+
+func (e *Engine) volumes(ctx context.Context, chosen client.Filters) (all []engine.Object, unread error) {
+	listed, err := e.cli.VolumeList(ctx, client.VolumeListOptions{Filters: chosen})
+	if err != nil {
+		return nil, ofDocker(ctx, err)
+	}
+	for _, one := range listed.Items {
+		read, err := volumeObject(one)
+		if err == nil {
 			all = append(all, read)
 		}
-		err = errors.Join(err, unread)
+		unread = errors.Join(unread, err)
 	}
-	return slices.DeleteFunc(all, func(o engine.Object) bool { return o.Owner.Instance == "" }), err
+	return all, unread
 }
 
 // eachOf reads each container by itself, since the list of Docker says neither when
