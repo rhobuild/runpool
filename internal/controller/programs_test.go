@@ -26,6 +26,12 @@ func guide(ctx context.Context, p enginetest.Process) int {
 	return 0
 }
 
+// lacking is what the helper says of an image with no Docker, and failed of all else that keeps it
+// from being ready.
+var lacking = protocol.Word{Word: protocol.Lacks, Names: []string{"the program dockerd"}}
+
+func failed(why string) protocol.Word { return protocol.Word{Word: protocol.Failed, Why: why} }
+
 // helper is the one of a capsule, whose runner is a program of the simulated GitHub.
 func (s *stand) helper(ctx context.Context, p enginetest.Process) int {
 	say := func(w protocol.Word) {
@@ -37,6 +43,10 @@ func (s *stand) helper(ctx context.Context, p enginetest.Process) int {
 	case <-time.After(s.slow):
 	case <-ctx.Done():
 		return 1
+	}
+	if s.refuses.Word != "" {
+		say(s.refuses)
+		return protocol.NoRunner
 	}
 	say(protocol.Word{Word: protocol.Ready, Runner: "2.339.1"})
 	line, err := bufio.NewReader(p.In).ReadString('\n')

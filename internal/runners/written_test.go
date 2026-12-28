@@ -16,8 +16,7 @@ import (
 // takes it, with those that came after it, and each says when it came about.
 func TestNoStepIsWrittenBeforeTheOneBeforeIt(t *testing.T) {
 	for _, tc := range []struct{ refused, first string }{
-		{"started", "busy"}, {"busy", "busy"}, {"finished", "busy"}, {"removed", "busy"},
-		{"failed", "failed"}, {"finished", "failed"}, {"removed", "failed"},
+		{"busy", "busy"}, {"finished", "busy"}, {"removed", "busy"}, {"finished", "finished"}, {"removed", "finished"},
 	} {
 		t.Run(tc.refused+" after "+tc.first, func(t *testing.T) {
 			play(t, 1, func(b *bench) {
@@ -25,12 +24,12 @@ func TestNoStepIsWrittenBeforeTheOneBeforeIt(t *testing.T) {
 				of.silent, b.engine.broken = true, 1
 				b.run()
 				j := b.queue(of, time.Minute)
-				if tc.first == "busy" { // A start that fails comes before it, or a good one is no news.
+				if tc.first == "busy" { // The start of the next runner goes well.
 					b.pass(boot + time.Second)
 					b.hub.is(func() { b.engine.broken = 0 })
 				}
 				var written []string
-				b.book.keepsIn(&written, "started", "failed", "busy", "finished", "absent", "removed")
+				b.book.keepsIn(&written, "busy", "finished", "absent", "removed")
 				b.book.breaks(tc.refused, errDisk)
 				b.pass(Wait(1) + boot + time.Minute + tells + again)
 				if n := len(b.engine.there); n != 0 {

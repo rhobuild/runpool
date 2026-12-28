@@ -61,10 +61,15 @@ type Pool struct {
 	told  reasons       // of the loop alone: what was logged of a book that cannot be read
 	woken chan struct{} // the loop has something to look at
 	many  sync.WaitGroup
+	// probes leads the runners of no scale set, about which GitHub is asked nothing.
+	probes *Life
 
 	mu     sync.Mutex
 	sets   map[int64]*scaleSet
 	admits bool
+	trials []*trial // that wait for room, in the order in which they came
+	asked  int64    // how many came
+	over   bool     // Run has ended, or is about to
 	// silent is since when the engine was asked with no answer, and why is its last error.
 	silent time.Time
 	why    error
@@ -82,10 +87,12 @@ type scaleSet struct {
 	room    int
 	changed chan struct{} // closed when room is another one
 
-	// These are of the loop alone. unwritten says that the book did not take its last runner, refused
-	// is when the book last refused something of it, told has what was logged of that, and named has
-	// when each one that is too many was last scaled down.
+	// These are of the loop alone. unwritten says that the book did not take its last runner, and may
+	// take none of any set, refused is when the book last refused something of it, told has what was
+	// logged of that, and named has when each one that is too many was last scaled down. bare says that
+	// its profile had no image when that was last asked, which is logged once.
 	unwritten bool
+	bare      bool
 	refused   time.Time
 	told      reasons
 	named     map[int64]time.Time
@@ -93,7 +100,10 @@ type scaleSet struct {
 
 // NewPool makes the pool of a machine. It serves nobody, and starts no runner before Admit.
 func NewPool(s Shared) *Pool {
-	return &Pool{Shared: s, woken: make(chan struct{}, 1), sets: map[int64]*scaleSet{}}
+	p := &Pool{Shared: s, woken: make(chan struct{}, 1), sets: map[int64]*scaleSet{}}
+	p.probes = New(Parts{Book: p.Book, Machine: p.Machine, GitHub: func() (GitHub, *Hold) { return nil, nil },
+		Crew: &p.crew, Wake: p.wake, Log: p.Log}, Standing{})
+	return p
 }
 
 // Serve has a scale set as it is told, which may be told again at any time. What is told last counts:
@@ -196,6 +206,7 @@ func (p *Pool) Run(ctx context.Context, stop <-chan struct{}) error {
 	defer enough()
 	ctx, end := context.WithCancel(ctx)
 	defer p.many.Wait()
+	defer p.end()
 	defer end()
 	go func() {
 		select {
@@ -211,9 +222,9 @@ func (p *Pool) Run(ctx context.Context, stop <-chan struct{}) error {
 	}()
 	k := Keeper{Book: p.Book, Machine: watched{p.Machine, p}, Crew: &p.crew, Life: p.life, Log: p.Log}
 	p.many.Go(func() { k.Keep(ctx, writing) })
-	start := func(l *Life, r Runner, lasts time.Duration) { p.many.Go(func() { l.Start(ctx, writing, r, lasts) }) }
+	lead := func(do func(ctx, writing context.Context)) { p.many.Go(func() { do(ctx, writing) }) }
 	for {
-		next := p.pass(ctx, start)
+		next := p.pass(ctx, lead)
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -257,6 +268,9 @@ func (p *Pool) accessOf(s *scaleSet) Access {
 }
 
 func (p *Pool) life(scaleSetID int64) *Life {
+	if scaleSetID == 0 {
+		return p.probes
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if s := p.sets[scaleSetID]; s != nil {

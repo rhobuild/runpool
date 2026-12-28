@@ -52,6 +52,8 @@ func Free(whole, reserve Resources, all []Runner) Resources {
 // empty when it can. swap is why the swap of the machine could not be read.
 func Never(size, whole, reserve Resources, swap error) string {
 	switch {
+	case size.NanoCPUs <= 0 || size.MemoryBytes <= 0 || size.SwapBytes < 0:
+		return fmt.Sprintf("with the size %+v it takes no place, so nothing would hold it to the room", size)
 	case swap != nil && size.SwapBytes > 0:
 		return fmt.Sprintf("it asks for swap, and how much this machine has could not be read: %v", swap)
 	case swap != nil && reserve.SwapBytes > 0:

@@ -35,8 +35,9 @@ type counted struct {
 }
 
 // pass counts the runners of each set, gives the room out and does what comes of it. It says
-// when the next one has to come, if nothing wakes the loop before.
-func (p *Pool) pass(ctx context.Context, start func(*Life, Runner, time.Duration)) (next time.Time) {
+// when the next one has to come, if nothing wakes the loop before. lead has a runner that has its
+// row led beside the loop.
+func (p *Pool) pass(ctx context.Context, lead func(do func(ctx, writing context.Context))) (next time.Time) {
 	led := p.led()
 	rows, err := p.Book.Runners(ctx)
 	now := time.Now()
@@ -51,7 +52,7 @@ func (p *Pool) pass(ctx context.Context, start func(*Life, Runner, time.Duration
 		one.scaleDown(now)
 		one.next, one.from = p.purpose(one.scaleSet)
 	}
-	starts, next := p.share(now, rows, all)
+	starts, trials, next := p.share(now, rows, all)
 	for _, one := range starts {
 		if !one.asks() {
 			continue
@@ -62,7 +63,15 @@ func (p *Pool) pass(ctx context.Context, start func(*Life, Runner, time.Duration
 			p.wake() // The next pass gives its place to another.
 			continue
 		}
-		one.failed = p.start(ctx, one, start)
+		one.failed = p.start(ctx, one, lead)
+	}
+	for _, one := range trials {
+		if time.Since(one.refused) >= again {
+			p.begin(ctx, one, lead)
+		}
+		if until := one.refused.Add(again); until.After(now) {
+			next = sooner(next, until)
+		}
 	}
 	calm := true
 	for _, one := range all {
@@ -137,13 +146,20 @@ func (p *Pool) shut() {
 func (p *Pool) serves(s *scaleSet) bool { return p.admits && !s.Closed && s.fits }
 
 // purpose says for what a set may start its next runner, and from when on. It is for nothing in one
-// that starts none, whose credential nobody is asked for. The pool is not locked meanwhile, since
-// whoever knows the credential may be telling it of a set.
+// that starts none, whose credential nobody is asked for, and in one whose profile has no image. The pool
+// is not locked meanwhile, since whoever knows the credential may be telling it of a set.
 func (p *Pool) purpose(s *scaleSet) (next Purpose, from time.Time) {
 	p.mu.Lock()
-	serves := p.serves(s)
+	serves, profile := p.serves(s), s.Profile
 	p.mu.Unlock()
 	if !serves {
+		return "", time.Time{}
+	}
+	told := s.bare
+	if s.bare = !p.Book.HasImage(profile); s.bare {
+		if !told {
+			p.Log.Warn("nobody starts for a profile that has no image", "profile", profile)
+		}
 		return "", time.Time{}
 	}
 	return s.life.Next()
@@ -160,8 +176,8 @@ func (p *Pool) count(now time.Time, rows []Runner, led map[int64]*led) (all []*c
 }
 
 // share says to each set how many jobs it may have. It gives one of them for each runner to start,
-// and when time alone changes the answer.
-func (p *Pool) share(now time.Time, rows []Runner, all []*counted) (start []*counted, next time.Time) {
+// the trials that begin, and when time alone changes the answer.
+func (p *Pool) share(now time.Time, rows []Runner, all []*counted) (start []*counted, begin []*trial, next time.Time) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	next = now.Add(each)
@@ -200,6 +216,13 @@ func (p *Pool) share(now time.Time, rows []Runner, all []*counted) (start []*cou
 		}
 		askers, by[one.ScaleSetID] = append(askers, a), one
 	}
+	tries := map[int64]*trial{}
+	for _, one := range p.trials {
+		if one.Size.Fit(most) > 0 { // It asks as a job that is here, as the probe of a set does.
+			askers = append(askers, Asker{ScaleSetID: one.seat, Size: one.Size, Open: true, Needed: 1, Waiting: now})
+			tries[one.seat] = one
+		}
+	}
 	turn := p.seats.Next(now, free, askers)
 	if !turn.Again.IsZero() {
 		next = sooner(next, turn.Again)
@@ -212,9 +235,13 @@ func (p *Pool) share(now time.Time, rows []Runner, all []*counted) (start []*cou
 		one.announce(room)
 	}
 	for _, id := range turn.Start {
-		start = append(start, by[id])
+		if one := tries[id]; one != nil {
+			begin = append(begin, one)
+		} else {
+			start = append(start, by[id])
+		}
 	}
-	return start, next
+	return start, begin, next
 }
 
 // count holds the runners of a set against its number.
@@ -247,24 +274,39 @@ func (s *scaleSet) announce(room int) {
 	s.changed = make(chan struct{})
 }
 
-// start gives a runner its row, and somebody who leads it.
-func (p *Pool) start(ctx context.Context, one *counted, lead func(*Life, Runner, time.Duration)) error {
+// add gives a new runner its name and its row.
+func (p *Pool) add(ctx context.Context, r Runner) (Runner, error) {
 	var random [5]byte
 	if _, err := rand.Read(random[:]); err != nil {
+		return r, err
+	}
+	r.Name, r.State = labels.Runner(r.Profile, p.Instance, random), Creating
+	added, err := p.crew.Add(r.Name, func() (Runner, error) { return p.Book.AddRunner(ctx, r, p.Whole.less(p.Reserve)) })
+	if err != nil {
+		return added, fmt.Errorf("write down a runner of the profile %s: %w", r.Profile, err)
+	}
+	return added, nil
+}
+
+// start gives a set one more runner, and somebody who leads it. When the book refuses what this set
+// asks for, it waits as after a start that failed, and the room is for the others.
+func (p *Pool) start(ctx context.Context, one *counted, lead func(do func(ctx, writing context.Context))) error {
+	r, err := p.add(ctx, Runner{ScaleSetID: one.ScaleSetID, Profile: one.Profile, Size: one.Size, Purpose: one.starts})
+	if errors.Is(err, ErrOver) {
+		one.unwritten = false
+		one.life.pause.fail(&one.life.pause.machine)
+		p.wake()
 		return err
 	}
-	r := Runner{Name: labels.Runner(one.Profile, p.Instance, random), ScaleSetID: one.ScaleSetID, Profile: one.Profile,
-		Size: one.Size, Purpose: one.starts, State: Creating}
-	r, err := p.crew.Add(r.Name, func() (Runner, error) { return p.Book.AddRunner(ctx, r, p.Whole.less(p.Reserve)) })
 	if err != nil {
 		one.unwritten = true
-		return fmt.Errorf("write down a runner of the profile %s: %w", one.Profile, err)
+		return err
 	}
 	if one.unwritten {
 		one.unwritten = false
 		p.wake() // It has room again, and may start more than this one.
 	}
-	lead(one.life, r, one.Lasts)
+	lead(func(ctx, writing context.Context) { one.life.Start(ctx, writing, r, one.Lasts) })
 	return nil
 }
 

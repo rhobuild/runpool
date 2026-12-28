@@ -13,16 +13,18 @@ import (
 // led is one runner while a Life leads it.
 type led struct {
 	Runner
-	starts            bool          // this controller makes it
-	lasts             time.Duration // how long it has once it is registered, when this controller makes it
-	provisioned, busy *event
-	refused           *event         // the book refused a step of it once it had finished
-	absent            *event         // GitHub has no such runner, as it says or as the row does
-	until             chan time.Time // when its stop is due, told once it is registered, and the end of its time after GitHub completed its job
-	excess            chan struct{}  // it is one too many
-	written           written
+	starts  bool                          // this controller makes it
+	lasts   time.Duration                 // how long it has once it is registered, when this controller makes it
+	try     func(context.Context, Runner) // what is done with it instead, when it is of a Trial
+	busy    *event                        // it has a job
+	refused *event                        // the book refused a step of it once it had finished
+	absent  *event                        // GitHub has no such runner, as it says or as the row does
+	until   chan time.Time                // when its stop is due, told once it is registered, and the end of its time after GitHub completed its job
+	excess  chan struct{}                 // it is one too many
+	written written
 
 	// Each of these has one writer, and is read once that one is over.
+	started    bool      // the machine started it, and asked for its credential
 	asked      bool      // GitHub was asked for it
 	scaledDown bool      // it was, unless it turns out to have a job
 	freed      time.Time // when GitHub was last asked to let it go
@@ -38,7 +40,7 @@ type led struct {
 const outlives = 10 * time.Minute
 
 func lead(r Runner) *led {
-	one := &led{Runner: r, provisioned: newEvent(), busy: newEvent(), refused: newEvent(), absent: newEvent(),
+	one := &led{Runner: r, busy: newEvent(), refused: newEvent(), absent: newEvent(),
 		until: make(chan time.Time, 2), excess: make(chan struct{})}
 	one.asked = r.State != Creating && r.Purpose == Job
 	if !r.AbsentAtGitHubSince.IsZero() {
@@ -129,7 +131,7 @@ func (one *led) stops() (at time.Time, reason string) {
 func (one *led) end(exit Exit, err error) End {
 	worked, registered := one.hadJob(), one.isRegistered()
 	at, reason := one.stops()
-	e := End{At: time.Now().Truncate(tick), NoJob: !registered || one.starts && err == nil && !worked}
+	e := End{At: time.Now().Truncate(tick), NoJob: !registered || one.starts && err == nil && !worked, Started: one.started}
 	if err == nil {
 		e.ExitCode = &exit.Code
 	}

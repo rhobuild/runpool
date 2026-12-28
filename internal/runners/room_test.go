@@ -83,6 +83,8 @@ func TestWhatNeverFitsIsNamed(t *testing.T) {
 		{"swap_of_the_reserve", Resources{1e9, gib, 0}, Resources{2e9, 2 * gib, gib}, unread,
 			"the reserve asks for swap, and how much this machine has could not be read: meminfo has no such line"},
 		{"nobody_asks_for_swap", Resources{1e9, gib, 0}, reserve, unread, ""},
+		{"no_memory", Resources{1e9, 0, 0}, reserve, nil,
+			"with the size {NanoCPUs:1000000000 MemoryBytes:0 SwapBytes:0} it takes no place, so nothing would hold it to the room"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if got := Never(c.size, whole, c.reserve, c.swap); got != c.want {

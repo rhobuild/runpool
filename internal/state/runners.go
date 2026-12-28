@@ -94,6 +94,15 @@ func (v *View) Runners() ([]Runner, error) {
 	return runners, nil
 }
 
+// Runner gives one runner by its row, whether it is over or not.
+func (v *View) Runner(id int64) (Runner, error) {
+	row, err := v.q.Runner(v.ctx, id)
+	if err != nil {
+		return Runner{}, runnerError(id, err)
+	}
+	return runnerOf(row)
+}
+
 func runnerOf(row sqlitedb.Runner) (Runner, error) {
 	r := Runner{
 		ID: row.ID, Name: row.Name, Purpose: Purpose(row.Purpose), ScaleSetID: row.ScaleSetID.Int64, Profile: row.Profile,

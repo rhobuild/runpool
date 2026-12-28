@@ -20,17 +20,38 @@ import (
 type Machine struct {
 	Maker    capsule.Maker
 	Instance string
-	// Job gives what the capsule of a runner is made for, but for whose it is.
+	// Job gives what the capsule of a runner is made for, but for whose it is. Its image is the one
+	// that the runner has, whatever is in force by now.
 	Job func(ctx context.Context, r runners.Runner) (capsule.Job, error)
 }
 
 func (m Machine) Run(ctx context.Context, r runners.Runner, ask func(ctx context.Context) (secret.Text, error), tell runners.Tell) (runners.Exit, error) {
+	return m.run(ctx, r, func(ctx context.Context, _ string) (secret.Text, error) { return ask(ctx) }, tell)
+}
+
+// Try makes the capsule of a runner as Run does, and gives the version of the runner in its image
+// once it waits for a credential, which it never gets. The error has runners.ErrUnfit in it when the
+// image has not what a job needs, which stays true of a trial that was cut after that. It is what a
+// runners.Trial of an image runs.
+func (m Machine) Try(ctx context.Context, r runners.Runner, trouble func(error)) (runnerVersion string, err error) {
+	ready := errors.New("it is only tried")
+	_, err = m.run(ctx, r, func(_ context.Context, version string) (secret.Text, error) {
+		runnerVersion = version
+		return secret.Text{}, ready
+	}, runners.Tell{Busy: func() {}, Trouble: trouble})
+	if errors.Is(err, ready) {
+		return runnerVersion, nil
+	}
+	return "", err
+}
+
+func (m Machine) run(ctx context.Context, r runners.Runner, ask capsule.Credential, tell runners.Tell) (runners.Exit, error) {
 	job, err := m.Job(ctx, r)
 	if err != nil {
 		return runners.Exit{}, err
 	}
 	job.Instance, job.Runner = m.Instance, r.Name
-	return ended(m.Maker.Run(ctx, job, func(ctx context.Context, _ string) (secret.Text, error) { return ask(ctx) }, capsule.Tell(tell)))
+	return ended(m.Maker.Run(ctx, job, ask, capsule.Tell(tell)))
 }
 
 func (m Machine) Stay(ctx context.Context, name string, tell runners.Tell) (runners.Exit, error) {
@@ -59,8 +80,11 @@ func (m Machine) Owned(ctx context.Context) ([]string, error) {
 }
 
 func ended(state engine.State, err error) (runners.Exit, error) {
-	if errors.Is(err, engine.ErrNotFound) {
+	switch {
+	case errors.Is(err, engine.ErrNotFound):
 		err = fmt.Errorf("%w: %w", runners.ErrNotThere, err)
+	case errors.Is(err, capsule.ErrLacks):
+		err = fmt.Errorf("%w: %w", runners.ErrUnfit, err)
 	}
 	return runners.Exit{Code: state.Code, At: state.Ended}, err
 }

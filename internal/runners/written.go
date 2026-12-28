@@ -11,7 +11,7 @@ import (
 
 // written has the steps of a runner written down in the order in which they came about, each
 // until the book takes it. Whoever adds one goes on, so a book that refuses keeps nothing of the
-// runner on the machine or at GitHub. A runner adds five steps at the most, and none before it has
+// runner on the machine or at GitHub. A runner adds four steps at the most, and none before it has
 // a row, so no more waits here than that for each runner that the book still shows.
 type written struct {
 	ctx  context.Context // of the book, which outlasts that of the leading when the controller stops

@@ -50,14 +50,7 @@ func runners(t *testing.T, s *Store) (all []Runner) {
 // keptRunner gives one by its row, also when it is over.
 func keptRunner(t *testing.T, s *Store, id int64) (r Runner) {
 	t.Helper()
-	if err := s.View(t.Context(), func(v *View) error {
-		row, err := v.q.Runner(v.ctx, id)
-		if err != nil {
-			return err
-		}
-		r, err = runnerOf(row)
-		return err
-	}); err != nil {
+	if err := s.View(t.Context(), func(v *View) (err error) { r, err = v.Runner(id); return err }); err != nil {
 		t.Fatal(err)
 	}
 	return r
@@ -68,6 +61,7 @@ func TestWhatIsKnownOfARunnerIsGivenBack(t *testing.T) {
 		dir := t.TempDir()
 		s := enter(t.T, Open, dir)
 		same(t.T, "a new store", len(runners(t.T, s)), 0)
+		wants(t.T, s.View(t.Context(), func(v *View) error { _, err := v.Runner(1); return err }), ErrNotFound)
 		update(t.T, s, inOrder(serves("1"), adds(wanted), made(7)))
 		want := Runner{ID: 1, Name: "first", Purpose: ForJob, ScaleSetID: 1, Profile: "standard",
 			ImageReference: java, ImageDigest: "1", RunnerVersion: "2.339.1",
