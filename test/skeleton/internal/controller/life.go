@@ -136,17 +136,21 @@ func (c *Controller) policy(ctx context.Context, closed, uplink netip.Prefix) (s
 	}
 	var machine egress.Machine
 	for _, link := range links {
-		machine.Networks = append(machine.Networks, link.Addresses...)
+		for _, one := range link.Addresses {
+			machine.Own = append(machine.Own, netip.PrefixFrom(one.Addr(), one.Addr().BitLen()))
+			machine.Networks = append(machine.Networks, one)
+		}
 	}
 	ranges, err := c.engine.Ranges(ctx)
 	if err != nil {
 		return "", err
 	}
 	machine.Engine = append(ranges, uplink)
-	policy := gateway.Policy{
-		Version: gateway.PolicyVersion, Job: closed, Uplink: uplink, Reach: machine.Reach(nil, nil),
+	reach, err := machine.Reach(nil, nil)
+	if err != nil {
+		return "", err
 	}
-	line, err := policy.Encode()
+	line, err := gateway.Policy{Version: gateway.PolicyVersion, Job: closed, Uplink: uplink, Reach: reach}.Encode()
 	return string(line), err
 }
 

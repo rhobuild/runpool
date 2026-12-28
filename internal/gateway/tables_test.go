@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rhobuild/runpool/v2/internal/egress"
 	"github.com/rhobuild/runpool/v2/test/contract/capsule/rules"
 )
 
@@ -185,6 +186,46 @@ func TestTheRulesSayWhatThePolicySays(t *testing.T) {
 	}
 	if open == 0 {
 		t.Error("nothing that was drawn is open")
+	}
+}
+
+// TestTheRulesOfAMachineWithOpenPrivateNetworks: its policy is one like any other, which a
+// gateway reads, and whose rules open those networks and close the rest in both ways.
+func TestTheRulesOfAMachineWithOpenPrivateNetworks(t *testing.T) {
+	p := policy()
+	var err error
+	p.Reach, err = egress.Machine{
+		Own: ranges("10.2.0.1/32", "192.168.1.7/32"), Networks: ranges("10.2.0.0/24", "192.168.1.0/24"),
+		Engine: ranges("10.1.0.0/24", "10.2.0.0/24", "10.3.0.0/24"), Open: true,
+	}.Reach(ranges("10.9.0.0/16"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err := p.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	read, err := DecodePolicy(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := filterOf(t, read)
+	for address, open := range map[string]bool{
+		"1.1.1.1": true, "10.5.0.1": true, "172.16.0.1": true, "192.168.1.20": true,
+		"192.168.1.7":     false, // the machine
+		"10.2.0.1":        false, // the machine on the uplink
+		"10.2.0.9":        false, // the gateway of another job
+		"10.3.0.2":        false, // another job
+		"10.9.0.1":        false, // denied
+		"169.254.169.254": false,
+	} {
+		had := out(address)
+		had.state = "ESTABLISHED"
+		for _, way := range []packet{out(address), had, back(address)} {
+			if end := walk(t, set, "FORWARD", way); (end == "ACCEPT") != open || read.Allows(netip.MustParseAddr(address)) != open {
+				t.Errorf("%+v ends in %q", way, end)
+			}
+		}
 	}
 }
 

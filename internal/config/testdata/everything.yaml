@@ -151,6 +151,7 @@ log:
 network:
   # What no job reaches, whatever its profile allows.
   denyCIDRs: []
-  # `true` lets a job reach this machine and its private network, but for
-  # `denyCIDRs`.
+  # `true` opens private networks, and those that this machine is on, to every job,
+  # but for `denyCIDRs`. This machine, its containers, the known addresses of clouds
+  # and the shared range 100.64.0.0/10 open only by name, in `allowPrivateCIDRs`.
   unsafePrivateNetworks: false

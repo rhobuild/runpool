@@ -87,11 +87,15 @@ func reach(t *testing.T, uplink netip.Prefix) egress.Reach {
 	}
 	here := egress.Machine{Engine: []netip.Prefix{uplink}}
 	for _, one := range held {
-		if prefix, err := netip.ParsePrefix(one.String()); err == nil {
-			here.Networks = append(here.Networks, prefix)
-		}
+		prefix := netip.MustParsePrefix(one.String())
+		here.Own = append(here.Own, netip.PrefixFrom(prefix.Addr(), prefix.Addr().BitLen()))
+		here.Networks = append(here.Networks, prefix)
 	}
-	return here.Reach(nil, nil)
+	reached, err := here.Reach(nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return reached
 }
 
 // job runs one capsule from its start to its end, and takes it away. Its trouble may have
