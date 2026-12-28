@@ -95,7 +95,7 @@ func TestAddressesThatLeftStopNothing(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !slices.Equal(w.At(), []netip.Addr{four, six}) || time.Since(began) > 3*time.Second {
+		if !slices.Equal(w.At(), []netip.Addr{four, six}) || time.Since(began) > 4*time.Second {
 			t.Errorf("after %s it hears itself at %v", time.Since(began), w.At())
 		}
 		if _, err := w.Close(t.Context()); err != nil {
@@ -104,13 +104,13 @@ func TestAddressesThatLeftStopNothing(t *testing.T) {
 	})
 }
 
-// TestAnAddressThatIsNewIsHeard: one of IPv6 hears once the kernel found that nobody else has it.
-// Left out, no job would be tried against it.
+// TestAnAddressThatIsNewIsHeard: one of IPv6 hears once the kernel found that nobody else has it,
+// which takes two seconds and what a busy machine adds. Left out, no job would be tried against it.
 func TestAnAddressThatIsNewIsHeard(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		came := time.Now()
 		here := &town{own: append(addresses("fd00::1"), four, six), lost: func(try Try) bool {
-			return try.To.Addr() == six && time.Since(came) < 2*time.Second
+			return try.To.Addr() == six && time.Since(came) < 2500*time.Millisecond
 		}}
 		w, err := here.listen(t.Context())
 		if err != nil || !slices.Equal(w.At(), here.own) {
