@@ -19,17 +19,14 @@ import (
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/capsule"
+	"github.com/rhobuild/runpool/v2/internal/controller"
 	"github.com/rhobuild/runpool/v2/internal/egress"
 	"github.com/rhobuild/runpool/v2/internal/engine"
 	adapter "github.com/rhobuild/runpool/v2/internal/engine/docker"
 )
 
-const (
-	// runpool names the image of Runpool that the engine has.
-	runpool = "RUNPOOL_IMAGE_CONTRACT"
-	// runner is GitHub's own image, as it publishes it.
-	runner = "ghcr.io/actions/actions-runner:2.339.1@sha256:c42d2486c3e48af611257202bf1616cceaa916d5b56d5a1c84a5a138d206e84f"
-)
+// runpool names the image of Runpool that the engine has.
+const runpool = "RUNPOOL_IMAGE_CONTRACT"
 
 // machine is what a controller has on this one.
 type machine struct {
@@ -53,7 +50,7 @@ func newMachine(t *testing.T) *machine {
 	}
 	t.Cleanup(func() { client.Close() })
 	m := &machine{instance: "jobs-" + strings.ToLower(rand.Text())[:10], engine: client}
-	if m.image, err = client.Pull(t.Context(), runner, runtime.GOARCH, nil); err != nil {
+	if m.image, err = client.Pull(t.Context(), controller.RunnerImage, runtime.GOARCH, nil); err != nil {
 		t.Fatal(err)
 	}
 	if m.uplink, err = client.Uplink(t.Context(), m.instance); err != nil {

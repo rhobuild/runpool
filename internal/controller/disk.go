@@ -5,9 +5,11 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/config/scalar"
@@ -36,11 +38,13 @@ const root = "/"
 // disks looks at the disks where jobs write, and says to admission whether there is room and to
 // the store how much.
 type disks struct {
-	measure   func(ctx context.Context) ([]disk.Space, error) // of one disk.Meter, for its one caller
+	measure   func(ctx context.Context) ([]disk.Space, error) // that of Parts, for its one caller
 	holds     map[string][]string                             // what lives on the disk of each path
 	reserve   floor                                           // in bytes
 	low       map[string]time.Time                            // when what is low was last under its floor, by its name
 	blind     bool                                            // the last look failed
+	room      atomic.Bool                                     // the last look that could tell found nothing low
+	passed    func(failed error)                              // is told of each look, with what failed in it
 	store     *state.Store
 	admission *admission
 	log       *slog.Logger
@@ -52,10 +56,10 @@ type disks struct {
 func newDisks(folder string, reserve scalar.Size, store *state.Store, a *admission, log *slog.Logger) *disks {
 	stop := int64(reserve)
 	return &disks{
-		measure:   disk.New(root, folder).Measure,
 		holds:     map[string][]string{root: {"images"}, folder: {"volumes", "state"}},
 		reserve:   floor{stop, stop + min(stop/20, 1<<30)},
 		low:       map[string]time.Time{},
+		passed:    func(error) {},
 		store:     store,
 		admission: a,
 		log:       log,
@@ -81,7 +85,9 @@ func (d *disks) Run(ctx context.Context) {
 	next := time.NewTicker(looks)
 	defer next.Stop()
 	for {
-		d.look(ctx)
+		if err := d.look(ctx); ctx.Err() == nil {
+			d.passed(err)
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -90,41 +96,45 @@ func (d *disks) Run(ctx context.Context) {
 	}
 }
 
-// look measures the disks once. What it finds goes to admission before the store, which may be
-// on the disk that is full or hangs.
-func (d *disks) look(ctx context.Context) {
+// look measures the disks once, and gives what failed in it. What it finds goes to admission before
+// the store, which may be on the disk that is full or hangs.
+func (d *disks) look(ctx context.Context) error {
 	asked := time.Now()
-	limited, enough := context.WithTimeout(ctx, hangs)
-	defer enough()
-	spaces, err := d.measure(limited)
+	limited, over := context.WithTimeout(ctx, hangs)
+	defer over()
+	spaces, unread := d.measure(limited)
 	if ctx.Err() != nil {
-		return // The stop cut it, and that says nothing of the disks.
+		return nil // The stop cut it, and that says nothing of the disks.
 	}
 	failed := ""
-	if err != nil { // It has a line for each path, and a person reads them in one.
-		failed = "in the controller: " + oneLine(err)
+	if unread != nil { // It has a line for each path, and a person reads them in one.
+		failed = "in the controller: " + oneLine(unread)
 	}
 	// One disk may be low while another does not answer, and the first is what to tell.
 	low := d.short(spaces)
 	switch {
 	case len(low) > 0:
+		d.room.Store(false)
 		d.admission.No(causeDisk, asked, diskLow, strings.Join(low, "; "))
 	case failed == "":
+		d.room.Store(true)
 		d.admission.Yes(causeDisk, asked, old)
 	case d.blind:
+		d.room.Store(false)
 		d.admission.No(causeDisk, asked, diskUnmeasured, failed)
 	default: // One failure alone says nothing: what the look before found is not old yet.
 	}
 	d.blind = failed != ""
-	err = d.store.Update(ctx, func(tx *state.Tx) error {
+	refused := d.store.Update(ctx, func(tx *state.Tx) error {
 		if failed != "" {
 			return tx.RecordDisksError(failed)
 		}
 		return tx.RecordDisks(d.rows(spaces))
 	})
 	if ctx.Err() == nil {
-		d.refused.tell(d.log, "how much is free on the disks", err)
+		d.refused.tell(d.log, "how much is free on the disks", refused)
 	}
+	return errors.Join(unread, refused)
 }
 
 // short says of each thing that is low how much is free, and when jobs start again.

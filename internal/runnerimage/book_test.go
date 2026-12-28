@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 Rhobuild
 
-package runnerimage
+package runnerimage_test
 
 import (
 	"context"
@@ -10,95 +10,67 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/rhobuild/runpool/v2/internal/controller/imagebook"
+	. "github.com/rhobuild/runpool/v2/internal/runnerimage"
 	"github.com/rhobuild/runpool/v2/internal/state"
 	"github.com/rhobuild/runpool/v2/internal/state/statetest"
 )
 
-// book is the store of a machine, by which the rules of the rows are those that serve.
+// book is the one that serves, on the store of a machine.
 type book struct {
 	*statetest.Store
 	w   *world
 	put time.Duration // how far the clock of the machine was put back since the rows were written
 }
 
-func (b *book) update(ctx context.Context, change func(tx *state.Tx) error) error {
-	return b.w.take(ctx, func(ctx context.Context) error { return b.Update(ctx, change) })
-}
+func (b *book) real() imagebook.Book { return imagebook.Book{Store: b.Store.Store} }
 
-func (b *book) Images(ctx context.Context) (rows []Row, err error) {
-	err = b.View(ctx, func(v *state.View) error {
-		images, err := v.Images()
-		if err != nil {
-			return err
-		}
-		runners, err := v.Runners()
-		used := map[ID]bool{}
-		for _, r := range runners {
-			if r.RemovedAt.IsZero() {
-				used[ID{r.ImageReference, r.ImageDigest}] = true
-			}
-		}
-		for _, i := range images {
-			tried := i.StateChangedAt
-			if i.LastCheckedAt.After(tried) {
-				tried = i.LastCheckedAt
-			}
-			id := ID{i.Reference, i.Digest}
-			rows = append(rows, Row{
-				ID: id, RunnerVersion: i.RunnerVersion, State: State(i.State), ErrorInfo: ErrorInfo{i.Code, i.Message},
-				TriedAt: tried.Add(b.put), Passed: !i.CheckPassedAt.IsZero(), StartFailures: i.ConsecutiveStartFailures,
-				Preexisting: i.Preexisting, InUse: used[id],
-			})
-		}
-		return err
-	})
+func (b *book) Images(ctx context.Context) ([]Row, error) {
+	rows, err := b.real().Images(ctx)
+	for i := range rows {
+		rows[i].TriedAt = rows[i].TriedAt.Add(b.put)
+	}
 	return rows, err
 }
 
 func (b *book) ProposeImage(ctx context.Context, id ID, preexisting bool) error {
-	return b.update(ctx, func(tx *state.Tx) error {
-		return tx.ProposeImage(state.NewImage{Reference: id.Reference, Digest: id.Digest, Preexisting: preexisting})
-	})
+	return b.w.take(ctx, func(ctx context.Context) error { return b.real().ProposeImage(ctx, id, preexisting) })
 }
 
 func (b *book) ClaimImage(ctx context.Context, id ID) error {
-	return b.update(ctx, func(tx *state.Tx) error { return tx.ClaimImage(id.Reference, id.Digest) })
+	return b.w.take(ctx, func(ctx context.Context) error { return b.real().ClaimImage(ctx, id) })
 }
 
 func (b *book) PassImage(ctx context.Context, id ID, runnerVersion string) error {
-	return b.update(ctx, func(tx *state.Tx) error {
-		return errors.Join(tx.RecordImageCheckPassed(id.Reference, id.Digest, runnerVersion), tx.MakeImageCurrent(id.Reference, id.Digest))
-	})
+	return b.w.take(ctx, func(ctx context.Context) error { return b.real().PassImage(ctx, id, runnerVersion) })
 }
 
 func (b *book) MakeImageCurrent(ctx context.Context, id ID) error {
-	return b.update(ctx, func(tx *state.Tx) error { return tx.MakeImageCurrent(id.Reference, id.Digest) })
+	return b.w.take(ctx, func(ctx context.Context) error { return b.real().MakeImageCurrent(ctx, id) })
 }
 
 func (b *book) FailImage(ctx context.Context, id ID, why ErrorInfo) error {
-	return b.update(ctx, func(tx *state.Tx) error { return tx.FailImage(id.Reference, id.Digest, why.Code, why.Message) })
+	return b.w.take(ctx, func(ctx context.Context) error { return b.real().FailImage(ctx, id, why) })
 }
 
 func (b *book) ReturnToPreviousImage(ctx context.Context, failed ID, why ErrorInfo) error {
-	return b.update(ctx, func(tx *state.Tx) error {
-		return tx.ReturnToPreviousImage(failed.Reference, failed.Digest, why.Code, why.Message)
-	})
+	return b.w.take(ctx, func(ctx context.Context) error { return b.real().ReturnToPreviousImage(ctx, failed, why) })
 }
 
 func (b *book) SetImageError(ctx context.Context, id ID, what ErrorInfo) error {
-	return b.update(ctx, func(tx *state.Tx) error { return tx.SetImageError(id.Reference, id.Digest, what.Code, what.Message) })
+	return b.w.take(ctx, func(ctx context.Context) error { return b.real().SetImageError(ctx, id, what) })
 }
 
 func (b *book) ClearImageError(ctx context.Context, id ID) error {
-	return b.update(ctx, func(tx *state.Tx) error { return tx.ClearImageError(id.Reference, id.Digest) })
+	return b.w.take(ctx, func(ctx context.Context) error { return b.real().ClearImageError(ctx, id) })
 }
 
 func (b *book) RetireImages(ctx context.Context, reference string) error {
-	return b.update(ctx, func(tx *state.Tx) error { return tx.RetireImages(reference) })
+	return b.w.take(ctx, func(ctx context.Context) error { return b.real().RetireImages(ctx, reference) })
 }
 
 func (b *book) ForgetImage(ctx context.Context, id ID) error {
-	return b.update(ctx, func(tx *state.Tx) error { return tx.ForgetImage(id.Reference, id.Digest) })
+	return b.w.take(ctx, func(ctx context.Context) error { return b.real().ForgetImage(ctx, id) })
 }
 
 // row gives the one of an image by what the test calls it.

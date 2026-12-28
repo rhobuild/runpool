@@ -1,0 +1,313 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Rhobuild
+
+package controller
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/rhobuild/runpool/v2/internal/capsule"
+	"github.com/rhobuild/runpool/v2/internal/config"
+	"github.com/rhobuild/runpool/v2/internal/controller/account"
+	"github.com/rhobuild/runpool/v2/internal/engine"
+	"github.com/rhobuild/runpool/v2/internal/labels"
+	"github.com/rhobuild/runpool/v2/internal/runnerimage"
+	"github.com/rhobuild/runpool/v2/internal/runners"
+	"github.com/rhobuild/runpool/v2/internal/scalesets"
+	"github.com/rhobuild/runpool/v2/internal/state"
+)
+
+const (
+	// checking is how long a check of the machine has before it is made again.
+	checking = 5 * time.Minute
+	// cutting is how long the open of the state still has once a stop came.
+	cutting = 5 * time.Second
+)
+
+// controller is one that has its store. Its parts know each other through it, since two of them may
+// each need the other: an image is checked by a runner, and a runner begins in an image.
+type controller struct {
+	Parts           // whose log is the one of beats
+	store           *state.Store
+	facts           engine.Facts
+	beats           *beats
+	accounts        *account.Accounts
+	admission       *admission
+	disks           *disks
+	networks        *networks
+	jobs            *jobs
+	machine         Machine
+	pool            *runners.Pool
+	images          *runnerimage.Keeper
+	servings        *servings
+	sets            *scalesets.Keeper
+	inside, outside phase
+
+	halt   chan struct{} // is closed for the pool to leave the runners
+	pooled chan struct{} // is closed once it has, and then
+	lost   error         // says why, when nobody asked it to
+}
+
+// phase is a part of the work that ends as one.
+type phase struct {
+	ctx     context.Context
+	end     context.CancelFunc
+	running sync.WaitGroup
+}
+
+func (p *phase) begin(ctx context.Context) { p.ctx, p.end = context.WithCancel(ctx) }
+
+// Run serves the configuration until stop is closed, and then leaves in order: the jobs that run go
+// on, and the next controller takes them up. It gives nothing then, and an error when it cannot begin
+// or go on, as with an engine that does not answer.
+//
+// When ctx ends before that everything stays as a kill leaves it. So it does when something here
+// stands still, and when a stop comes while the disk hangs at the open of the state. The process is
+// to end then with what this gives: what hangs may never come back, so nothing is waited for.
+func Run(ctx context.Context, stop <-chan struct{}, p Parts) error {
+	ctx, leave := context.WithCancel(ctx)
+	defer leave()
+	ended, stands := make(chan error, 1), make(chan error, 1)
+	go func() { ended <- serve(ctx, stop, p, stands) }()
+	select {
+	case err := <-ended:
+		return err
+	case err := <-stands:
+		return err
+	case <-ctx.Done():
+		return context.Cause(ctx)
+	}
+}
+
+// serve is Run for who may wait. Stands is given what the watch finds, which goes on until the store
+// is closed: a disk that hangs holds that too.
+func serve(ctx context.Context, stop <-chan struct{}, p Parts, stands chan<- error) error {
+	starting, begun := until(ctx, stop)
+	defer begun()
+	store, err := p.open(starting)
+	if err != nil {
+		p.Engine.Close()
+		return unless(stop, fmt.Errorf("open the state: %w", err))
+	}
+	c := &controller{Parts: p, store: store, beats: newBeats(store, p.Log), halt: make(chan struct{}), pooled: make(chan struct{})}
+	c.Log = c.beats.log
+	watched, seen := context.WithCancel(ctx)
+	defer seen()
+	go func() {
+		if err := c.beats.Watch(watched); err != nil {
+			stands <- err
+		}
+	}()
+	start := c.beats.begins("", "the start")
+	c.accounts = account.New(p.File.Credentials, "controller", p.Via, c.Log)
+	c.inside.begin(ctx)
+	c.outside.begin(ctx)
+	defer c.close()
+	if err := c.prepare(starting); err != nil {
+		return unless(stop, err)
+	}
+	c.begin()
+	start.ends()
+	begun()
+	select {
+	case <-stop:
+	case <-c.pooled:
+		if c.lost != nil { // It is said before the stop, since that may hang too.
+			c.Log.Error("this controller cannot go on, and leaves in order", "error", c.lost)
+		}
+	case <-ctx.Done():
+	}
+	c.beats.begins("", "the stop") // The end of the watch is that of it.
+	c.leave(ctx)
+	return c.lost
+}
+
+// open gives the state. A disk that hangs holds that whatever ctx says. Nothing has begun by then that a
+// stop would leave in order, so what does not end soon after ctx is left to the end of the process.
+func (p Parts) open(ctx context.Context) (*state.Store, error) {
+	type opened struct {
+		store *state.Store
+		err   error
+	}
+	came := make(chan opened, 1)
+	go func() {
+		store, err := p.Open(ctx)
+		came <- opened{store, err}
+	}()
+	select {
+	case one := <-came:
+		return one.store, one.err
+	case <-ctx.Done():
+	}
+	select {
+	case one := <-came:
+		return one.store, one.err
+	case <-time.After(cutting):
+		return nil, context.Cause(ctx)
+	}
+}
+
+// until gives a context that ends with a stop too. A start has nothing to leave in order.
+func until(ctx context.Context, stop <-chan struct{}) (context.Context, context.CancelFunc) {
+	ctx, end := context.WithCancel(ctx)
+	go func() {
+		select {
+		case <-stop:
+			end()
+		case <-ctx.Done():
+		}
+	}()
+	return ctx, end
+}
+
+// unless gives the error of a start, or nothing when a stop came: that may be what cut it.
+func unless(stop <-chan struct{}, err error) error {
+	select {
+	case <-stop:
+		return nil
+	default:
+		return err
+	}
+}
+
+// prepare makes the parts, on what the engine says and what the last controller left. Nothing begins
+// that a start which is refused would leave behind.
+func (c *controller) prepare(ctx context.Context) error {
+	f := c.File
+	if len(c.Files) != len(f.Profiles) {
+		return fmt.Errorf("the files of %d profiles were read, and there are %d", len(c.Files), len(f.Profiles))
+	}
+	self, whole, noSwap, err := c.meet(ctx)
+	if err != nil {
+		return err
+	}
+	instance, maker := c.store.Instance(), capsule.Maker{Engine: c.Engine, Image: self.Image.ID, Files: c.Root, Architecture: c.facts.Architecture}
+	c.admission = newAdmission(c.store, func(open bool) { c.pool.Admit(open) }, c.Log)
+	c.disks = newDisks(c.Folder, f.Reserve.FreeDisk, c.store, c.admission, c.Log)
+	c.disks.measure, c.disks.passed = c.Disks, c.beats.begins(state.LoopDisk, "the look at the disks").passed
+	c.networks = newNetworks(c.Engine, maker, f.Network, f.Profiles, c.store, c.admission, c.Log)
+	c.networks.machine, c.networks.heard, c.networks.passed = c.Networks, c.News, c.beats.begins("", "the look at the networks").passed
+	c.jobs = newJobs(jobParts{Store: c.store, Engine: c.Engine, Instance: instance, Isolation: f.Isolation, Profiles: f.Profiles, Files: c.Files,
+		Image: c.find, Reach: c.networks.Reach})
+	c.machine = Machine{Maker: maker, Instance: instance, Job: c.jobs.For}
+	c.images = c.imagesOf(f.Profiles)
+	book := Book{Store: c.store, Image: c.image}
+	c.pool = runners.NewPool(runners.Shared{
+		Book: book, Machine: c.machine, Whole: whole, Swap: noSwap,
+		Reserve:  runners.Resources{NanoCPUs: int64(f.Reserve.CPU), MemoryBytes: int64(f.Reserve.Memory), SwapBytes: int64(f.Reserve.Swap)},
+		Instance: instance, Passes: c.beats.counts, Log: c.Log,
+	})
+	// It comes before the pool begins, or nobody would lead the runners that the last controller left.
+	c.servings, err = newServings(c.inside.ctx, servingParts{Book: book, Pool: c.pool, Jobs: c.jobs, Accounts: c.accounts, Profiles: f.Profiles, Beats: c.beats, Log: c.Log})
+	if err != nil {
+		return err
+	}
+	c.sets = scalesets.New(scalesets.Parts{
+		Entries: entries(f), Architecture: labels.Architecture(c.facts.Architecture), GitHub: Targets{c.accounts}.At, Hold: c.accounts.Hold,
+		Book: SetBook{c.store}, Pool: c.servings, Passed: c.beats.begins(state.LoopSessions, "the keeper of the scale sets").passed, Log: c.Log,
+	})
+	// An image is pulled while there is room for it, and checked by a runner that has its networks. What
+	// fails in these two is told, and their loops look again.
+	c.disks.passed(c.disks.look(ctx))
+	c.networks.look(ctx)
+	return context.Cause(ctx) // Nothing begins either once a stop came.
+}
+
+// meet asks the engine what it is and has, and writes that down before any image is judged: one that
+// passed with another engine would serve.
+func (c *controller) meet(ctx context.Context) (self engine.Self, whole runners.Resources, noSwap, err error) {
+	asked, enough := context.WithTimeoutCause(ctx, answers, fmt.Errorf("it did not answer in %s", answers))
+	defer enough()
+	if c.facts, err = c.Engine.Facts(asked); err != nil {
+		return self, whole, nil, fmt.Errorf("ask the engine what it is: %w", err)
+	}
+	if self, err = c.Engine.Self(asked); err != nil {
+		return self, whole, nil, fmt.Errorf("find our own container: %w", err)
+	}
+	e := c.facts
+	if !e.Supported {
+		c.Log.Warn("this container engine is not one that Runpool supports", "engine", e.Name, "version", e.Version, "oldest", e.Floor)
+	}
+	swap, noSwap := runners.ReadSwap(c.Proc)
+	whole = runners.Resources{NanoCPUs: e.Processors, MemoryBytes: e.Memory, SwapBytes: swap}
+	if err := c.store.Update(ctx, func(tx *state.Tx) error {
+		return tx.RecordEngine(state.Engine{ID: e.ID, Name: e.Name, Version: e.Version, Architecture: e.Architecture, LiveRestore: e.Outlives, Capacity: state.Resources(whole)})
+	}); err != nil {
+		return self, whole, nil, fmt.Errorf("write down the engine: %w", err)
+	}
+	return self, whole, noSwap, nil
+}
+
+// entries are the addresses of the configuration, each with the profiles that it offers.
+func entries(f *config.File) (all []scalesets.Entry) {
+	for _, t := range f.Targets {
+		var profiles []scalesets.Profile
+		for _, p := range f.Profiles {
+			if slices.Contains(t.Profiles, p.Name) {
+				profiles = append(profiles, scalesets.Profile{Name: p.Name, Labels: p.Labels})
+			}
+		}
+		for _, at := range t.URLs {
+			all = append(all, scalesets.Entry{Address: at, RunnerGroup: t.RunnerGroup, Credential: t.Credential, CacheVolume: t.CacheVolume, Profiles: profiles})
+		}
+	}
+	return all
+}
+
+// begin has every part work. The sets come last, and take no job before the machine is open.
+func (c *controller) begin() {
+	go func() {
+		defer close(c.pooled)
+		c.lost = c.pool.Run(c.inside.ctx, c.halt)
+	}()
+	for _, loop := range []func(context.Context){c.networks.Run, c.disks.Run, c.images.Run, c.admission.Run, c.isolation, c.history, c.beats.Run} {
+		c.inside.running.Go(func() { loop(c.inside.ctx) })
+	}
+	c.outside.running.Go(func() { c.sets.Keep(c.outside.ctx) })
+}
+
+// isolation has the check of the machine made until it finds nothing, sooner at first than later.
+func (c *controller) isolation(ctx context.Context) {
+	if c.Check == nil {
+		c.admission.No(causeIsolation, time.Now(), isolationUnchecked, "this controller has no check of what keeps a job in")
+		return
+	}
+	for wait := time.Minute; ; wait = min(5*wait, 10*time.Minute) {
+		asked := time.Now()
+		limited, enough := context.WithTimeoutCause(ctx, checking, fmt.Errorf("the check of what keeps a job in did not end in %s", checking))
+		err := c.Check(limited)
+		if err != nil && limited.Err() != nil {
+			err = context.Cause(limited) // It says only that the time was over.
+		}
+		enough()
+		if ctx.Err() != nil {
+			return
+		}
+		if err == nil {
+			c.admission.Yes(causeIsolation, asked, always)
+			return
+		}
+		c.admission.No(causeIsolation, asked, isolationFailed, oneLine(err))
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+	}
+}
+
+// close lets go of what the controller had, the store last: with it goes the name of its instance,
+// and nothing of this controller asks the engine by then.
+func (c *controller) close() {
+	c.outside.end()
+	c.inside.end()
+	c.accounts.Close()
+	if err := errors.Join(c.Engine.Close(), c.store.Close()); err != nil {
+		c.Log.Warn("not all of this controller was closed", "error", err)
+	}
+}

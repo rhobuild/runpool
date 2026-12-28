@@ -52,6 +52,7 @@ type networks struct {
 	heard   func(ctx context.Context, changed func()) error // the news of the machine
 	maker   capsule.Maker                                   // of the gateways
 	clock   func() time.Time                                // by which a gateway knows the later of two policies
+	passed  func(failed error)                              // is told that a look ended, whose own sign says how
 
 	denied  []netip.Prefix
 	allowed map[string][]netip.Prefix // by the name of a profile in the form of labels.Fold
@@ -85,10 +86,9 @@ type networks struct {
 func newNetworks(e networked, maker capsule.Maker, c config.Network, profiles []config.Profile, store *state.Store, a *admission, log *slog.Logger) *networks {
 	n := &networks{
 		engine:    e,
-		machine:   hostnet.Read,
-		heard:     hostnet.Hear,
 		maker:     maker,
 		clock:     time.Now,
+		passed:    func(error) {},
 		denied:    c.DenyCIDRs,
 		allowed:   map[string][]netip.Prefix{},
 		open:      c.UnsafePrivateNetworks,
@@ -164,6 +164,7 @@ func (n *networks) Run(ctx context.Context) {
 		if !n.look(ctx) {
 			next = time.After(again)
 		}
+		n.passed(nil)
 		select {
 		case <-ctx.Done():
 			return

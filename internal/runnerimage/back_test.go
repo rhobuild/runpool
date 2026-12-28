@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 Rhobuild
 
-package runnerimage
+package runnerimage_test
 
 import (
 	"context"
@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/engine/enginetest"
+	. "github.com/rhobuild/runpool/v2/internal/runnerimage"
 )
 
 // TestThreeFailedStartsGoBack to the image that finished a job. The tag still has the one that
@@ -33,7 +34,7 @@ func TestThreeFailedStartsGoBack(t *testing.T) {
 		w.has("first current", "second failed start_failing")
 		w.checkedWere("first for java", "second for java")
 		w.stop()
-		w.book.put = -rests
+		w.book.put = -day
 		w.serve(Profile{Name: "java", Image: java})
 		w.has("first previous", "second current")
 	})
@@ -52,7 +53,7 @@ func TestAnImageThatFailsAnewRestsAnew(t *testing.T) {
 				w.checking(func(context.Context, string) (string, error) { return "", errNoDocker })
 				w.wait(time.Hour)
 				w.checking(func(context.Context, string) (string, error) { return version, nil })
-				w.wait(rests)
+				w.wait(day)
 				w.gives("java", "second")
 				came := func() bool { return true }
 				if lost {

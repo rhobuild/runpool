@@ -292,8 +292,12 @@ func TestAStopDuringALook(t *testing.T) {
 // TestTheDisksOfThisMachine are measured by the product, with nothing between.
 func TestTheDisksOfThisMachine(t *testing.T) {
 	judge(t, func(j *judged) {
-		d := newDisks(j.TempDir(), 0, j.store.Store, j.admission, j.log)
-		d.look(j.Context())
+		folder := j.TempDir()
+		d := newDisks(folder, 0, j.store.Store, j.admission, j.log)
+		d.measure = disk.New(root, folder).Measure
+		if err := d.look(j.Context()); err != nil {
+			j.Error(err)
+		}
 		h := j.row()
 		var holds []string
 		for _, one := range h.Disks {
