@@ -32,15 +32,19 @@ func (g *ground) reach(t *testing.T, allowed ...string) egress.Reach {
 	}
 	machine := egress.Machine{Engine: []netip.Prefix{g.uplink.Range}}
 	for _, one := range held {
-		if prefix, err := netip.ParsePrefix(one.String()); err == nil {
-			machine.Networks = append(machine.Networks, prefix)
-		}
+		prefix := netip.MustParsePrefix(one.String())
+		machine.Own = append(machine.Own, netip.PrefixFrom(prefix.Addr(), prefix.Addr().BitLen()))
+		machine.Networks = append(machine.Networks, prefix)
 	}
 	var offices []netip.Prefix
 	for _, one := range allowed {
 		offices = append(offices, netip.MustParsePrefix(one))
 	}
-	return machine.Reach([]netip.Prefix{netip.MustParsePrefix("9.9.0.0/16")}, offices)
+	reach, err := machine.Reach([]netip.Prefix{netip.MustParsePrefix("9.9.0.0/16")}, offices)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return reach
 }
 
 // What the kernel does with an address is what the policy says of it, at both ends of each

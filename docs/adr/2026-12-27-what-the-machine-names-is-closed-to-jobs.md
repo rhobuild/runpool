@@ -4,7 +4,8 @@
 
 ## Status
 
-Accepted.
+Superseded by
+[One option opens the private networks to jobs, and never the machine](2026-12-27-one-option-opens-private-networks-and-never-the-machine.md).
 
 ## Context
 

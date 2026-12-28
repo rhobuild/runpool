@@ -5,6 +5,7 @@ package egress
 
 import (
 	"net/netip"
+	"slices"
 	"testing"
 )
 
@@ -77,19 +78,24 @@ func TestWhatIsClosedIsWhatTheRegistriesKeep(t *testing.T) {
 
 // TestWhereACloudAnswersItsMachinesIsClosed: what answers there takes whoever asks for
 // the machine itself, and some of it gives him the credentials of the machine.
+// An allowance of the range around it opens none of it.
 func TestWhereACloudAnswersItsMachinesIsClosed(t *testing.T) {
-	reach := Machine{}.Reach(nil, nil)
+	around := slices.Concat(private, ranges("100.64.0.0/10", "192.0.0.0/24"))
 	for cloud, address := range map[string]string{
 		"AWS, Azure, Google, Oracle, DigitalOcean, Hetzner and OpenStack": "169.254.169.254",
 		"the containers of AWS":     "169.254.170.2",
 		"the time server of AWS":    "169.254.169.123",
 		"the machine's host, Azure": "168.63.129.16",
 		"Alibaba":                   "100.100.100.200",
+		"Volcengine and BytePlus":   "100.96.0.96",
+		"UCloud":                    "100.80.80.80",
 		"Tencent":                   "169.254.0.23",
 		"Oracle, in its old form":   "192.0.0.192",
 	} {
-		if reach.Allows(netip.MustParseAddr(address)) {
-			t.Errorf("a job reaches %s, of %s", address, cloud)
+		for _, open := range []bool{false, true} {
+			if machine(open).reach(t, nil, around).Allows(netip.MustParseAddr(address)) {
+				t.Errorf("a job reaches %s, of %s, and that private networks are open is %t", address, cloud, open)
+			}
 		}
 	}
 }
