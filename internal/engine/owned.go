@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"slices"
 	"time"
 )
@@ -73,6 +74,7 @@ type Object struct {
 	Owner    Owner
 	Labels   map[string]string // all of them, for whoever tells what has no part
 	State    State             // of a container
+	Range    netip.Prefix      // of a network that has one alone; one that is being removed may have none left
 	Made     time.Time
 }
 

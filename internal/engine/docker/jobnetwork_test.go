@@ -60,7 +60,8 @@ func TestANetworkThatIsNotClosedHoldsNoGateway(t *testing.T) {
 		`interface "eth0"`: func(n *network.Network) { n.Options = map[string]string{"parent": "eth0"} },
 		"not internal":     func(n *network.Network) { n.Internal = false },
 		"IPv6":             func(n *network.Network) { n.EnableIPv6 = true },
-		"no IPv4 range":    func(n *network.Network) { n.IPAM.Config = nil },
+		"0 IPv4 ranges":    func(n *network.Network) { n.IPAM.Config = nil },
+		"2 IPv4 ranges":    func(n *network.Network) { n.IPAM.Config = subnets("10.7.0.0/24", "10.6.0.0/24") },
 	} {
 		t.Run(says, func(t *testing.T) {
 			s := &stock{t: t, networks: []network.Network{anUplink("mine")}}

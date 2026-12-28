@@ -21,15 +21,19 @@ func (e *Engine) Uplink(ctx context.Context, instance string) (engine.Network, e
 		e.mu.Lock()
 		defer e.mu.Unlock()
 		for _, o := range e.objects {
-			if o.Kind == engine.KindNetwork && o.Owner == owner {
-				return engine.Network{ID: o.ID, Range: o.span}, nil
+			switch {
+			case o.Kind != engine.KindNetwork || o.Owner != owner:
+			case !o.Range.IsValid():
+				return engine.Network{}, fmt.Errorf("the uplink %q has no IPv4 range", o.Name)
+			default:
+				return engine.Network{ID: o.ID, Range: o.Range}, nil
 			}
 		}
 		made, err := e.put(engine.KindNetwork, "runpool-"+instance+"-uplink", owner.Labels())
 		if err != nil { // its name is of somebody else
 			return engine.Network{}, fmt.Errorf("make the uplink of %s: %w", instance, engine.ErrForeignResource)
 		}
-		return engine.Network{ID: made.ID, Range: made.span}, nil
+		return engine.Network{ID: made.ID, Range: made.Range}, nil
 	})
 }
 
@@ -65,8 +69,8 @@ func (e *Engine) OpenJobNetwork(ctx context.Context, uplink engine.Network, gate
 			return engine.JobNetwork{}, err
 		}
 		return engine.JobNetwork{
-			Network: engine.Network{ID: closed.ID, Range: closed.span},
-			Gateway: id, Address: closed.span.Addr().Next().Next(),
+			Network: engine.Network{ID: closed.ID, Range: closed.Range},
+			Gateway: id, Address: closed.Range.Addr().Next().Next(),
 		}, nil
 	})
 }
@@ -81,8 +85,8 @@ func (e *Engine) Ranges(ctx context.Context) ([]netip.Prefix, error) {
 
 func (e *Engine) spans() (all []netip.Prefix) {
 	for _, o := range e.objects {
-		if o.Kind == engine.KindNetwork {
-			all = append(all, o.span)
+		if o.Range.IsValid() {
+			all = append(all, o.Range)
 		}
 	}
 	return all

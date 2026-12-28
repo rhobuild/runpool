@@ -90,7 +90,7 @@ func (e *Engine) closed(ctx context.Context, name string, owner engine.Owner) (e
 	if wrong := notClosed(one); wrong != "" {
 		return engine.Network{}, fmt.Errorf("the network %q %s", name, wrong)
 	}
-	return engine.Network{ID: one.ID, Range: rangesOf(one)[0]}, nil
+	return engine.Network{ID: one.ID, Range: rangeOf(one)}, nil
 }
 
 // notClosed says what a network has that the one of a job may not have.
@@ -104,8 +104,8 @@ func notClosed(one network.Network) string {
 		return "is not internal"
 	case one.EnableIPv6:
 		return "has IPv6"
-	case len(rangesOf(one)) == 0:
-		return "has no IPv4 range"
+	case !rangeOf(one).IsValid():
+		return fmt.Sprintf("has %d IPv4 ranges, where it needs one", len(rangesOf(one)))
 	}
 	return ""
 }

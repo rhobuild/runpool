@@ -18,8 +18,7 @@ import (
 // object is a container, a network or a volume, of anybody.
 type object struct {
 	engine.Object
-	span      netip.Prefix // the range of a network
-	with      string       // the ID of the container that a volume goes with
+	with      string // the ID of the container that a volume goes with
 	container *container
 }
 
@@ -35,6 +34,18 @@ func (e *Engine) Place(kind engine.ObjectKind, name string, labels map[string]st
 	if _, err := e.put(kind, name, labels); err != nil {
 		e.t.Fatal(err)
 	}
+}
+
+// LoseRange leaves a network listed with no range, as one that the engine is taking away.
+func (e *Engine) LoseRange(id string) {
+	e.t.Helper()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	losing := e.find(engine.KindNetwork, id)
+	if losing == nil {
+		e.t.Fatalf("take the range of the network %q: there is none", id)
+	}
+	losing.Range = netip.Prefix{}
 }
 
 // Left lists all that there is, of anybody, in the order in which it was made.
@@ -78,7 +89,7 @@ func (e *Engine) put(kind engine.ObjectKind, name string, labels map[string]stri
 		}
 	}
 	if kind == engine.KindNetwork {
-		made.span = e.span()
+		made.Range = e.span()
 		defer e.tell()
 	}
 	e.objects = append(e.objects, made)

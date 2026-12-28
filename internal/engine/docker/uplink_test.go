@@ -74,7 +74,8 @@ func TestAnUplinkWithOtherOptionsIsAnError(t *testing.T) {
 		"IPv6":              func(n *network.Network) { n.EnableIPv6 = true },
 		`enable_icc="true"`: func(n *network.Network) { n.Options = map[string]string{apart: "true"} },
 		`enable_icc=""`:     func(n *network.Network) { n.Options = nil },
-		"no IPv4 range":     func(n *network.Network) { n.IPAM.Config = subnets("fd00::/64") },
+		"0 IPv4 ranges":     func(n *network.Network) { n.IPAM.Config = subnets("fd00::/64") },
+		"2 IPv4 ranges":     func(n *network.Network) { n.IPAM.Config = subnets("10.9.0.0/24", "10.8.0.0/24") },
 		`and "a second"`:    nil,
 	} {
 		t.Run(says, func(t *testing.T) {

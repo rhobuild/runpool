@@ -41,6 +41,15 @@ func rangesOf(one network.Network) (all []netip.Prefix) {
 	return all
 }
 
+// rangeOf gives the range of a network that has one alone, as each that Runpool makes. One
+// that Docker is taking away may still be listed, with none left.
+func rangeOf(one network.Network) (alone netip.Prefix) {
+	if all := rangesOf(one); len(all) == 1 {
+		alone = all[0]
+	}
+	return alone
+}
+
 // Changes tells of each network that comes or goes, also of a swarm, where one
 // that goes has another word. Docker ends the news in good order when it stops, and
 // that is no end for whoever listens.
