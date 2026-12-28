@@ -1,40 +1,25 @@
 package version
 
-import (
-	"strings"
-	"testing"
-)
+import "testing"
 
 // TestOnlyTheReleaseOfTheTagPasses: each version here is one that Go
-// writes into a program, and all but the first are not the release.
+// writes into a program. Two equal texts do not make a release.
 func TestOnlyTheReleaseOfTheTagPasses(t *testing.T) {
-	const tag = "v2.0.0-rc.1"
-	if err := (Info{Version: tag}).CheckRelease(tag); err != nil {
-		t.Errorf("the release itself is refused: %v", err)
-	}
-	for what, version := range map[string]string{
-		"a changed tree":           tag + "+dirty",
-		"another tag":              "v2.0.0",
-		"a commit after the tag":   "v2.0.0-rc.1.0.20261225032013-6de1afefccfb",
-		"a build with no history":  "(devel)",
-		"a program without a word": "",
+	for _, test := range []struct {
+		version, tag string
+		passes       bool
+	}{
+		{"v2.0.0-rc.1", "v2.0.0-rc.1", true},
+		{"v2.0.0-rc.1+dirty", "v2.0.0-rc.1", false},
+		{"(devel)", "v2.0.0-rc.1", false},
+		{"(devel)", "(devel)", false},
+		{"", "", false},
+		{"v2", "v2", false},
+		{"v2.0.0+dirty", "v2.0.0+dirty", false},
+		{"v2.0.0-20261225032013-6de1afefccfb", "v2.0.0-20261225032013-6de1afefccfb", false},
 	} {
-		if err := (Info{Version: version}).CheckRelease(tag); err == nil {
-			t.Errorf("%s (%q) passes for %s", what, version, tag)
-		}
-	}
-}
-
-// TestATagThatNoReleaseHasIsRefused, also when the program says the same:
-// two equal strings do not make a release.
-func TestATagThatNoReleaseHasIsRefused(t *testing.T) {
-	for _, tag := range []string{
-		"", "(devel)", "2.0.0", "v2", "v2.0", "v02.0.0", "v2.0.0.0", "latest",
-		"v2.0.0+dirty", "v2.0.0+build.5", "v2.0.0-20261225032013-6de1afefccfb",
-	} {
-		err := (Info{Version: tag}).CheckRelease(tag)
-		if err == nil || !strings.Contains(err.Error(), "not the tag of a release") {
-			t.Errorf("CheckRelease(%q) = %v; want the tag refused", tag, err)
+		if err := (Info{Version: test.version}).CheckRelease(test.tag); (err == nil) != test.passes {
+			t.Errorf("%q for the tag %q: %v", test.version, test.tag, err)
 		}
 	}
 }

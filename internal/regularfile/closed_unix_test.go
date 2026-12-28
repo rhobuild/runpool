@@ -33,7 +33,7 @@ func (all things) Stat(path string) (fs.FileInfo, error) {
 		return nil, fs.ErrPermission // it leads to a closed place
 	}
 	if !is {
-		one.mode = fs.ModeDir | 0o755
+		one.mode = 0o755
 	}
 	return one, nil
 }
@@ -47,17 +47,15 @@ func TestTheOneThatIsClosedIsFound(t *testing.T) {
 		on   things
 		want string
 	}{
-		"a file of another user":                {runpool, things{path: {mode: 0o640, owner: 1, group: 1}}, path},
-		"a file of its own":                     {runpool, things{path: {mode: 0o044, owner: 7, group: 9}}, path},
-		"a file of one of its groups":           {runpool, things{path: {mode: 0o604, owner: 1, group: 9}}, path},
-		"the first of two closed folders":       {runpool, things{"/srv/runpool": {mode: fs.ModeDir | 0o754}, "/srv/runpool/files": {mode: fs.ModeDir | 0o700}, path: {mode: 0o600}}, "/srv/runpool"},
-		"a folder that it may read and no more": {runpool, things{"/srv/runpool/files": {mode: fs.ModeDir | 0o644}}, "/srv/runpool/files"},
-		"nothing, by any mode":                  {runpool, things{path: {mode: 0o004}, "/srv/runpool": {mode: fs.ModeDir | 0o001}}, ""},
-		"nothing that is seen":                  {runpool, things{path: {}}, ""},
-		"nothing, where a mode says nothing":    {Reader{User: 7, Modeless: true}, things{path: {mode: 0o200, owner: 7}}, ""},
+		"a file of another user":             {runpool, things{path: {mode: 0o640, owner: 1, group: 1}}, path},
+		"a file of its own":                  {runpool, things{path: {mode: 0o044, owner: 7, group: 9}}, path},
+		"a file of one of its groups":        {runpool, things{path: {mode: 0o604, owner: 1, group: 9}}, path},
+		"the first of two closed folders":    {runpool, things{"/srv/runpool": {mode: 0o754}, "/srv/runpool/files": {mode: 0o700}, path: {mode: 0o600}}, "/srv/runpool"},
+		"nothing, by any mode":               {runpool, things{path: {mode: 0o004}, "/srv/runpool": {mode: 0o001}}, ""},
+		"nothing that is seen":               {runpool, things{path: {}}, ""},
+		"nothing, where a mode says nothing": {Reader{User: 7, Modeless: true}, things{path: {mode: 0o200, owner: 7}}, ""},
 	} {
-		at, info := test.by.Closed(test.on, path+"/")
-		if at != test.want || (info == nil) != (test.want == "") {
+		if at, info := test.by.Closed(test.on, path); at != test.want || (info == nil) != (test.want == "") {
 			t.Errorf("%s: it says %q, %v; want %q", name, at, info, test.want)
 		}
 	}

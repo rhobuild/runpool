@@ -1,131 +1,66 @@
 package atomicfile
 
 import (
-	"fmt"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 )
 
-// TestAReplacedFileIsNeverReadHalfWritten: a reader racing writers sees
-// one whole payload or the other, never a partial one and never nothing.
-//
-// Both callers have a reader in another process on its own schedule,
-// with no lock and no handshake: the relay reads the egress policy while
-// an install replaces it, and the controller `cat`s the capsule's
-// protocol declaration and execs it for its state while the supervisor
-// writes both. A write that truncates first hands those readers an empty
-// file from a call that succeeded, and an empty answer is not "not yet"
-// to any of them — it is a policy that does not parse, a protocol
-// version nobody speaks, or a state nothing recognizes.
+// TestAReplacedFileIsNeverReadHalfWritten: a reader in another process has no lock, and would take
+// an empty file for an answer.
 func TestAReplacedFileIsNeverReadHalfWritten(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "doc")
-	// Payloads of very different lengths: a tear between two equal ones
-	// can look intact, and it is the tail of the longer that makes a
-	// partial write visible.
-	payloads := [][]byte{[]byte("2"), []byte(strings.Repeat("9", 4096))}
-	if err := Replace(path, payloads[0], 0o600, -1, -1); err != nil {
+	path := filepath.Join(t.TempDir(), "doc")
+	short, long := "2", strings.Repeat("9", 4096)
+	if err := Replace(path, []byte(short), 0o600, -1, -1); err != nil {
 		t.Fatal(err)
 	}
-
-	stop := make(chan struct{})
-	// The reader is joined rather than abandoned: a tear found on the
-	// last write must still be reported, and a finding sent after the
-	// check would simply be lost.
-	watched := make(chan struct{})
-	bad := make(chan string, 1)
-	go func() {
-		defer close(watched)
-		for {
-			select {
-			case <-stop:
-				return
-			default:
-			}
-			raw, err := os.ReadFile(path)
-			if err != nil {
-				// A rename never leaves the target absent, so this is a
-				// finding rather than something to poll past: a writer
-				// that removed and recreated the file would show up here
-				// and nowhere else.
-				select {
-				case bad <- "unreadable: " + err.Error():
-				default:
-				}
-				return
-			}
-			whole := false
-			for _, want := range payloads {
-				if string(raw) == string(want) {
-					whole = true
-				}
-			}
-			if !whole {
-				select {
-				case bad <- fmt.Sprintf("%d bytes: %.32q", len(raw), raw):
-				default:
-				}
-				return
-			}
-		}
-	}()
-
-	var wg sync.WaitGroup
-	for i := range 8 {
-		wg.Add(1)
+	written := make(chan error)
+	for _, text := range []string{short, long} { // two writers at once, each with a file of his own
 		go func() {
-			defer wg.Done()
-			for range 40 {
-				if err := Replace(path, payloads[i%len(payloads)], 0o600, -1, -1); err != nil {
-					t.Errorf("replace: %v", err)
-					return
-				}
+			var failed error
+			for range 200 {
+				failed = errors.Join(failed, Replace(path, []byte(text), 0o600, -1, -1))
 			}
+			written <- failed
 		}()
 	}
-	wg.Wait()
-	close(stop)
-	<-watched
-
-	select {
-	case raw := <-bad:
-		t.Fatalf("a reader observed a file that is neither payload — %s", raw)
-	default:
+	for writers := 2; writers > 0; {
+		select {
+		case err := <-written:
+			if err != nil {
+				t.Error(err)
+			}
+			writers--
+		default:
+		}
+		if got, err := os.ReadFile(path); err != nil || string(got) != short && string(got) != long {
+			t.Errorf("a reader found %d bytes, %v", len(got), err)
+		}
 	}
 }
 
-// TestAFailedReplaceLeavesNothingBehind: the temporary file does not
-// outlive a failure, and a successful one does not remove a name it no
-// longer owns.
+// TestAFailedReplaceLeavesNothingBehind, and the file as it was.
 func TestAFailedReplaceLeavesNothingBehind(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "doc")
-	if err := Replace(path, []byte("in force"), 0o600, -1, -1); err != nil {
+	if os.Geteuid() == 0 {
+		t.Skip("root may give a file any owner")
+	}
+	path := filepath.Join(t.TempDir(), "doc")
+	if err := Replace(path, []byte("in force"), 0o640, -1, -1); err != nil {
 		t.Fatal(err)
 	}
-	// An owner this process cannot grant: the chown fails after the
-	// temporary file exists and has been written.
-	if err := Replace(path, []byte("next"), 0o600, 0, 0); err == nil && os.Geteuid() != 0 {
-		t.Fatal("chowning to root succeeded as an unprivileged user; this test asserted nothing")
+	if err := Replace(path, []byte("next"), 0o600, 0, 0); err == nil { // which fails once the other file is written
+		t.Fatal("it was given to root")
 	}
-
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if err != nil || len(entries) != 1 {
+		t.Errorf("the folder has %v, %v", entries, err)
 	}
-	for _, e := range entries {
-		if e.Name() != "doc" {
-			t.Errorf("a failed replace left %q behind", e.Name())
-		}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "in force" {
+		t.Errorf("the file reads %q, %v", got, err)
 	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if os.Geteuid() != 0 && string(raw) != "in force" {
-		t.Errorf("the file reads %q; a replace that failed must not have changed it", raw)
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o640 {
+		t.Errorf("the file is %v, %v", info, err)
 	}
 }

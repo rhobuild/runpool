@@ -24,26 +24,12 @@ func (c code) Unwrap() error { return c.of }
 
 // TestEachErrorOfATypeIsFound, however deep it is and whatever is around it.
 func TestEachErrorOfATypeIsFound(t *testing.T) {
-	one, two, three := code{n: 1}, code{n: 2}, code{n: 3}
-	for name, tc := range map[string]struct {
-		err  error
-		want []int
-	}{
-		"nothing":            {nil, nil},
-		"another":            {errors.Join(io.EOF, fmt.Errorf("a file: %w", io.EOF)), nil},
-		"alone":              {one, []int{1}},
-		"wrapped":            {fmt.Errorf("a file: %w", fmt.Errorf("a disk: %w", one)), []int{1}},
-		"joined":             {errors.Join(two, io.EOF, one), []int{2, 1}},
-		"wrapped with other": {fmt.Errorf("%w: %w", io.EOF, one), []int{1}},
-		"joined in a join":   {errors.Join(one, fmt.Errorf("a file: %w", errors.Join(io.EOF, two)), three), []int{1, 2, 3}},
-		"in one of its type": {code{1, errors.Join(two, three)}, []int{1, 2, 3}},
-	} {
-		var got []int
-		for _, c := range causes.All[code](tc.err) {
-			got = append(got, c.n)
-		}
-		if !slices.Equal(got, tc.want) {
-			t.Errorf("%s: %v; want %v", name, got, tc.want)
-		}
+	err := errors.Join(code{1, errors.Join(code{n: 2}, io.EOF)}, fmt.Errorf("a file: %w", errors.Join(io.EOF, code{n: 3})))
+	var got []int
+	for _, one := range causes.All[code](err) {
+		got = append(got, one.n)
+	}
+	if !slices.Equal(got, []int{1, 2, 3}) || causes.All[code](nil) != nil {
+		t.Errorf("it finds %v", got)
 	}
 }

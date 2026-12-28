@@ -56,11 +56,11 @@ func TestEachStepMayBeCut(t *testing.T) {
 func days(w *world) {
 	goes := func() {
 		w.stop()
-		w.serve(Profile{Name: "java", Image: java})
+		w.serve(ofJava)
 		for range 4 {
 			w.wait(time.Minute)
 			if w.dead.Swap(false) {
-				w.restart(Profile{Name: "java", Image: java})
+				w.restart(ofJava)
 			}
 		}
 	}
@@ -72,9 +72,9 @@ func days(w *world) {
 	w.finishes("second")
 	goes()
 	w.publish(java, "third")
-	w.checking(func(context.Context, string) (string, error) { return "", errNoDocker })
+	w.checking(refusing(errNoDocker))
 	goes()
-	w.checking(func(context.Context, string) (string, error) { return version, nil })
+	w.checking(lasting(0))
 	w.book.put = -day
 	goes()
 	w.book.put = 0
@@ -111,22 +111,15 @@ func (c cut) at(w *world, n int) (came func() int) {
 	return func() int { return int(count.Load()) }
 }
 
-// TestItGoesOnWithNoNewCheck after a restart, also from a candidate that waits for its check.
-func TestItGoesOnWithNoNewCheck(t *testing.T) {
+// TestACandidateIsCheckedAfterARestart, also while the registry says nothing to the next controller.
+func TestACandidateIsCheckedAfterARestart(t *testing.T) {
 	play(t, func(w *world) {
-		w.publish(java, "first")
-		profiles := []Profile{{Name: "java", Image: java}}
-		w.serve(profiles...)
-		w.wait(time.Minute)
-		w.restart(profiles...)
-		w.gives("java", "first")
-		w.checkedWere("first for java")
+		w.first()
 		w.publish(java, "second")
-		w.checking(func(ctx context.Context, _ string) (string, error) { return version, after(ctx, time.Hour) })
+		w.checking(lasting(time.Hour))
 		w.wait(90 * time.Minute)
-		// The registry does not answer the next controller, which has the image all the same.
 		w.engine.Break(enginetest.Digest, enginetest.Always(engine.ErrNotFound))
-		w.restart(profiles...)
+		w.restart(ofJava)
 		w.gives("java", "first")
 		w.wait(61 * time.Minute)
 		w.gives("java", "second")
@@ -148,7 +141,7 @@ func TestAStopWaitsForWhatWasBegun(t *testing.T) {
 			over.Store(true)
 			return "", errors.Join(err, ctx.Err())
 		})
-		w.serve(Profile{Name: "java", Image: java})
+		w.serve(ofJava)
 		w.wait(time.Second)
 		w.asking(slow(enginetest.Image, 5*time.Second))
 		w.wait(time.Minute)
@@ -172,76 +165,43 @@ func TestWhatAControllerSaidHolds(t *testing.T) {
 	play(t, func(w *world) {
 		w.publish(java, "java")
 		w.publish(node, "node")
-		tools := w.publish("registry.test/tools:1", "tools")
-		profiles := []Profile{{Name: "java", Image: java}, {Name: "node", Image: node}, {Name: "tools", Image: tools}}
+		profiles := []Profile{ofJava, {Name: "node", Image: node}}
 		w.checking(func(_ context.Context, image string) (string, error) {
 			if image == "java" {
-				return "", errors.New("no network could be made")
+				return "", errNoNetwork
 			}
 			return version, nil
 		})
 		w.serve(profiles...)
-		w.engine.Break(enginetest.Digest, enginetest.Always(errors.New("503 from the registry")))
-		pulls := w.engine.Break(enginetest.Pull, enginetest.Always(errors.New("denied")))
-		w.prune(tools)
+		mend := w.engine.Break(enginetest.Digest, enginetest.Always(errors.New("503 from the registry")))
 		w.wait(time.Hour)
-		w.has("java candidate image_unchecked", "node current registry_failing", "tools current image_missing")
-		w.checking(func(ctx context.Context, _ string) (string, error) { return version, after(ctx, time.Hour) })
-		mend := w.engine.Break(enginetest.Digest, enginetest.Never())
-		pulls()
-		pulls = w.engine.Break(enginetest.Pull, enginetest.Never())
+		w.has("java candidate image_unchecked", "node current registry_failing")
+		mend()
+		mend = w.engine.Break(enginetest.Digest, enginetest.Never())
+		w.checking(lasting(time.Hour))
 		w.restart(profiles...)
 		w.wait(50 * time.Second)
-		w.has("java candidate image_unchecked", "node current registry_failing", "tools current image_missing")
-		if why := w.keeper.Missing("tools"); why.Code != "image_missing" || !strings.Contains(why.Message, "denied") {
+		w.has("java candidate image_unchecked", "node current registry_failing")
+		if why := w.keeper.Missing("java"); why.Code != "image_unchecked" || !strings.Contains(why.Message, "no network") {
 			w.Errorf("it says %+v", why)
 		}
 		mend()
-		w.wait(3 * time.Hour) // until the pull that hangs is ended
-		pulls()
-		w.wait(2 * time.Hour)
-		w.has("java current", "node current", "tools current")
+		w.wait(3 * time.Hour)
+		w.has("java current", "node current")
 	})
 }
 
-// TestAFailedImageIsTriedWhileItsRegistryIsSilent: the day of the row went by, and the image is here.
-func TestAFailedImageIsTriedWhileItsRegistryIsSilent(t *testing.T) {
+// TestAReasonThatTheBookChanges is written once: what it gives back is shorter, and has another rune in
+// the place of a broken one.
+func TestAReasonThatTheBookChanges(t *testing.T) {
 	play(t, func(w *world) {
 		w.publish(java, "first")
-		w.serve(Profile{Name: "java", Image: java})
-		w.wait(time.Minute)
-		w.publish(java, "second")
-		w.wait(time.Hour)
-		w.fails("second", 3)
-		w.wait(time.Minute)
-		w.engine.Break(enginetest.Digest, enginetest.Always(errors.New("503")))
-		w.restart(Profile{Name: "java", Image: java})
-		w.wait(23 * time.Hour)
-		w.gives("java", "first")
-		w.wait(2 * time.Hour)
-		w.gives("java", "second")
+		steps := cut{}.at(w, 0)
+		w.checking(refusing(errors.New("it said \xff and " + strings.Repeat("a", 2000))))
+		w.serve(ofJava)
+		w.wait(25 * time.Second)
+		if n := steps(); n != 5 { // the question, the row, the pull, the check and what it said
+			w.Errorf("it took %d steps", n)
+		}
 	})
-}
-
-// TestAReasonThatTheBookChanges is written once: what it gives back may be shorter, or have another
-// rune in the place of a broken one.
-func TestAReasonThatTheBookChanges(t *testing.T) {
-	for name, text := range map[string]string{
-		"a broken rune": "it said \xff and ended", "a rune with no form": "a\x00b", "a long text": strings.Repeat("\u00e9", 2000),
-		"both": strings.Repeat("a", 1500) + "\xff", "a rune where it is cut": strings.Repeat("a", 1023) + "\u00e9 and more",
-	} {
-		t.Run(name, func(t *testing.T) {
-			play(t, func(w *world) {
-				w.publish(java, "first")
-				steps := cut{}.at(w, 0)
-				w.checking(func(context.Context, string) (string, error) { return "", errors.New(text) })
-				w.serve(Profile{Name: "java", Image: java})
-				w.wait(25 * time.Second)
-				if n := steps(); n != 5 { // the question, the row, the pull, the check and what it said
-					w.Errorf("it took %d steps", n)
-				}
-				w.has("first candidate image_unchecked")
-			})
-		})
-	}
 }

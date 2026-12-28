@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"sync/atomic"
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/controller/imagebook"
@@ -85,22 +84,6 @@ func (w *world) row(called string) Row {
 		w.Fatalf("the book has no image %s", called)
 	}
 	return rows[i]
-}
-
-// loses has the book take the change that brings an image to a state, and its answer get lost. It
-// gives whether that came.
-func (w *world) loses(called string, state State) (came func() bool) {
-	var lost atomic.Bool
-	w.taking(func(ctx context.Context, step func(ctx context.Context) error) error {
-		err := step(ctx)
-		rows, unread := w.book.Images(ctx)
-		if err == nil && unread == nil && slices.ContainsFunc(rows, func(r Row) bool { return w.called(r.Digest) == called && r.State == state }) &&
-			lost.CompareAndSwap(false, true) {
-			return errors.New("the answer was lost")
-		}
-		return err
-	})
-	return lost.Load
 }
 
 func (w *world) change(do func(tx *state.Tx) error) {
