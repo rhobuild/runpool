@@ -51,11 +51,14 @@ func TestOurOwnContainerIsFoundOrSaidWhy(t *testing.T) {
 		mounts []string
 		labels map[string]string
 		policy string
+		on     string // its network
 		absent bool
 		says   string // empty when it is found
 	}{
 		"with the three files of Docker":     {mounts: all, labels: labelled, policy: "always"},
 		"with a file of the operator":        {mounts: []string{all[0], theirs, all[2]}, labels: labelled, policy: "unless-stopped"},
+		"on the network of the machine":      {mounts: all, labels: labelled, policy: "always", on: "host"},
+		"on a network that is named so":      {mounts: all, labels: labelled, policy: "always", on: "hosts"},
 		"with one file of Docker left":       {mounts: []string{all[2]}, labels: labelled, policy: "no"},
 		"with its files on a disk":           {mounts: []string{mountOf("/"+ours+"/hosts", "/etc/hosts")}, labels: labelled, policy: "no"},
 		"with its files behind a link":       {mounts: []string{mountOf("/srv/docker-containers/"+ours+"/hosts", "/etc/hosts")}, labels: labelled, policy: "no"},
@@ -75,7 +78,7 @@ func TestOurOwnContainerIsFoundOrSaidWhy(t *testing.T) {
 				case asked == "/containers/"+ours+"/json" && !c.absent:
 					return http.StatusOK, map[string]any{
 						"Id": ours, "Image": "sha256:" + sixtyFour, "Config": map[string]any{"Labels": c.labels, "Image": "registry.example/runpool:2"},
-						"HostConfig": map[string]any{"RestartPolicy": map[string]any{"Name": c.policy}},
+						"HostConfig": map[string]any{"RestartPolicy": map[string]any{"Name": c.policy}, "NetworkMode": c.on},
 						"Mounts": []map[string]any{
 							{"Type": "bind", "Source": "/etc/runpool", "Destination": "/config"},
 							{"Type": "volume", "Name": "state", "Source": "/var/lib/docker/volumes/state/_data", "Destination": "/state"},
@@ -99,7 +102,7 @@ func TestOurOwnContainerIsFoundOrSaidWhy(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if self.Container != ours || self.Returns != (c.policy == "always") {
+			if self.Container != ours || self.Returns != (c.policy == "always") || self.OnMachine != (c.on == "host") {
 				t.Errorf("got %+v", self)
 			}
 			if self.Image.ID != "sha256:"+sixtyFour || self.Image.Digest != "sha256:"+ours {

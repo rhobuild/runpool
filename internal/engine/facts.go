@@ -29,5 +29,6 @@ type Self struct {
 	Container string
 	Image     Image
 	Returns   bool              // the engine starts it again after the engine itself was killed
+	OnMachine bool              // it is on the network of the machine, and not on one of its own
 	Folders   map[string]string // those of the machine, by the folder where it sees them
 }

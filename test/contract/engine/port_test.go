@@ -42,6 +42,7 @@ func TestDockerKeepsThePort(t *testing.T) {
 	t.Run("as every engine does", func(t *testing.T) { enginetest.Suite(t, on) })
 	t.Run("where only a real one can fail", func(t *testing.T) { enginetest.RealSuite(t, on) })
 	t.Run("and tells a controller its own container", func(t *testing.T) { on(t, findsItself) })
+	t.Run("and lets one controller of an instance serve", func(t *testing.T) { on(t, servesAlone) })
 }
 
 // prepare gives the images of the guest to Docker, and takes them away at the end.

@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Rhobuild
+
+package controller
+
+import "errors"
+
+// ErrNotAlone is of an instance whose name another program of this machine has. Two
+// controllers have one instance when a state folder was copied. The lock of each folder
+// lets its own in, and each would take the containers of the other for ones that nobody
+// leads.
+var ErrNotAlone = errors.New("another program of this machine has the name of this instance, " +
+	"as a controller that works on a copy of this folder has it: stop one of the two. " +
+	"`docker ps --filter label=io.runpool.controller=true` lists the controllers, and " +
+	"`ss -xlp` on the machine says which program has the name when none of them does")
+
+// errOwnNetwork is of a controller that no other one would see.
+var errOwnNetwork = errors.New("the controller is not on the network of its machine, where it finds whether " +
+	"another one has its instance, and what a job may not reach: its container needs `network_mode: host`")

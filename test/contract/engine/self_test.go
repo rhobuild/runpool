@@ -36,6 +36,7 @@ func findsItself(t *testing.T, h enginetest.Host) {
 		before  func(t *testing.T) // between its creation and its start
 		digest  string
 		returns bool
+		machine bool   // it is on the network of the machine
 		says    string // empty when it is found
 	}{
 		"by the digest of its image":       {options: []string{label}, digest: digest},
@@ -48,7 +49,7 @@ func findsItself(t *testing.T, h enginetest.Host) {
 				command(t, nil, "tag", h.Untagged, h.Tag)
 			},
 		},
-		"on the network of the machine":            {options: []string{label, "--network=host"}, digest: digest},
+		"on the network of the machine":            {options: []string{label, "--network=host"}, digest: digest, machine: true},
 		"with no network":                          {options: []string{label, "--network=none"}, digest: digest},
 		"with a file of the operator":              {options: []string{label, "--volume=" + hosts + ":/etc/hosts:ro"}, digest: digest},
 		"with a host name of an operator":          {options: []string{label, "--hostname=" + other[:12]}, digest: digest},
@@ -60,7 +61,7 @@ func findsItself(t *testing.T, h enginetest.Host) {
 		t.Run(name, func(t *testing.T) {
 			image := cmp.Or(test.image, h.Image)
 			options := append([]string{"--volume=" + data + ":/data", "--volume=" + socket() + ":/var/run/docker.sock"}, test.options...)
-			want := engine.Self{Container: created(t, image, options, "finds itself"), Returns: test.returns}
+			want := engine.Self{Container: created(t, image, options, "finds itself"), Returns: test.returns, OnMachine: test.machine}
 			want.Image.ID = command(t, nil, "image", "inspect", "--format={{.Id}}", image)
 			if test.before != nil {
 				test.before(t)
@@ -80,7 +81,8 @@ func findsItself(t *testing.T, h enginetest.Host) {
 			if err := json.NewDecoder(strings.NewReader(said)).Decode(&got); err != nil {
 				t.Fatalf("%v: %s", err, said)
 			}
-			if got.Container != want.Container || got.Image.ID != want.Image.ID || got.Image.Digest != test.digest || got.Returns != want.Returns {
+			if got.Container != want.Container || got.Image.ID != want.Image.ID || got.Image.Digest != test.digest ||
+				got.Returns != want.Returns || got.OnMachine != want.OnMachine {
 				t.Errorf("it is %+v; want %+v, with the digest %q", got, want, test.digest)
 			}
 			if at := command(t, nil, "volume", "inspect", "--format={{.Mountpoint}}", data); got.Folders["/data"] != at {

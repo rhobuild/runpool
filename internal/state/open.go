@@ -6,8 +6,9 @@
 // it belongs. It holds no secret.
 //
 // There are four ways in, and one alone makes a store or moves it to a newer form.
-// Each refuses the folder that internal/migration knows, and a file that this
-// package does not know, before it changes anything.
+// That one is of the controller, and has two names: OpenOn is Open on a machine that
+// others share. Each refuses the folder that internal/migration knows, and a file that
+// this package does not know, before it changes anything.
 package state
 
 import (
@@ -18,6 +19,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -66,8 +68,9 @@ var (
 type Store struct {
 	path     string
 	db       *sql.DB
-	lock     *os.File // none when the door asks for none
-	form     int      // the one that it had when it was opened
+	lock     *os.File  // none when the door asks for none
+	claimed  io.Closer // the instance, when there is a machine to have it on
+	form     int       // the one that it had when it was opened
 	instance string
 	running  sync.RWMutex // each call reads it, and Close writes it
 	undone   atomic.Bool  // SQLite undid a transaction since the last one began
@@ -78,13 +81,22 @@ type door struct {
 	mode    string // reads, writes or makes
 	locks   bool   // it keeps every other controller out
 	between seam.Between
+	on      Machine                // whom the store asks for its instance and for room, or nil
+	asks    func(dir string) error // the disk of a folder whether it has room, or nil for tryRoom
 }
 
 // Open is of the controller: it keeps every other one out of the folder, makes
 // the store at its first start, refuses one that has a damaged page or says no
 // instance, and moves forward the one of a former version.
-func Open(ctx context.Context, dir string) (*Store, error) {
-	return open(ctx, dir, door{mode: makes, locks: true}, forms())
+func Open(ctx context.Context, dir string) (*Store, error) { return OpenOn(ctx, dir, nil) }
+
+// OpenOn is Open on a machine that others share. The store claims its instance there, and
+// has it until it is closed. When the disk has no room for what SQLite makes beside a
+// store, the machine is asked for some, and the store is opened once more. All the while
+// the folder is held. No other failure asks for room, and neither does a folder that has
+// no store yet, which has nothing to free.
+func OpenOn(ctx context.Context, dir string, on Machine) (*Store, error) {
+	return open(ctx, dir, door{mode: makes, locks: true, on: on}, forms())
 }
 
 // OpenExisting is of a command that takes the place of the controller. It keeps
@@ -104,11 +116,11 @@ func OpenReadOnly(ctx context.Context, dir string) (*Store, error) {
 	return open(ctx, dir, door{mode: reads}, forms())
 }
 
-// OpenThrough is Open for the package statetest, which stands between the store
-// and SQLite. To any other package it is Open, since what it takes is made in
+// OpenThrough is OpenOn for the package statetest, which stands between the store
+// and SQLite. To any other package it is OpenOn, since what it takes more is made in
 // this folder alone.
-func OpenThrough(ctx context.Context, dir string, between seam.Between) (*Store, error) {
-	return open(ctx, dir, door{mode: makes, locks: true, between: between}, forms())
+func OpenThrough(ctx context.Context, dir string, between seam.Between, on Machine) (*Store, error) {
+	return open(ctx, dir, door{mode: makes, locks: true, between: between, on: on}, forms())
 }
 
 func open(ctx context.Context, dir string, by door, forms []string) (*Store, error) {
@@ -126,12 +138,19 @@ func open(ctx context.Context, dir string, by door, forms []string) (*Store, err
 	if by.locks {
 		lock, err := hold(dir)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", dir, err)
+			return nil, fmt.Errorf("%s: %w", dir, by.judge(path, err))
 		}
 		s.lock = lock
 	}
-	if err := s.enter(ctx, by.mode, by.between, forms); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, errors.Join(because(path, err), s.Close()))
+	err := because(path, s.enter(ctx, by.mode, by.between, forms))
+	if err != nil && by.mode == makes {
+		err = s.enterFreeing(ctx, by, forms, err)
+	}
+	if err == nil {
+		err = s.claim(ctx, by.on, s.instance)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, errors.Join(err, s.Close()))
 	}
 	return s, nil
 }
@@ -139,7 +158,7 @@ func open(ctx context.Context, dir string, by door, forms []string) (*Store, err
 // enter judges the file by a connection that cannot write, and only then takes
 // the one that may: to connect for writing changes a file already.
 func (s *Store) enter(ctx context.Context, mode string, between seam.Between, forms []string) error {
-	form, err := look(ctx, s.path, len(forms))
+	form, err := look(ctx, s.path, reads, len(forms))
 	former := 0 < form && form < len(forms)
 	switch {
 	case err != nil:
@@ -197,8 +216,9 @@ func (s *Store) enter(ctx context.Context, mode string, between seam.Between, fo
 }
 
 // look gives the number of the form of a store, or 0 when there is none: no
-// file, or one in which a start was cut before it had made its store.
-func look(ctx context.Context, path string, known int) (int, error) {
+// file, or one in which a start was cut before it had made its store. The mode is one
+// that only reads.
+func look(ctx context.Context, path, mode string, known int) (int, error) {
 	switch file, err := os.Lstat(path); {
 	case errors.Is(err, fs.ErrNotExist):
 		return 0, nil
@@ -211,7 +231,7 @@ func look(ctx context.Context, path string, known int) (int, error) {
 		// SQLite deletes the log beside such a file, also when it may only read.
 		return 0, nil
 	}
-	id, form, tables, err := numbers(ctx, path, reads)
+	id, form, tables, err := numbers(ctx, path, mode)
 	if code(err) == sqlite3.SQLITE_READONLY_ROLLBACK {
 		// SQLite makes a new file with a journal beside it, which stays when the
 		// start is cut there. Only who writes may undo it, and nobody writes before
@@ -300,6 +320,11 @@ func (s *Store) end() error {
 	var failed []error
 	if s.db != nil {
 		failed = append(failed, s.db.Close())
+	}
+	// The instance goes before the folder, so whoever comes into the folder finds it free.
+	if s.claimed != nil {
+		failed = append(failed, s.claimed.Close())
+		s.claimed = nil
 	}
 	if s.lock != nil {
 		failed = append(failed, release(s.lock))
