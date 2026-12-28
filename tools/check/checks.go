@@ -52,7 +52,7 @@ var checks = []check{
 	{"contract", "", "what the real GitHub does with the scale sets, the sessions and the runners of test/contract/githubactions; it needs the App and the two repositories that the workflow GitHub contract tests gives it, and starts runners on a machine that GitHub throws away", nil, contractLimit, judgeContract},
 	{"observations", "", "what the real GitHub does with labels of a scale set that the product does not ask for; it needs the values that contract does, and any machine serves", nil, observationsLimit, judgeObservations},
 	{"controller", "", "the controller of version 1 takes jobs of GitHub from its start to its end, in the two images that RUNPOOL_E2E_CONTROLLER_IMAGE and RUNPOOL_E2E_CAPSULE_IMAGE name; it needs a token of GitHub and a repository, and only a machine of GitHub runs it", nil, endToEndLimit, judgeController},
-	{"jobs", "", "jobs that GitHub sends end well in the capsules of the image that `go run ./tools/build image` made; it needs an App of GitHub and its test organization, and only a machine of GitHub runs it", nil, jobsLimit, judgeJobs},
+	{"jobs", "", "a controller in the image that `go run ./tools/build image` made serves jobs of GitHub, also after a stop, a kill and a changed file, and gives back what it took; it needs an App of GitHub and its test organization, and only a machine of GitHub runs it", nil, jobsLimit, judgeJobs},
 	{docker, docker, "the suites that need a Docker host, and what they leave there", nil, dockerLimit, judgeDocker},
 }
 

@@ -42,6 +42,7 @@ var revealed = map[string]string{
 	"test/contract/githubactions/runner/ended.go runner.shown r.credential":                     "nowhere: it is looked for in what a runner wrote, to hide it there",
 	"test/contract/githubactions/runner/runner.go Place.Start credential":                       "the input of the container that runs GitHub's runner",
 	"test/contract/githubactions/place/live/app.go signs key":                                   "the signer of the App that queues the jobs",
+	"test/e2e/jobs/controller_test.go newController at.app.Key":                                 "the file that the controller of the test reads it from",
 	"internal/legacy/test/e2e/controller/docker_test.go dockerHarness.prepare d.settings.token": "the volume that the controller reads it from",
 	"internal/legacy/test/e2e/controller/e2e_test.go settings.showsToken s.token":               "a search of the log for it",
 	"internal/legacy/test/e2e/controller/github_test.go githubClient.request g.token":           "a request to GitHub",

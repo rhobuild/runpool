@@ -29,7 +29,7 @@ that is what decides which machine can run it.
 | `GitHub contract tests` | `contract-tests` | `go tool check contract`: the provider adapter against the real scale-set API, with no test skipped. Two of GitHub's own runners take the jobs of one contract on the machine's Docker, from the image that `test/contract/capsule` pins, and none stays. `go tool check observations`: [what the product does not ask for](#what-asks-the-real-github) | Hosted; weekly, or when a person starts it. From `main` it uses the environment `contract-tests`, and from any other branch `contract-tests-approval`, which waits for a reviewer |
 | `Report failures` | `report` | Nothing about the tree: it says in an issue that a run of `main` failed, as [Runs of `main`](#runs-of-main) tells | Hosted; after each run on `main` of a workflow that it follows |
 | `GitHub answers` | `answers` | `go tool check answers`: what Runpool rests on and GitHub does not document, asked of the real one with scale sets and jobs of a test organization, each answer with its figures | Hosted; a person starts it, and says whether it asks as many times as it takes to decide, which lasts 40 to 70 minutes by how soon GitHub makes each run. Two questions are asked only then, and one of them may run up to 40 short jobs on machines of GitHub's own. From `main` it uses the environment `contract-tests`, and from any other branch `contract-tests-approval` |
-| `GitHub jobs` | `jobs` with the name of one architecture | `go tool check jobs`: ten jobs that GitHub sends to a test organization end well in the capsules of version 2, two at a time, and the word that a job began comes within two seconds of the line of its runner | Hosted, one leg for each architecture; a person starts it. From `main` it uses the environment `contract-tests`, and from any other branch `contract-tests-approval` |
+| `GitHub jobs` | `jobs` with the name of one architecture | `go tool check jobs`: the controller of version 2, in a container as an operator starts one, serves jobs that GitHub sends to a test organization: six that work, two at a time, one that is cancelled, one that goes on through a stop and a kill of the controller, and one of a label that came to its file later. What left the file leaves GitHub, and no job leaves anything on the machine | Hosted, one leg for each architecture; a person starts it. From `main` it uses the environment `contract-tests`, and from any other branch `contract-tests-approval` |
 | `controller-e2e` | `real assignment, SIGKILL, cache and cleanup` | `go tool check controller`: the exact controller and capsule candidates running real assignments, including crash adoption | Hosted, protected `release-qualification`; `Release` calls it, and a person may start it for two images that exist |
 | `Release` | `validate release tag` | The program built from the commit is the release that the tag names, and the changelog's newest section names the tag being released | Hosted |
 | `Release` | `capsule candidate`, `controller candidate` | Each platform built on a runner of its own architecture, pushed once and named from then on by its digest; the controller also runs there, and the download is the same file as its image | Hosted, one leg per platform, protected `release-candidate` |
@@ -252,11 +252,12 @@ keeps up to a hundred of them in the queue (`queue: max`), so none cancels anoth
 
 ### What asks the real GitHub
 
-Three workflows ask it beside `controller-e2e`, and none of them is a gate of a release,
-since what they judge is GitHub and not the images. A person starts `GitHub answers` and
-`GitHub jobs`. `GitHub contract tests` finds drift each week, and `release.json` says how
-its last run on `main` ended. Who needs the live contracts of a branch before its merge
-starts it from that branch.
+Three workflows ask it beside `controller-e2e`, and none of them is a gate of a release.
+`GitHub answers` and `GitHub contract tests` judge GitHub and not the images, and
+`GitHub jobs` judges the controller of version 2, whose image `Release` does not publish.
+A person starts `GitHub answers` and `GitHub jobs`. `GitHub contract tests` finds drift
+each week, and `release.json` says how its last run on `main` ended. Who needs the live
+contracts of a branch before its merge starts it from that branch.
 
 Once its contracts hold, it runs the observations: the tests with the tag
 `github_observation`, of upstream behavior for capabilities that the product does not
