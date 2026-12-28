@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Rhobuild
+
 # Has the controller of version 2 serve jobs that GitHub sends, on machines that GitHub
 # hosts and throws away. A person starts it by hand: its jobs wait in the repositories of
 # a test organization. `test/e2e/jobs` says what has to hold.
@@ -63,6 +66,6 @@ jobs:
         run: go run ./tools/build image -tools dist/tools
       - name: Run the jobs
         env:
-          RUNPOOL_CONTRACT_APP_CLIENT_ID: ${{ vars.RUNPOOL_CONTRACT_APP_CLIENT_ID }}
+          RUNPOOL_CONTRACT_APP_CLIENT_ID: ${{ secrets.RUNPOOL_CONTRACT_APP_CLIENT_ID }}
           RUNPOOL_CONTRACT_APP_PRIVATE_KEY: ${{ secrets.RUNPOOL_CONTRACT_APP_PRIVATE_KEY }}
         run: go tool check jobs

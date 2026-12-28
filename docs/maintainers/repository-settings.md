@@ -105,19 +105,20 @@ it.
   installed on the fixture organization and limited to the fixture repositories. Grant only
   repository Actions, Contents and Administration plus organization
   Self-hosted runners permissions required by the contracts.
-  Store `RUNPOOL_CONTRACT_APP_CLIENT_ID`, `RUNPOOL_CONTRACT_REPO_A` and
-  `RUNPOOL_CONTRACT_REPO_B` as Environment variables, and
-  `RUNPOOL_CONTRACT_APP_PRIVATE_KEY` as an Environment secret.
-  `RUNPOOL_CONTRACT_REPO_A` is also the repository-scoped contract target, and
-  the organization is the owner of both. Both repository identifiers are
-  `owner/name`: the contracts address them as REST paths and the crossover
-  proof compares them against the owner and repository the runner reports.
-  The suite makes separate repository and organization tokens, each with the
-  permissions of its contracts alone, and revokes them when it ends; do not
+  Store `RUNPOOL_CONTRACT_APP_CLIENT_ID` and `RUNPOOL_CONTRACT_APP_PRIVATE_KEY`
+  as Environment secrets, and nothing else. The ID is one because it says whose App
+  it is. The suites ask the App where it is installed. It reaches three
+  repositories, whose names end in `-a`, `-b` and `-c`, and the first is also the
+  repository-scoped contract target. Its default branch has every workflow of
+  `test/contract/githubactions/testdata`, and that of the second has
+  `organization-cache.yml`.
+  The suite finds the repositories with a token that may read their metadata and no
+  more. It makes separate repository and organization tokens, each with the
+  permissions of its contracts alone, and revokes all of them when it ends; do not
   store a personal access token.
 
-  Create `contract-tests` for the unattended weekly probe. Copy the three
-  variables from `contract-tests-approval`, require no reviewer,
+  Create `contract-tests` for the unattended weekly probe. Give it the same
+  client ID as `contract-tests-approval`, require no reviewer,
   and allow deployments from the `main` branch only. Disable administrative
   bypass on both environments; while the repository has one maintainer, leave
   self-review enabled on `contract-tests-approval` so its approval remains usable.

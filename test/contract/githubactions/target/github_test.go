@@ -10,13 +10,16 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/rhobuild/runpool/v2/test/contract/githubactions/door"
 	"github.com/rhobuild/runpool/v2/test/contract/githubactions/target"
 )
 
@@ -49,10 +52,18 @@ func newGitHub(t *testing.T) *github {
 	return &github{T: t, private: private}
 }
 
-// run gives a contract the target that the environment of the test names.
+// run gives a contract the target of the environment of the test, as it has it behind the door.
 func (g *github) run(contract func(*target.Target, error)) error {
 	g.Helper()
-	return target.Run(g.Context(), httptest.NewTestServer(g, g).Client(), contract)
+	g.Setenv(door.Mark, "yes")
+	code, err := target.Run(g.Context(), httptest.NewTestServer(g, g).Client(), func(of *target.Target, err error) int {
+		contract(of, err)
+		return 7
+	})
+	if code != 7 {
+		g.Errorf("it ended with %d, and the contracts with 7", code)
+	}
+	return err
 }
 
 // refused gives the error of an environment that has no whole target.
@@ -74,10 +85,12 @@ func (g *github) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method + " " + r.URL.Path {
 	case "GET /app/installations":
-		fmt.Fprint(w, `[{"id":5,"account":{"login":"acme"}}]`)
+		fmt.Fprint(w, `[{"id":5,"account":{"id":90210077,"login":"acme"}}]`)
+	case "GET /installation/repositories":
+		fmt.Fprint(w, `{"total_count":3,"repositories":[{"id":90210083,"full_name":"acme/app-c"},{"id":90210082,"full_name":"acme/app-b"},{"id":90210081,"full_name":"acme/app-a"}]}`)
 	case "POST /app/installations/5/access_tokens":
-		var one asked
-		if err := json.NewDecoder(r.Body).Decode(&one); err != nil {
+		var one asked // stays empty for the token that finds the place
+		if err := json.NewDecoder(r.Body).Decode(&one); err != nil && !errors.Is(err, io.EOF) {
 			g.Error(err)
 		}
 		g.given = append(g.given, one)
@@ -87,7 +100,7 @@ func (g *github) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.WriteHeader(http.StatusCreated)
 		fmt.Fprintf(w, `{"token":"token-%d"}`, len(g.given))
-	case "GET /repos/acme/app/actions/runs/42":
+	case "GET /repos/acme/app-a/actions/runs/42":
 		fmt.Fprintf(w, `{"status":%q}`, bearer)
 	case "DELETE /installation/token":
 		g.revoked = append(g.revoked, bearer)

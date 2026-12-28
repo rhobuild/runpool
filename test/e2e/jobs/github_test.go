@@ -8,7 +8,6 @@ import (
 	"crypto/rand"
 	"errors"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -73,18 +72,11 @@ func (g *gitHub) clear(ctx context.Context) error {
 	return errors.Join(stay...)
 }
 
-// public takes out of a text what says which organization it is: its names, and the numbers by
-// which GitHub knows the App and its installation there.
-func (g *gitHub) public(text string) string {
-	_, installation := g.place.Target(place.RepositoryA)
-	return strings.NewReplacer(g.app.ID, "(app)", strconv.FormatInt(installation, 10), "(installation)").Replace(g.place.Public(text))
-}
-
 // check fails the test with an error, and tells no name that it has.
 func (g *gitHub) check(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
-		t.Error(g.public(err.Error()))
+		t.Error(g.place.Public(err.Error()))
 	}
 }
 

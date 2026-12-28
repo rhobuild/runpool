@@ -10,6 +10,7 @@ package rest
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -24,7 +25,8 @@ import (
 )
 
 const (
-	api     = "https://api.github.com"
+	host    = "api.github.com"
+	api     = "https://" + host
 	version = "2022-11-28"
 	// limit ends a call, with the reading of its answer.
 	limit = 30 * time.Second
@@ -90,7 +92,9 @@ func (c *Client) call(ctx context.Context, method, route string, names *strings.
 	request.Header.Set("Accept", "application/vnd.github+json")
 	request.Header.Set("X-GitHub-Api-Version", version)
 
-	answer, err := c.http.Do(request)
+	asks := *c.http
+	asks.Transport = inside{cmp.Or(asks.Transport, http.DefaultTransport)}
+	answer, err := asks.Do(request)
 	if err != nil {
 		return failed(err)
 	}
@@ -111,4 +115,20 @@ func (c *Client) call(ctx context.Context, method, route string, names *strings.
 		return failed(fmt.Errorf("the answer cannot be read: %w", err))
 	}
 	return nil
+}
+
+// inside lets a call follow GitHub to another address of its API, as it does when a repository
+// changed its name, and to nowhere else. net/http writes an address that it cannot read or reach
+// in its error, with the name that it has. Without one, that answer is a refusal like any other.
+type inside struct{ http.RoundTripper }
+
+func (i inside) RoundTrip(r *http.Request) (*http.Response, error) {
+	answer, err := i.RoundTripper.RoundTrip(r)
+	if err != nil {
+		return nil, err
+	}
+	if to, err := r.URL.Parse(answer.Header.Get("Location")); err != nil || to.Scheme != "https" || to.Host != host {
+		answer.Header.Del("Location")
+	}
+	return answer, nil
 }

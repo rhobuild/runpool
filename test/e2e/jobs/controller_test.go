@@ -151,7 +151,7 @@ func (c *controller) until(ctx context.Context, t *testing.T, what string, limit
 	})
 	took := time.Since(began).Round(time.Second)
 	if err != nil {
-		t.Fatal(c.public(fmt.Sprintf("%s: this did not come in %s, of the %s that it had: %v", what, took, limit, err)))
+		t.Fatal(c.place.Public(fmt.Sprintf("%s: this did not come in %s, of the %s that it had: %v", what, took, limit, err)))
 	}
 	summary.Tell(t, "%s, after %s", what, took)
 }
@@ -167,11 +167,8 @@ func (c *controller) leave(t *testing.T) {
 	if t.Failed() {
 		log, silent := exec.CommandContext(ctx, "docker", "logs", "--tail=150", c.id).CombinedOutput()
 		there, unlisted := run(ctx, "docker", "ps", "--all", "--format={{.Names}}: {{.Status}}")
-		for i := range c.last.ScaleSets {
-			c.last.ScaleSets[i].Target.GitHubID = 0 // GitHub tells by it which repository this is.
-		}
 		held, unwritten := json.MarshalIndent(c.last, "", " ")
-		t.Log(c.public(fmt.Sprintf("the controller said:\n%s\nthe containers are:\n%s\nthe state held:\n%s", log, there, held)))
+		t.Log(c.place.Public(fmt.Sprintf("the controller said:\n%s\nthe containers are:\n%s\nthe state held:\n%s", log, there, held)))
 		c.check(t, errors.Join(silent, unlisted, unwritten))
 	}
 	_, stays := run(ctx, "docker", "rm", "--force", c.id)

@@ -44,14 +44,16 @@ func app(t *testing.T, places string, tokens http.HandlerFunc) *rest.App {
 			w.WriteHeader(http.StatusCreated)
 			fmt.Fprintf(w, `{"token":"token-%d","expires_at":%q}`, made, time.Now().Add(time.Hour).UTC().Format(time.RFC3339))
 		case "GET /installation/repositories?per_page=100&page=1":
-			fmt.Fprint(w, `{"total_count":2,"repositories":[{"id":7,"full_name":"acme/app"},{"id":8,"full_name":"acme/site"}]}`)
+			fmt.Fprint(w, `{"total_count":2,"repositories":[{"id":7,"node_id":"R_app","full_name":"acme/app"},{"id":8,"node_id":"R_site","full_name":"acme/site"}]}`)
+		case "DELETE /installation/token":
+			w.WriteHeader(http.StatusNoContent)
 		default:
 			t.Errorf("nobody has to ask %s", asked)
 		}
 	})})
 }
 
-const here = `[{"id":5,"account":{"login":"acme"}}]`
+const here = `[{"id":5,"account":{"id":3,"node_id":"O_acme","login":"acme"}}]`
 
 // A token lasts an hour. One that ends on the way to GitHub would be refused,
 // so the last five minutes of each are not used.
@@ -88,8 +90,8 @@ func TestAnAppIsInstalledInOnePlace(t *testing.T) {
 			if err != nil && !strings.HasPrefix(err.Error(), "GET /app/installations: ") {
 				t.Errorf("the error does not name its call: %v", err)
 			}
-			want := map[rest.Repository]int64{"acme/app": 7, "acme/site": 8}
-			if test.is && (got.ID != 5 || got.Account != "acme" || !maps.Equal(got.Repositories, want)) {
+			want := map[rest.Repository]rest.Known{"acme/app": {ID: 7, Node: "R_app"}, "acme/site": {ID: 8, Node: "R_site"}}
+			if test.is && (got.ID != 5 || got.Account != "acme" || got.Known != rest.Known{ID: 3, Node: "O_acme"} || !maps.Equal(got.Repositories, want)) {
 				t.Errorf("it gave %+v; want the place 5 of acme, with %v", got, want)
 			}
 		})
@@ -190,6 +192,21 @@ func TestATokenIsRevoked(t *testing.T) {
 		})})
 		if err := c.Revoke(t.Context()); (err == nil) != is || asked != "DELETE /installation/token Bearer of-the-app" {
 			t.Errorf("GitHub was asked %q and answered %d, and it gave %v", asked, status, err)
+		}
+	}
+}
+
+// GitHub refuses a token that ended, so an App that goes on asking makes another one.
+func TestAnAppThatEndedItsTokenMakesAnother(t *testing.T) {
+	a := app(t, here, nil)
+	for i, want := range []string{"token-1", "token-2"} {
+		if got, err := a.Token(t.Context()); err != nil || !got.Equal(secret.Hide(want)) {
+			t.Fatalf("it gave another token than %s, %v", want, err)
+		}
+		if i == 0 {
+			if err := errors.Join(a.End(t.Context()), a.End(t.Context())); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 }

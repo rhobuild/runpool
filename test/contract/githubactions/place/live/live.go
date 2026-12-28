@@ -16,10 +16,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
-	"path"
-	"regexp"
 	"slices"
-	"strings"
 	"sync"
 
 	"github.com/actions/scaleset"
@@ -30,7 +27,8 @@ import (
 
 // Config is what a program gives to have a Place.
 type Config struct {
-	// App signs for the App of GitHub, whose key stays with it.
+	// ID is that of the App of GitHub, and App signs for it, so its key stays there.
+	ID  string
 	App scaleset.JWTProvider
 	// Transport carries the requests. With none they go by the network.
 	Transport http.RoundTripper
@@ -38,11 +36,8 @@ type Config struct {
 
 // Place is the test organization of one App.
 type Place struct {
-	config       Config
-	installation int64
-	names        map[place.Address]string // as GitHub's addresses have them
-	numbers      map[place.Address]int64  // of the repositories
-
+	Names
+	config Config
 	github *rest.Client
 	pace   pace
 
@@ -62,19 +57,14 @@ func New(ctx context.Context, c Config) (*Place, error) {
 	app := asks(c.App, h)
 	p := &Place{config: c, github: rest.New(app.Token, h), pace: pace{ahead: make(chan struct{}, 1)},
 		left: map[int64]int{}, read: map[place.Address]bool{}, own: map[place.Address]*scaleset.Client{}}
-	var here rest.Installation
-	err := p.pace.ask(ctx, func() (err error) { here, err = app.Installation(ctx); return err })
+	err := p.pace.ask(ctx, func() (err error) { p.Names, err = Find(ctx, c.ID, app); return err })
 	if err != nil {
-		return nil, err
-	}
-	p.installation = here.ID
-	if p.names, p.numbers, err = addresses(here); err != nil {
 		return nil, err
 	}
 	for at := range p.numbers {
 		for _, one := range installed {
 			var got string
-			err := p.pace.ask(ctx, func() (err error) { got, err = p.github.Digest(ctx, p.repository(at), one.path); return err })
+			err := p.pace.ask(ctx, func() (err error) { got, err = p.github.Digest(ctx, p.Repository(at), one.path); return err })
 			if err != nil {
 				return nil, fmt.Errorf("%s of %s: %w", one.path, at, err)
 			}
@@ -84,53 +74,6 @@ func New(ctx context.Context, c Config) (*Place, error) {
 		}
 	}
 	return p, nil
-}
-
-// addresses knows each repository by the letter that ends its name. The order of
-// the names would say the same until another repository enters, and then would
-// give a wrong one in silence. A trial of a change of name may have left its
-// ending behind.
-func addresses(here rest.Installation) (map[place.Address]string, map[place.Address]int64, error) {
-	names := map[place.Address]string{place.Organization: here.Account}
-	numbers := map[place.Address]int64{}
-	for name, number := range here.Repositories {
-		for ending, at := range map[string]place.Address{"-a": place.RepositoryA, "-b": place.RepositoryB, "-c": place.RepositoryC} {
-			if strings.HasSuffix(strings.TrimSuffix(string(name), "-renamed"), ending) {
-				names[at], numbers[at] = string(name), number
-			}
-		}
-	}
-	if len(numbers) != 3 || len(here.Repositories) != 3 {
-		return nil, nil, fmt.Errorf("the App reaches %d repositories; it has to reach three, whose names end in -a, -b and -c", len(here.Repositories))
-	}
-	return names, numbers, nil
-}
-
-func (p *Place) repository(at place.Address) rest.Repository { return rest.Repository(p.names[at]) }
-
-// Target is an address as a controller names it: its URL and the number of the
-// installation of the App. Neither goes to a public log.
-func (p *Place) Target(at place.Address) (url string, installation int64) {
-	return "https://github.com/" + p.names[at], p.installation
-}
-
-// query is what follows the path of an address. The client of the scale sets leaves
-// it out of its errors, and a connection that fails tells it all the same.
-var query = regexp.MustCompile(`(https?://[^\s"?]*)\?[^\s"]*`)
-
-// Public takes the names of the organization and of its repositories out of a
-// text, and leaves in their place what each one is. Of an address it leaves no
-// query, which is GitHub's and may hold anything.
-func (p *Place) Public(text string) string {
-	text = query.ReplaceAllString(text, "$1")
-	// The name of a repository begins with that of the organization, and may come
-	// without it.
-	for _, at := range []place.Address{place.RepositoryA, place.RepositoryB, place.RepositoryC, place.Organization} {
-		for _, name := range []string{p.names[at], path.Base(p.names[at])} {
-			text = strings.ReplaceAll(text, name, "("+string(at)+")")
-		}
-	}
-	return text
 }
 
 // Client is a place.Place's.
@@ -280,7 +223,7 @@ func (p *Place) Group(ctx context.Context, name string, repositories ...place.Ad
 
 // Listed is a place.Place's.
 func (p *Place) Listed(ctx context.Context, at place.Address, runner int) (place.Listing, error) {
-	scope := rest.OfRepository(p.repository(at))
+	scope := rest.OfRepository(p.Repository(at))
 	if at == place.Organization {
 		scope = rest.OfOrganization(p.names[at])
 	}

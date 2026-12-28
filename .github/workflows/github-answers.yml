@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Rhobuild
+
 # Asks the real GitHub what Runpool rests on and GitHub does not document, in a test
 # organization. A person starts it by hand. `test/contract/githubactions/questions` has
 # the questions, and the page of the run gets the answers.
@@ -49,7 +52,7 @@ jobs:
         run: go tool retry go mod download
       - name: Ask
         env:
-          RUNPOOL_CONTRACT_APP_CLIENT_ID: ${{ vars.RUNPOOL_CONTRACT_APP_CLIENT_ID }}
+          RUNPOOL_CONTRACT_APP_CLIENT_ID: ${{ secrets.RUNPOOL_CONTRACT_APP_CLIENT_ID }}
           RUNPOOL_CONTRACT_APP_PRIVATE_KEY: ${{ secrets.RUNPOOL_CONTRACT_APP_PRIVATE_KEY }}
           RUNPOOL_CONTRACT_WHOLE: ${{ inputs.whole }}
         run: go tool check answers

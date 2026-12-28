@@ -15,7 +15,7 @@ type page struct {
 	Total        int   `json:"total_count"`
 	Jobs         []Job `json:"jobs"`
 	Repositories []struct {
-		ID   int64      `json:"id"`
+		Known
 		Name Repository `json:"full_name"`
 	} `json:"repositories"`
 	Groups []struct {

@@ -8,9 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"path"
 
 	"github.com/rhobuild/runpool/v2/internal/secret"
+	"github.com/rhobuild/runpool/v2/test/contract/githubactions/place"
 	"github.com/rhobuild/runpool/v2/test/contract/githubactions/rest"
 )
 
@@ -30,22 +30,22 @@ func (s Scope) API() *rest.Client {
 // authorize gives each place a token of its own, which may do what a contract asks there and
 // no more, so a contract that holds says also that those permissions are enough.
 func (t *Target) authorize(ctx context.Context, app *rest.App, h *http.Client) (err error) {
-	scope := func(address, of string, to rest.Grant) (Scope, error) {
+	scope := func(at place.Address, to rest.Grant) (Scope, error) {
 		token, err := app.Narrow(ctx, to)
 		if err != nil {
-			return Scope{}, fmt.Errorf("the token for %s with %v: %w", of, to.Permissions, err)
+			return Scope{}, fmt.Errorf("the token for the %s with %v: %w", at, to.Permissions, err)
 		}
-		return Scope{URL: "https://github.com/" + address, Token: token, http: h}, nil
+		url, _ := t.names.Target(at)
+		return Scope{URL: url, Token: token, http: h}, nil
 	}
-	a := string(t.RepositoryA)
-	t.Organization, err = scope(path.Dir(a), repositoryA+" and "+repositoryB, rest.Grant{
+	t.Organization, err = scope(place.Organization, rest.Grant{
 		Repositories: []rest.Repository{t.RepositoryA, t.RepositoryB},
 		Permissions:  map[string]string{"actions": "write", "contents": "read", "organization_self_hosted_runners": "write"},
 	})
 	if err != nil {
 		return err
 	}
-	t.Repository, err = scope(a, repositoryA, rest.Grant{
+	t.Repository, err = scope(place.RepositoryA, rest.Grant{
 		Repositories: []rest.Repository{t.RepositoryA},
 		Permissions:  map[string]string{"actions": "write", "administration": "write", "contents": "read"},
 	})
@@ -55,6 +55,11 @@ func (t *Target) authorize(ctx context.Context, app *rest.App, h *http.Client) (
 // revoke ends each token that was made.
 func (t *Target) revoke(ctx context.Context) error {
 	var failed error
+	if t.reader != nil {
+		if err := t.reader.End(ctx); err != nil {
+			failed = fmt.Errorf("the token that found the place still works: %w", err)
+		}
+	}
 	for of, one := range map[string]Scope{"organization": t.Organization, "repository": t.Repository} {
 		if one.Token.IsZero() {
 			continue
