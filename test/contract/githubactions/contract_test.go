@@ -9,6 +9,9 @@
 //	RUNPOOL_CONTRACT_ORG_URL   RUNPOOL_CONTRACT_ORG_TOKEN
 //	RUNPOOL_CONTRACT_REPO_URL  RUNPOOL_CONTRACT_REPO_TOKEN
 //
+// A test that lacks a value is skipped. `go tool check contract` runs them all and
+// lets none be skipped.
+//
 // Tokens need self-hosted-runner administration on their target. Every
 // created resource has a unique run-scoped name and is deleted by
 // cleanup, so an aborted run leaves at most an empty scale set behind.
@@ -39,20 +42,24 @@ const (
 	envOrgToken  = "RUNPOOL_CONTRACT_ORG_TOKEN"
 	envRepoURL   = "RUNPOOL_CONTRACT_REPO_URL"
 	envRepoToken = "RUNPOOL_CONTRACT_REPO_TOKEN"
-	// envQualify turns every skip in this suite into a failure.
-	envQualify = "RUNPOOL_CONTRACT_QUALIFY"
+	// envArtifactDir is where the tests leave what they observed of GitHub.
+	envArtifactDir = "RUNPOOL_CONTRACT_ARTIFACT_DIR"
 )
+
+// value gives what a variable of the environment holds, and skips the test that
+// lacks it.
+func value(t *testing.T, name string) string {
+	t.Helper()
+	held := os.Getenv(name)
+	if held == "" {
+		t.Skipf("%s is not set", name)
+	}
+	return held
+}
 
 func target(t *testing.T, urlVar, tokenVar string) (url, token string) {
 	t.Helper()
-	url, token = os.Getenv(urlVar), os.Getenv(tokenVar)
-	if url == "" || token == "" {
-		if os.Getenv(envQualify) != "" {
-			t.Fatalf("release qualification requires %s and %s; the contract cannot be skipped", urlVar, tokenVar)
-		}
-		t.Skipf("%s and %s not set; live GitHub contract tests are opt-in", urlVar, tokenVar)
-	}
-	return url, token
+	return value(t, urlVar), value(t, tokenVar)
 }
 
 // newClient records the pinned client version in the test log so every
@@ -139,7 +146,7 @@ func openContractSession(
 }
 
 // newWrapper builds the production adapter the org/repo tests exercise,
-// so internal/githubactions is qualified by the same live suite
+// so internal/githubactions is tried by the same live suite
 // that pins the upstream contract.
 func newWrapper(t *testing.T, configURL, token string) *githubactions.Client {
 	t.Helper()

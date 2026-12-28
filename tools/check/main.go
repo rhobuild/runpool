@@ -67,6 +67,7 @@ func run(ctx context.Context, args []string, out io.Writer) code {
 		r.add("tree", verdict{err: err}, 0)
 		return r.close()
 	}
+	t.tells = r.tell
 	start := time.Now()
 	if v := t.download(ctx, ask.modules()); v.code() != holds {
 		r.add("download", v, time.Since(start))

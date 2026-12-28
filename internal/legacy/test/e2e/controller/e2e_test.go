@@ -1,6 +1,7 @@
 // Package controllere2e drives a real provider assignment through the released
-// controller and capsule candidates. It is opt-in because it creates protected
-// GitHub fixture resources and Docker objects on a dedicated host.
+// controller and capsule candidates. It creates protected GitHub fixture
+// resources and Docker objects, so it runs only where RUNPOOL_CONTROLLER_E2E
+// asks for it, as `go tool check controller` does on a machine of GitHub.
 package controllere2e
 
 import (
@@ -19,7 +20,6 @@ import (
 
 const (
 	envEnabled         = "RUNPOOL_CONTROLLER_E2E"
-	envQualify         = "RUNPOOL_CONTRACT_QUALIFY"
 	envControllerImage = "RUNPOOL_E2E_CONTROLLER_IMAGE"
 	envCapsuleImage    = "RUNPOOL_E2E_CAPSULE_IMAGE"
 	envRepository      = "RUNPOOL_E2E_REPOSITORY"
@@ -48,7 +48,7 @@ type settings struct {
 // showsToken says whether a text has the token.
 func (s settings) showsToken(text string) bool { return strings.Contains(text, s.token.Reveal()) }
 
-type qualificationEvidence struct {
+type runEvidence struct {
 	StartedAt      time.Time          `json:"started_at"`
 	CompletedAt    time.Time          `json:"completed_at"`
 	Repository     string             `json:"repository"`
@@ -82,7 +82,7 @@ func TestControllerEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	evidence := qualificationEvidence{
+	evidence := runEvidence{
 		StartedAt:   time.Now().UTC(),
 		Repository:  s.repository,
 		Controller:  s.controllerImage,
@@ -179,9 +179,6 @@ func TestControllerEndToEnd(t *testing.T) {
 func loadSettings(t *testing.T) settings {
 	t.Helper()
 	if os.Getenv(envEnabled) == "" {
-		if os.Getenv(envQualify) != "" {
-			t.Fatalf("%s is required during release qualification", envEnabled)
-		}
 		t.Skipf("set %s=1 to run the controller E2E suite", envEnabled)
 	}
 	require := func(name string) string {
@@ -239,7 +236,7 @@ func awaitSuccess(t *testing.T, ctx context.Context, github *githubClient, run w
 	return completed
 }
 
-func writeEvidence(dir, runID string, evidence qualificationEvidence) error {
+func writeEvidence(dir, runID string, evidence runEvidence) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}

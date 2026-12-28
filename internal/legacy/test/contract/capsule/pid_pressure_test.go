@@ -27,8 +27,8 @@ type pidPressureEvidence struct {
 }
 
 // TestMain lets the already-built contract binary act as a Linux-only pressure
-// helper inside the gateway. Normal suite execution never exposes an extra test
-// case or skip to qualification evidence.
+// helper inside the gateway. The helper is no test, so a run of the suite has no
+// case more for it, and none that is skipped.
 func TestMain(m *testing.M) {
 	if os.Getenv(pidPressureHelperEnvironment) == "1" {
 		os.Exit(runPIDPressureHelper())

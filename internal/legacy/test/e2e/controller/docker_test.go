@@ -111,7 +111,7 @@ func (d *dockerHarness) verifyControllerPair(ctx context.Context) error {
 		return fmt.Errorf("decode controller build facts: %w", err)
 	}
 	if facts.CapsuleImage != d.settings.capsuleImage {
-		return fmt.Errorf("controller embeds capsule %q; qualification selected %q", facts.CapsuleImage, d.settings.capsuleImage)
+		return fmt.Errorf("controller embeds capsule %q; this run was given %q", facts.CapsuleImage, d.settings.capsuleImage)
 	}
 	return nil
 }

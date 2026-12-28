@@ -1,6 +1,7 @@
 # Admission is a pool of credits with a rotating discovery credit
 
-**Status:** implemented
+**Status:** amended
+**Amended by:** [A release is proved on the machines of GitHub](2026-12-27-a-release-is-proved-on-the-machines-of-github.md), in what a release waits for
 **Date:** 2026-08-13
 **Supersedes:** the per-binding capacity floor, which the context below tells
 

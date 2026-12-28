@@ -4,9 +4,9 @@ Runpool ships one Compose contract. Every installation is headless: the
 controller has no inbound application endpoint, so it needs no domain,
 reverse-proxy route, or published port.
 
-The manifests require an explicit image reference: a deployment becomes
-supported only after its exact image and host platform have passed the gates in
-[release readiness](release-readiness.md).
+The manifests require an explicit image reference: a deployment is supported when
+its image is of a [release-qualified](release-readiness.md) version and its host is
+inside the [support matrix](reference/support-matrix.md).
 
 ## Deployment surface
 
@@ -53,8 +53,8 @@ admitted with root on that host.
 not mean giving Runpool a privileged daemon of its own inside a container
 beside the platform's. That arrangement reads like isolation and is not one: the
 container needs the privileges that make it equivalent to the host's daemon, it
-doubles what a qualification has to measure, and each capsule already gives its
-job a daemon of its own.
+doubles what a release has to prove, and each capsule already gives its job a
+daemon of its own.
 
 Runpool labels its controller-visible objects with `io.runpool.*` ownership
 and correlation fields. Cleanup re-inspects instance and lease ownership
@@ -92,16 +92,16 @@ runpool config effective
 runpool doctor
 ```
 
-Do not override a failed preflight. The exact V1 release-qualification target is in the
-[support matrix](reference/support-matrix.md).
+Do not override a failed preflight. The engines that a release is proved on are in
+the [support matrix](reference/support-matrix.md#where-a-release-is-proved).
 
 ## Verify the release provenance
 
-Publication is attested, and it runs only after qualification has passed
-against the same digests. An attestation signed by the release workflow at a
-release tag therefore says more than "GitHub built this": it says these exact
-bytes are the ones the gates were answered on. Verify before a digest reaches a
-deployment.
+Publication is attested, and it runs only after the Docker suites and the
+end-to-end workload passed against these exact digests. An attestation signed by
+the release workflow at a release tag therefore says more than "GitHub built
+this": it says these exact bytes are the ones that were proved. Verify before a
+digest reaches a deployment.
 
 `--repo` and `--signer-workflow` bind the attestation to this repository's
 release workflow rather than to any workflow anywhere, and `--source-ref` binds
@@ -130,8 +130,8 @@ GitHub-hosted infrastructure, so an attestation claiming a self-hosted origin
 did not come from this path. Each image also carries an SBOM attestation,
 retrievable with `gh attestation download`.
 
-A failure here is a stop. It means the digest is not the one this release
-qualified, whatever a tag says about it.
+A failure here is a stop. It means the digest is not one that this release
+published, whatever a tag says about it.
 
 ## Configuration and provider credentials
 

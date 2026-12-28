@@ -234,8 +234,8 @@ request to replace what confines them.
 **A tier that names its own capsule is outside the configuration the
 release gates observed.** Nothing about that is unsafe — a deployment
 already holds the host's Docker socket, so its operator can run any image
-against that daemon directly — but it is not the configuration any
-qualification result speaks for. `runpool status` reports the image each
+against that daemon directly — but it is not the configuration that a
+release proves. `runpool status` reports the image each
 tier runs, so the deviation is visible rather than inferred.
 
 `resources.memory` is the RAM hard limit. `resources.swap` is additional swap,

@@ -492,8 +492,8 @@ unwinding.
 
 Every procedure here is executed, not just described:
 `scripts/drills/lifecycle.sh <host>` runs them all against a real
-daemon and asserts each outcome, and the integration workflow runs the
-same drills on every change.
+daemon and asserts each outcome, and the job `lifecycle` of `CI` runs the
+same drills on [every change](maintainers/ci.md#the-gates).
 
 **Install.** Build or pull the controller image, create the state
 volume, and run `runpool doctor`. On a healthy, unconfigured host the

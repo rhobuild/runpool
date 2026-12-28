@@ -87,8 +87,8 @@ non-DNS UDP, IPv6, and other ports fail closed. Read the complete
 Prerequisites are Go and a Linux host with rootful Docker Engine 28 and Buildx.
 The version of Go is the one in [`go.mod`](go.mod), which the `go` command of
 any release since 1.21 fetches by itself.
-The selected release-qualification target is documented in the
-[support matrix](docs/reference/support-matrix.md).
+The [support matrix](docs/reference/support-matrix.md) names the engines that a
+release is proved on.
 
 ```bash
 git clone https://github.com/rhobuild/runpool.git
@@ -158,11 +158,10 @@ Runpool provides a canonical Docker Compose manifest for its headless
 controller: no domain, reverse-proxy route, or public port is required.
 
 > [!IMPORTANT]
-> A version is release-qualified only after a no-skip qualification run on the
-> exact platform frozen before its candidate in
-> [`internal/legacy/platform/platform.lock.json`](internal/legacy/platform/platform.lock.json).
-> Each release carries the record that run produced, bound to its commit and to
-> the image digests it publishes;
+> A version is [release-qualified](docs/product-contract.md#the-vocabulary) only
+> after its own images passed the complete release workflow. The
+> [support matrix](docs/reference/support-matrix.md#where-a-release-is-proved) says
+> on which machines, and which file of a release names what proved it;
 > [release readiness](docs/release-readiness.md) lists the gates and the
 > evidence each one leaves.
 
@@ -187,7 +186,7 @@ colocated services. Measure that reserve before deployment. Choose
 | [Architecture](docs/architecture.md) | Components, dependency direction, state, and recovery |
 | [Configuration](docs/reference/configuration.md) | Supported settings and validation rules |
 | [CLI reference](docs/reference/cli.md) | Generated commands, flags, and exit-code behaviour |
-| [Support matrix](docs/reference/support-matrix.md) | Engine compatibility, release reference, and provider scope |
+| [Support matrix](docs/reference/support-matrix.md) | Engine compatibility, the machines that prove a release, and provider scope |
 | [Runbook](docs/runbook.md) | Operations, recovery, backup, GC, and uninstall |
 | [Threat model](docs/security/threat-model.md) | Trust boundary, defences, one known weakness, and accepted exposure |
 | [ADRs](docs/adr/README.md) | Architectural decisions and measured constraints |

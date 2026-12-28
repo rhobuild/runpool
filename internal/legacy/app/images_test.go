@@ -3,7 +3,7 @@ package app
 import "testing"
 
 // Development may select a local capsule image. A release carries the
-// qualified digest and refuses a runtime replacement.
+// digest it was proved with and refuses a runtime replacement.
 func TestCapsuleImageResolution(t *testing.T) {
 	fromEnv := func(k string) string {
 		if k == "RUNPOOL_CAPSULE_IMAGE" {

@@ -45,9 +45,9 @@ const aDocker = "a Docker host"
 var waiting = map[string]string{
 	"internal/legacy/test/contract/capsule": aDocker,
 	"internal/legacy/test/contract/docker":  aDocker,
-	"test/contract/githubactions":           "GitHub",
+	contract:                                "GitHub",
 	"internal/legacy/test/contract/sqlite":  "a disk of a host",
-	"internal/legacy/test/e2e/controller":   "GitHub and a Docker host",
+	endToEnd:                                "GitHub and a Docker host",
 	"test/contract/engine":                  aDocker,
 	capsules:                                "the image of version 2 and a Docker host",
 	answers:                                 "GitHub",
@@ -60,6 +60,7 @@ type where struct {
 	environment []string          // over the one of the call, in the build too
 	waiting     map[string]string // the folders whose tests may skip, with what they need
 	whole       time.Duration     // the limit of the tests of a package
+	live        bool              // each line of a test is told as it comes: they wait for somebody outside
 }
 
 // anywhere is any computer, with no Docker and no GitHub.
@@ -99,7 +100,11 @@ func (t *tree) tested(ctx context.Context, ask asked, w where) verdict {
 		args = append(args, "-run="+ask.pattern)
 	}
 	args = slices.AppendSeq(args, maps.Keys(suites))
-	o, err := t.start(ctx, t.root, slices.Concat(offline, w.environment), "go", args...)
+	runs := *t
+	if w.live && t.tells != nil {
+		runs.beside = &live{tells: t.tells}
+	}
+	o, err := runs.start(ctx, t.root, slices.Concat(offline, w.environment), "go", args...)
 	s, readError := readStream(o.stdout)
 	v = s.judge(t, suites, w.waiting, ask.pattern, err != nil)
 	v.err = errors.Join(err, readError)

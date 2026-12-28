@@ -4,7 +4,8 @@
 
 ## Status
 
-Accepted.
+Accepted. [A release is proved on the machines of GitHub](2026-12-27-a-release-is-proved-on-the-machines-of-github.md)
+says where the platforms of a release are named, and what holds a release to them.
 
 ## Context
 

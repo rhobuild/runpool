@@ -22,7 +22,11 @@ type Release struct {
 // none while a change is judged, and the engine that they were judged on.
 type Proof struct {
 	Release
-	Engine Facts `json:"engine"`
+	// Program is the SHA-256 of the program that the image of the controller has for
+	// this machine. The end-to-end workload leaves it empty, since it starts the image
+	// and reads nothing in it.
+	Program string `json:"controller_program"`
+	Engine  Facts  `json:"engine"`
 }
 
 // ProofFile is where the job of a machine leaves its proof.
@@ -30,6 +34,10 @@ const ProofFile = "engine.json"
 
 // Artifact is the name by which a run keeps the proof of a machine.
 func (c Cell) Artifact() string { return "engine-" + c.String() }
+
+// EndToEnd is the name by which a run keeps the proof of the end-to-end workload. Its
+// engine is the one that GitHub has on that machine, and so it is none of All.
+const EndToEnd = "engine-end-to-end"
 
 // byDigest matches the one name of an image that is always of the same bytes.
 var byDigest = regexp.MustCompile(`^[a-z0-9][a-z0-9./:_-]*@sha256:[0-9a-f]{64}$`)

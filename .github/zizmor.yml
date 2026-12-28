@@ -31,7 +31,6 @@ rules:
     ignore:
       - ci.yml
       - github-jobs.yml
-      - qualify-release.yml
       - release.yml
 
   # The action fills the draft that an earlier try of the same run left. The

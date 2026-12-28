@@ -5,6 +5,25 @@ Notable changes, newest first. Runpool follows
 a version speaks for are listed in
 [the product contract](docs/product-contract.md).
 
+## Unreleased
+
+A release is proved on six machines that GitHub hosts, with two exact versions
+of Docker Engine, on amd64 and arm64. A script that reads `version --json`, or
+the files of a release, finds two changes.
+
+### Release proof
+
+- **`version --json` no longer has `release_qualification_reference`.** A
+  program cannot say what proved it, since the proof comes after the build. The
+  release says it, in `release.json`.
+- **A release after v1.3.0 has `release.json` in place of
+  `release-qualification.json`.** It names the commit, both image digests, the
+  engine of each proof and the checksum of each standalone artifact. The publication
+  waits for the Docker suites on each of those machines, and for a controller that
+  takes real jobs of GitHub, with the same two images that it publishes. The
+  [support matrix](docs/reference/support-matrix.md#where-a-release-is-proved) names
+  the machines, and says what none of them proves.
+
 ## v1.3.0 — 2026-09-02
 
 Changes since v1.2 make credential file permissions an explicit, reviewable

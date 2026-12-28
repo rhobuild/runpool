@@ -48,10 +48,7 @@ import (
 //	RUNPOOL_CONTRACT_REPO_URL    fixture repository URL
 //	RUNPOOL_CONTRACT_REPO_TOKEN  token: self-hosted runner admin + Actions read/write
 //	RUNPOOL_CONTRACT_REPO_A      owner/name of the fixture repository
-//	RUNPOOL_CONTRACT_ARTIFACT_DIR  where evidence lands; required for qualification
-//
-// Under RUNPOOL_CONTRACT_QUALIFY a missing credential, fixture or artifact
-// destination is a failure rather than a skip.
+//	RUNPOOL_CONTRACT_ARTIFACT_DIR  where evidence lands
 const (
 	identityWorkflow    = "identity.yml"
 	identityFixturePath = ".github/workflows/identity.yml"
@@ -150,23 +147,10 @@ type identityEvidence struct {
 	Outcome       string            `json:"outcome"`
 }
 
-func qualifying() bool { return os.Getenv("RUNPOOL_CONTRACT_QUALIFY") != "" }
-
-func requireOrSkip(t *testing.T, name, value string) string {
-	t.Helper()
-	if value == "" {
-		if qualifying() {
-			t.Fatalf("%s is unset during release qualification; live contracts cannot be skipped", name)
-		}
-		t.Skipf("%s not set; the identity suite is opt-in", name)
-	}
-	return value
-}
-
 func newIdentityFixture(t *testing.T, ctx context.Context) *identityFixture {
 	t.Helper()
 	url, token := target(t, envRepoURL, envRepoToken)
-	repo := requireOrSkip(t, envRepoA, os.Getenv(envRepoA))
+	repo, artifacts := value(t, envRepoA), value(t, envArtifactDir)
 	c := newClient(t, url, token)
 	api := newAPI(token)
 
@@ -177,7 +161,7 @@ func newIdentityFixture(t *testing.T, ctx context.Context) *identityFixture {
 		Cleanup:   map[string]string{},
 		Outcome:   "incomplete",
 	}
-	t.Cleanup(func() { f.writeEvidence(t) })
+	t.Cleanup(func() { f.writeEvidence(t, artifacts) })
 
 	// The installed fixture must be the reviewed fixture. Dispatching an
 	// edited workflow measures whatever that edit does, under this
@@ -363,23 +347,15 @@ func (f *identityFixture) awaitAssignments(t *testing.T, ctx context.Context, wi
 	return seen
 }
 
-// writeEvidence lands the artifact. During release qualification the
-// destination is mandatory and a write failure fails the run: evidence
-// that was not archived is evidence that does not exist.
-func (f *identityFixture) writeEvidence(t *testing.T) {
+// writeEvidence lands the artifact, and a write failure fails the run:
+// evidence that was not archived is evidence that does not exist.
+func (f *identityFixture) writeEvidence(t *testing.T, dir string) {
 	t.Helper()
 	if f.evidence.Outcome == "incomplete" && !t.Failed() {
 		f.evidence.Outcome = "passed"
 	}
 	if t.Failed() {
 		f.evidence.Outcome = "failed"
-	}
-	dir := os.Getenv("RUNPOOL_CONTRACT_ARTIFACT_DIR")
-	if dir == "" {
-		if qualifying() {
-			t.Error("RUNPOOL_CONTRACT_ARTIFACT_DIR is unset during release qualification")
-		}
-		return
 	}
 	payload, err := json.MarshalIndent(f.evidence, "", "  ")
 	if err != nil {
@@ -453,13 +429,8 @@ func TestDeliveryIdentityIsStable(t *testing.T) {
 // a gate cannot demand a fact nobody has measured. The evidence artifact
 // is the deliverable of this test as much as its verdict.
 //
-// It is slow by nature — it waits for GitHub's own timer — so outside
-// release qualification it is opt-in even when the rest of the suite
-// runs.
+// It is slow by nature: it waits for GitHub's own timer.
 func TestLapsedAssignmentIsCancelledAndRequeued(t *testing.T) {
-	if os.Getenv("RUNPOOL_CONTRACT_REASSIGNMENT") == "" && !qualifying() {
-		t.Skip("set RUNPOOL_CONTRACT_REASSIGNMENT=1; this test waits for GitHub to lapse an assignment")
-	}
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Minute)
 	defer cancel()
 	f := newIdentityFixture(t, ctx)

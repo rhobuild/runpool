@@ -84,7 +84,7 @@ func (r *report) problem(name string, p problem) {
 	}
 	r.line("      %s: %s", place, p.what)
 	for _, line := range p.detail { // all of it: a test that hung may do it once, and nothing else keeps this
-		r.line("      | %s", line) // the bar keeps GitHub from reading an order in it
+		r.said(line)
 	}
 	if len(r.notes) == annotations {
 		r.more++
@@ -139,6 +139,16 @@ func (r *report) ended() (ended code, what string) {
 	}
 	return r.code, strings.Join(why, "; ")
 }
+
+// tell gives a line of a suite before its verdict is there.
+func (r *report) tell(line string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.said(line)
+}
+
+// said is a line of a program. The bar keeps GitHub from reading an order in it.
+func (r *report) said(line string) { r.line("      | %s", line) }
 
 func (r *report) line(format string, args ...any) {
 	_, _ = fmt.Fprintf(r.out, format+"\n", args...) // the code says how it ended too

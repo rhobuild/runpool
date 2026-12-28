@@ -1,25 +1,24 @@
-# Self-hosted runner labels this repository's workflows target.
+# Every job of this repository runs on a machine that GitHub hosts, so it has no
+# runner of its own to declare.
 #
-# `runpool-release-qualification` identifies the dedicated evidence host
-# described by internal/legacy/platform/platform.lock.json. Only protected
-# release gates use it. Declaring the label here lets the linter distinguish it
-# from a typo.
-#
-# `runpool-standard` is not a runner of this repository's. It is the label
-# a workflow uses to reach a Runpool tier — the default scale set name for
-# a tier called `standard` — and it appears in the example workflow under
-# deploy/workflows, which is the one place a reader can copy it from.
+# `runpool-standard` is the label a workflow uses to reach a Runpool tier — the
+# default scale set name for a tier called `standard` — and it appears in the
+# example workflow under deploy/workflows, which is the one place a reader can
+# copy it from. Declaring it here lets the linter distinguish it from a typo.
 self-hosted-runner:
   labels:
-    - runpool-release-qualification
     - runpool-standard
 
 # GitHub reads `queue` under `concurrency`, and actionlint 1.7.12 does not know
 # it yet. This goes when the pinned version accepts the key.
 paths:
   .github/workflows/report-failures.yml:
-    ignore:
+    ignore: &queue
       - 'unexpected key "queue" for "concurrency" section'
+  .github/workflows/controller-e2e.yml:
+    ignore: *queue
+  .github/workflows/github-contract-tests.yml:
+    ignore: *queue
 
   # Nor `cache-mode`, by which GitHub gives a job no cache.
   .github/workflows/release.yml:

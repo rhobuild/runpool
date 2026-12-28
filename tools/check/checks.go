@@ -49,6 +49,9 @@ var checks = []check{
 	{"images", "", "the two images hold the programs that were compiled, and the controller no shell; it needs Docker", nil, callLimit, judgeImages},
 	{"image", "", "the image that `go run ./tools/build image` made starts its programs, its helper runs a capsule, its iptables writes the rules that Ubuntu's does, and a clean checkout gives the same; it needs Docker, and only a machine of GitHub starts the capsules of its suite", nil, imageLimit, judgeImage},
 	{"answers", "", "what the real GitHub answers to the questions that Runpool rests on; it needs an App of GitHub and its test organization, and RUNPOOL_CONTRACT_WHOLE=true asks as many times as it takes to decide", nil, answersLimit, judgeAnswers},
+	{"contract", "", "what the real GitHub does with the scale sets, the sessions and the runners of test/contract/githubactions; it needs two tokens and the repositories that the workflow GitHub contract tests gives it", nil, contractLimit, judgeContract},
+	{"observations", "", "what the real GitHub does with labels of a scale set that the product does not ask for; it needs what contract does", nil, observationsLimit, judgeObservations},
+	{"controller", "", "the controller of version 1 takes jobs of GitHub from its start to its end, in the two images that RUNPOOL_E2E_CONTROLLER_IMAGE and RUNPOOL_E2E_CAPSULE_IMAGE name; it needs a token of GitHub and a repository, and only a machine of GitHub runs it", nil, endToEndLimit, judgeController},
 	{"jobs", "", "jobs that GitHub sends end well in the capsules of the image that `go run ./tools/build image` made; it needs an App of GitHub and its test organization, and only a machine of GitHub runs it", nil, jobsLimit, judgeJobs},
 	{docker, docker, "the suites that need a Docker host, and what they leave there", nil, dockerLimit, judgeDocker},
 }

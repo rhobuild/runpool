@@ -76,15 +76,13 @@ it.
   author. Once a week, for each group, a maintainer brings the same update in a
   branch and a pull request of his own, and Dependabot closes its one when the
   versions are on `main`.
-- Put the release-qualification runner in a dedicated runner group restricted
-  to this repository. Use labels `self-hosted`, `linux`, `x64`, and
-  `runpool-release-qualification`, with Actions Runner 2.327.1 or newer. It must not host
-  services or production credentials, must never accept pull-request jobs, and
-  must be reprovisioned after each qualification run.
-- Protect `release-qualification` with required release-maintainer approval. Approval
-  is required before any selected capsule digest reaches the privileged
-  self-hosted host. The workflow rejects non-tag refs; reviewers must still
-  verify the protected SemVer tag plus both image digests before approval.
+- Register no self-hosted runner for this repository. Every job runs on a machine
+  that GitHub hosts and throws away after it.
+- Protect `release-qualification` with required release-maintainer approval. The job
+  that uses it gives the key of a GitHub App to a run, which may start from any
+  branch, and drives two images that the run names. Before approval, the reviewer
+  verifies the ref of the run and both image digests. A rehearsal of a release asks
+  for it too.
 - In `release-qualification`, configure a dedicated private E2E fixture
   repository whose own `runpool-e2e.yml` workflow is byte-for-byte equal to
   `internal/legacy/test/e2e/controller/testdata/workload.yml`. Set
@@ -127,9 +125,8 @@ it.
   and allow deployments from the `main` branch only. Disable administrative
   bypass on both environments; while the repository has one maintainer, leave
   self-review enabled on `contract-tests-approval` so its approval remains usable.
-  Scheduled runs and non-qualifying manual runs from `main` use `contract-tests`.
-  A non-qualifying dispatch from another branch is deliberately rejected;
-  pre-merge validation uses `qualify=true` and the reviewed environment instead.
+  Every run from `main` uses `contract-tests`, and a run from any other branch, as
+  one that validates a change before its merge, uses the reviewed environment.
 
   Give each environment a distinct private key for the same fixture App under
   the `RUNPOOL_CONTRACT_APP_PRIVATE_KEY` secret name. The keys grant the same
@@ -154,12 +151,12 @@ it.
   grant and none for reading it back: the packages API reports a repository only
   for a package a workflow published, so the only confirmation that the grant
   took is a push that succeeds. Dispatching `release.yml` by hand is that push,
-  and it stops before qualifying or publishing anything.
+  and it publishes nothing.
 - Keep both packages public. The repository is public; a release whose images
   nobody can pull is not one. [Its gate](ci.md#the-images-of-a-release) pulls both
   with no login, and stops there when one is not.
 - Protect `release-candidate` with release-maintainer approval. It gates the
-  one job that writes to the registry before anything has been qualified: the
+  jobs that write to the registry before anything has been proved: the
   candidate images a release later promotes. The protected `v*` tag is what
   authorizes the run, and this is where that authorization is recorded and can
   be held. With a single maintainer, self-review applies here for the reason

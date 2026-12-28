@@ -6,7 +6,7 @@
 // actually ran without needing a provider.
 //
 // Gated by RUNPOOL_CAPSULE_CONTRACT; the capsule image must exist on
-// the daemon (scripts/contracts/capsule.sh builds it first).
+// the daemon (`go tool check docker` builds it first).
 package capsulecontract
 
 import (
