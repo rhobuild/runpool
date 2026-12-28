@@ -40,6 +40,10 @@ cmd/runpool-helper                     pid 1 beside a job of version 2, for Linu
             -> internal/secret         a text that is shown by nothing that prints it
     -> internal/gateway                the one neighbour of a capsule: its rules and its names
         -> internal/egress             what a job may reach
+    -> internal/isolation/probe        tries from inside what a job must not reach
+        -> internal/isolation/witness  which numbers reached a machine, and who sends them
+        -> internal/hostnet            the networks, addresses and links of a machine
+    -> internal/netroute               by which way a container sends, and whom it asks for names
 
 internal/githubactions                 the provider adapter
 internal/engine                        the container engine Runpool asks for

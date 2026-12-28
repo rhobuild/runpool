@@ -4,7 +4,6 @@
 package gateway
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -154,33 +153,9 @@ type plan struct {
 	own    netip.Addr // the address of the gateway on the job's network
 }
 
-// given waits for the one line of input that has a policy. The wait ends too when the
-// gateway is told to end: its input may stay open with nothing in it. A line with no end was
-// cut, and what there is of it says nothing of its form.
-func given(ctx context.Context, in io.Reader) ([]byte, error) {
-	type answer struct {
-		line []byte
-		err  error
-	}
-	came := make(chan answer, 1)
-	go func() {
-		line, err := bufio.NewReader(io.LimitReader(in, maxPolicy)).ReadBytes('\n')
-		came <- answer{line, err}
-	}()
-	select {
-	case <-ctx.Done():
-		return nil, fmt.Errorf("no policy came: %w", context.Cause(ctx))
-	case a := <-came:
-		if a.err != nil {
-			return nil, fmt.Errorf("the policy did not come whole: %w after %d bytes", a.err, len(a.line))
-		}
-		return a.line, nil
-	}
-}
-
 // plan reads a policy and writes the rules of it for the gateway that is here.
 func (at place) plan(ctx context.Context, in io.Reader) (plan, error) {
-	line, err := given(ctx, in)
+	line, err := protocol.Line(ctx, in, "policy", maxPolicy)
 	if err != nil {
 		return plan{}, err
 	}

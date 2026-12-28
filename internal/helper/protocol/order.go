@@ -142,7 +142,7 @@ func Take(text []byte, version int, form any) error {
 	if first.Version != version {
 		return fmt.Errorf("%w: version %d, and this helper takes %d", ErrForm, first.Version, version)
 	}
-	if err := strict(text, form); err != nil {
+	if err := Strict(text, form); err != nil {
 		return fmt.Errorf("%w: %w", ErrForm, err)
 	}
 	return nil
@@ -180,9 +180,9 @@ func (o Order) check() error {
 	return nil
 }
 
-// strict reads one JSON value, and refuses a field that the form does not have
+// Strict reads one JSON value, and refuses a field that the form does not have
 // and anything after the value.
-func strict(text []byte, form any) error {
+func Strict(text []byte, form any) error {
 	reader := json.NewDecoder(bytes.NewReader(text))
 	reader.DisallowUnknownFields()
 	if err := reader.Decode(form); err != nil {
