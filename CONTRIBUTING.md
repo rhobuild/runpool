@@ -206,14 +206,13 @@ toolchain for repository linting.
 
 ## Pull requests and commits
 
-Open a focused pull request using the repository template. Describe the
-observable change, what the investigation found, the evidence you observed, and
-what would notice the behaviour regressing. Bug fixes include a regression test
-that fails without the fix.
+Open one pull request for one logical change, and fill in the template: what
+changes, why, the contracts touched and how it was tested. The text has at most
+2,000 characters, and none of the comments of the template. A bug fix comes with a
+regression test that fails without the fix.
 
-Paste evidence only where continuous integration cannot reach. A committed test
-is the better record everywhere else, and only what asks the real GitHub never
-runs on a pull request.
+Say what ran, on which system, and what was not tested. What asks the real GitHub
+never runs on a pull request, so give its result there.
 
 A pull request lands as one commit, whose title and text are the title and the
 description of the pull request. They are what someone reads while bisecting, long
@@ -224,8 +223,12 @@ Give it an imperative, scoped title, for example
 `fix(store): retain ambiguous attempts for review`. Keep generated outputs in
 the same pull request as their source.
 
-One logical change in each pull request. Do not hide a meaningful design change
-inside a general cleanup.
+Do not hide a meaningful design change inside a general cleanup. One that limits
+what the code may do later, or that changes a decision, comes with
+[its record](docs/adr/README.md).
+
+A change that a user or an operator notices adds its entry to
+[CHANGELOG.md](CHANGELOG.md), under *Unreleased*.
 
 Every change runs every job of `CI` and `CodeQL`, the Docker suites included, and so
 does a pull request from a fork.

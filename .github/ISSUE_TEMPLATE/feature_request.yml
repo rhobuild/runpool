@@ -1,0 +1,23 @@
+name: Feature request
+description: Propose something new, or a change of what is there
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would it solve?
+      description: What you want to do, and what stops you today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What do you propose?
+      description: How it would work for whoever uses or runs Runpool.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What else have you considered?
+      description: A workaround that you use, or another way to solve it.
