@@ -30,7 +30,13 @@ const testLimit = 4 * time.Minute
 // the store with the detector in the driver too. The package that joins it to Go
 // has the detector, since it uses sync.Map: the linker keeps one copy of what
 // several packages compile, and one without the detector tells races that are none.
-var raced = []string{"-race", "-gcflags=modernc.org/...=-race=false", "-gcflags=modernc.org/sqlite="}
+// So has the one of its files, vfs, which makes locks in the memory of Go. Since Go
+// 1.27 a package without the detector gets a small object with no word to it, and who
+// takes the lock is then told as a race with whoever wrote there before.
+var raced = []string{
+	"-race", "-gcflags=modernc.org/...=-race=false", "-gcflags=modernc.org/sqlite=",
+	"-gcflags=modernc.org/sqlite/vfs=",
+}
 
 // nowhere is where the tests find Docker, so that one that needs it fails on a
 // computer that has it as on one that has not.

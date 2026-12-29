@@ -76,9 +76,15 @@ func environment(o protocol.Order, id identity) []string {
 // its user and with its variables: with one of them less it may not even start.
 // The one that is cleared makes it write its log among its answers.
 func versionCommand(ctx context.Context, o protocol.Order, id identity, said io.Writer) *exec.Cmd {
-	command := exec.CommandContext(ctx, o.Listener, "--version")
-	command.Dir = o.Folder
-	command.Env = append(environment(o, id), "ACTIONS_RUNNER_PRINT_LOG_TO_STDOUT=")
+	command := asRunner(ctx, o, id, said, o.Listener, "--version")
+	command.Env = append(command.Env, "ACTIONS_RUNNER_PRINT_LOG_TO_STDOUT=")
+	return command
+}
+
+// asRunner is a command that has what the runner has: its user, its variables and its folder.
+func asRunner(ctx context.Context, o protocol.Order, id identity, said io.Writer, program string, arguments ...string) *exec.Cmd {
+	command := exec.CommandContext(ctx, program, arguments...)
+	command.Dir, command.Env = o.Folder, environment(o, id)
 	command.Stdout, command.Stderr = said, said
 	// A program that it left may hold the pipe, and the answer is there already.
 	command.WaitDelay = time.Second

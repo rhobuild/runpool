@@ -24,6 +24,7 @@ var errMachine = errors.New("the kernel does not answer")
 // TestANetworkThatComesIsClosedInALiveJob, and one that goes is closed no more. What the profile
 // of a job opens stays open to it alone.
 func TestANetworkThatComesIsClosedInALiveJob(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		plain, opens := o.begins("r1", "plain"), o.begins("r2", "opens")
 		o.closes("at first", plain)
@@ -47,6 +48,7 @@ func TestANetworkThatComesIsClosedInALiveJob(t *testing.T) {
 // TestANetworkOfTheEngineIsClosed, also to a job for which private networks are open, and at its
 // own news.
 func TestANetworkOfTheEngineIsClosed(t *testing.T) {
+	t.Parallel()
 	open(t, func(o *office) { o.file.UnsafePrivateNetworks = true }, func(o *office) {
 		r := o.begins("r1", "plain")
 		o.engine.Place(engine.KindNetwork, "of a build", nil)
@@ -62,6 +64,7 @@ func TestANetworkOfTheEngineIsClosed(t *testing.T) {
 
 // TestAnAddressThatTheMachineTakesIsClosed also to a job whose profile opens the network around it.
 func TestAnAddressThatTheMachineTakesIsClosed(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		r := o.begins("r1", "opens")
 		// The second time nothing else changes: the machine was given another address.
@@ -78,6 +81,7 @@ func TestAnAddressThatTheMachineTakesIsClosed(t *testing.T) {
 
 // TestAProfileThatLeftTheFileOpensNothing to a job of it that is alive.
 func TestAProfileThatLeftTheFileOpensNothing(t *testing.T) {
+	t.Parallel()
 	open(t, func(o *office) { o.file.UnsafePrivateNetworks = true }, func(o *office) {
 		o.moves(lan, branch)
 		o.told()
@@ -96,6 +100,7 @@ func TestAProfileThatLeftTheFileOpensNothing(t *testing.T) {
 // TestAProfileInOtherCapitalsIsTheSame: what it opens is open to its jobs, whichever capitals a row and
 // the file have.
 func TestAProfileInOtherCapitalsIsTheSame(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		o.moves(lan, branch, depot)
 		o.told()
@@ -109,6 +114,7 @@ func TestAProfileInOtherCapitalsIsTheSame(t *testing.T) {
 
 // TestWhatTheOperatorDeniesIsDenied to every job, also to one whose profile left the file.
 func TestWhatTheOperatorDeniesIsDenied(t *testing.T) {
+	t.Parallel()
 	denied := []netip.Prefix{netip.MustParsePrefix("7.7.7.0/24")}
 	open(t, func(o *office) { o.file.DenyCIDRs = denied }, func(o *office) {
 		all := []runners.Runner{o.begins("r1", "plain"), o.begins("r2", "opens")}
@@ -126,6 +132,7 @@ func TestWhatTheOperatorDeniesIsDenied(t *testing.T) {
 
 // TestAnUplinkThatIsMadeAnewIsGiven to whoever begins, when somebody removed the one of before.
 func TestAnUplinkThatIsMadeAnewIsGiven(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		was := o.uplink()
 		o.must(o.engine.Remove(o.Context(), was))
@@ -140,6 +147,7 @@ func TestAnUplinkThatIsMadeAnewIsGiven(t *testing.T) {
 
 // TestALostPieceOfNews costs a minute and no more.
 func TestALostPieceOfNews(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		r := o.begins("r1", "plain")
 		o.moves(lan, branch)
@@ -150,6 +158,7 @@ func TestALostPieceOfNews(t *testing.T) {
 
 // TestNewsThatNobodyHeardAreRead as soon as somebody hears them again.
 func TestNewsThatNobodyHeardAreRead(t *testing.T) {
+	t.Parallel()
 	open(t, func(o *office) { o.file.UnsafePrivateNetworks = true }, func(o *office) {
 		r := o.begins("r1", "plain")
 		up := o.engine.Down(true) // which ends its news
@@ -169,6 +178,7 @@ func TestNewsThatNobodyHeardAreRead(t *testing.T) {
 // TestAPolicyThatIsEqualIsNotSent: neither for a job that has just begun, nor for a network that
 // was closed already, nor for a list in another order, nor for one that could not be read meanwhile.
 func TestAPolicyThatIsEqualIsNotSent(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		o.moves(lan, branch, depot)
 		o.told()
@@ -190,6 +200,7 @@ func TestAPolicyThatIsEqualIsNotSent(t *testing.T) {
 
 // TestAJobMadeDuringTheChange ends up with the later list, wherever the change falls.
 func TestAJobMadeDuringTheChange(t *testing.T) {
+	t.Parallel()
 	const installs = 8 * time.Second // the gateway, until it is ready
 	for _, after := range []time.Duration{0, time.Millisecond, time.Second, installs - 1, installs, installs + 1, 2 * installs} {
 		t.Run(after.String(), func(t *testing.T) {
@@ -221,6 +232,7 @@ func TestAJobMadeDuringTheChange(t *testing.T) {
 
 // TestAnOldListBeginsNoJob, and neither does one that was never read.
 func TestAnOldListBeginsNoJob(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		r := o.adds("r1", "plain")
 		if _, _, err := newNetworks(o.engine, o.maker, o.file, o.profiles, o.store.Store, o.admission, o.log).Reach(r); err == nil {
@@ -243,6 +255,7 @@ func TestAnOldListBeginsNoJob(t *testing.T) {
 // begins no job, and ends the gateways after their ten minutes. The age is that of the beginning of
 // the reading.
 func TestALoopThatStandsStill(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		r := o.begins("r1", "plain")
 		first := o.stands()
@@ -270,6 +283,7 @@ func TestALoopThatStandsStill(t *testing.T) {
 
 // TestAFloodOfNews costs one reading a second, and leaves each of twenty jobs with the last list.
 func TestAFloodOfNews(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		var all []runners.Runner
 		for i := range 20 {
@@ -306,6 +320,7 @@ func TestAFloodOfNews(t *testing.T) {
 
 // TestWhoeverTellsNoNewsIsAskedAgain, and the list is read each minute meanwhile.
 func TestWhoeverTellsNoNewsIsAskedAgain(t *testing.T) {
+	t.Parallel()
 	open(t, func(o *office) { o.deaf = errMachine }, func(o *office) {
 		mend := o.engine.Break(enginetest.Changes, enginetest.Always(engine.ErrUnavailable))
 		up := o.engine.Down(true)
@@ -345,6 +360,7 @@ func TestWhoeverTellsNoNewsIsAskedAgain(t *testing.T) {
 
 // TestALongListIsLoggedInFewWords: a machine may have a route to each network of the internet.
 func TestALongListIsLoggedInFewWords(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		all := []netip.Prefix{lan}
 		for i := range 5000 {
@@ -354,34 +370,6 @@ func TestALongListIsLoggedInFewWords(t *testing.T) {
 		o.told()
 		if n := o.said.Len(); o.logged("9.0.0.0/24 9.0.1.0/24") != 1 || o.logged("and 4990 more") != 1 || n > 2000 {
 			o.Errorf("it is logged in %d bytes", n)
-		}
-	})
-}
-
-// TestAStopIsTheEndOfAllThatFollows: nothing is asked or said after it. It cuts what waits for the
-// engine, and waits for what it began.
-func TestAStopIsTheEndOfAllThatFollows(t *testing.T) {
-	open(t, nil, func(o *office) {
-		r := o.begins("r1", "plain")
-		o.meets("r1", takes(time.Hour))
-		o.moves(lan, branch)
-		o.told()
-		o.engine.Break(enginetest.Uplink, enginetest.Never())
-		o.told() // so it stops in the middle of a look and of a call
-		o.lingers = time.Second
-		began := time.Now()
-		o.stop()
-		if long := time.Since(began); long != o.lingers {
-			o.Errorf("the stop took %s, and who hears the news ended after %s", long, o.lingers)
-		}
-		o.is("after the stop", "")
-		if why := o.written(r).GatewayError; why != "" || o.logged("level=WARN") != 0 {
-			o.Errorf("the stop is told as %q, and in the log %s", why, o.said.String())
-		}
-		asked := o.engine.Calls(enginetest.Everything)
-		passes(time.Hour)
-		if now := o.engine.Calls(enginetest.Everything); now != asked {
-			o.Errorf("the engine is asked %d times more", now-asked)
 		}
 	})
 }

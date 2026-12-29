@@ -119,9 +119,9 @@ goes on is then not known, and is left empty.
 - A clock that was set back passes the last sign of a loop that stands still. For some 8 minutes around it that
   loop seems to go on.
 - An image that was wrong before a start is told 10 minutes after it, though nothing changed.
-- What failed of an image is tried again after a wait that grows up to an hour. So an image that could not be
-  checked while the engine was away may be told once the engine is back, by a name of its own: its jobs wait
-  until then.
+- The row of an image says why its last check failed until one passes. So an image that could not be checked
+  while the engine was away may be told once the engine is back, by a name of its own: the next check may
+  wait for its time, or for the room that jobs have.
 - When GitHub asks to wait again after a rest is over, that is told anew 10 minutes later.
 - When GitHub answers in the sessions again and fails in all else, the address is told anew some minutes later.
 - Once the check has passed, GitHub is told 11 minutes later if it still fails, and a registry an hour

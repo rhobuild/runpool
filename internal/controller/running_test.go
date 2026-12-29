@@ -11,6 +11,7 @@ import (
 // TestAControllerIsKnownByItsWholeName in the list of the kernel. With no such list nobody knows whether
 // it runs, which is an error, and never one that stopped.
 func TestAControllerIsKnownByItsWholeName(t *testing.T) {
+	t.Parallel()
 	const line = "0000000000000000: 00000002 00000000 00010000 0001 01 31337"
 	const list = "Num       RefCount Protocol Flags    Type St Inode Path\n" + line + "\n" + line + " /run/docker.sock\n" + line
 	for name, c := range map[string]struct {

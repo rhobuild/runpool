@@ -123,6 +123,7 @@ func passes(d time.Duration) {
 }
 
 func TestNoJobBeforeEachCauseSpoke(t *testing.T) {
+	t.Parallel()
 	for _, order := range [][]cause{
 		{causeDisk, causeNetworks, causeIsolation}, {causeIsolation, causeNetworks, causeDisk}, {causeNetworks, causeDisk, causeIsolation},
 	} {
@@ -148,6 +149,7 @@ func TestNoJobBeforeEachCauseSpoke(t *testing.T) {
 // TestEachCauseClosesTheMachine by itself, before the store is asked and also when it takes nothing.
 // The store has it as soon as it takes something again, though nobody speaks any more.
 func TestEachCauseClosesTheMachine(t *testing.T) {
+	t.Parallel()
 	for how, fault := range map[string]statetest.Fault{"the store refuses": statetest.Always(errDisk), "it never answers": statetest.Never()} {
 		for c, code := range map[cause]string{causeDisk: diskLow, causeNetworks: networksUnread, causeIsolation: isolationFailed} {
 			t.Run(how+"/"+code, func(t *testing.T) {
@@ -180,6 +182,7 @@ func TestEachCauseClosesTheMachine(t *testing.T) {
 
 // TestAdmissionThatWasNotWrittenStaysClosed, or jobs would start while the store says that none does.
 func TestAdmissionThatWasNotWrittenStaysClosed(t *testing.T) {
+	t.Parallel()
 	for how, fault := range map[string]statetest.Fault{
 		"the store refuses": statetest.Always(errDisk), "it never answers": statetest.Never(), "it fails at the end": statetest.Done(1000, errDisk),
 	} {
@@ -201,6 +204,7 @@ func TestAdmissionThatWasNotWrittenStaysClosed(t *testing.T) {
 
 // TestWhatComesDuringTheOpening is the last word, though the store takes that the machine is open.
 func TestWhatComesDuringTheOpening(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		comes func(j *judged)
 		code  string
@@ -238,6 +242,7 @@ func TestWhatComesDuringTheOpening(t *testing.T) {
 // TestANoThatTheStoreNeverHad keeps no machine closed once its cause says yes. The store has it open
 // all the while, so nothing is left to write.
 func TestANoThatTheStoreNeverHad(t *testing.T) {
+	t.Parallel()
 	judge(t, func(j *judged) {
 		j.yes()
 		mend := j.store.Break(statetest.Writes, statetest.Always(errDisk))
@@ -254,6 +259,7 @@ func TestANoThatTheStoreNeverHad(t *testing.T) {
 
 // TestTheFirstCauseIsShown, whichever spoke last, and since when it is the one.
 func TestTheFirstCauseIsShown(t *testing.T) {
+	t.Parallel()
 	judge(t, func(j *judged) {
 		j.yes()
 		began := time.Now()
@@ -292,6 +298,7 @@ func TestTheFirstCauseIsShown(t *testing.T) {
 // TestEachReasonIsLoggedOnce until the machine takes jobs again: also that of a cause behind
 // another, which the store does not show, and those of one that gives two by turns.
 func TestEachReasonIsLoggedOnce(t *testing.T) {
+	t.Parallel()
 	judge(t, func(j *judged) {
 		j.yes()
 		for times := range 2 {
@@ -320,6 +327,7 @@ func TestEachReasonIsLoggedOnce(t *testing.T) {
 
 // TestAYesIsGoodForItsTime, and the pool closes also while the store holds whoever writes.
 func TestAYesIsGoodForItsTime(t *testing.T) {
+	t.Parallel()
 	judge(t, func(j *judged) {
 		j.yes()
 		passes(50 * 365 * 24 * time.Hour)
@@ -349,6 +357,7 @@ func TestAYesIsGoodForItsTime(t *testing.T) {
 // TestAYesThatIsOverOpensNothing: an answer may come once it is too old, and nothing may start by
 // it before somebody notices.
 func TestAYesThatIsOverOpensNothing(t *testing.T) {
+	t.Parallel()
 	judge(t, func(j *judged) {
 		over := func() { j.admission.Yes(causeDisk, time.Now().Add(-time.Minute), time.Minute) }
 		j.yes()
@@ -371,6 +380,7 @@ func TestAYesThatIsOverOpensNothing(t *testing.T) {
 
 // TestTheAnswerToAnOlderQuestionUndoesNothing, when it comes after that to a newer one.
 func TestTheAnswerToAnOlderQuestionUndoesNothing(t *testing.T) {
+	t.Parallel()
 	judge(t, func(j *judged) {
 		j.yes()
 		older := time.Now()

@@ -17,6 +17,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -43,9 +44,9 @@ func tagOf(name string) string { return "runpool-check:" + name }
 // work would give an image that holds the program of another machine.
 var anyPlatform = []string{"DOCKER_DEFAULT_PLATFORM="}
 
-// from is the line that names the base of an image. On Windows, Git may end the line
-// with a return too.
-var from = regexp.MustCompile(`(?m)^FROM (\S+)\r?$`)
+// from is a line that names the base of a stage: its platform when the line has one, the
+// base, and the name of the stage. On Windows, Git may end the line with a return too.
+var from = regexp.MustCompile(`(?m)^FROM (--platform=\S+ )?(\S+)(?: AS (\S+))?\r?$`)
 
 // judgeImages builds the images and compares them with the programs that were
 // compiled for them. It needs an engine of Docker, so it runs by its name alone.
@@ -97,30 +98,44 @@ func (t *tree) engine(ctx context.Context) (platform, none string, err error) {
 
 // pull brings an image with more than one try, since what then uses it has one: a
 // build can fail for a fault of the tree.
-func (t *tree) pull(ctx context.Context, image string) error {
+func (t *tree) pull(ctx context.Context, image string, flags ...string) error {
+	order := slices.Concat([]string{"pull", "--quiet"}, flags, []string{image})
 	return again.Do(ctx, func(string) {}, func(ctx context.Context) error {
-		_, err := t.run(ctx, anyPlatform, "docker", "pull", "--quiet", image)
+		_, err := t.run(ctx, anyPlatform, "docker", order...)
 		return err
 	})
 }
 
-// pullBase brings the image that a Dockerfile begins from.
-func (t *tree) pullBase(ctx context.Context, file string) error {
+// pullBases brings each image that a stage of a Dockerfile begins from. A stage may also
+// begin from an earlier one, which is in no registry. An image that two stages have comes
+// once, for the platform of the first: the store overlay2 refuses a digest that it has for
+// another platform. The build then brings what the second needs.
+func (t *tree) pullBases(ctx context.Context, file string) error {
 	text, err := os.ReadFile(t.path(file))
 	if err != nil {
 		return err
 	}
-	base := from.FindSubmatch(text)
-	if base == nil {
+	lines := from.FindAllStringSubmatch(string(text), -1)
+	if lines == nil {
 		return fmt.Errorf("%s names no base", file)
 	}
-	return t.pull(ctx, string(base[1]))
+	var known []string
+	for _, line := range lines {
+		platform, base, stage := strings.Fields(line[1]), line[2], line[3]
+		if !slices.Contains(known, base) {
+			if err := t.pull(ctx, base, platform...); err != nil {
+				return err
+			}
+		}
+		known = append(known, stage, base)
+	}
+	return nil
 }
 
-// image builds one, whose base is brought before, and tells what is wrong in it.
+// image builds one, whose bases are brought before, and tells what is wrong in it.
 func (t *tree) image(ctx context.Context, platform string, one shipped) ([]problem, error) {
 	file := "build/" + one.name + "/Dockerfile"
-	if err := t.pullBase(ctx, file); err != nil {
+	if err := t.pullBases(ctx, file); err != nil {
 		return nil, err
 	}
 	found, builds, err := t.dockerfile(ctx, file)

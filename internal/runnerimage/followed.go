@@ -24,6 +24,7 @@ type followed struct {
 type aim struct {
 	pull, check try
 	cuts        int                  // of its pulls in a row, by a disk that got low
+	room        int64                // the most that was free as one of those pulls began
 	verdict     *verdict             // until the book has it
 	refused     map[string]ErrorInfo // the profiles that it does not serve, though it passed as another one
 	until       time.Time            // the rest of one that failed, once this program knows it

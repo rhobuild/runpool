@@ -3,7 +3,8 @@
 
 // Command runpool-helper is what Runpool puts beside a job: as PID 1 of its capsule, as
 // that of its gateway, and as what gives the gateway another policy. It is also what tries, in
-// the place of a job, whether one is kept in. It links nothing but the standard library.
+// the place of a job, whether one is kept in and whether its Docker works. It links nothing but the
+// standard library.
 package main
 
 import (
@@ -19,7 +20,7 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/isolation/probe"
 )
 
-const usage = "usage: runpool-helper capsule | gateway | policy | probe"
+const usage = "usage: runpool-helper capsule | gateway | policy | probe | " + helper.TryService + " | " + helper.TryClient + " | " + helper.TryBuild
 
 func main() {
 	os.Exit(run(strings.Join(os.Args[1:], " ")))
@@ -38,6 +39,10 @@ func run(word string) int {
 		"gateway": gateway.New(os.Stdin, os.Stdout, os.Stderr),
 		"policy":  gateway.NewRenewal(os.Stdin, os.Stderr),
 		"probe":   probe.New(os.Stdin, os.Stdout, os.Stderr),
+
+		helper.TryService: helper.NewService(os.Stderr),
+		helper.TryClient:  helper.NewClient(os.Stderr),
+		helper.TryBuild:   helper.NewBuild(os.Stderr),
 	}[word]
 	if !known {
 		asked = capsule

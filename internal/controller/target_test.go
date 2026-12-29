@@ -21,6 +21,7 @@ import (
 // TestEachScopeHasItsSets: a set is made, found and deleted at a repository, an organization and
 // an enterprise.
 func TestEachScopeHasItsSets(t *testing.T) {
+	t.Parallel()
 	meet(t, nil, func(h *hub) {
 		for _, address := range []string{"acme/app", "acme", "enterprises/umbrella"} {
 			group := scalesets.RunnerGroup{GitHubID: 1, Name: "Default", Default: true}
@@ -62,6 +63,7 @@ func TestEachScopeHasItsSets(t *testing.T) {
 
 // TestTheDefaultGroupIsTheOneThatGitHubSays, whatever its id is.
 func TestTheDefaultGroupIsTheOneThatGitHubSays(t *testing.T) {
+	t.Parallel()
 	meet(t, nil, func(h *hub) {
 		h.github.Group("acme", simulator.RunnerGroup{Name: "ci"})
 		h.says(`"default":true`, `"default":false`, `"default":false`, `"default":true`)
@@ -75,6 +77,7 @@ func TestTheDefaultGroupIsTheOneThatGitHubSays(t *testing.T) {
 // TestASetThatUpdatesItsRunnersIsSaid, as it is found and as it is made. One that is made so is
 // given with the error, since GitHub has it.
 func TestASetThatUpdatesItsRunnersIsSaid(t *testing.T) {
+	t.Parallel()
 	meet(t, nil, func(h *hub) {
 		g := h.at(organization)
 		h.github.Break(simulator.Create, simulator.Without(1, "runnerSetting"))
@@ -98,6 +101,7 @@ func TestASetThatUpdatesItsRunnersIsSaid(t *testing.T) {
 
 // TestASetWhoseAnswerIsLostIsThere: it is asked for once, and found by its name.
 func TestASetWhoseAnswerIsLostIsThere(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		fault  simulator.Fault
 		status int
@@ -127,6 +131,7 @@ func TestASetWhoseAnswerIsLostIsThere(t *testing.T) {
 
 // TestAGroupThatIsGoneTakesNoSet, and has none.
 func TestAGroupThatIsGoneTakesNoSet(t *testing.T) {
+	t.Parallel()
 	meet(t, nil, func(h *hub) {
 		g := h.at(organization)
 		set, err := g.MakeSet(h.Context(), 7, "set", []string{"java"})
@@ -142,6 +147,7 @@ func TestAGroupThatIsGoneTakesNoSet(t *testing.T) {
 // TestADeletionIsOverWhenTheSetIsGone, and not when GitHub does not find the target or says
 // nothing of the set.
 func TestADeletionIsOverWhenTheSetIsGone(t *testing.T) {
+	t.Parallel()
 	type faults map[simulator.Route]simulator.Fault
 	const over = -1
 	lost := simulator.Done(1, 404)
@@ -188,6 +194,7 @@ func TestADeletionIsOverWhenTheSetIsGone(t *testing.T) {
 // over the sets, and its file gets another secret meanwhile. Who is refused hears too what is
 // wrong with the file.
 func TestATargetIsAskedByTheSecretOfThatMoment(t *testing.T) {
+	t.Parallel()
 	meet(t, nil, func(h *hub) {
 		h.accounts, h.file = accountsOf(h.T, h, revoked)
 		g := h.at(organization)
@@ -219,6 +226,7 @@ func TestATargetIsAskedByTheSecretOfThatMoment(t *testing.T) {
 // TestATargetIsAskedByAnotherClientAfterARefusal, when the secret is the same: the client keeps what
 // GitHub gave it for an hour, and GitHub may end that before.
 func TestATargetIsAskedByAnotherClientAfterARefusal(t *testing.T) {
+	t.Parallel()
 	meet(t, nil, func(h *hub) {
 		g := h.at(organization)
 		for _, refused := range []bool{false, true, false} {
@@ -236,6 +244,7 @@ func TestATargetIsAskedByAnotherClientAfterARefusal(t *testing.T) {
 
 // TestACredentialThatCannotBeUsedIsSaidAtOnce, before GitHub is asked for anything.
 func TestACredentialThatCannotBeUsedIsSaidAtOnce(t *testing.T) {
+	t.Parallel()
 	meet(t, nil, func(h *hub) {
 		for name, tc := range map[string]string{"gone": "no credential", "token": ""} {
 			g, err := Targets{h.accounts}.At(h.Context(), name, organization)
@@ -251,6 +260,7 @@ func TestACredentialThatCannotBeUsedIsSaidAtOnce(t *testing.T) {
 
 // TestAQuestionWithNoAnswerHoldsNoOther by the same credential.
 func TestAQuestionWithNoAnswerHoldsNoOther(t *testing.T) {
+	t.Parallel()
 	meet(t, nil, func(h *hub) {
 		g := h.at(organization)
 		h.github.Break(simulator.Address, simulator.Never())

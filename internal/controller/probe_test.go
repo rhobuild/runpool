@@ -66,23 +66,26 @@ func (p *pooled) tries(digest string, stays time.Duration) *checked {
 // which is told from a machine that is out of order. What comes of it is for whoever asked: the store
 // counts no start for it.
 func TestAnImageIsTriedByAProbe(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		says    protocol.Word
+		cannot  string
 		slow    time.Duration
 		falls   bool // the engine does for a moment, which ends nothing
 		version string
 		unfit   bool
 	}{
-		"it works":           {version: "2.339.1"},
-		"its engine falls":   {slow: time.Minute, falls: true, version: "2.339.1"},
-		"it lacks a program": {says: lacking, unfit: true},
-		"its Docker is slow": {says: failed("Docker did not answer: it had 2m0s, and it said nothing"), slow: 2 * time.Minute},
-		"nothing is heard":   {slow: time.Hour},
+		"it works":            {version: "2.339.1"},
+		"its engine falls":    {slow: time.Minute, falls: true, version: "2.339.1"},
+		"it lacks a program":  {says: lacking, unfit: true},
+		"no job builds in it": {cannot: "a job cannot build an image: docker build: exit status 1, and it said nothing"},
+		"its Docker is slow":  {says: failed("Docker did not answer: it had 2m0s, and it said nothing"), slow: 2 * time.Minute},
+		"nothing is heard":    {slow: time.Hour},
 	} {
 		t.Run(name, func(t *testing.T) {
 			play(t, nil, func(s *stand) {
 				p := s.pool()
-				s.refuses, s.slow = tc.says, tc.slow
+				s.refuses, s.cannot, s.slow = tc.says, tc.cannot, tc.slow
 				if tc.falls {
 					s.engine.Break(enginetest.Output, enginetest.Times(2, engine.ErrUnavailable))
 				}
@@ -90,7 +93,7 @@ func TestAnImageIsTriedByAProbe(t *testing.T) {
 				if r := s.rows()[1]; r.Purpose != state.ForProbe || r.ScaleSetID != 0 || r.Profile != "linux" || r.ImageDigest != "2" {
 					s.Errorf("the store has %+v", r)
 				}
-				s.pass(5 * time.Minute)
+				s.pass(10 * time.Minute)
 				if !probe.over || probe.version != tc.version || (probe.err == nil) != (tc.version != "") || errors.Is(probe.err, runners.ErrUnfit) != tc.unfit {
 					s.Errorf("it gives %q and %v", probe.version, probe.err)
 				}
@@ -118,6 +121,7 @@ func TestAnImageIsTriedByAProbe(t *testing.T) {
 // TestAProbeAndAKillBetweenItsWrites leave nothing: the next controller removes what there is of it,
 // whatever the store had by then, and a job has its room.
 func TestAProbeAndAKillBetweenItsWrites(t *testing.T) {
+	t.Parallel()
 	const writes = 4 // its row, that it finished, and in any order that GitHub has none and that it is removed
 	for taken := range writes + 1 {
 		for how, fault := range map[string]statetest.Fault{"it refuses": statetest.Always(errDisk), "it never answers": statetest.Never(),
@@ -160,6 +164,7 @@ func TestAProbeAndAKillBetweenItsWrites(t *testing.T) {
 
 // TestAKillDuringAProbe leaves its capsule to the next controller, which removes it.
 func TestAKillDuringAProbe(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		p := s.pool()
 		probe := p.check("2", time.Hour)
@@ -179,6 +184,7 @@ func TestAKillDuringAProbe(t *testing.T) {
 
 // TestAProbeOfAnImageThatRetires is given up at once, since the store takes no row for it.
 func TestAProbeOfAnImageThatRetires(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		p := s.pool()
 		if probe := p.tries("9", 0); !errors.Is(probe.err, runners.ErrOver) {

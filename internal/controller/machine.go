@@ -26,16 +26,16 @@ type Machine struct {
 }
 
 func (m Machine) Run(ctx context.Context, r runners.Runner, ask func(ctx context.Context) (secret.Text, error), tell runners.Tell) (runners.Exit, error) {
-	return m.run(ctx, r, func(ctx context.Context, _ string) (secret.Text, error) { return ask(ctx) }, tell)
+	return m.run(ctx, r, false, func(ctx context.Context, _ string) (secret.Text, error) { return ask(ctx) }, tell)
 }
 
-// Try makes the capsule of a runner as Run does, and gives the version of the runner in its image
-// once it waits for a credential, which it never gets. The error has runners.ErrUnfit in it when the
-// image has not what a job needs, which stays true of a trial that was cut after that. It is what a
-// runners.Trial of an image runs.
+// Try makes the capsule of a runner as Run does, has it do what a job does with Docker, and gives the
+// version of the runner in its image once it waits for a credential, which it never gets. The error has
+// runners.ErrUnfit in it when the image has not what a job needs, which stays true of a trial that was
+// cut after that. It is what a runners.Trial of an image runs.
 func (m Machine) Try(ctx context.Context, r runners.Runner, trouble func(error)) (runnerVersion string, err error) {
 	ready := errors.New("it is only tried")
-	_, err = m.run(ctx, r, func(_ context.Context, version string) (secret.Text, error) {
+	_, err = m.run(ctx, r, true, func(_ context.Context, version string) (secret.Text, error) {
 		runnerVersion = version
 		return secret.Text{}, ready
 	}, runners.Tell{Busy: func() {}, Trouble: trouble})
@@ -45,12 +45,12 @@ func (m Machine) Try(ctx context.Context, r runners.Runner, trouble func(error))
 	return "", err
 }
 
-func (m Machine) run(ctx context.Context, r runners.Runner, ask capsule.Credential, tell runners.Tell) (runners.Exit, error) {
+func (m Machine) run(ctx context.Context, r runners.Runner, try bool, ask capsule.Credential, tell runners.Tell) (runners.Exit, error) {
 	job, err := m.Job(ctx, r)
 	if err != nil {
 		return runners.Exit{}, err
 	}
-	job.Instance, job.Runner = m.Instance, r.Name
+	job.Instance, job.Runner, job.Try = m.Instance, r.Name, try
 	return ended(m.Maker.Run(ctx, job, ask, capsule.Tell(tell)))
 }
 

@@ -49,7 +49,7 @@ type world struct {
 	checks []string          // those that began: which image, and for which profile
 	logins []string          // that were asked for: the credential and the registry
 	passes []error
-	low    bool
+	free   int64
 	// before is called ahead of each call to the engine, and gives an error in its place.
 	before func(ctx context.Context, call enginetest.Call, name string) error
 	// named has the tags that somebody gave on this machine to an image, by its name.
@@ -66,7 +66,7 @@ type world struct {
 func play(t *testing.T, body func(w *world)) {
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
-		w := &world{T: t, engine: enginetest.New(t, enginetest.Machine()), book: &book{Store: statetest.New(t)}, names: map[string]string{},
+		w := &world{T: t, engine: enginetest.New(t, enginetest.Machine()), book: &book{Store: statetest.New(t)}, names: map[string]string{}, free: 100 << 30,
 			before: func(context.Context, enginetest.Call, string) error { return nil },
 			takes:  func(ctx context.Context, step func(ctx context.Context) error) error { return step(ctx) },
 			check:  func(context.Context, string, string) (string, error) { return version, nil }}
@@ -74,7 +74,7 @@ func play(t *testing.T, body func(w *world)) {
 		w.parts = Parts{
 			Architecture: arch, Engine: asked{w}, Book: w.book, Login: w.login, Check: w.checked,
 			Heard: func(credential string, err error) error { return err },
-			May:   func() bool { w.mu.Lock(); defer w.mu.Unlock(); return !w.low },
+			Free:  func() int64 { w.mu.Lock(); defer w.mu.Unlock(); return w.free },
 			Passed: func(err error) {
 				w.mu.Lock()
 				defer w.mu.Unlock()
@@ -152,9 +152,13 @@ func (a asked) RemoveImage(ctx context.Context, name string) error {
 }
 
 func (w *world) lower(low bool) {
+	w.frees(map[bool]int64{false: 100 << 30}[low])
+}
+
+func (w *world) frees(bytes int64) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.low = low
+	w.free = bytes
 }
 
 // checking changes what the checks do that begin from now on, whichever the profile is, and

@@ -29,6 +29,7 @@ func series(since time.Duration) change {
 
 // TestWhatIsToldOfAMachineThatIsNotSafe, or not known to be, and of what fails besides.
 func TestWhatIsToldOfAMachineThatIsNotSafe(t *testing.T) {
+	t.Parallel()
 	const minute = time.Minute
 	finished := runnerIs(state.RunnerFinished, func(one *state.Runner) { one.FinishedAt = ago(time.Hour) })
 	registered := runnerIs(state.RunnerRegistered, func(*state.Runner) {})

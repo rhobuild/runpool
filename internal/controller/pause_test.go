@@ -52,6 +52,7 @@ func (c *controlled) isRefused(waits time.Duration) {
 // TestAStartThatFailsWaitsLonger each time, also in another controller, and from the third
 // on the next one is a probe, which gets no credential. A good one ends the wait.
 func TestAStartThatFailsWaitsLonger(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		mend := s.engine.Break(enginetest.Create, enginetest.Always(engine.ErrUnavailable))
@@ -88,6 +89,7 @@ func TestAStartThatFailsWaitsLonger(t *testing.T) {
 // TestALimitOfGitHubHoldsItsCredential, for as long as GitHub says and within a minute and
 // an hour. No failure is counted for it, and the sets of another credential go on.
 func TestALimitOfGitHubHoldsItsCredential(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct{ asks, holds time.Duration }{
 		"for 14 minutes": {14 * time.Minute, 14 * time.Minute}, "with no time": {0, time.Minute},
 		"for a second": {time.Second, time.Minute}, "for a day": {day, time.Hour},
@@ -127,6 +129,7 @@ func TestALimitOfGitHubHoldsItsCredential(t *testing.T) {
 // TestARefusedRunnerAsksForNoProbe, which would pass and say nothing of GitHub. The set
 // waits longer each time, and what the machine started is removed.
 func TestARefusedRunnerAsksForNoProbe(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		c := s.control(of, new(runners.Hold), day)
@@ -152,6 +155,7 @@ func TestARefusedRunnerAsksForNoProbe(t *testing.T) {
 // TestAProgramThatStartsNoRunnerWaitsLonger: the machine starts it and GitHub gives it a
 // credential, so nothing else keeps its set from starting one after the other.
 func TestAProgramThatStartsNoRunnerWaitsLonger(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		s.broken = true
 		c := s.control(s.set("linux"), new(runners.Hold), day)

@@ -6,6 +6,7 @@ package controller
 import (
 	"bufio"
 	"context"
+	"io/fs"
 	"strings"
 	"time"
 
@@ -48,10 +49,25 @@ func (s *stand) helper(ctx context.Context, p enginetest.Process) int {
 		say(s.refuses)
 		return protocol.NoRunner
 	}
+	text, err := fs.ReadFile(p.Files, strings.TrimPrefix(protocol.Path, "/"))
+	if err != nil {
+		s.Error(err)
+	}
+	order, err := protocol.Decode(text)
+	if err != nil {
+		s.Error(err)
+	}
+	if order.Try && s.cannot != "" {
+		say(failed(s.cannot))
+		return protocol.NoRunner
+	}
 	say(protocol.Word{Word: protocol.Ready, Runner: "2.339.1"})
 	line, err := bufio.NewReader(p.In).ReadString('\n')
 	if err != nil {
 		return protocol.NoRunner
+	}
+	if order.Try {
+		s.Error("a job finds what is left of a try")
 	}
 	for _, r := range s.rows() { // what is written when a credential arrives
 		s.mu.Lock()

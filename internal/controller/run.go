@@ -209,6 +209,7 @@ func (c *controller) prepare(ctx context.Context) error {
 		Image: c.find, Reach: c.networks.Reach})
 	c.machine = Machine{Maker: maker, Instance: instance, Job: c.jobs.For}
 	c.images = c.imagesOf(f.Profiles)
+	c.admission.mended, c.networks.begun = c.images.Mended, c.images.Begun
 	book := Book{Store: c.store, Image: c.image}
 	c.pool = runners.NewPool(runners.Shared{
 		Book: book, Machine: c.machine, Whole: whole, Swap: noSwap,

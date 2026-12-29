@@ -51,6 +51,7 @@ func (s *stand) gives(f config.File) (got given) {
 // TestEachFieldOfTheConfigurationReachesItsJob, one by one, so that none is read and does nothing. Those
 // that are of no job alone are in TestEachFieldChangesWhatServeDoes.
 func TestEachFieldOfTheConfigurationReachesItsJob(t *testing.T) {
+	t.Parallel()
 	type field struct {
 		change func(f *config.File, p *config.Profile)
 		is     func(g given) bool

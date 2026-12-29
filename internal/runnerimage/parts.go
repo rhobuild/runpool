@@ -45,8 +45,9 @@ type Parts struct {
 	Login func(ctx context.Context, credential, registry string) (*engine.Login, error)
 	// Heard is told what came of each question by a login, and gives the error to tell.
 	Heard func(credential string, err error) error
-	// May says whether the disks have room for another image. It does not wait.
-	May   func() bool
+	// Free gives how many bytes are free on the disk of the images, or none while it has no room for
+	// another one. It does not wait.
+	Free  func() int64
 	Check Check
 	// Passed is told of each pass over the images, with what is wrong that no row says: what failed
 	// in it on this machine, and why a reference has no digest yet. One comes each minute at least,

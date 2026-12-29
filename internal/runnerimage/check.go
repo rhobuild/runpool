@@ -31,18 +31,19 @@ type verdict struct {
 // check has a runner begin in an image that is here.
 func (k *Keeper) check(f *followed, r *Row, image engine.Image) {
 	a, id, of := f.aim(r.Digest), r.ID, Image{r.Reference, r.Digest, r.RunnerVersion}
-	if a.check.work != nil || !k.due(a.check.at) {
+	if a.check.work != nil || !k.ready(&a.check) {
 		return
 	}
 	k.begin(&a.check, func(ctx context.Context) func() {
 		v, err := k.examine(ctx, f.profiles, of, image)
 		return func() {
 			if err != nil {
-				a.check.again()
 				code := ImageUnchecked
 				if errors.Is(err, errNobody) {
 					code = ProfileInvalid
 				}
+				a.check.again()
+				a.check.ofMachine = code == ImageUnchecked
 				k.tell(id, &a.check, code, fmt.Errorf("its check failed on this machine: %w", err))
 				return
 			}

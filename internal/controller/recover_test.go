@@ -76,6 +76,7 @@ func (c *controlled) next(mend func()) *controlled {
 // TestARestartBetweenAnyTwoSteps ends no job and leaves nothing of the runner: a controller
 // ends in each call that a life makes to the store and to the engine, before it is done.
 func TestARestartBetweenAnyTwoSteps(t *testing.T) {
+	t.Parallel()
 	for name, system := range map[string]struct {
 		first  int // the calls before those of the life
 		breaks func(s *stand, after int) (mend func())
@@ -120,6 +121,7 @@ func TestARestartBetweenAnyTwoSteps(t *testing.T) {
 // a container that was taken away leaves a runner of which nobody knows how it ended. Each finished
 // when that was seen, since the count holds it against what GitHub says from then on.
 func TestWhatHappensWithNoController(t *testing.T) {
+	t.Parallel()
 	for name, code := range map[string]*int{"the job ends": new(0), "its container is taken away": nil} {
 		t.Run(name, func(t *testing.T) {
 			play(t, nil, func(s *stand) {
@@ -148,6 +150,7 @@ func TestWhatHappensWithNoController(t *testing.T) {
 
 // TestARowThatWasWrittenWithAnError has nobody who starts its runner, and is closed.
 func TestARowThatWasWrittenWithAnError(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		c := s.control(s.set("linux"), new(runners.Hold), day)
 		c.keep()
@@ -168,6 +171,7 @@ func TestARowThatWasWrittenWithAnError(t *testing.T) {
 // TestWhatNoRowKnowsIsRemoved: what an engine made after a start that failed, or after nothing
 // was found of a runner. What is of the instance itself, or of another one, stays.
 func TestWhatNoRowKnowsIsRemoved(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		c := s.control(s.set("linux"), new(runners.Hold), day)
 		c.keep()
@@ -200,6 +204,7 @@ func TestWhatNoRowKnowsIsRemoved(t *testing.T) {
 // TestWhatComesOfAnAbsentRunnerIsRemoved: a runner that only GitHub still had is over once it is
 // absent there, and whoever took it out leads it no more.
 func TestWhatComesOfAnAbsentRunnerIsRemoved(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		r := s.removed("runner-1", of)
@@ -219,6 +224,7 @@ func TestWhatComesOfAnAbsentRunnerIsRemoved(t *testing.T) {
 // TestGitHubAndTheMachineWaitForNoOther: a removed runner is taken out of GitHub while the machine
 // removes nothing, and what comes late of one that GitHub keeps is removed all the same.
 func TestGitHubAndTheMachineWaitForNoOther(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		s.queue(of, 10*time.Minute)
@@ -249,6 +255,7 @@ func TestGitHubAndTheMachineWaitForNoOther(t *testing.T) {
 
 // TestEachRunnerIsLedByItsSet, and one whose set has nobody is told and goes on.
 func TestEachRunnerIsLedByItsSet(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		s.room = 3
 		sets := []set{s.set("linux"), s.set("other"), s.set("third")}
@@ -281,6 +288,7 @@ func TestEachRunnerIsLedByItsSet(t *testing.T) {
 // TestARowIsReadWhole: the count and whoever leads a runner know of it what its row says. Each
 // moment is another one, so that none is read for another.
 func TestARowIsReadWhole(t *testing.T) {
+	t.Parallel()
 	at := func(second int64) time.Time { return time.Unix(second, 0) }
 	got := runnerOf(state.Runner{ID: 1, Name: "runner-1", Purpose: state.ForJob, ScaleSetID: 2, Profile: "linux",
 		ImageReference: "java", ImageDigest: "sha256:1", RunnerVersion: "2.339.1",

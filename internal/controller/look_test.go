@@ -23,6 +23,7 @@ import (
 // TestTheLookLeavesWhatIsBeingMade: a start takes longer than the time between two looks, and
 // so does whoever wrote its row until he goes on.
 func TestTheLookLeavesWhatIsBeingMade(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		c := s.control(of, new(runners.Hold), day)
@@ -68,6 +69,7 @@ func (m *moved) Runners(ctx context.Context) ([]runners.Runner, error) {
 
 // TestWhatHappensDuringALook: a runner that begins or ends meanwhile is led by one alone.
 func TestWhatHappensDuringALook(t *testing.T) {
+	t.Parallel()
 	for name, set := range map[string]func(m *moved, do func()){
 		"as the machine is asked": func(m *moved, do func()) { m.asks = do },
 		"as the book is read":     func(m *moved, do func()) { m.reads = do },
@@ -122,6 +124,7 @@ func (m *seeing) Owned(context.Context) ([]string, error) {
 // TestDockerIsAskedBeforeAnythingIsRemoved: a list may be older than what is there. It names
 // one that is no more, and has not the one that has a job.
 func TestDockerIsAskedBeforeAnythingIsRemoved(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		run := s.queue(of, 10*time.Minute)
@@ -143,6 +146,7 @@ func TestDockerIsAskedBeforeAnythingIsRemoved(t *testing.T) {
 // TestAListThatFailsGivesNoStep, of the machine or of the store, also when it says a part. It is
 // told once and read again soon.
 func TestAListThatFailsGivesNoStep(t *testing.T) {
+	t.Parallel()
 	for name, fail := range map[string]func(s *stand, c *controlled) (mend func()){
 		"the machine fails": func(s *stand, _ *controlled) func() {
 			return s.engine.Break(enginetest.Owned, enginetest.Always(engine.ErrUnavailable))
@@ -185,6 +189,7 @@ func TestAListThatFailsGivesNoStep(t *testing.T) {
 
 // TestAStopOfTheLook is no trouble, and waits for whom the look found.
 func TestAStopOfTheLook(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		s.removed("runner-1", of)
@@ -206,6 +211,7 @@ func TestAStopOfTheLook(t *testing.T) {
 
 // TestALookThatFailsAgainIsToldAgain, when it had gone well since.
 func TestALookThatFailsAgainIsToldAgain(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		s.control(s.set("linux"), new(runners.Hold), day).keep()
 		for range 2 {
@@ -222,6 +228,7 @@ func TestALookThatFailsAgainIsToldAgain(t *testing.T) {
 // TestAnEngineThatIsGoneGivesNoAnswer, and one that refuses does: the controller ends when it
 // has none for too long.
 func TestAnEngineThatIsGoneGivesNoAnswer(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		machine := s.control(s.set("linux"), new(runners.Hold), day).Machine
 		for why, gone := range map[error]bool{engine.ErrUnavailable: true, errDisk: false} {
