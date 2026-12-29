@@ -181,18 +181,24 @@ func TestASetHasNoFailureOrErrorWithNoReason(t *testing.T) {
 	}
 }
 
-// TestRunnersInVainSaySinceWhen, for as long as each comes before the last one says nothing more.
+// TestRunnersInVainSaySinceWhen, for as long as each comes before those before it say nothing more.
+// Two that end at once are written in any order, and a clock that is set back begins anew.
 func TestRunnersInVainSaySinceWhen(t *testing.T) {
 	inBubble(t, func(t bubble) {
 		s, first := serving(t.T), now()
+		const m, h = time.Minute, time.Hour
 		for _, step := range []struct {
-			after time.Duration
-			since time.Time
-		}{{0, first}, {time.Hour, first}, {time.Hour + time.Minute, first.Add(2*time.Hour + time.Minute)}} {
+			after, ahead, holds time.Duration // ahead is how far the clock of that moment is
+			since, until        time.Duration // from the first
+		}{{0, 0, h, 0, h}, {0, 0, m, 0, h}, {h, 0, h, 0, 2 * h}, {h + m, 0, h, 2*h + m, 3*h + m},
+			{0, 24 * h, h, 26*h + m, 27*h + m}, {0, 0, h, 2*h + m, 3*h + m}} {
 			t.pass(step.after)
-			update(t.T, s, func(tx *Tx) error { return tx.SetRunnerError(1, "GitHub answers 500", time.Hour) })
-			if have := sets(t.T, s)[0]; !have.RunnerErrorSince.Equal(step.since) || !have.RunnerErrorUntil.Equal(now().Add(time.Hour)) {
-				t.Errorf("they take no job since %s, until %s; want since %s, for an hour", have.RunnerErrorSince, have.RunnerErrorUntil, step.since)
+			update(t.T, s, func(tx *Tx) error {
+				tx.now = tx.now.Add(step.ahead)
+				return tx.SetRunnerError(1, "GitHub answers 500", step.holds)
+			})
+			if have := sets(t.T, s)[0]; !have.RunnerErrorSince.Equal(first.Add(step.since)) || !have.RunnerErrorUntil.Equal(first.Add(step.until)) {
+				t.Errorf("they take no job since %s, until %s; want %s and %s after %s", have.RunnerErrorSince, have.RunnerErrorUntil, step.since, step.until, first)
 			}
 		}
 	})

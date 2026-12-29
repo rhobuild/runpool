@@ -179,8 +179,14 @@ func TestAnOutageHasOneName(t *testing.T) {
 		"another has the session":    {false, ofGitHub(simulator.Poll, simulator.Always(409)), "session_down " + acme, "409", 10 * minute, 2 * minute},
 		"the credential is refused":  {false, ofGitHub(simulator.Everything, simulator.Always(401)), "credential_refused " + acme, "401", 0, 10 * minute},
 		"there is no runner group":   {true, misses, "runner_group_missing https://github.com/acme (runner group builders)", "", 0, 10 * minute},
-		"no runner gets a job":       {false, ofGitHub(simulator.JIT, simulator.Always(500)), "runner_failing linux.x64.", "500", 15 * minute, 3 * minute},
+		// In these two a runner takes a second to be ready, so all three begin before the first fails. The
+		// next one waits for as long as so many failures ask, and how many began would be chance.
+		"no runner gets a job": {false, func(s *stand, p *Parts) func() func() {
+			s.slow = time.Second
+			return ofGitHub(simulator.JIT, simulator.Always(500))(s, p)
+		}, "runner_failing linux.x64.", "500", 15 * minute, 3 * minute},
 		"each runner ends by itself": {false, func(s *stand, _ *Parts) func() func() {
+			s.slow = time.Second
 			return func() func() { s.broken = true; return func() { s.broken = false } }
 		}, "runner_failing linux.x64.", "its code is", 15 * minute, 10 * minute},
 		"no runner can be made": {false, ofEngine(enginetest.Create, enginetest.Always(errors.New("no space"))), "start_failing linux.x64.", "", 4 * minute, 10 * minute},
