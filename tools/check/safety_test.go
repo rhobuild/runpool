@@ -96,7 +96,7 @@ func TestAWorkflowIsJudgedByWhatItGives(t *testing.T) {
 			if (v.err == nil) != (test.err == "") || !strings.Contains(fmt.Sprint(v.err), test.err) {
 				t.Errorf("it could not judge: %v", v.err)
 			}
-			if v.err == nil && v.read != 6 { // the four, and the two that workflows always names
+			if v.err == nil && v.read != 5 { // the four, and the one that workflows always names
 				t.Errorf("it judged %d files", v.read)
 			}
 		})

@@ -48,15 +48,12 @@ What holds `main` in that case is everything else: the required checks, and
 conversations that must be resolved. CODEOWNERS
 still requests review on every pull request and still records who answers for
 each path; it simply stops being a lock only one person can close and only that
-same person can force. The approval that does exist is the `release`
-environment's, which permits self-review and gates the only irreversible act —
-publishing a release.
+same person can force.
 
 Raise the setting as soon as the maintainer team gains a second member.
 
 Protect `v*` tags from update and deletion and restrict tag creation to release
-maintainers. A release workflow is only as trustworthy as the tag that starts
-it.
+maintainers. A release is only as trustworthy as its tag.
 
 ## Actions and environments
 
@@ -78,29 +75,6 @@ it.
   versions are on `main`.
 - Register no self-hosted runner for this repository. Every job runs on a machine
   that GitHub hosts and throws away after it.
-- Protect `release-qualification` with required release-maintainer approval. The job
-  that uses it gives the key of a GitHub App to a run, which may start from any
-  branch, and drives two images that the run names. Before approval, the reviewer
-  verifies the ref of the run and both image digests. A rehearsal of a release asks
-  for it too.
-- In `release-qualification`, configure a dedicated private E2E fixture
-  repository whose own `runpool-e2e.yml` workflow is byte-for-byte equal to
-  `internal/legacy/test/e2e/controller/testdata/workload.yml`. Set
-  `RUNPOOL_E2E_ORGANIZATION`, `RUNPOOL_E2E_REPOSITORY`,
-  `RUNPOOL_E2E_GIT_REVISION`, and
-  `RUNPOOL_E2E_APP_CLIENT_ID` as Environment variables and
-  `RUNPOOL_E2E_APP_PRIVATE_KEY` as an Environment secret. Install the App only
-  on that repository with Actions and Administration write, Contents read, and
-  Packages write. The workflow mints a short-lived installation token; do not
-  store a personal access token. The fixture workflow removes the image
-  version it pushed as its final step, with its own run token: a repository's
-  token may manage a package that repository published, through the
-  user-scoped route. The harness cannot do it — the App installation token it
-  holds is refused by the packages API — which is why the deletion lives in
-  the workload rather than beside the evidence. A run
-  that never completes may leave its version behind; the evidence names the
-  tag, and the maintainer removes it with a classic personal token holding
-  `read:packages` and `delete:packages`.
 - Protect the environment `contract-tests-approval` and configure a GitHub App
   installed on the fixture organization and limited to the fixture repositories. Grant only
   repository Actions, Contents and Administration plus organization
@@ -139,27 +113,13 @@ it.
   against GitHub unless somebody dispatches them: Dependabot keeps that update
   out of the grouped batch, CODEOWNERS holds `go.mod`, and the reviewer runs
   `GitHub contract tests` by hand and links the run before merging.
-- Link the `runpool` and `runpool/capsule` container packages to this
-  repository with the Write role, from each package's own Actions access
-  settings. A package created outside a workflow — by a person pushing from a
-  laptop — carries no repository link, and this repository's `GITHUB_TOKEN`
-  cannot write to it: the release builds the image and then fails at its first
-  push with `denied: permission_denied: write_package`. There is no API for the
-  grant and none for reading it back: the packages API reports a repository only
-  for a package a workflow published, so the only confirmation that the grant
-  took is a push that succeeds. Dispatching `release.yml` by hand is that push,
-  and it publishes nothing.
-- Keep both packages public. The repository is public; a release whose images
-  nobody can pull is not one. [Its gate](ci.md#the-images-of-a-release) pulls both
-  with no login, and stops there when one is not.
-- Protect `release-candidate` with release-maintainer approval. It gates the
-  jobs that write to the registry before anything has been proved: the
-  candidate images a release later promotes. The protected `v*` tag is what
-  authorizes the run, and this is where that authorization is recorded and can
-  be held. With a single maintainer, self-review applies here for the reason
-  the rulesets section gives: a bypass taken on every run protects nothing.
-- Protect `release` with required maintainers and the external security review
-  approval. Only the final publish job may use it.
+- Keep the packages `runpool` and `runpool/capsule` public. The repository is
+  public; a release whose images nobody can pull is not one.
+- Limit the environments `release`, `release-candidate` and
+  `release-qualification` to `main`, with a required reviewer in `release` and no
+  administrative bypass. No workflow uses them now. Do not delete them: GitHub
+  makes an environment again, with no protection, when a workflow names one that
+  is not there.
 
 ## Security features
 

@@ -159,11 +159,9 @@ controller: no domain, reverse-proxy route, or public port is required.
 
 > [!IMPORTANT]
 > A version is [release-qualified](docs/product-contract.md#the-vocabulary) only
-> after its own images passed the complete release workflow. The
-> [support matrix](docs/reference/support-matrix.md#where-a-release-is-proved) says
-> on which machines, and which file of a release names what proved it;
-> [release readiness](docs/release-readiness.md) lists the gates and the
-> evidence each one leaves.
+> after its own images passed the complete release workflow. The pages at its tag
+> list the gates and the evidence each one leaves, as
+> [those of v1.3.0](https://github.com/rhobuild/runpool/blob/v1.3.0/docs/release-readiness.md) do.
 
 | Platform | Entry point |
 | --- | --- |
@@ -190,7 +188,6 @@ colocated services. Measure that reserve before deployment. Choose
 | [Runbook](docs/runbook.md) | Operations, recovery, backup, GC, and uninstall |
 | [Threat model](docs/security/threat-model.md) | Trust boundary, defences, one known weakness, and accepted exposure |
 | [ADRs](docs/adr/README.md) | Architectural decisions and measured constraints |
-| [Release readiness](docs/release-readiness.md) | The objective gates a release must satisfy |
 
 ## Contributing and security
 

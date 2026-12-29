@@ -5,7 +5,7 @@ controller has no inbound application endpoint, so it needs no domain,
 reverse-proxy route, or published port.
 
 The manifests require an explicit image reference: a deployment is supported when
-its image is of a [release-qualified](release-readiness.md) version and its host is
+its image is of a [release-qualified](product-contract.md#the-vocabulary) version and its host is
 inside the [support matrix](reference/support-matrix.md).
 
 ## Deployment surface
@@ -97,11 +97,11 @@ the [support matrix](reference/support-matrix.md#where-a-release-is-proved).
 
 ## Verify the release provenance
 
-Publication is attested, and it runs only after the Docker suites and the
-end-to-end workload passed against these exact digests. An attestation signed by
-the release workflow at a release tag therefore says more than "GitHub built
-this": it says these exact bytes are the ones that were proved. Verify before a
-digest reaches a deployment.
+The publication of each version is attested, and it ran only after the gates of
+that version had passed for these exact digests. An attestation signed by the
+release workflow at a release tag therefore says more than "GitHub built this":
+it says these exact bytes are the ones that were proved. Verify before a digest
+reaches a deployment.
 
 `--repo` and `--signer-workflow` bind the attestation to this repository's
 release workflow rather than to any workflow anywhere, and `--source-ref` binds
@@ -125,7 +125,7 @@ version that Go made from it, such as `v2.0.1-0.20270104120000-0123456789ab`.
 What tells it from a release is `runpool-capsule:dev`, which is the pairing a
 development build uses and not something to verify against a registry.
 
-`--deny-self-hosted-runners` is not decoration. Publication runs on
+`--deny-self-hosted-runners` is not decoration. Publication ran on
 GitHub-hosted infrastructure, so an attestation claiming a self-hosted origin
 did not come from this path. Each image also carries an SBOM attestation,
 retrievable with `gh attestation download`.

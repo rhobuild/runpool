@@ -20,9 +20,10 @@ type exposure struct {
 	old, new string
 }
 
-// closed has two workflows that nothing is wrong with. They have the names of
-// two that this tree has, so an answer in the settings that takes a rule off
-// for the whole of one of them lets its fault pass here too.
+// closed has two workflows that nothing is wrong with. The first has the name of one
+// that this tree has, so an answer in the settings that takes a rule off for the whole
+// of that one lets its fault pass here too. The second is what publishes a release,
+// which no workflow of this tree does.
 var closed = map[string]string{
 	"ci.yml": `name: ci
 on: pull_request

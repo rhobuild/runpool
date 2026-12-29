@@ -5,17 +5,12 @@ package main
 
 import (
 	"maps"
-	"slices"
 	"strings"
 	"testing"
-
-	"github.com/rhobuild/runpool/v2/tools/cell"
 )
 
-// The machine that the stand-in of Docker says to be, and what it says of it.
+// The machine that the stand-in of Docker says to be.
 const named = "29.10.1-overlay2-none-24.04-arm64"
-
-var facts = cell.Facts{Cell: cell.Cell{Engine: "29.10.1", Store: "overlay2", Isolation: "none", System: "24.04", Architecture: "arm64"}, Cgroups: " by "}
 
 const (
 	aSuite = "package a\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nvar _ = os.Args\n\n"
@@ -28,68 +23,43 @@ const (
 )
 
 // suited plants a tree with two suites, and judges it on the machine that is named.
-func suited(t *testing.T, but map[string]string, flags ...string) (*tree, verdict) {
+func suited(t *testing.T, but map[string]string) (*tree, verdict) {
 	t.Helper()
-	files := published(map[string]string{
+	files := map[string]string{
 		"test/contract/capsule/a_test.go": aSuite + "func TestCapsule(t *testing.T) {}\n", "test/contract/docker/a_test.go": holdsThere,
 		host + "context": "default", host + "containers/before": "", host + "networks/bridge": "", host + "volumes/before": "",
-	})
-	maps.Copy(files, but)
-	if flags == nil { // the controller of this tree
-		files[host+"controller/usr/local/bin/runpool"] = ofTheBuild
 	}
+	maps.Copy(files, but)
 	planted := engined(t, files)
 	t.Setenv("DOCKER_CONTEXT", "another")
 	t.Setenv("DOCKER_HOST", "")
 	folders := waiting
 	t.Cleanup(func() { waiting = folders })
 	waiting = map[string]string{"test/contract/capsule": aDocker, "test/contract/docker": aDocker} // those of the planted tree
-	ask, err := read(slices.Concat([]string{docker, "-cell", named}, flags))
+	ask, err := read([]string{docker, "-cell", named})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return planted, ask.checks[0].judge(t.Context(), planted, ask)
 }
 
-// The suites start the capsule that a release publishes, and the machine leaves a
-// proof of those two images and of no other.
-func TestTheSuitesJudgeTheImagesOfARelease(t *testing.T) {
-	for _, test := range []struct {
-		name   string
-		flags  []string
-		starts string
-		proof  cell.Proof
-	}{
-		{"a change", nil, tagOf("capsule"), cell.Proof{Release: cell.Release{Commit: thisCommit}, Engine: facts}},
-		{"a release", []string{"-controller", ready.Controller, "-capsule", ready.Capsule, "-version", ready.Version}, ready.Capsule,
-			cell.Proof{Release: ready, Program: ofTheRelease, Engine: facts}},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			planted, v := suited(t, nil, test.flags...)
-			if v.code() != holds || v.read != 2 {
-				t.Errorf("it judged %d and ended with %d: %v %q %q", v.read, v.code(), v.err, shown(v.problems), v.left)
-			}
-			if starts, _ := here(planted.path(host + "tags/" + developed)); starts != test.starts {
-				t.Errorf("the suites start %q, want %q", starts, test.starts)
-			}
-			if left, _ := proofOf(t, planted); left != test.proof {
-				t.Errorf("it left %+v", left)
-			}
-		})
+func TestTheSuitesStartTheCapsuleOfThisTree(t *testing.T) {
+	planted, v := suited(t, nil)
+	if v.code() != holds || v.read != 2 {
+		t.Errorf("it judged %d and ended with %d: %v %q %q", v.read, v.code(), v.err, shown(v.problems), v.left)
+	}
+	if starts, _ := here(planted.path(host + "tags/" + developed)); starts != tagOf("capsule") {
+		t.Errorf("the suites start %q", starts)
 	}
 }
 
-// Nothing of a suite is lost behind the one beside it, and what did not hold leaves nothing
-// that a release could take for a proof.
+// Nothing of a suite is lost behind the one beside it.
 func TestEachThingThatASuiteLeavesIsTold(t *testing.T) {
-	planted, v := suited(t, map[string]string{"test/contract/capsule/a_test.go": leaves, "test/contract/docker/a_test.go": "package a\n"})
+	_, v := suited(t, map[string]string{"test/contract/capsule/a_test.go": leaves, "test/contract/docker/a_test.go": "package a\n"})
 	same(t, shown(v.problems), "test/contract/capsule/a_test.go:14: TestFails: 1",
 		"test/contract/capsule: its tests leave the container c", "test/contract/capsule: its tests leave the network n",
 		"test/contract/capsule: its tests leave the volume v")
 	same(t, v.left, "test/contract/capsule/a_test.go:17: TestSkips was skipped: no reason", "test/contract/docker: there was nothing to judge")
-	if left, there := proofOf(t, planted); there {
-		t.Errorf("it left the proof %+v", left)
-	}
 }
 
 // The suites make containers with every right, so none runs on a machine that nobody

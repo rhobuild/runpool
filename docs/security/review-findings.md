@@ -1,8 +1,8 @@
 # Security review findings
 
-[Release readiness](../release-readiness.md) holds the release authorization
-gate closed until every finding affecting the release boundary is resolved or
-explicitly accepted. This is where that is recorded.
+The release authorization gate stays closed until every finding affecting the
+release boundary is resolved or explicitly accepted. This is where that is
+recorded.
 
 [Review scope](review-scope.md) defines the boundary and the questions a review
 answers. This file records what came back.

@@ -5,9 +5,8 @@
 //
 //	go tool retry docker pull IMAGE
 //
-// It is for a download, and for a push that leaves the same whether it is done
-// once or twice. The package again has how many times and when, and why nothing
-// else is repeated.
+// It is for a download. The package again has how many times and when, and why
+// nothing else is repeated.
 //
 // The command gets no input, since only the first try could read it. Its output
 // goes where the one of this program goes, so what a try that failed wrote

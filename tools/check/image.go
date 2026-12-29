@@ -51,6 +51,12 @@ func judgeImage(ctx context.Context, t *tree, _ asked) verdict {
 	return v
 }
 
+// commit is the one that this tree has.
+func (t *tree) commit(ctx context.Context) (string, error) {
+	o, err := t.run(ctx, nil, "git", "rev-parse", "HEAD")
+	return strings.TrimSpace(o.stdout), err
+}
+
 // built gives the image that this tree made, with the architecture of the engine that it
 // is judged on. With no image, the verdict says why there is none to judge.
 func (t *tree) built(ctx context.Context, v *verdict) (image *oci.Layout, architecture string) {

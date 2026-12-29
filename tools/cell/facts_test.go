@@ -39,7 +39,7 @@ func TestTheFactsAreThoseOfTheEngine(t *testing.T) {
 	}
 }
 
-// TestAnEngineThatIsNotKnownIsNoFact: a proof would name a machine that it is not of.
+// TestAnEngineThatIsNotKnownIsNoFact: a check would pass by the name of another machine.
 func TestAnEngineThatIsNotKnownIsNoFact(t *testing.T) {
 	for name, one := range map[string]struct{ version, info, says string }{
 		"no engine answers":        {"", overlay, "docker version"},

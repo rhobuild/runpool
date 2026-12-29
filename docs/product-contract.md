@@ -14,11 +14,10 @@ once something enforces it.
 | **supported** | Released, qualified where required, and inside the support matrix |
 
 Release qualification is reproducible first-party engineering evidence, not a
-third-party certification.
-[The support matrix](reference/support-matrix.md#where-a-release-is-proved) says
-on which machines each part of that workflow runs. A version reaches each of
-these states by passing the gates in [release readiness](release-readiness.md),
-and reaches none of them by assertion.
+third-party certification. A version reaches each of these states by passing the
+gates of its own release, which the pages at its tag list, as
+[those of v1.3.0](https://github.com/rhobuild/runpool/blob/v1.3.0/docs/release-readiness.md)
+do, and reaches none of them by assertion.
 
 ## What Runpool promises
 

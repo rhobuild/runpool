@@ -77,5 +77,6 @@ database snapshot held across CLI invocations.
 ## Completions
 
 `go generate ./internal/legacy/command/...` writes bash, zsh and fish
-completions to `dist/completions/`. They are generated, not committed:
-a release publishes them, and a working tree regenerates them.
+completions to `dist/completions/`. They are generated, not committed: each
+published version has them in `runpool-completions.tar.gz`, and a working tree
+regenerates them.

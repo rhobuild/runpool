@@ -6,8 +6,9 @@ What Runpool runs on. *Implemented*, *tested live*, *release-qualified* and
 
 This page draws the line between what a release proved and what it assumed. A
 property appears as tested or supported only once the live matrix behind it has
-run against a real host; the evidence each gate leaves is in
-[release readiness](../release-readiness.md).
+run against a real host. The gates of a published version, and the evidence each
+one leaves, are in the pages at its tag, as
+[those of v1.3.0](https://github.com/rhobuild/runpool/blob/v1.3.0/docs/release-readiness.md).
 
 ## Runtime compatibility
 
@@ -41,12 +42,13 @@ a machine says which one it has.
 
 ## Where a release is proved
 
-This section is about the releases of this tree. What proved a published version is
-in this page at its tag, and in the record that the release has:
-`release-qualification.json` up to v1.3.0, and `release.json` after it.
+A release of this tree is proved on machines that GitHub hosts, as
+[the record](../adr/2026-12-27-a-release-is-proved-on-the-machines-of-github.md) says.
+No workflow publishes one now, and these machines judge each change. What proved a
+published version is in this page at its tag, and in the
+`release-qualification.json` that the release has.
 
-A release is proved on machines that GitHub hosts. Six of them have an engine that
-the repository installs by its exact version, from
+Six machines have an engine that the repository installs by its exact version, from
 [Docker's own packages](https://download.docker.com/linux/ubuntu/):
 
 | Docker Engine | Image store | System | Architectures |
@@ -55,18 +57,15 @@ the repository installs by its exact version, from
 | 29.10.2 | overlay2 | Ubuntu 24.04 | amd64, arm64 |
 | 29.10.1 | overlay2 | Ubuntu 24.04 | amd64, arm64 |
 
-Each one pulls both images of the release by digest, passes every Docker suite with
-that capsule, and leaves what its engine said of itself in the `release.json` that
-the release has. [The page of the checks](../maintainers/ci.md#the-images-of-a-release)
+Each one passes every Docker suite with the capsule that the tree builds.
+[The page of the checks](../maintainers/ci.md#the-engines-by-their-exact-version)
 says how.
 
-Three suites run on amd64 with Ubuntu 24.04 alone, with the Docker Engine that GitHub
-has on that machine, whose version is not chosen here: the end-to-end workload of the
-controller, the durability suite and the lifecycle drills. The first drives the two
-images of the release, and `release.json` names its engine too. The other two judge the
-code of its commit.
+Two suites run on amd64 with Ubuntu 24.04 alone, with the Docker Engine that GitHub
+has on that machine, whose version is not chosen here: the durability suite and the
+lifecycle drills.
 
-No machine of a release has another distribution, its kernel or its own package of
+None of these machines has another distribution, its kernel or its own package of
 Docker, the driver `cgroupfs`, or the nftables backend, so what is said here of one of
 those is expected and not proved. The table is where the evidence comes from, and not a
 version pin for whoever runs Runpool.
@@ -83,17 +82,13 @@ version pin for whoever runs Runpool.
 | `public-internet-only` in shared mode | Open capsule egress to host and private networks is incompatible with the coexistence contract |
 | `systemd` or `cgroupfs` driver | Read from the daemon at startup; the parent form is generated for the reported driver. It is verified live for `systemd`, and by the hermetic suite for `cgroupfs` |
 
-**What is built is what is proved.** [`release.yml`](../../.github/workflows/release.yml)
-builds `linux/amd64` and `linux/arm64`, which is what GitHub's runner image publishes,
-and the machines above judge both.
+**What is built is what is judged.** Each change builds `linux/amd64` and
+`linux/arm64`, which is what GitHub's runner image publishes, and the machines above
+judge both.
 
-A release publishes an index per image covering both, and a standalone
-binary per platform. Each platform is built on a runner of its own
-architecture and the index is assembled from the digests they pushed, so
-one immutable reference is correct for either: the daemon resolves the
-matching child at pull time. The index assembly fails if it serves fewer
-platforms than the run built, and the release if an image or a program is for an
-architecture that no machine above has.
+A published version has an index per image covering both, and a standalone
+binary per platform, so one immutable reference is correct for either: the
+daemon resolves the matching child at pull time.
 
 No other operating system is built for. A capsule runs a Linux daemon and
 a Linux runner inside a container, and its limits are cgroup v2 and
@@ -103,9 +98,7 @@ requirement above rather than as a policy anyone may revise.
 
 `runpool doctor` checks the machine-verifiable requirements and refuses to
 start when they are not met. In shared mode it reports a warning that a job has
-the authority of root on a host with other services. The end-to-end workload
-of a release verifies that the cleanup of the controller preserves unrelated
-container, network and volume sentinels. A host that cannot
+the authority of root on a host with other services. A host that cannot
 honour the machine contract must fail at startup, not midway through a job.
 
 ## Provider support
@@ -122,8 +115,8 @@ separately from what is *accepted*.
 
 | Target | State |
 | --- | --- |
-| `github.com`, repository scope | Qualified: the end-to-end workload of each release runs there |
-| `github.com`, organization scope | Tested live: the provider contracts run there each week, and no gate of a release does |
+| `github.com`, repository scope | Qualified: the end-to-end workload of each published version ran there |
+| `github.com`, organization scope | Tested live: the provider contracts run there each week, and ran there as a gate of each published version |
 | Enterprise Cloud with data residency (`*.ghe.com`) | Accepted, unqualified. It is GitHub's own hosted service under another hostname and reaches the same endpoints |
 | GitHub Enterprise Server | Accepted, unqualified. The provider client derives its API under `/api/v3`, using the same endpoints |
 | Enterprise scope (`/enterprises/<name>`) | Accepted, unqualified, and the least exercised of the three: runner registration goes to an endpoint no suite in this repository reaches |
@@ -150,11 +143,11 @@ not a second adapter, and this matrix does not pretend otherwise.
 | IPv6 for capsules | Not implemented. The sandbox denies it and the validator refuses a configuration claiming otherwise |
 | Metrics endpoint | Not implemented, and decided against at this scope. `runpool status --json` is the machine-readable account and the runbook's "Watching an instance" says what to evaluate; the [decision record](../adr/2026-08-28-the-status-document-is-the-metrics-interface.md) says what was rejected |
 | Standby / handover for a second controller | Not implemented. A second controller gets the lock error and stops |
-| Shared Docker daemon | Implemented with explicit reserves, restricted egress, ownership-verified cleanup and per-launch uplink recovery, covered by the end-to-end workload of the controller |
+| Shared Docker daemon | Implemented with explicit reserves, restricted egress, ownership-verified cleanup and per-launch uplink recovery. The end-to-end workload of each published version ran on a shared daemon |
 | Dedicated Docker daemon | Implemented and recommended, on a machine of its own |
 | Enterprise-scoped scale sets | Accepted, unqualified — see Provider support above |
 | Operator-supplied capsule image | `tiers[].capsuleImage`, digest-qualified, built from the published capsule. A tier that names one is outside the configuration the gates observed, and `runpool status` reports what each tier runs |
-| GitHub App credentials | Implemented. The provider client mints and refreshes the installation token. A person tries it with the key of an App against the real GitHub, by the workflow `GitHub jobs`; the end-to-end workload of a release uses a token, so no gate of a release drives this path |
+| GitHub App credentials | Implemented. The provider client mints and refreshes the installation token. A person tries it with the key of an App against the real GitHub, by the workflow `GitHub jobs`; the end-to-end workload of a published version used a token, so no gate of one drove this path |
 | Platform-created credential files | Implemented as a per-credential `filePermissions` ladder: `owner-only` by default, then `allow-group-read`, `allow-world-read` and `ignore-mode-and-owner`; doctor and startup warn on every policy above the default, middle-rung ownership is required only when widened bits are used, and every mode remains limited to regular files of at most 1 MiB |
 | GPU and device passthrough | Not implemented. The tier envelope is cpu, memory, swap and pids; no device is part of it, and a GPU would have to be visible to the capsule and to the daemon inside it |
 | Architectures other than amd64 and arm64 | Not built. GitHub's runner image, which the capsule is built from, publishes no other one |

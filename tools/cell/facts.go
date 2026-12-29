@@ -14,13 +14,13 @@ import (
 
 // Facts is what an engine says of itself and of its machine.
 type Facts struct {
-	Cell Cell `json:"machine"`
+	Cell Cell
 	// These are in no name. They are told for whoever looks for the reason of a
 	// difference between two runs.
-	Kernel     string `json:"kernel"`
-	Containerd string `json:"containerd"`
-	Runc       string `json:"runc"`
-	Cgroups    string `json:"cgroups"`
+	Kernel     string
+	Containerd string
+	Runc       string
+	Cgroups    string
 }
 
 // Read asks the engine that the docker command reaches. It takes the command as a

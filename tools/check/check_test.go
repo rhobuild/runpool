@@ -104,9 +104,8 @@ func TestACallNamesItsChecks(t *testing.T) {
 		"docker -cell " + named:        "docker",
 		"docker -cell mine":            `no machine has the name "mine"`,
 		"docker -cell " + named + " x": `docker takes nothing but its flags, and this is "x"`,
-		"docker -cell " + named + " -version v2.0.0": `"" is no image by its digest`, // a release is asked for whole
-		"docker":        "docker needs -cell NAME, the machine that it runs on",
-		"images docker": "docker is asked for alone",
+		"docker":                       "docker needs -cell NAME, the machine that it runs on",
+		"images docker":                "docker is asked for alone",
 	} {
 		a, err := read(strings.Fields(args))
 		var got []string
