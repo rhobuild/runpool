@@ -33,35 +33,37 @@ var besideDocker = where{
 	whole:       8 * time.Minute, // a wait of a suite may take five
 }
 
-// readDocker reads the name of the machine. It has to be there, because the suites
-// make networks and containers that have every right.
-func readDocker(args []string) (asked, error) {
-	flags := flag.NewFlagSet(docker, flag.ContinueOnError)
+// readCell reads the name of the machine for a check that needs one. It has to be there,
+// because the suites make networks and containers that have every right.
+func readCell(of string, args []string) (asked, error) {
+	flags := flag.NewFlagSet(of, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	name := flags.String("cell", "", "")
-	var of cell.Release // a workflow gives each of these in every run, and they are empty in the one of a change
-	flags.StringVar(&of.Controller, "controller", "", "")
-	flags.StringVar(&of.Capsule, "capsule", "", "")
-	flags.StringVar(&of.Version, "version", "", "")
+	var release cell.Release
+	if of == docker { // a workflow gives each of these in every run, and they are empty in the one of a change
+		flags.StringVar(&release.Controller, "controller", "", "")
+		flags.StringVar(&release.Capsule, "capsule", "", "")
+		flags.StringVar(&release.Version, "version", "", "")
+	}
 	switch err := flags.Parse(args); {
 	case errors.Is(err, flag.ErrHelp):
 		return asked{help: true}, nil
 	case err != nil:
 		return asked{}, err
 	case flags.NArg() > 0:
-		return asked{}, fmt.Errorf("%s takes nothing but its flags, and this is %q", docker, flags.Arg(0))
+		return asked{}, fmt.Errorf("%s takes nothing but its flags, and this is %q", of, flags.Arg(0))
 	case *name == "":
 		return asked{}, fmt.Errorf("%s needs -cell NAME, the machine that it runs on: it makes containers with every right there. The names are %v",
-			docker, cell.All)
+			of, cell.All)
 	}
 	machine, err := cell.Parse(*name)
-	if err == nil && of != (cell.Release{}) {
-		err = of.Named()
+	if err == nil && release != (cell.Release{}) {
+		err = release.Named()
 	}
 	if err != nil {
 		return asked{}, err
 	}
-	return asked{machine: machine, release: of, checks: slices.DeleteFunc(slices.Clone(checks), func(c check) bool { return c.name != docker })}, nil
+	return asked{machine: machine, release: release, checks: slices.DeleteFunc(slices.Clone(checks), func(c check) bool { return c.name != of })}, nil
 }
 
 // judgeDocker runs the suites that need an engine, on the machine that was named and

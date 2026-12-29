@@ -73,7 +73,7 @@ func (p *trier) says(t *testing.T) probe.Said {
 	case line, whole := <-p.lines:
 		said, err := probe.Hear(line)
 		if !whole || err != nil {
-			t.Fatalf("%s says %q, %v, and its log is\n%s", p.title, line, err, ask(t, "", "logs", p.id))
+			t.Fatalf("%s says %q, %v, and its log is\n%s", p.title, line, err, written(t, p.id))
 		}
 		return said
 	case <-time.After(soon):

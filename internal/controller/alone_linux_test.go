@@ -99,9 +99,9 @@ func TestTheNameOfAnInstanceIsThatOfEachVersion(t *testing.T) {
 }
 
 // TestAKilledControllerLeavesItsName runs again as a process of its own, which has the name
-// until it is killed.
+// until it is killed. No other test runs beside it: a program that was just started has a copy of
+// each open file for a moment, and with it the name that another test gives back and takes again.
 func TestAKilledControllerLeavesItsName(t *testing.T) {
-	t.Parallel()
 	const variable = "CONTROLLER_TEST_INSTANCE"
 	if instance := os.Getenv(variable); instance != "" {
 		name, err := take(t.Context(), instance)
@@ -110,7 +110,10 @@ func TestAKilledControllerLeavesItsName(t *testing.T) {
 		}
 		defer name.Close() // Without this the name goes when nobody refers to it any more.
 		fmt.Println("it has the name")
-		<-t.Context().Done()
+		// Nothing comes. Go ends a program by itself once nothing in it can go on.
+		if _, err := io.Copy(io.Discard, os.Stdin); err != nil {
+			t.Error(err)
+		}
 		return
 	}
 	self, err := os.Executable()
@@ -120,6 +123,9 @@ func TestAKilledControllerLeavesItsName(t *testing.T) {
 	instance := rand.Text()
 	child := exec.CommandContext(t.Context(), self, "-test.run=^"+t.Name()+"$")
 	child.Env = append(os.Environ(), variable+"="+instance)
+	if _, err := child.StdinPipe(); err != nil { // which stays open until the child has ended
+		t.Fatal(err)
+	}
 	said, err := child.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)

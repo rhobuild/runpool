@@ -47,7 +47,8 @@ var checks = []check{
 	{"vulnerabilities", "", "govulncheck: a known fault in what the programs call", []string{"tools/govulncheck"}, callLimit, judgeVulnerabilities},
 	{"workflow-safety", "", "zizmor: what a workflow gives to somebody who should not have it", nil, callLimit, judgeSafety},
 	{"images", "", "the two images hold the programs that were compiled, and the controller no shell; it needs Docker", nil, callLimit, judgeImages},
-	{"image", "", "the image that `go run ./tools/build image` made starts its programs, its helper runs a capsule, its iptables writes the rules that Ubuntu's does, and a clean checkout gives the same; it needs Docker, and only a machine of GitHub starts the capsules of its suite", nil, imageLimit, judgeImage},
+	{"image", "", "the image that `go run ./tools/build image` made starts its programs, and a clean checkout gives the same; it needs Docker", nil, imageLimit, judgeImage},
+	{inCapsules, "", "the programs of that image do their work in the capsules of jobs, and the network of the machine is after them what it was; only a machine of GitHub runs it", nil, capsulesLimit, judgeCapsules},
 	{"answers", "", "what the real GitHub answers to the questions that Runpool rests on; it needs an App of GitHub and its test organization, and RUNPOOL_CONTRACT_WHOLE=true asks as many times as it takes to decide", nil, answersLimit, judgeAnswers},
 	{"contract", "", "what the real GitHub does with the scale sets, the sessions and the runners of test/contract/githubactions; it needs the App that the workflow GitHub contract tests gives it, and starts runners on a machine that GitHub throws away", nil, contractLimit, judgeContract},
 	{"observations", "", "what the real GitHub does with labels of a scale set that the product does not ask for; it needs the values that contract does, and any machine serves", nil, observationsLimit, judgeObservations},
@@ -59,7 +60,7 @@ var checks = []check{
 func usage() string {
 	var b strings.Builder
 	b.WriteString("usage: go tool check [lint|build|test|NAME]...\n       go tool check test [-run PATTERN] [PACKAGE]...\n" +
-		"       go tool check docker -cell NAME [-controller IMAGE -capsule IMAGE -version VERSION]\n\n")
+		"       go tool check docker -cell NAME [-controller IMAGE -capsule IMAGE -version VERSION]\n       go tool check capsules -cell NAME\n\n")
 	for _, c := range checks {
 		group := c.group
 		if group == "" {
@@ -68,8 +69,8 @@ func usage() string {
 		fmt.Fprintf(&b, "  %-16s %-6s %s\n", c.name, group, c.what)
 	}
 	b.WriteString("\nWith no name it runs lint, build and test. The second column is the group, and - is a check that runs by its name alone.\n" +
-		"docker makes networks and containers with every right, so it is for a machine that is thrown away after it, and names\n" +
-		"it. With the two images of a release, each by its digest, it judges those and not the ones of this tree.\n")
+		"docker and capsules make networks and containers with every right, so they are for a machine that is thrown away after\n" +
+		"them, and name it. With the two images of a release, each by its digest, docker judges those and not the ones of this tree.\n")
 	return b.String()
 }
 
@@ -81,8 +82,8 @@ func read(args []string) (asked, error) {
 	if args[0] == tests && (len(args) == 1 || !known(args[1])) {
 		return readTests(args[1:])
 	}
-	if args[0] == docker {
-		return readDocker(args[1:])
+	if args[0] == docker || args[0] == inCapsules {
+		return readCell(args[0], args[1:])
 	}
 	var a asked
 	for _, name := range args {
@@ -92,8 +93,8 @@ func read(args []string) (asked, error) {
 		if !known(name) {
 			return a, fmt.Errorf("there is no check %q", name)
 		}
-		if name == docker {
-			return a, fmt.Errorf("%s is asked for alone", docker)
+		if name == docker || name == inCapsules {
+			return a, fmt.Errorf("%s is asked for alone", name)
 		}
 	}
 	for _, c := range checks {
