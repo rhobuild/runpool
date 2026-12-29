@@ -360,7 +360,7 @@ func unlike(was, is engine.Facts) string {
 		{"the architecture", was.Architecture, is.Architecture},
 		{"the version of cgroups", fmt.Sprint(was.Cgroups), fmt.Sprint(is.Cgroups)},
 		{"the number of processors", fmt.Sprint(was.Processors / engine.Processor), fmt.Sprint(is.Processors / engine.Processor)},
-		{"the memory", size(was.Memory), size(is.Memory)},
+		{"the memory", Size(was.Memory), Size(is.Memory)},
 	} {
 		if one.was != one.is {
 			all = append(all, fmt.Sprintf("%s was %s and is %s", one.what, cmp.Or(one.was, "none"), cmp.Or(one.is, "none")))

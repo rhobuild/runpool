@@ -1,7 +1,8 @@
 # The status document is the metrics interface
 
-**Status:** implemented
+**Status:** superseded
 **Date:** 2026-08-28
+**Superseded by:** [One document says how an instance is](2026-12-28-one-document-says-how-an-instance-is.md), in 2.0.0. 1.x ships what is written here
 
 Runpool exposes no metrics endpoint, and `observability.metrics.enabled`
 is refused rather than reserved. The machine-readable account of an

@@ -10,9 +10,9 @@ import (
 )
 
 const (
-	// listens is how long a runner is heard after GitHub let it go, since GitHub has let
+	// Listens is how long a runner is heard after GitHub let it go, since GitHub has let
 	// one go in the middle of its job.
-	listens = 5 * time.Second
+	Listens = 5 * time.Second
 	// round is how long a controller hears before it scales down a runner that is
 	// registered. One with a job says so each minute, and the first word may be lost.
 	round = 70 * time.Second
@@ -86,7 +86,7 @@ func (l *Life) scaledDown(ctx context.Context, one *led) bool {
 	select {
 	case <-ctx.Done():
 	case <-one.busy.is:
-	case <-time.After(listens):
+	case <-time.After(Listens):
 		// An engine that was away may give its word only now, and then nobody stops it.
 		ctx, enough := context.WithCancel(ctx)
 		defer enough()
@@ -96,7 +96,8 @@ func (l *Life) scaledDown(ctx context.Context, one *led) bool {
 	return true
 }
 
-var errWorks = errors.New("GitHub says that it has a job")
+// ErrWorks is of a runner that GitHub keeps for its job.
+var ErrWorks = errors.New("GitHub says that it has a job")
 
 // deregister takes a runner out of GitHub, by its name when the answer with its id was
 // lost. It goes on until GitHub has no such runner, or the row says so, and no step of the runner
@@ -110,7 +111,7 @@ func (l *Life) deregister(ctx context.Context, one *led) {
 		if err != nil {
 			return err
 		}
-		err = one.removeAt(ctx, github)
+		err = Deregister(ctx, github, &one.Runner)
 		hold.Heard(err)
 		return err
 	}) {
@@ -118,8 +119,8 @@ func (l *Life) deregister(ctx context.Context, one *led) {
 	}
 }
 
-// removeAt asks GitHub once to remove a runner, which it finds by its name when the id was lost.
-func (one *led) removeAt(ctx context.Context, github GitHub) error {
+// Deregister asks GitHub once to remove a runner, which it finds by its name when the id was lost.
+func Deregister(ctx context.Context, github GitHub, one *Runner) error {
 	if one.GitHubID == 0 {
 		githubID, found, err := github.RunnerNamed(ctx, one.Name)
 		if err != nil || !found {
@@ -129,7 +130,7 @@ func (one *led) removeAt(ctx context.Context, github GitHub) error {
 	}
 	absent, err := github.RemoveRunner(ctx, one.GitHubID)
 	if err == nil && !absent {
-		return errWorks
+		return ErrWorks
 	}
 	return err
 }

@@ -81,7 +81,19 @@ const (
 // Runners gives the runners that are not over, the oldest first: each that is not
 // removed, that GitHub may still have, or whose job it may still count.
 func (v *View) Runners() ([]Runner, error) {
-	rows, err := v.q.OpenRunners(v.ctx)
+	return runnersOf(v.q.OpenRunners(v.ctx))
+}
+
+// Runner gives one runner by its row, whether it is over or not.
+func (v *View) Runner(id int64) (Runner, error) {
+	row, err := v.q.Runner(v.ctx, id)
+	if err != nil {
+		return Runner{}, runnerError(id, err)
+	}
+	return runnerOf(row)
+}
+
+func runnersOf(rows []sqlitedb.Runner, err error) ([]Runner, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -92,15 +104,6 @@ func (v *View) Runners() ([]Runner, error) {
 		}
 	}
 	return runners, nil
-}
-
-// Runner gives one runner by its row, whether it is over or not.
-func (v *View) Runner(id int64) (Runner, error) {
-	row, err := v.q.Runner(v.ctx, id)
-	if err != nil {
-		return Runner{}, runnerError(id, err)
-	}
-	return runnerOf(row)
 }
 
 func runnerOf(row sqlitedb.Runner) (Runner, error) {

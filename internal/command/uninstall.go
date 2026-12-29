@@ -22,21 +22,20 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/uninstall"
 )
 
-// answers is how long the container engine has for a question.
-const answers = 30 * time.Second
-
 // Uninstall shows what the instance of this machine has, and touches nothing of it. With the name of the
-// instance it finds all that keeps it from being removed.
+// instance it removes all of it, once it found nothing that keeps it.
 func (c Command) Uninstall(ctx context.Context, words []string) int {
-	return c.uninstall(ctx, words, installed{folder: folder, engine: reach, take: controller.TakeState})
+	return c.uninstall(ctx, words, installed{folder: folder, engine: reach, take: controller.TakeState, sweep: controller.Sweep})
 }
 
 // installed is what uninstall works on: the folder of the state, the container engine, who gives the
-// place of the controller, and what carries the requests to GitHub, or nil for the network.
+// place of the controller, who removes what a check of the machine left, and what carries the requests to
+// GitHub, or nil for the network.
 type installed struct {
 	folder string
 	engine func(ctx context.Context) (engine.Engine, error)
 	take   func(ctx context.Context, dir, instance string, e controller.Engine) (*state.Store, error)
+	sweep  func(ctx context.Context, e engine.Engine) error
 	via    http.RoundTripper
 }
 
@@ -66,7 +65,11 @@ nothing. That runs beside the controller. It ends with 1 when it could not read 
 
 With --confirm the controller has to be stopped. Everything is checked before anything
 goes: that all is read, that GitHub says of each scale set whether it has it, and that
-no runner has a job. When one of these fails nothing is touched.`,
+no runner has a job. When one of these fails nothing is touched.
+
+Then all of it goes, and the state last. An image stays that this machine had before, that
+somebody has given a name since, or that something else here needs. When something fails,
+or the command is killed, the same command goes on from there.`,
 	}
 	var asked removal
 	flags := command.Flags()
@@ -142,53 +145,67 @@ func (c Command) shows(ctx context.Context, store *state.Store, owned func(ctx c
 	return has, nil
 }
 
-// remove takes the place of the controller of an instance, and finds all that keeps it from being removed.
+// remove takes the place of the controller of an instance, and removes all that it has once nothing keeps it.
 func (c Command) remove(ctx context.Context, on installed, asked removal) error {
 	untouched := func(why error) error { return fmt.Errorf("%w\nNothing was touched", why) }
-	var check uninstall.Check
+	by := uninstall.Remover{Check: uninstall.Check{StopJobs: asked.stopJobs}, Out: c.Out}
 	if asked.sets == deleted {
 		f, err := config.Load(asked.path, on.folder, runtime.GOARCH, c.Environ)
 		if err != nil {
 			return untouched(fmt.Errorf("the credentials that delete the scale sets were not read. Correct what follows, or leave the sets at GitHub with --scale-sets %s:\n%w", kept, err))
 		}
-		remover, leave := controller.Remover(f, on.via)
-		defer leave()
-		check.Find = remover.Find
+		github := controller.NewRemover(f, on.via)
+		defer github.Close()
+		by.Find, by.GitHub, by.Delete = github.Find, github.Runners, github.Delete
 	}
-	e, err := on.engine(ctx)
+	reached, err := on.engine(ctx)
 	if err != nil {
 		return untouched(err)
 	}
-	defer e.Close()
-	store, err := on.take(ctx, on.folder, asked.instance, e)
+	defer reached.Close()
+	if by.Store, err = on.take(ctx, on.folder, asked.instance, reached); err != nil {
+		return untouched(err)
+	}
+	defer by.Store.Close()
+	by.Taken = time.Now()
+	e := limited{reached}
+	capsules := capsule.Maker{Engine: e}
+	by.Engine, by.Busy = e, capsules.Busy
+	by.Stop = func(ctx context.Context, runner string) error { return capsules.Stop(ctx, asked.instance, runner) }
+	by.Sweep = func(ctx context.Context) error { return on.sweep(ctx, reached) }
+	if by.Facts, err = e.Facts(ctx); err != nil {
+		return untouched(fmt.Errorf("ask the container engine what it is: %w", err))
+	}
+	has, known, err := c.check(ctx, by)
 	if err != nil {
 		return untouched(err)
 	}
-	defer store.Close()
-	check.Busy, check.StopJobs = capsule.Maker{Engine: e}.Busy, asked.stopJobs
-	if err := c.check(ctx, store, limited{e}, check); err != nil {
-		return untouched(err)
+	fmt.Fprintln(c.Out, "\nNothing keeps this instance, so it goes now. That may take some minutes.")
+	if err := by.Remove(ctx, has, known); err != nil {
+		return fmt.Errorf("%w\nNot all of this instance was removed. Use the same command again: it goes on from there", err)
 	}
-	return untouched(errors.New("nothing keeps this instance from being removed, and this version does not remove it yet"))
+	fmt.Fprintf(c.Out, "\nThe instance %s is removed.\n", has.Instance)
+	if asked.sets == kept && len(has.Sets) > 0 {
+		fmt.Fprintln(c.Out, "The scale sets above are still at GitHub, and nobody serves the jobs that it gives them. It forgets their runners by itself.")
+	}
+	fmt.Fprintln(c.Out, "What it was installed with stays: the container and the volume of its service, the image of Runpool, the configuration and the secrets.")
+	return nil
 }
 
-// check shows what the instance of a store has, and gives what keeps it from being removed. Each question
-// has a limit of its own.
-func (c Command) check(ctx context.Context, store *state.Store, e limited, by uninstall.Check) error {
-	has, err := c.shows(ctx, store, e.Owned)
-	if err != nil {
-		return err
+// check shows what an instance has, and gives what keeps it from being removed.
+func (c Command) check(ctx context.Context, by uninstall.Remover) (has uninstall.Inventory, known uninstall.Known, err error) {
+	if has, err = c.shows(ctx, by.Store, by.Engine.Owned); err != nil {
+		return has, known, err
 	}
 	fmt.Fprint(c.Out, `
 Everything is checked first. That takes more than a minute while a runner waits for a job,
 since only its silence says that it has none.
 `)
-	known, err := by.Know(ctx, has)
-	if err != nil {
-		return err
+	if known, err = by.Know(ctx, has); err != nil {
+		return has, known, err
 	}
 	known.Write(c.Out)
-	return nil
+	return has, known, nil
 }
 
 // owned asks the engine of the machine what somebody has there, by a connection for this alone.
@@ -201,20 +218,9 @@ func (on installed) owned(ctx context.Context, of engine.Owner) ([]engine.Object
 	return limited{e}.Owned(ctx, of)
 }
 
-// limited is an engine that has to say in time what somebody has there.
-type limited struct{ engine.Engine }
-
-func (e limited) Owned(ctx context.Context, of engine.Owner) ([]engine.Object, error) {
-	ctx, enough := context.WithTimeoutCause(ctx, answers, fmt.Errorf("it did not answer in %s", answers))
-	defer enough()
-	return e.Engine.Owned(ctx, of)
-}
-
 // reach gives the Docker of this machine.
 func reach(ctx context.Context) (engine.Engine, error) {
-	ctx, enough := context.WithTimeoutCause(ctx, answers, fmt.Errorf("it did not answer in %s", answers))
-	defer enough()
-	e, err := docker.NewEngine(ctx)
+	e, err := asks(ctx, docker.NewEngine)
 	if err != nil {
 		return nil, err // and no engine, which a nil one of Docker would be
 	}

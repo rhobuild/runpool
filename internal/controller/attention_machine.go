@@ -92,7 +92,7 @@ func (j *judgement) began() time.Time {
 
 // imageless says whether no image offers itself to a job, so the check of the machine waits for one, as each
 // job does. What is wrong with the images or with their profiles is told, or that none comes.
-func (j *judgement) imageless() bool { return j.settled() && !slices.ContainsFunc(j.Images, offers) }
+func (j *judgement) imageless() bool { return j.settled() && !slices.ContainsFunc(j.Images, Offers) }
 
 // waits says whether the first check of the machine waits for what ends by itself or has a name of its
 // own: an image, or the room that is taken, by jobs or by what cannot be removed. A check that goes on ends

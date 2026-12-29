@@ -4,6 +4,18 @@
 -- name: OpenRunners :many
 SELECT * FROM runners WHERE state <> 'removed' OR absent_from_assigned_jobs_since = 0 OR absent_at_github_since = 0 ORDER BY id;
 
+-- The conditions of the next two are those of the index runners_of_jobs, which is all that the second one reads.
+-- name: LastJobs :many
+SELECT * FROM runners
+WHERE state = 'removed' AND absent_from_assigned_jobs_since <> 0 AND absent_at_github_since <> 0
+    AND (first_busy_at <> 0 OR job_json <> '{}')
+ORDER BY removed_at DESC, id DESC LIMIT @most;
+
+-- name: CountJobs :one
+SELECT count(*) FROM runners
+WHERE state = 'removed' AND absent_from_assigned_jobs_since <> 0 AND absent_at_github_since <> 0
+    AND (first_busy_at <> 0 OR job_json <> '{}');
+
 -- name: Runner :one
 SELECT * FROM runners WHERE id = @id;
 

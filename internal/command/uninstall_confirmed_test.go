@@ -18,9 +18,6 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/state"
 )
 
-// clear is the end of a command that found nothing against it.
-const clear = "nothing keeps this instance from being removed"
-
 // confirms removes the instance, with some more words.
 func (m *machine) confirms(words ...string) (code int, out, errs string) {
 	return m.types(append([]string{"--confirm", m.instance, "--config", m.config}, words...)...)
@@ -38,18 +35,23 @@ func TestTheWordsThatNobodyWroteAreNotSupplied(t *testing.T) {
 }
 
 // TestTheShownCommandsRun as they are printed: the first one with the configuration, and the second one
-// where that is lost and GitHub refuses whoever asks.
+// where that is lost and GitHub refuses whoever asks. That one leaves the scale set there, and says so.
 func TestTheShownCommandsRun(t *testing.T) {
-	onMachine(t, func(m *machine) {
-		shown := m.shown(2)
-		if _, _, errs := m.types(append(shown[0], "--config", m.config)...); !strings.Contains(errs, clear) {
-			m.Errorf("the first one says %q", errs)
-		}
-		m.github.Break(simulator.Everything, simulator.Always(401))
-		if _, _, errs := m.types(append(shown[1], "--config", filepath.Join(m.TempDir(), "lost"))...); !strings.Contains(errs, clear) {
-			m.Errorf("the second one says %q", errs)
-		}
-	})
+	for n, stays := range []bool{false, true} {
+		onMachine(t, func(m *machine) {
+			words, mend := append(m.shown(2)[n], "--config", m.config), func() {}
+			if stays {
+				words[len(words)-1] = filepath.Join(m.TempDir(), "lost")
+				mend = m.github.Break(simulator.Everything, simulator.Always(401))
+			}
+			code, out, errs := m.types(words...)
+			mend()
+			if code != 0 || errs != "" || m.hasSet() != stays || strings.Contains(out, "still at GitHub") != stays {
+				m.Errorf("%q ends with %d, GitHub has the set: %t, and it says %q and\n%s", words, code, m.hasSet(), errs, out)
+			}
+			m.removed(nil)
+		})
+	}
 }
 
 // shown gives the words of each command that the look prints, as many as it should.
@@ -101,7 +103,7 @@ func TestNothingIsTouchedBeforeAllIsKnown(t *testing.T) {
 				before := len(m.Left())
 				code, _, errs := m.confirms("--scale-sets", "delete")
 				_, there, err := m.client.SetByID(m.Context(), m.set.ID)
-				if code != 1 || !strings.Contains(errs, tc.says) || !strings.Contains(errs, "Nothing was touched") || strings.Contains(errs, clear) || strings.Contains(errs, "\x1b") {
+				if code != 1 || !strings.Contains(errs, tc.says) || !strings.Contains(errs, "Nothing was touched") || strings.Contains(errs, "\x1b") {
 					m.Errorf("it ends with %d, and says %q", code, errs)
 				}
 				if len(m.Left()) != before || !there && err == nil {
@@ -119,8 +121,7 @@ func (m *machine) works(runner string, words ...protocol.Word) {
 	if len(words) == 0 {
 		words = []protocol.Word{{Word: protocol.Ready}, {Word: protocol.Busy}}
 	}
-	const program = "/works"
-	image := m.Add(engine.Image{Architecture: enginetest.Machine().Architecture}, map[string]enginetest.Program{program: func(ctx context.Context, p enginetest.Process) int {
+	m.runs(runner, func(ctx context.Context, p enginetest.Process) int {
 		for _, word := range words {
 			if protocol.Say(p.Out, word) != nil {
 				return 1
@@ -128,7 +129,14 @@ func (m *machine) works(runner string, words ...protocol.Word) {
 		}
 		<-ctx.Done()
 		return 0
-	}})
+	})
+}
+
+// runs has a runner in a capsule with a program.
+func (m *machine) runs(runner string, inside enginetest.Program) {
+	m.Helper()
+	const program = "/works"
+	image := m.Add(engine.Image{Architecture: enginetest.Machine().Architecture}, map[string]enginetest.Program{program: inside})
 	of := engine.Owner{Instance: m.instance, Part: engine.PartNetwork, Runner: runner}
 	m.Place(engine.KindNetwork, runner, of.Labels())
 	on := m.Left()[len(m.Left())-1].ID
@@ -143,9 +151,10 @@ func (m *machine) works(runner string, words ...protocol.Word) {
 func TestAJobEndsOnlyByTheWordForIt(t *testing.T) {
 	onMachine(t, func(m *machine) {
 		m.works("linux-2")
-		if _, out, errs := m.confirms("--scale-sets", "keep", "--stop-jobs"); !strings.Contains(errs, clear) || !strings.Contains(out, "linux-2 has a job") {
-			m.Errorf("it says %q and\n%s", errs, out)
+		if code, out, errs := m.confirms("--scale-sets", "keep", "--stop-jobs"); code != 0 || !strings.Contains(out, "linux-2 has a job") {
+			m.Errorf("it ends with %d, and says %q and\n%s", code, errs, out)
 		}
+		m.removed(nil)
 	})
 }
 
@@ -154,31 +163,37 @@ func TestAJobEndsOnlyByTheWordForIt(t *testing.T) {
 func TestASetThatIsNoLongerOursStays(t *testing.T) {
 	onMachine(t, func(m *machine) {
 		m.must(m.client.DeleteScaleSet(m.Context(), m.set.ID))
-		_, err := m.client.MakeSet(m.Context(), 1, m.set.Name, []string{"\x1b[2Jtheirs"})
+		var err error
+		m.set, err = m.client.MakeSet(m.Context(), 1, m.set.Name, []string{"\x1b[2Jtheirs"})
 		m.must(err)
-		_, out, errs := m.confirms("--scale-sets", "delete")
+		code, out, errs := m.confirms("--scale-sets", "delete")
 		stays := out[max(strings.Index(out, "stay at GitHub"), 0):]
-		if !strings.Contains(errs, clear) || !shows(stays, []string{m.set.Name, "theirs"}) || strings.Contains(out, "\x1b") {
-			m.Errorf("it says %q and\n%s", errs, out)
+		if code != 0 || !m.hasSet() || !shows(stays, []string{m.set.Name, "theirs"}) || strings.Contains(out, "\x1b") {
+			m.Errorf("it ends with %d, GitHub has the set: %t, and it says %q and\n%s", code, m.hasSet(), errs, out)
 		}
 	})
 }
 
 // TestADamagedStateIsStillRemoved by the one command that is shown for it, while its scale sets stay. It says
-// how what is lost and has no labels is found. The rest is found by the engine alone, which has to give all.
+// how what is lost and has no labels is found. The rest is found by the engine alone, which has to give all,
+// and an image that the state still has goes too.
 func TestADamagedStateIsStillRemoved(t *testing.T) {
 	for _, damaged := range []func(m *machine){func(m *machine) { m.damage("runners") }, (*machine).misspells} {
 		onMachine(t, func(m *machine) {
+			stays := m.whole()
 			damaged(m)
-			_, out, errs := m.types(m.shown(1)[0]...)
-			if !strings.Contains(errs, clear) || !strings.Contains(out, state.ErrDamaged.Error()) ||
-				!shows(out, []string{"scale set", "has lost", m.instance}) || !shows(out, []string{"image", "has lost", "`docker image ls`"}) {
-				m.Errorf("it says %q and\n%s", errs, out)
-			}
+			all := m.engine
 			m.engine = func(context.Context) (engine.Engine, error) { return partly{m.Engine}, nil }
-			if _, _, errs := m.confirms("--scale-sets", "keep"); !strings.Contains(errs, errPart.Error()) {
+			if _, _, errs := m.confirms("--scale-sets", "keep", "--stop-jobs"); !strings.Contains(errs, errPart.Error()) || !strings.Contains(errs, "Nothing was touched") {
 				m.Errorf("with a part of what the engine has it says %q", errs)
 			}
+			m.engine = all
+			code, out, errs := m.types(append(m.shown(1)[0], "--stop-jobs")...)
+			if code != 0 || !strings.Contains(out, state.ErrDamaged.Error()) ||
+				!shows(out, []string{"scale set", "has lost", m.instance}) || !shows(out, []string{"image", "has lost", "`docker image ls`"}) {
+				m.Errorf("it ends with %d, and says %q and\n%s", code, errs, out)
+			}
+			m.removed(stays)
 		})
 	}
 }

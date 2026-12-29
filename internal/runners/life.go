@@ -19,9 +19,9 @@ import (
 const (
 	// again is how long the book or the machine is left before it is asked once more.
 	again = 5 * time.Second
-	// removes is how long one try to remove a runner may take, and stops one to end it: the machine
+	// removes is how long one try to remove a runner may take, and Stops one to end it: the machine
 	// gives the runner its time, and may be slow beside that.
-	removes, stops = 30 * time.Second, Ends + 4*time.Minute
+	removes, Stops = 30 * time.Second, Ends + 4*time.Minute
 	// While the book does not have how a runner finished, only its containers would say it after a
 	// kill. They stay for as long as tells after the book refused, since they may be what fills its
 	// disk, and for as long as answers more while it gives no answer, since it may only be slow.
@@ -340,7 +340,7 @@ func (l *Life) completed(id int64, at time.Time) {
 
 func (l *Life) stop(ctx context.Context, one *led) {
 	l.insist(ctx, one, "stop it", soon, func(ctx context.Context) error {
-		ctx, enough := context.WithTimeout(ctx, stops)
+		ctx, enough := context.WithTimeout(ctx, Stops)
 		defer enough()
 		return l.Machine.Stop(ctx, one.Name)
 	})

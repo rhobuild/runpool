@@ -41,20 +41,21 @@ type machine struct {
 	github *simulator.GitHub
 	client *githubactions.Client
 	set    githubactions.Set
+	runner githubactions.JITConfig // of the one with a job
 }
 
 func onMachine(t *testing.T, body func(m *machine)) {
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
 		m := &machine{T: t, Engine: enginetest.New(t, enginetest.Machine()), github: simulator.New(simulator.Measured())}
-		m.installed = installed{t.TempDir(), func(context.Context) (engine.Engine, error) { return m.Engine, nil }, alone, m.github.Transport(t)}
+		m.installed = installed{t.TempDir(), func(context.Context) (engine.Engine, error) { return m.Engine, nil }, alone, sweeps, m.github.Transport(t)}
 		m.configures()
 		store, err := state.Open(t.Context(), m.folder)
 		m.must(err)
 		m.instance = store.Instance()
 		t.Cleanup(func() { store.Close() })
 		m.must(store.Update(t.Context(), func(tx *state.Tx) error {
-			if err := errors.Join(tx.ProposeImage(state.NewImage{Reference: "java:21", Digest: "sha256:1"}),
+			if err := errors.Join(tx.RecordEngine(engineOf(enginetest.Machine())), tx.ProposeImage(state.NewImage{Reference: "java:21", Digest: "sha256:1"}),
 				tx.RecordImageCheckPassed("java:21", "sha256:1", "2.339.1"), tx.MakeImageCurrent("java:21", "sha256:1"),
 				tx.ProposeImage(state.NewImage{Reference: "go:1", Digest: "sha256:2", Preexisting: true})); err != nil {
 				return err
@@ -88,14 +89,22 @@ func onMachine(t *testing.T, body func(m *machine)) {
 			if err != nil {
 				return err
 			}
+			if m.runner, err = m.client.NewRunner(t.Context(), m.set.ID, ask.Name, "_work"); err != nil {
+				return err
+			}
 			m.cache, err = tx.TakeVolume(r.ID)
 			return errors.Join(err, tx.RecordVolumeSize(m.cache, 3<<30), tx.MarkScaleSetServing(set.ID, m.set.ID), tx.MarkRunnerProvisioned(r.ID),
-				tx.MarkRunnerRegistered(r.ID, 9, time.Now().Add(time.Hour)), tx.RecordRunnerBusy(r.ID, time.Now()),
+				tx.MarkRunnerRegistered(r.ID, int64(m.runner.RunnerID), time.Now().Add(time.Hour)), tx.RecordRunnerBusy(r.ID, time.Now()),
 				tx.RecordJobStarted(set.ID, r.Name, state.Job{Repository: "acme/tools", RunID: 77}))
 		}))
 		m.must(store.Close())
 		body(m)
 	})
+}
+
+// engineOf is an engine as the controller writes it down.
+func engineOf(f engine.Facts) state.Engine {
+	return state.Engine{ID: f.ID, Name: f.Name, Architecture: f.Architecture}
 }
 
 // alone gives the state of an instance to a command that takes the place of its controller, on a machine
@@ -114,6 +123,11 @@ func (o only) Claim(_ context.Context, found string) (io.Closer, error) {
 	return io.NopCloser(nil), nil
 }
 func (only) Free(context.Context, string) {}
+
+// sweeps removes what a check of the machine left, on a machine with no other one too.
+func sweeps(ctx context.Context, e engine.Engine) error {
+	return controller.Parts{Engine: e, Take: func(context.Context, string) (io.Closer, error) { return io.NopCloser(nil), nil }}.Sweep(ctx)
+}
 
 // configures writes the configuration, and a client by its credential.
 func (m *machine) configures() {
@@ -138,8 +152,12 @@ func (m *machine) must(err error) {
 
 // types gives the code of a command, and what it says on each side.
 func (m *machine) types(words ...string) (code int, out, errs string) {
+	return m.typesFor(m.Context(), words...)
+}
+
+func (m *machine) typesFor(ctx context.Context, words ...string) (code int, out, errs string) {
 	var shown, told bytes.Buffer
-	code = Command{Out: &shown, Err: &told}.uninstall(m.Context(), words, m.installed)
+	code = Command{Out: &shown, Err: &told}.uninstall(ctx, words, m.installed)
 	return code, shown.String(), told.String()
 }
 
@@ -166,6 +184,7 @@ func TestAllThatTheInstanceHasIsShown(t *testing.T) {
 		m.Place(engine.KindVolume, m.cache, caches)
 		m.Place(engine.KindVolume, "forgotten-cache", caches)
 		m.Place(engine.KindNetwork, "forgotten", engine.Owner{Instance: m.instance, Part: engine.PartNetwork, Runner: "linux-0\x1b[2J"}.Labels())
+		m.Place(engine.KindVolume, "by-hand", engine.Owner{Instance: m.instance}.Labels())
 		m.Place(engine.KindNetwork, "of-another", engine.Owner{Instance: m.instance + "0", Part: engine.PartUplink}.Labels())
 		code, out, errs := m.types()
 		if code != 0 || errs != "" || strings.Contains(out, "of-another") || strings.Contains(out, "over-1") || strings.Count(out, m.cache) != 1 ||
@@ -175,6 +194,7 @@ func TestAllThatTheInstanceHasIsShown(t *testing.T) {
 		for _, line := range [][]string{
 			{"linux-1", "has a job", "acme/tools", "77"}, {"left-1", "GitHub may still have it"}, {"linux.x64." + m.instance, "https://github.com/acme/app", "serving"},
 			{m.cache, "3.0 GiB"}, {"java:21", "sha256:1"}, {"go:1", "sha256:2", "stays"}, {"network", "forgotten", "linux-0"}, {"volume", "forgotten-cache"},
+			{"volume", "by-hand", "stays"},
 		} {
 			if !shows(out, line) {
 				t.Errorf("no line has %q in\n%s", line, out)

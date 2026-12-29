@@ -44,17 +44,17 @@ func (k *keeper) Remove(_ context.Context, o Object) error {
 }
 
 // TestRemovalTellsWhatStays: a container goes before what it holds, and one that stays
-// keeps no other.
+// keeps no other. An engine that is away is not asked for the rest.
 func TestRemovalTellsWhatStays(t *testing.T) {
-	busy := errors.New("it is in use")
-	k := &keeper{keeps: map[string]error{"capsule": ErrUnavailable, "network": busy}}
+	stuck, busy := errors.New("it does not end"), errors.New("it is in use")
+	k := &keeper{keeps: map[string]error{"capsule": stuck, "network": busy, "volume": ErrUnavailable}}
 	err := RemoveAll(t.Context(), k, []Object{
-		{Kind: KindVolume, Name: "volume"}, {Kind: KindNetwork, Name: "network"}, {Kind: KindContainer, Name: "capsule"},
+		{Kind: KindVolume, Name: "volume"}, {Kind: KindNetwork, Name: "network"}, {Kind: KindContainer, Name: "capsule"}, {Kind: KindVolume, Name: "volume 2"},
 	})
 	if want := []string{"capsule", "network", "volume"}; !slices.Equal(k.asked, want) {
 		t.Errorf("it asked for %q; want %q", k.asked, want)
 	}
-	if !errors.Is(err, ErrUnavailable) || !errors.Is(err, busy) || !strings.Contains(err.Error(), "the network network") {
-		t.Errorf("it told %v; want both reasons and their names", err)
+	if !errors.Is(err, stuck) || !errors.Is(err, busy) || !errors.Is(err, ErrUnavailable) || !strings.Contains(err.Error(), "the network network") {
+		t.Errorf("it told %v; want each reason and their names", err)
 	}
 }

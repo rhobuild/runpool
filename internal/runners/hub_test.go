@@ -96,7 +96,7 @@ func (r *remote) NewRunner(_ context.Context, name string) (int64, secret.Text, 
 	defer r.mu.Unlock()
 	if wait := r.limit; wait > 0 {
 		r.limit = 0
-		return 0, secret.Text{}, &Limited{For: wait, Err: errWorks}
+		return 0, secret.Text{}, &Limited{For: wait, Err: ErrWorks}
 	}
 	r.last++
 	r.runners[name] = &connected{id: r.last, set: r, job: make(chan *task, 1), gone: newEvent()}

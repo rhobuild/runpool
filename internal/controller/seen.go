@@ -8,6 +8,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/rhobuild/runpool/v2/internal/runners"
 	"github.com/rhobuild/runpool/v2/internal/state"
 )
 
@@ -35,6 +36,16 @@ func See(v *state.View) (Seen, error) {
 		return Seen{}, err
 	}
 	return s, nil
+}
+
+// Taken is what the runners have of the machine.
+func (s Seen) Taken() runners.Resources { return runners.Taken(s.runners()) }
+
+func (s Seen) runners() (all []runners.Runner) {
+	for _, one := range s.Runners {
+		all = append(all, runnerOf(one))
+	}
+	return all
 }
 
 // Stopped gives the loops that give no sign of life any more, or never gave one. It is the one rule of

@@ -30,6 +30,10 @@ var ErrOtherArchitecture = errors.New("the image is for another architecture")
 // while. An engine may tell it as a text alone, and then it is any other failure.
 var ErrLimited = errors.New("the registry was asked too often")
 
+// ErrInUse is of an image that stays, since something on the machine needs it, such as a
+// container of somebody else.
+var ErrInUse = errors.New("the image is in use")
+
 var pinned = regexp.MustCompile(`^(?:[^@\s]+@)?sha256:[0-9a-f]{64}$`)
 
 // Pinned says whether a name is of the bytes of an image: its ID, or a name with

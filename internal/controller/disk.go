@@ -153,7 +153,7 @@ func (d *disks) short(s disk.Space) (all []string) {
 	name := fmt.Sprintf("the disk of the %s (%s in the controller)", strings.Join(d.on(s), " and the "), strings.Join(s.Paths, " and "))
 	if f := d.reserve; d.under(name+", bytes", s.FreeBytes, f) {
 		all = append(all, fmt.Sprintf("%s has %s free of %s: no job starts under %s, which is reserve.freeDisk, and jobs start again with %s, or after %d minutes over %[4]s",
-			name, size(s.FreeBytes), size(s.TotalBytes), scalar.Size(f.stop), enough(f.start), settles/time.Minute))
+			name, Size(s.FreeBytes), Size(s.TotalBytes), scalar.Size(f.stop), enough(f.start), settles/time.Minute))
 	}
 	if s.Inodes == nil {
 		return all // It counts none, so nothing but its bytes keeps a file from being made.
@@ -176,9 +176,9 @@ func (d *disks) under(what string, free int64, f floor) bool {
 	return low
 }
 
-// size writes a number of bytes in the largest unit of the configuration that it fills. What is
+// Size writes a number of bytes in the largest unit of the configuration that it fills. What is
 // after two decimals is cut, so that nothing under a limit is written as the limit.
-func size(bytes int64) string { return decimals(bytes, false) }
+func Size(bytes int64) string { return decimals(bytes, false) }
 
 // enough writes a limit in that form. What is after two decimals is rounded up, so that a disk
 // with as much as it says is not under the limit.

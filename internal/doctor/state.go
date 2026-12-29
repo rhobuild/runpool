@@ -7,12 +7,12 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"path"
 	"strings"
 
 	"github.com/rhobuild/runpool/v2/internal/controller"
 	"github.com/rhobuild/runpool/v2/internal/controller/imagebook"
+	"github.com/rhobuild/runpool/v2/internal/isolation"
 	"github.com/rhobuild/runpool/v2/internal/runnerimage"
 	"github.com/rhobuild/runpool/v2/internal/scalesets"
 	"github.com/rhobuild/runpool/v2/internal/state"
@@ -133,7 +133,7 @@ func (l *look) last() {
 	if at := h.IsolationCheckedAt.UTC().Format("2006-01-02 15:04 MST"); len(h.IsolationFailures) > 0 {
 		last = "The last one failed, at " + at + ": " + strings.Join(h.IsolationFailures, ", ")
 	} else if !h.IsolationCheckedAt.IsZero() {
-		last = "The last one passed, at " + at + unheard(h.IsolationUnheard)
+		last = "The last one passed, at " + at + isolation.RestsOn(h.IsolationUnheard)
 	}
 	switch {
 	case !checked:
@@ -146,13 +146,4 @@ func (l *look) last() {
 	default:
 		l.says(Good, theMachine, "the controller that runs made it. %s", last)
 	}
-}
-
-// unheard says on what a check rests that heard nothing by some ways, or nothing.
-func unheard(ways []string) string {
-	if len(ways) == 0 {
-		return ""
-	}
-	return fmt.Sprintf(". It rests on the form of the networks alone for %s, by which this machine hears no container, as when its own firewall drops what they send",
-		strings.Join(ways, ", "))
 }

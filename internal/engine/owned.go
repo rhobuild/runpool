@@ -92,9 +92,15 @@ type Object struct {
 	Made     time.Time
 }
 
+// Made gives what an instance made. What has no more than its label was put there by somebody else, and no
+// engine removes it.
+func Made(all []Object) []Object {
+	return slices.DeleteFunc(slices.Clone(all), func(one Object) bool { return one.Owner.Part == "" })
+}
+
 // RemoveAll takes away the containers, then the networks and then the volumes,
 // since the first hold the others. One that stays keeps no other, unless it takes
-// all the time of the context, and the error names each that did.
+// all the time of the context or the engine is away, and the error names each that did.
 func RemoveAll(ctx context.Context, from interface {
 	Remove(ctx context.Context, o Object) error
 }, all []Object) error {
@@ -106,6 +112,9 @@ func RemoveAll(ctx context.Context, from interface {
 	for _, one := range sorted {
 		if err := from.Remove(ctx, one); err != nil {
 			stay = append(stay, fmt.Errorf("remove the %s %s: %w", one.Kind, one.Name, err))
+			if errors.Is(err, ErrUnavailable) { // as the next ones would give
+				break
+			}
 		}
 	}
 	return errors.Join(stay...)
