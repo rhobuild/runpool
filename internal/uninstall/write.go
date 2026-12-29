@@ -42,8 +42,15 @@ func (i Inventory) Write(to io.Writer) error {
 	if err := errors.Join(i.Unread...); err != nil {
 		section(t, "Not read, so there may be more", strings.Split(err.Error(), "\n"), func(line string) string { return line })
 	}
+	if i.Damaged() {
+		fmt.Fprintf(t, "  A scale set that the state has lost is not shown. At GitHub its name has %s in it.\n"+
+			"  Nor is an image that it has lost. It stays on this machine, where `docker image ls` lists it among the others.\n", i.Instance)
+	}
 	return t.Flush()
 }
+
+// Damaged says whether the state is, so that it may have lost some of what it had.
+func (i Inventory) Damaged() bool { return errors.Is(errors.Join(i.Unread...), state.ErrDamaged) }
 
 // section writes what there is of one kind, a line for each.
 func section[T any](to io.Writer, title string, all []T, line func(T) string) {
