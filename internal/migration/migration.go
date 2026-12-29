@@ -3,9 +3,9 @@
 
 // Package migration tells what an older version of Runpool left on a machine, and gives the steps from
 // it to this version. It looks at names alone, so what it refuses stays as it was: it opens no store and
-// makes no file. What opens the state volume or reads the configuration asks it first, so it imports
-// neither. The package translate, in its folder, writes the configuration of this version from an older
-// one.
+// makes no file. The state asks it before it opens its volume, and the configuration before it says what
+// is wrong with a file, so it imports neither. The package translate, in its folder, writes the
+// configuration of this version from an older one.
 package migration
 
 import (

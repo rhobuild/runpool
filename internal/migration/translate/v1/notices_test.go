@@ -31,6 +31,7 @@ func TestWhatChangedIsToldByItsLine(t *testing.T) {
 			[]string{"- name: runpool-standard", "cpu: 2", "- runpool-standard"}},
 		"where GitHub has no machines": {replaceInMinimal(t, github, other, "{tier: standard}", "{tier: standard, scaleSetName: ubuntu-latest}"), nil, []string{"- name: ubuntu-latest", "- ubuntu-latest"}},
 		"a word that is false":         {replaceInMinimal(t, "{tier: standard}", "{tier: standard, scaleSetName: windows}"), []string{"5 targets[0].tiers[0].scaleSetName"}, []string{"- name: runpool-standard", "cpu: 2"}},
+		"a word of this machine":       {replaceInMinimal(t, "{tier: standard}", "{tier: standard, scaleSetName: x64}"), nil, []string{"- name: runpool-standard", "- x64", "- runpool-standard"}},
 		"an image": {replaceInMinimal(t, "{id: standard}", "{id: standard, capsuleImage: 'ci@sha256:"+strings.Repeat("0", 64)+"'}"), []string{"9 tiers[0].capsuleImage"},
 			[]string{"- name: runpool-standard", "cpu: 2", "memory: 4GiB", "swap: 0B", "pids: 1024", "jobTimeout: 8h", ""}},
 		"a secret of a variable, beside a file with its name": {replaceInMinimal(t, "tokenFile: /run/secrets/runpool/github", "tokenEnv: TOKEN", "credentials:\n", "credentials:\n  - {id: other, tokenFile: /opt/github}\n",

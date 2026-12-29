@@ -52,7 +52,8 @@ func TestAllThatIsLeftIsToldAtOnce(t *testing.T) {
 		environ    []string
 		steps      func(cleanup ...string) []string
 	}{
-		"a volume of 1.x":                  {volume(t, StateFileV1), "", nil, uninstall},
+		// The name as 1.x writes it, and not the constant: with another one this version would start beside it.
+		"a volume of 1.x":                  {volume(t, "runpool.db"), "", nil, uninstall},
 		"a volume and a file of 1.x":       {volume(t, StateFileV1), APIVersionV1, []string{byFile, level}, uninstall},
 		"a file of 1.x and a new volume":   {volume(t), APIVersionV1, nil, uninstall},
 		"a volume of both":                 {volume(t, StateFileV1, stateFile), "", []string{level}, uninstallBeside},

@@ -78,22 +78,23 @@ configuration, and starts 2.0.0 on an empty volume.
   is wrong with a file, so no caller has to remember it.
 - **`internal/migration/translate` finds which version a configuration is of, by its `apiVersion`,** and has
   the new file judged by the reader of this version. Each older version has a package below it, named as its
-  `apiVersion` ends: `translate/v1` has all that only a configuration of 1.x needs, with its tests.
+  `apiVersion` ends: `translate/v1` has the fields of 1.x, how it reads each one, and the tests of both.
 - **The two are apart because the configuration stands between them:** it asks the first, and the second
   asks it.
 - **An older version is translated straight to the current one.** Through a version between the two, a notice
   would have the lines of a file that nobody wrote.
-- **What is of one version stays in its package until a second one needs it.** 1.x takes a zero and an empty
-  key for a field that is not there, and 2.0.0 does not, so the reader of one is wrong for the other.
+- **What is of one version stays in its package until a second one needs it.** 1.x takes an empty key, and in
+  most fields a zero, for a field that is not there, and 2.0.0 does not, so the reader of one is wrong for the
+  other.
 - **A field whose meaning changes gets another name in `config.File`,** also when the file keeps its word. A
   translation that fills it does not compile then until somebody has looked at it. Neither the compiler nor
   the reader of the new file sees that a zero says another thing.
-- **3.0.0 translates from 2.x alone, and `translate/v1` leaves whole.** Whoever has 1.x goes through the last
-  2.x.
+- **3.0.0 translates from 2.x alone, and `translate/v1` leaves whole,** with what other packages give to it
+  alone, as `egress.Without` and `capsule.Gateway`. Whoever has 1.x goes through the last 2.x.
 - **What tells 1.x stays when its translation leaves:** the name of its store, its `apiVersion`, and the
   variables by which it finds its file, its state or its target. Without them a later version would take that
   machine for a new one, and start beside things that have no owner.
-- **`doctor` also finds 1.x, by the labels of what it left in Docker,** which the engine alone knows.
+- **`doctor` also finds 1.x, by the labels of what it left in Docker,** which only the engine can list.
 - **Only 1.x needs a new instance.** A later version
   [moves the state of 2.0.0 forward](2026-12-26-the-state-is-one-file-that-grows-by-forms.md).
 
@@ -122,5 +123,5 @@ configuration, and starts 2.0.0 on an empty volume.
 | One profile for a tier, with its other words as labels | The set of an organization would take jobs of a repository that has a target of its own, and they would not find its cache |
 | Detection and translation of a version in one package | The configuration asks the first and the second gives a configuration: a cycle |
 | A chain, from each version to the next | A notice would have the lines of a file between, and the types of each version would be kept for ever |
-| One reader and one writer for every older version | 1.x takes a zero for a silence and 2.0.0 does not, and the text for 1.x has no line for what it never had |
+| One reader and one writer for every older version | 1.x takes a zero for a silence in most fields and 2.0.0 does not, and the text for 1.x has no line for some of what 2.0.0 reads, such as the image of a profile |
 | The callers ask what 1.x left, and the configuration and the state do not | A new caller could forget it, and nobody would be told of the variables of 1.x |
