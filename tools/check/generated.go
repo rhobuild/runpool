@@ -26,24 +26,10 @@ func judgeSQL(ctx context.Context, t *tree, _ asked) verdict {
 		func(folder string) (output, error) { return t.start(ctx, folder, offline, program, "generate") })
 }
 
-// judgeReference writes the pages of the commands again and compares them: the one of version 2, and those of
-// version 1 while cmd/runpool is its program.
+// judgeReference writes the page of the commands again and compares. Its generator reads nothing of the tree but
+// its own code.
 func judgeReference(ctx context.Context, t *tree, _ asked) verdict {
-	v := verdict{unit: "files"}
-	for _, one := range []struct {
-		generator, remedy string
-		by                written
-	}{
-		{"./tools/reference", "go run ./tools/reference", written{suffix: "docs/cli.md"}},
-		{"./internal/legacy/command/gen", "go generate ./internal/legacy/command/...", written{folder: "docs/reference/cli", suffix: ".md"}},
-	} {
-		v.join(one.generator, t.described(ctx, one.generator, one.by, one.remedy))
-	}
-	return v
-}
-
-// described builds a generator that reads nothing of the tree but its own code, and compares what it writes.
-func (t *tree) described(ctx context.Context, generator string, by written, remedy string) verdict {
+	const generator = "./tools/reference"
 	folder, err := os.MkdirTemp("", "runpool-check-")
 	if err != nil {
 		return verdict{err: err}
@@ -56,14 +42,13 @@ func (t *tree) described(ctx context.Context, generator string, by written, reme
 		}
 		return v
 	}
-	// The generator of version 1 takes the folder of go.mod for the root of the tree.
-	return t.regenerated([]string{"go.mod"}, by, remedy,
+	return t.regenerated(nil, written{suffix: "docs/cli.md"}, "go run "+generator,
 		func(folder string) (output, error) { return t.start(ctx, folder, offline, program) })
 }
 
-// written says where a generator writes and the suffix of its files. The header
-// is how they begin, where a person has files of that suffix too.
-type written struct{ folder, suffix, header string }
+// written has the suffix of the files that a generator writes. The header is how
+// they begin, where a person has files of that suffix too.
+type written struct{ suffix, header string }
 
 // regenerated copies the sources to an empty folder, runs a generator there and
 // compares what it wrote with the same files of the tree, both ways.
@@ -100,7 +85,7 @@ func (t *tree) compare(folder string, by written, remedy string) verdict {
 	}); v.err != nil {
 		return v
 	}
-	again, kept := made.with(by.folder, by.suffix), t.with(by.folder, by.suffix)
+	again, kept := made.with("", by.suffix), t.with("", by.suffix)
 	for _, name := range kept {
 		have, err := os.ReadFile(t.path(name))
 		if err != nil {

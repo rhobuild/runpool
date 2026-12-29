@@ -1,30 +1,43 @@
 # Changelog
 
 Notable changes, newest first. Runpool follows
-[Semantic Versioning](https://semver.org/): the compatibility surfaces
-a version speaks for are listed in
-[the product contract](docs/product-contract.md).
+[Semantic Versioning](https://semver.org/), and
+[what a version number promises](docs/operations.md#what-a-version-number-promises)
+says for what.
 
 ## Unreleased
 
-A script that reads `version --json` finds changes, and so does whoever deploys
-or builds Runpool.
+The program is version 2, which is a new instance: it takes nothing of the state
+of 1.x. [Upgrade from 1.x](docs/upgrade-from-1.x.md) has the whole move and the way
+back.
 
 ### Breaking changes
 
 - **The Go module is `github.com/rhobuild/runpool/v2`,** so `go install` asks for
   `github.com/rhobuild/runpool/v2/cmd/runpool`. Building from source needs Go
   1.27.5 or newer, where it needed 1.26.0.
-- **`version --json` gives the date of the commit as `commit_time`,** in place of
-  `built`, and `version --check-release` takes the tag to compare with.
-- **`version --json` no longer has `release_qualification_reference`.** A
-  program cannot say what proved it, since the proof comes after the build.
-- **This tree has no recipe for the images `runpool` and `runpool/capsule` of a
-  published version.** Each is made from the tag of its version.
-- **The Compose file starts version 2, and no image of 1.x.** Its service is
-  `runpool`, where it was `controller`. It is on the network of the machine, Docker
-  always starts it again, and a stop has 45 seconds, which are enough for version 2
-  alone. The project and the volume keep their names.
+- **The commands are `serve`, `doctor`, `status`, `migrate` and `uninstall`,** and
+  `--version` prints the version, the commit and the platform in one line.
+  [A table](docs/upgrade-from-1.x.md#the-commands-of-1x) has what takes the place of
+  each command of 1.x.
+- **The configuration is a file with `apiVersion: runpool.rhobuild.com/v2`,** and no
+  variable takes the place of a field. `runpool migrate` writes it from one of 1.x.
+- **How many jobs run at once follows from their size** and from what `reserve` keeps
+  for the machine. No field has a number of jobs.
+- **`status --json` has `schemaVersion: 3`,** with
+  [other names and places](docs/upgrade-from-1.x.md#programs-that-read-runpool).
+- **A volume of 1.x is refused, and stays as it was.** The program prints the steps
+  that go on from there.
+- **Docker Engine 29.10.1 is the oldest that is supported,** where it was 28.0.
+- **A job reaches the internet by any port, with no proxy.** Runpool sets no `HTTP_PROXY`,
+  `HTTPS_PROXY` or `NO_PROXY`, and `network.denyCIDRs` names what no job may reach.
+- **A public repository gets no jobs,** nor does a runner group that lets one in, until its
+  entry has `unsafePublicRepositories: true`.
+- **There is one image of Runpool, and none for jobs.** A job runs in GitHub's image of
+  the runner, or in one of yours.
+- **The Compose file starts no image of 1.x.** Its service is `runpool`, where it was
+  `controller`. It is on the network of the machine, Docker always starts it again, and
+  a stop has 45 seconds. The project and the volume keep their names.
 - **The Compose file looks for `config.yaml`, `secrets` and `files` beside itself,**
   where it looked in `../files/runpool`. `RUNPOOL_CONFIG_PATH`,
   `RUNPOOL_CREDENTIALS_PATH` and `RUNPOOL_FILES_PATH` name other places. Docker does
@@ -44,10 +57,8 @@ or builds Runpool.
   credential that is refused, a runner group that is not there and an answer
   that never came read as different things. An answer has a limit of 8 MiB.
 - **A GitHub that does not answer is an error in a known time.** Each call ends
-  in 30 seconds with its repetitions, and a poll in 140, so `runpool status`
-  shows a silent GitHub within three minutes. A job that gets no runner in about
-  five minutes of that silence is held for a person, as with a GitHub that
-  refuses. A scale set and a session are asked for once.
+  in 30 seconds with its repetitions, and a poll in 140. A scale set and a session
+  are asked for once.
 - **A connection to GitHub that died in silence is replaced.** Over HTTP/2 it is
   noticed 40 seconds after the last byte. Over HTTP/1.1, as behind a proxy that
   opens TLS, the limit of the call ends it.
@@ -67,20 +78,9 @@ or builds Runpool.
   address under `/orgs/` or `/enterprises/` ends in the name of the organization or
   of the enterprise. The name of an enterprise and the owner of a repository may
   have an underscore.
-- **A private key that is none stops the controller when it starts,** and the
-  error names the target.
 - **A credential file that the controller cannot open is told with the commands
   that correct it.** The error names its owner and its mode, or the folder on the
   way that is closed.
-- **A stop ends what its running jobs wait on before the state closes.** It takes
-  up to 135 seconds, where it took 120. A compose file of your own gives
-  `stop_grace_period` more than that.
-- **`uninstall` refuses a wrong confirmation for what it is,** also when Docker does
-  not answer.
-- **`doctor` tells a rootless daemon by its option alone.**
-- **The Docker engine inside a capsule is the one that GitHub ships in its runner
-  image,** in `/usr/bin`.
-- **The program in the image states its commit.**
 
 ## v1.3.0 — 2026-09-02
 
@@ -108,7 +108,7 @@ Changes since v1.1 strengthen durable delivery, admission, qualification and
 large-backlog operation. The status document advances to `v2`, the state
 schema advances through forward-only migrations, and release evidence now
 proves the exact cases, platform and candidate images it represents. The
-[runbook](docs/runbook.md) covers upgrade, rollback and the conditions that
+[runbook](https://github.com/rhobuild/runpool/blob/v1.3.0/docs/runbook.md) covers upgrade, rollback and the conditions that
 need an operator.
 
 ### Reliability and scheduling
@@ -245,7 +245,7 @@ A capsule adopted across a controller replacement is read under its own
 protocol, a held attempt is resolved without stopping the controller, and a
 registry that blinked no longer costs an attempt. The schema is unchanged, so
 an installation moves by repointing the image and recreating the container;
-[the runbook](docs/runbook.md) names the commands and what to do if it has to
+[the runbook](https://github.com/rhobuild/runpool/blob/v1.3.0/docs/runbook.md) names the commands and what to do if it has to
 go back.
 
 ### Isolation and execution

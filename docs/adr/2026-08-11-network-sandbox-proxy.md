@@ -111,7 +111,7 @@ another, and both must be stated plainly:
   a workflow that manipulates routes inside privileged dind — none of
   them produce egress. Fail-closed is structural for all three. It is no
   boundary against a job that uses its authority over the host, which the
-  [threat model](../security/threat-model.md) says every job has.
+  [threat model](../threat-model.md) says every job has.
 - **Weaker:** it is not transparent. Only protocols that traverse an
   HTTP proxy work; a workflow that ignores the proxy variables has no
   egress at all rather than unfiltered egress. Arbitrary TCP is unsupported.

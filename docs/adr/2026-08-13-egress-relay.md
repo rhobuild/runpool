@@ -55,7 +55,7 @@ route or firewall rule that a job changes in the capsule's own lifts it.
 The default-deny is therefore kernel-enforced, rather than enforced by a
 container that must stay correct. It does not hold a job that uses its
 authority over the host, which the
-[threat model](../security/threat-model.md) says every job has.
+[threat model](../threat-model.md) says every job has.
 
 What remains reachable from the capsule is its bridge neighbours, which
 is exactly one container: the gateway.

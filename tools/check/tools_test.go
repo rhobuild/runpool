@@ -5,7 +5,6 @@ package main
 
 import (
 	"os"
-	"runtime"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -22,8 +21,6 @@ func TestEachCheckHearsItsProgram(t *testing.T) {
 			"\tif os.Getenv(\"ENDS\") != \"0\" {\n\t\tos.Exit(1)\n\t}\n}\n"
 		builder = "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc main() {\n\tif said := os.Getenv(\"SAYS\"); said != \"\" {\n" +
 			"\t\tfmt.Fprintln(os.Stderr, said)\n\t\tos.Exit(1)\n\t}\n\tfor i := 2; i < len(os.Args); i += 2 {\n\t\tfmt.Println(\"dist/\" + os.Args[i])\n\t}\n}\n"
-		generator = "package main\n\nimport \"os\"\n\nfunc main() {\n\t_ = os.MkdirAll(\"docs/reference/cli\", 0o700)\n" +
-			"\t_ = os.WriteFile(\"docs/reference/cli/a.md\", []byte(\"new\\n\"), 0o600)\n}\n"
 		page = "package main\n\nimport \"os\"\n\nfunc main() {\n\t_ = os.Mkdir(\"docs\", 0o700)\n" +
 			"\t_ = os.WriteFile(\"docs/cli.md\", []byte(\"new\\n\"), 0o600)\n}\n"
 		// GO-1 is told once, GO-2 is in a package that nothing calls, and GO-3 is reached from elsewhere.
@@ -43,21 +40,17 @@ func TestEachCheckHearsItsProgram(t *testing.T) {
 	unrefused = append(unrefused, rules+": "+silent)
 	files := map[string]string{
 		"go.mod": goMod, "a.go": "package a\n", "b/go.mod": "module example.test/b\n\ngo 1.25\n", "b/a.go": "package b\n", "sqlc.yaml": "",
-		".github/workflows/a.yml": "", "internal/legacy/store/query/a.sql": "", "docs/reference/cli/a.md": "old\n", "docs/cli.md": "old\n",
-		"tools/build/main.go": builder, "tools/reference/main.go": page, "internal/legacy/command/gen/main.go": generator, "bin/shellcheck/main.go": standIn, "dead/dead.go": "//go:build nowhere\n\npackage dead\n",
+		".github/workflows/a.yml": "", "internal/legacy/store/query/a.sql": "", "docs/cli.md": "old\n",
+		"tools/build/main.go": builder, "tools/reference/main.go": page, "bin/shellcheck/main.go": standIn, "dead/dead.go": "//go:build nowhere\n\npackage dead\n",
 		"fake/golangci-lint/main.go": standIn, "tools/golangci/go.mod": goMod + "\ntool example.test/a/fake/golangci-lint\n",
-		example: "",
 	}
 	for _, name := range []string{"actionlint", "govulncheck", "sqlc"} {
 		files["fake/"+name+"/main.go"] = standIn
 		files["tools/"+name+"/go.mod"] = goMod + "\ntool example.test/a/fake/" + name + "\n"
 	}
 	planted := plant(t, files)
-	here := "dist/" + runtime.GOOS + "/" + runtime.GOARCH + "/runpool"
-	for program, source := range map[string]string{"bin/shellcheck/shellcheck": "./bin/shellcheck", here: "./bin/shellcheck"} {
-		if _, err := planted.run(t.Context(), offline, "go", "build", "-o", planted.path(program), source); err != nil {
-			t.Fatal(err)
-		}
+	if _, err := planted.run(t.Context(), offline, "go", "build", "-o", planted.path("bin/shellcheck/shellcheck"), "./bin/shellcheck"); err != nil {
+		t.Fatal(err)
 	}
 	t.Setenv("PATH", planted.path("bin/shellcheck")+string(os.PathListSeparator)+os.Getenv("PATH"))
 
@@ -75,11 +68,9 @@ func TestEachCheckHearsItsProgram(t *testing.T) {
 			"go.mod: GO-3: stdlib v1.27.5 has a known fault that this tree reaches, and no version corrects it yet",
 			"b/a.go:9: GO-1: m.test/a v1.1.0 has a known fault that this tree reaches, and v1.2.0 corrects it",
 			"b/go.mod: GO-3: stdlib v1.27.5 has a known fault that this tree reaches, and no version corrects it yet"}},
-		{"the generators of the reference", "reference", "", "", []string{
-			"docs/cli.md:1: it is not what its generator writes: run go run ./tools/reference",
-			"docs/reference/cli/a.md:1: it is not what its generator writes: run go generate ./internal/legacy/command/..."}},
+		{"the generator of the reference", "reference", "", "", []string{"docs/cli.md:1: it is not what its generator writes: run go run ./tools/reference"}},
 		{"the build", "programs", "a.go:1:1: undefined: x", "1", []string{"a.go:1: undefined: x"}},
-		{"the program that reads the example", "programs", "", "1", []string{example + ": the program refuses this example"}},
+		{"the build of each platform", "programs", "", "0", nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Setenv("SAYS", test.says)

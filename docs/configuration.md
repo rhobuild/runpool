@@ -261,9 +261,10 @@ An older one drops the words of a profile, which then gets no job there: `status
   group.
 - Every profile is offered by an entry, and every credential is used.
 - Each address, runner group and profile together have one scale set at GitHub.
+- The account of a person is no organization, and has no runner groups: name its repositories.
 
-The runner group of an organization decides, at GitHub, which of its repositories may ask. A label does
-not: whoever may write a workflow in such a repository may ask for any profile of the entry.
+The runner group of an organization decides, at GitHub, which of its repositories may ask. A label does not:
+whoever may write a workflow there may ask for any profile of the entry. Groups beside `Default` need a paid plan.
 
 **A public repository gets no jobs,** since anybody may open a pull request there and have his code run on
 this machine. The same goes for a runner group that lets public repositories in. `status` says

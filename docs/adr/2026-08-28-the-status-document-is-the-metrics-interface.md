@@ -9,7 +9,7 @@ is refused rather than reserved. The machine-readable account of an
 instance is `runpool status --json`, versioned by its own `api_version`
 and read over the transport the platform already uses for every other
 command. Deciding when a person has to look is the host's job, and
-[the runbook](../runbook.md) says what to evaluate.
+[the runbook](../operations.md) says what to evaluate.
 
 ## What forced it
 

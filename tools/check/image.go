@@ -127,7 +127,7 @@ func (t *tree) starts(ctx context.Context, image *oci.Layout, architecture, comm
 		arguments     []string
 		code          int
 	}{
-		{"/runpool", `"` + commit + `"`, []string{"version", "--json"}, 0},
+		{"/runpool", ", commit " + commit + ", linux/" + architecture, []string{"--version"}, 0},
 		{"/runpool-helper", "usage: runpool-helper capsule", nil, protocol.NoRunner},
 		{"/runpool-tools/iptables", "iptables v" + version + " (nf_tables)", []string{"--version"}, 0},
 	} {

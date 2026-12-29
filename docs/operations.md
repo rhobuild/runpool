@@ -286,8 +286,8 @@ controller refuses to start, and `docker ps --filter label=io.runpool.controller
 nothing refuses it: both ask GitHub for the same scale sets, and GitHub gives the session of each to one of them.
 Install a second machine with a volume of its own.
 
-While the container of the controller is removed, no container uses the volume. Then
-`docker volume prune --all` deletes it.
+`docker volume prune --all` deletes each volume that no container uses: the cache volumes between jobs, and the
+state while the container of the controller is removed. Leave it out of what cleans the machine.
 
 ### A state that does not open
 

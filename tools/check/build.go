@@ -12,12 +12,8 @@ import (
 	"strings"
 )
 
-// example is a configuration that the program of this computer has to read.
-const example = "internal/legacy/config/testdata/example.yaml"
-
 // judgePrograms builds the programs for each platform that they ship for and for the
 // ones that a contributor writes on: a build tag that breaks one of them breaks here.
-// Then the program of this computer reads the example.
 func judgePrograms(ctx context.Context, t *tree, _ asked) verdict {
 	platforms := []string{"linux/amd64", "linux/arm64", "darwin/arm64"}
 	here := runtime.GOOS + "/" + runtime.GOARCH
@@ -26,20 +22,8 @@ func judgePrograms(ctx context.Context, t *tree, _ asked) verdict {
 	}
 	read, wrong, err := t.compile(ctx, platforms...)
 	v := verdict{unit: "platforms", read: read, problems: wrong, err: err}
-	if v.err != nil || len(v.problems) > 0 {
-		return v
-	}
-	if v.read != len(platforms) {
+	if v.err == nil && len(v.problems) == 0 && v.read != len(platforms) {
 		v.left = append(v.left, fmt.Sprintf("%d platforms of %d", len(platforms)-v.read, len(platforms)))
-	}
-	o, err := t.start(ctx, t.root, nil, t.path("dist/"+here+"/runpool"), "config", "validate", "--file", example)
-	if err != nil {
-		v.err = err
-		return v
-	}
-	if o.code != 0 {
-		v.problems = append(v.problems, problem{path: example, what: "the program refuses this example",
-			detail: strings.Split(o.said(), "\n")})
 	}
 	return v
 }
