@@ -34,7 +34,7 @@ token.
 
 - An App asks for two installation tokens in an hour in place of one.
 - Renewing a token is a concern of Runpool too, and no longer of the client alone. The rest of
-  [A deployment authenticates as a GitHub App, not only as a person](2026-08-17-github-app-credentials.md)
+  [A secret is in a file that its owner alone may open](2026-12-29-a-secret-is-in-a-file-that-its-owner-alone-may-open.md)
   stays as it is.
 - When the client exports its token or these calls, ours leave.
 

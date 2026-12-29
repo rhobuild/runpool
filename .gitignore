@@ -8,10 +8,6 @@
 *.db
 *.db-shm
 *.db-wal
-# Except the released-schema fixture, which is test input rather than
-# somebody's state: it is what a database v1.0.0 wrote, kept so the first
-# migration meets one it did not write before an operator's does.
-!internal/legacy/store/testdata/*.db
 # What an operator, and Docker for him, put beside the Compose file.
 /deploy/compose/secrets/
 /deploy/compose/files/

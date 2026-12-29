@@ -5,7 +5,7 @@
 ## Status
 
 Accepted. It takes the place of
-[A tier's second label is deferred, not refused](2026-08-29-a-tiers-second-label-is-deferred-not-refused.md).
+[A tier's second label is deferred, not refused](https://github.com/rhobuild/runpool/blob/v1.3.0/docs/adrs/2026-08-29-a-tiers-second-label-is-deferred-not-refused.md).
 
 ## Context
 

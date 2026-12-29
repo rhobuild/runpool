@@ -5,7 +5,7 @@
 ## Status
 
 Accepted. In version 2 it takes the place of
-[Advertised capacity is a total, and zero is forever](2026-08-11-advertised-capacity.md).
+[Advertised capacity is a total, and zero is forever](https://github.com/rhobuild/runpool/blob/v1.3.0/docs/adrs/2026-08-11-advertised-capacity.md).
 
 ## Context
 
@@ -38,7 +38,7 @@ each behaviour rests on.
   its queue.
 - **Sight goes round,** because a set at zero is blind. Version 2 offers the free places in turn,
   and the sets with no known work are asked together. Version 1 rotates its
-  [discovery credit](2026-08-13-admission-credits.md).
+  [discovery credit](https://github.com/rhobuild/runpool/blob/v1.3.0/docs/adrs/2026-08-13-admission-credits.md).
 - **The live contract holds two answers, each with a test of its own.**
   `TestNothingIsDeliveredAtZeroCapacity` holds that nothing is delivered at zero, and
   `TestAWaitingJobIsDeliveredAfterARaise` that a raise delivers what waited.

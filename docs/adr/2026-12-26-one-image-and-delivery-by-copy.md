@@ -5,7 +5,7 @@
 ## Status
 
 Accepted. In version 2 it takes the place of
-[An operator may name the capsule image, and the capsule declares its protocol](2026-08-17-capsule-image-substitution.md),
+[An operator may name the capsule image, and the capsule declares its protocol](https://github.com/rhobuild/runpool/blob/v1.3.0/docs/adrs/2026-08-17-capsule-image-substitution.md),
 and [the image of the capsule](2026-12-25-the-capsule-is-built-from-one-image.md) is not published.
 
 ## Context

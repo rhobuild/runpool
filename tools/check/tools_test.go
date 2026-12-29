@@ -40,7 +40,7 @@ func TestEachCheckHearsItsProgram(t *testing.T) {
 	unrefused = append(unrefused, rules+": "+silent)
 	files := map[string]string{
 		"go.mod": goMod, "a.go": "package a\n", "b/go.mod": "module example.test/b\n\ngo 1.25\n", "b/a.go": "package b\n", "sqlc.yaml": "",
-		".github/workflows/a.yml": "", "internal/legacy/store/query/a.sql": "", "docs/cli.md": "old\n",
+		".github/workflows/a.yml": "", "store/query/a.sql": "", "docs/cli.md": "old\n",
 		"tools/build/main.go": builder, "tools/reference/main.go": page, "bin/shellcheck/main.go": standIn, "dead/dead.go": "//go:build nowhere\n\npackage dead\n",
 		"fake/golangci-lint/main.go": standIn, "tools/golangci/go.mod": goMod + "\ntool example.test/a/fake/golangci-lint\n",
 	}
@@ -62,7 +62,7 @@ func TestEachCheckHearsItsProgram(t *testing.T) {
 	}{
 		{"golangci-lint", "code", `{"Issues":[{"FromLinter":"unused","Text":"func f is unused","Pos":{"Filename":"a.go","Line":1}}]}`, "1", unrefused},
 		{"actionlint", "workflows", ".github/workflows/a.yml:3:1: wrong", "1", []string{".github/workflows/a.yml:3: wrong"}},
-		{"sqlc", "sql", "internal/legacy/store/query/a.sql:2:1: wrong", "1", []string{"internal/legacy/store/query/a.sql:2: wrong"}},
+		{"sqlc", "sql", "store/query/a.sql:2:1: wrong", "1", []string{"store/query/a.sql:2: wrong"}},
 		{"govulncheck", "vulnerabilities", vulnerable, "0", []string{
 			"a.go:9: GO-1: m.test/a v1.1.0 has a known fault that this tree reaches, and v1.2.0 corrects it",
 			"go.mod: GO-3: stdlib v1.27.5 has a known fault that this tree reaches, and no version corrects it yet",

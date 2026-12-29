@@ -1,0 +1,225 @@
+{
+  "Fields": ["apiVersion","kind","instance.name","host.topology","host.reserve.cpu","host.reserve.memory","host.reserve.swap","host.reserve.freeDisk","scheduling.parallelism","scheduling.retryBudget","targets[].id","targets[].url","targets[].credential","targets[].cache.enabled","targets[].cache.generation","targets[].runnerGroup","targets[].tiers[].tier","targets[].tiers[].scaleSetName","credentials[].id","credentials[].type","credentials[].filePermissions","credentials[].tokenEnv","credentials[].tokenFile","credentials[].clientID","credentials[].installationID","credentials[].privateKeyEnv","credentials[].privateKeyFile","tiers[].id","tiers[].parallelism","tiers[].resources.cpu","tiers[].resources.memory","tiers[].resources.swap","tiers[].resources.pids","tiers[].jobTimeout","tiers[].capsuleImage","cache.storage.mode","cache.global.maxManagedBytes","cache.global.highWatermarkPercent","cache.global.lowWatermarkPercent","cache.global.softEmergencyFreeBytes","cache.global.hardEmergencyFreeBytes","cache.defaults.repositoryMaxBytes","cache.defaults.unusedTTL","retention.leaseHistory","observability.log.format","observability.log.level","observability.metrics.enabled","network.profile","network.ipv6","network.dns.mode","network.allowPrivateCIDRs[]","network.denyCIDRs[]"],
+  "Files": [
+    {
+      "File": "# Copy this file into the operator-managed configuration location. Replace\n# target identities and size host reserves and tier capacity from measurements;\n# the values below are an example, not production defaults.\napiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\n\ninstance:\n  name: primary\n\nhost:\n  topology: shared-daemon\n  reserve:\n    cpu: \"2\"\n    memory: 4GiB\n    swap: 0B\n    freeDisk: 30GiB\n\nscheduling:\n  parallelism: 1\n\ntargets:\n  # An organization target. A single-segment URL is an organization, not a\n  # user: a personal account has no runner groups and no org-scoped scale\n  # sets, so it cannot be a target of this shape. The runner group must\n  # already exist on GitHub and must grant access to the repositories\n  # whose workflows will run here — Runpool resolves a group, it never\n  # creates one.\n  - id: company\n    url: https://github.com/example-company\n    credential: github-company-runners\n    runnerGroup: default\n    cache:\n      enabled: false\n    tiers:\n      - tier: standard\n        # Workflows reach this tier with: runs-on: runpool-company-standard\n        scaleSetName: runpool-company-standard\n\n  # A repository target. Smaller to set up — no runner group — and the\n  # only shape that may hold a persistent cache, because a runner bound to\n  # one repository cannot execute another's job against its cache.\n  - id: app\n    url: https://github.com/example-company/app\n    credential: github-company-runners\n    cache:\n      enabled: false\n    tiers:\n      # No scaleSetName: the name defaults to runpool-<tier id>, so\n      # workflows reach this tier with: runs-on: runpool-standard — the\n      # label every guide and the example workflow use. The company\n      # target above names its set explicitly, which is the form for\n      # serving one tier to several targets without a collision.\n      - tier: standard\n\ncredentials:\n  # A token belongs to the person who minted it. For anything long-running\n  # prefer type: github_app, which belongs to the organization — see the\n  # configuration reference.\n  - id: github-company-runners\n    type: token\n    tokenFile: /run/secrets/runpool/github-company-runners\n    # owner-only is the default. A platform that creates this read-only\n    # mount wider names the narrowest policy that accepts what it made; the\n    # configuration reference has the ladder. Every policy still requires a\n    # regular file no larger than 1 MiB. For a controller-owned 0644 file:\n    # filePermissions: allow-world-read\n\ntiers:\n  - id: standard\n    parallelism: 1\n    resources:\n      cpu: \"2\"\n      memory: 4GiB\n      swap: 0B\n      pids: 1024\n\ncache:\n  storage:\n    mode: volume\n\nretention:\n  leaseHistory: 2160h\n\nobservability:\n  log:\n    format: json\n    level: info\n  metrics:\n    enabled: false\n\nnetwork:\n  profile: public-internet-only\n  ipv6: disabled\n  dns:\n    mode: gateway\n  allowPrivateCIDRs: []\n  denyCIDRs: []\n",
+      "Jobs": {
+        "https://github.com/example-company runpool-company-standard": {"CPU":2000000000,"Memory":4294967296,"Swap":0,"PIDs":1024,"Timeout":"8h0m0s","RunnerGroup":"default","SecretFile":"/run/secrets/runpool/github-company-runners","UnsafePermissions":false,"Cache":false},
+        "https://github.com/example-company/app runpool-standard": {"CPU":2000000000,"Memory":4294967296,"Swap":0,"PIDs":1024,"Timeout":"8h0m0s","RunnerGroup":"","SecretFile":"/run/secrets/runpool/github-company-runners","UnsafePermissions":false,"Cache":false}
+      },
+      "Limits": {"CPU":2000000000,"Memory":4294967296,"Swap":0,"FreeDisk":32212254720,"Volumes":161061273600,"Volume":16106127360,"UnusedFor":"720h0m0s","History":"2160h0m0s","Level":"info","Format":"json"},
+      "Closed": ["10.0.9.32","10.0.9.160"]
+    },
+    {
+      "File": "# SPDX-License-Identifier: Apache-2.0\n# SPDX-FileCopyrightText: 2026 Rhobuild\n\n# A configuration of 1.x with every field, and none as 1.x has it by itself.\napiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\ninstance:\n  name: office\nhost:\n  topology: dedicated-daemon\n  reserve:\n    cpu: \"1.5\"\n    memory: 3GiB\n    swap: 1GiB\n    freeDisk: 40GiB\nscheduling:\n  parallelism: 3\n  retryBudget: 5\ntargets:\n  - id: company\n    url: https://github.com/example-company\n    credential: company-app\n    runnerGroup: builders\n    tiers:\n      - tier: standard\n        scaleSetName: company-standard\n      - tier: large\n  - id: server\n    url: https://github.example.com/tools/build\n    credential: server\n    tiers:\n      - tier: large\n  - id: server-app\n    url: https://github.example.com/tools/site\n    credential: server-app\n    tiers:\n      - tier: large\n  - id: app\n    url: https://github.com/example-person/app\n    credential: person\n    cache:\n      enabled: true\n      generation: second\n    tiers:\n      - tier: standard\ncredentials:\n  - id: company-app\n    type: github_app\n    filePermissions: allow-group-read\n    clientID: Iv1.0123456789abcdef\n    installationID: 12345678\n    privateKeyFile: /run/secrets/runpool/company.pem\n  - id: person\n    tokenEnv: PERSON_TOKEN\n  - id: server-app\n    type: github_app\n    clientID: Iv1.fedcba9876543210\n    installationID: 87654321\n    privateKeyEnv: SERVER_KEY\n  - id: server\n    tokenFile: /run/secrets/runpool/server\ntiers:\n  - id: standard\n    parallelism: 2\n    resources:\n      cpu: \"3\"\n      memory: 6GiB\n      swap: 2GiB\n      pids: 2048\n    jobTimeout: 90m\n  - id: large\n    parallelism: 1\n    resources:\n      cpu: \"6\"\n      memory: 12GiB\n    capsuleImage: ghcr.io/example-company/capsule@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\ncache:\n  storage:\n    mode: volume\n  global:\n    maxManagedBytes: 200GiB\n    highWatermarkPercent: 90\n    lowWatermarkPercent: 70\n    softEmergencyFreeBytes: 30GiB\n    hardEmergencyFreeBytes: 15GiB\n  defaults:\n    repositoryMaxBytes: 25GiB\n    unusedTTL: 240h\nretention:\n  leaseHistory: 720h\nobservability:\n  log:\n    format: text\n    level: debug\n  metrics:\n    enabled: false\nnetwork:\n  profile: public-internet-only\n  ipv6: disabled\n  dns:\n    mode: gateway\n  allowPrivateCIDRs: [10.0.8.20/31]\n  denyCIDRs: [10.0.8.0/27]\n",
+      "Jobs": {
+        "https://github.com/example-company company-standard": {"CPU":3000000000,"Memory":6442450944,"Swap":2147483648,"PIDs":2048,"Timeout":"1h30m0s","RunnerGroup":"builders","SecretFile":"/run/secrets/runpool/company.pem","UnsafePermissions":true,"Cache":false},
+        "https://github.com/example-company runpool-large": {"CPU":6000000000,"Memory":12884901888,"Swap":0,"PIDs":1024,"Timeout":"8h0m0s","RunnerGroup":"builders","SecretFile":"/run/secrets/runpool/company.pem","UnsafePermissions":true,"Cache":false},
+        "https://github.com/example-person/app runpool-standard": {"CPU":3000000000,"Memory":6442450944,"Swap":2147483648,"PIDs":2048,"Timeout":"1h30m0s","RunnerGroup":"","SecretFile":"","UnsafePermissions":false,"Cache":true},
+        "https://github.example.com/tools/build runpool-large": {"CPU":6000000000,"Memory":12884901888,"Swap":0,"PIDs":1024,"Timeout":"8h0m0s","RunnerGroup":"","SecretFile":"/run/secrets/runpool/server","UnsafePermissions":false,"Cache":false},
+        "https://github.example.com/tools/site runpool-large": {"CPU":6000000000,"Memory":12884901888,"Swap":0,"PIDs":1024,"Timeout":"8h0m0s","RunnerGroup":"","SecretFile":"","UnsafePermissions":false,"Cache":false}
+      },
+      "Limits": {"CPU":1500000000,"Memory":3221225472,"Swap":1073741824,"FreeDisk":42949672960,"Volumes":214748364800,"Volume":26843545600,"UnusedFor":"240h0m0s","History":"720h0m0s","Level":"debug","Format":"text"},
+      "Closed": ["10.0.8.0","10.0.8.1","10.0.8.2","10.0.8.3","10.0.8.4","10.0.8.5","10.0.8.6","10.0.8.7","10.0.8.8","10.0.8.9","10.0.8.10","10.0.8.11","10.0.8.12","10.0.8.13","10.0.8.14","10.0.8.15","10.0.8.16","10.0.8.17","10.0.8.18","10.0.8.19","10.0.8.22","10.0.8.23","10.0.8.24","10.0.8.25","10.0.8.26","10.0.8.27","10.0.8.28","10.0.8.29","10.0.8.30","10.0.8.31","10.0.9.32","10.0.9.160"]
+    },
+    {
+      "File": "apiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\nhost: {topology: dedicated-daemon, reserve: {cpu: 0, memory: 0B, freeDisk: 0B}}\ntargets:\n  - {id: app, url: https://github.com/example-company/app, credential: github, tiers: [{tier: standard}]}\ncredentials:\n  - {id: github, tokenFile: /run/secrets/runpool/github}\ntiers:\n  - {id: standard, resources: {cpu: '0', memory: 0B, pids: 0}}\ncache: {global: {maxManagedBytes: 0B, softEmergencyFreeBytes: 0B}, defaults: {repositoryMaxBytes: 0B, unusedTTL: 0s}}\n",
+      "Jobs": {
+        "https://github.com/example-company/app runpool-standard": {"CPU":2000000000,"Memory":4294967296,"Swap":0,"PIDs":1024,"Timeout":"8h0m0s","RunnerGroup":"","SecretFile":"/run/secrets/runpool/github","UnsafePermissions":false,"Cache":false}
+      },
+      "Limits": {"CPU":1000000000,"Memory":2147483648,"Swap":0,"FreeDisk":21474836480,"Volumes":161061273600,"Volume":16106127360,"UnusedFor":"720h0m0s","History":"2160h0m0s","Level":"info","Format":"json"},
+      "Closed": ["10.0.9.32","10.0.9.160"]
+    },
+    {
+      "File": "apiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\nhost: {topology: dedicated-daemon}\ntargets:\n  - {id: app, url: https://github.com/enterprises/example, credential: github, tiers: [{tier: standard}]}\ncredentials:\n  - {id: github, tokenFile: /run/secrets/runpool/github}\ntiers:\n  - {id: standard}\n",
+      "Jobs": {
+        "https://github.com/enterprises/example runpool-standard": {"CPU":2000000000,"Memory":4294967296,"Swap":0,"PIDs":1024,"Timeout":"8h0m0s","RunnerGroup":"Default","SecretFile":"/run/secrets/runpool/github","UnsafePermissions":false,"Cache":false}
+      },
+      "Limits": {"CPU":1000000000,"Memory":2147483648,"Swap":0,"FreeDisk":21474836480,"Volumes":161061273600,"Volume":16106127360,"UnusedFor":"720h0m0s","History":"2160h0m0s","Level":"info","Format":"json"},
+      "Closed": ["10.0.9.32","10.0.9.160"]
+    },
+    {
+      "File": "apiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\nhost: {topology: dedicated-daemon}\ntargets:\n  - {id: app, url: https://github.com/example-company/app, credential: github, cache: {enabled: Yes}, tiers: [{tier: standard}]}\ncredentials:\n  - {id: github, tokenFile: /run/secrets/runpool/github}\ntiers:\n  - {id: standard, jobTimeout: 30m1.5h, resources: {cpu: 02.50, memory: 010GiB, pids: 0x1_000}}\ncache: {defaults: {unusedTTL: 90500ms}}\n",
+      "Jobs": {
+        "https://github.com/example-company/app runpool-standard": {"CPU":2500000000,"Memory":10737418240,"Swap":0,"PIDs":4096,"Timeout":"2h0m0s","RunnerGroup":"","SecretFile":"/run/secrets/runpool/github","UnsafePermissions":false,"Cache":true}
+      },
+      "Limits": {"CPU":1000000000,"Memory":2147483648,"Swap":0,"FreeDisk":21474836480,"Volumes":161061273600,"Volume":16106127360,"UnusedFor":"1m31s","History":"2160h0m0s","Level":"info","Format":"json"},
+      "Closed": ["10.0.9.32","10.0.9.160"]
+    },
+    {
+      "File": "apiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\nhost: {topology: dedicated-daemon}\ntargets:\n  - {id: app, url: https://github.com/example-company/app, credential: github, tiers: [{tier: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, scaleSetName: baaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}]}\n  - {id: site, url: https://github.com/example-company/site, credential: github, tiers: [{tier: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, scaleSetName: caaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}]}\ncredentials:\n  - {id: github, tokenFile: /run/secrets/runpool/github}\ntiers:\n  - {id: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}\n",
+      "Jobs": {
+        "https://github.com/example-company/app baaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {"CPU":2000000000,"Memory":4294967296,"Swap":0,"PIDs":1024,"Timeout":"8h0m0s","RunnerGroup":"","SecretFile":"/run/secrets/runpool/github","UnsafePermissions":false,"Cache":false},
+        "https://github.com/example-company/site caaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {"CPU":2000000000,"Memory":4294967296,"Swap":0,"PIDs":1024,"Timeout":"8h0m0s","RunnerGroup":"","SecretFile":"/run/secrets/runpool/github","UnsafePermissions":false,"Cache":false}
+      },
+      "Limits": {"CPU":1000000000,"Memory":2147483648,"Swap":0,"FreeDisk":21474836480,"Volumes":161061273600,"Volume":16106127360,"UnusedFor":"720h0m0s","History":"2160h0m0s","Level":"info","Format":"json"},
+      "Closed": ["10.0.9.32","10.0.9.160"]
+    },
+    {
+      "File": "apiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\nhost: {topology: dedicated-daemon}\ntargets:\n  - {id: app, url: https://github.com/example-company/app, credential: github, tiers: [{tier: small, scaleSetName: a}, {tier: large, scaleSetName: b}]}\n  - {id: site, url: https://github.com/example-company/site, credential: github, tiers: [{tier: small, scaleSetName: b}, {tier: large, scaleSetName: a}]}\ncredentials:\n  - {id: github, tokenFile: /run/secrets/runpool/github}\ntiers:\n  - {id: small, resources: {memory: 1GiB}}\n  - {id: large, resources: {memory: 8GiB}}\n",
+      "Jobs": {
+        "https://github.com/example-company/app a": {"CPU":2000000000,"Memory":1073741824,"Swap":0,"PIDs":1024,"Timeout":"8h0m0s","RunnerGroup":"","SecretFile":"/run/secrets/runpool/github","UnsafePermissions":false,"Cache":false},
+        "https://github.com/example-company/app b": {"CPU":2000000000,"Memory":8589934592,"Swap":0,"PIDs":1024,"Timeout":"8h0m0s","RunnerGroup":"","SecretFile":"/run/secrets/runpool/github","UnsafePermissions":false,"Cache":false},
+        "https://github.com/example-company/site a": {"CPU":2000000000,"Memory":8589934592,"Swap":0,"PIDs":1024,"Timeout":"8h0m0s","RunnerGroup":"","SecretFile":"/run/secrets/runpool/github","UnsafePermissions":false,"Cache":false},
+        "https://github.com/example-company/site b": {"CPU":2000000000,"Memory":1073741824,"Swap":0,"PIDs":1024,"Timeout":"8h0m0s","RunnerGroup":"","SecretFile":"/run/secrets/runpool/github","UnsafePermissions":false,"Cache":false}
+      },
+      "Limits": {"CPU":1000000000,"Memory":2147483648,"Swap":0,"FreeDisk":21474836480,"Volumes":161061273600,"Volume":16106127360,"UnusedFor":"720h0m0s","History":"2160h0m0s","Level":"info","Format":"json"},
+      "Closed": ["10.0.9.32","10.0.9.160"]
+    },
+    {
+      "File": "apiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\nhost: {topology: dedicated-daemon}\ntargets:\n  - {id: app, url: https://github.com/example-company/app, credential: github, tiers: [{tier: small, scaleSetName: ci}]}\n  - {id: site, url: https://github.com/example-company/site, credential: github, tiers: [{tier: large, scaleSetName: ci}]}\ncredentials:\n  - {id: github, tokenFile: /run/secrets/runpool/github}\ntiers:\n  - {id: small, resources: {memory: 1GiB}}\n  - {id: large, resources: {memory: 8GiB}}\n",
+      "Jobs": {
+        "https://github.com/example-company/app ci": {"CPU":2000000000,"Memory":1073741824,"Swap":0,"PIDs":1024,"Timeout":"8h0m0s","RunnerGroup":"","SecretFile":"/run/secrets/runpool/github","UnsafePermissions":false,"Cache":false},
+        "https://github.com/example-company/site ci": {"CPU":2000000000,"Memory":8589934592,"Swap":0,"PIDs":1024,"Timeout":"8h0m0s","RunnerGroup":"","SecretFile":"/run/secrets/runpool/github","UnsafePermissions":false,"Cache":false}
+      },
+      "Limits": {"CPU":1000000000,"Memory":2147483648,"Swap":0,"FreeDisk":21474836480,"Volumes":161061273600,"Volume":16106127360,"UnusedFor":"720h0m0s","History":"2160h0m0s","Level":"info","Format":"json"},
+      "Closed": ["10.0.9.32","10.0.9.160"]
+    },
+    {
+      "File": "apiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\nhost: {topology: dedicated-daemon}\ntargets:\n  - {id: app, url: https://github.com/example-company/app, credential: github, tiers: [{tier: small, scaleSetName: runpool-large}]}\n  - {id: site, url: https://github.com/example-company/site, credential: github, tiers: [{tier: large}]}\ncredentials:\n  - {id: github, tokenFile: /run/secrets/runpool/github}\ntiers:\n  - {id: small, resources: {memory: 1GiB}}\n  - {id: large, resources: {memory: 8GiB}}\n",
+      "Jobs": {
+        "https://github.com/example-company/app runpool-large": {"CPU":2000000000,"Memory":1073741824,"Swap":0,"PIDs":1024,"Timeout":"8h0m0s","RunnerGroup":"","SecretFile":"/run/secrets/runpool/github","UnsafePermissions":false,"Cache":false},
+        "https://github.com/example-company/site runpool-large": {"CPU":2000000000,"Memory":8589934592,"Swap":0,"PIDs":1024,"Timeout":"8h0m0s","RunnerGroup":"","SecretFile":"/run/secrets/runpool/github","UnsafePermissions":false,"Cache":false}
+      },
+      "Limits": {"CPU":1000000000,"Memory":2147483648,"Swap":0,"FreeDisk":21474836480,"Volumes":161061273600,"Volume":16106127360,"UnusedFor":"720h0m0s","History":"2160h0m0s","Level":"info","Format":"json"},
+      "Closed": ["10.0.9.32","10.0.9.160"]
+    },
+    {
+      "File": "apiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\nhost: {topology: dedicated-daemon}\ntargets:\n  - {id: app, url: https://github.com/example-company/app, credential: github, tiers: [{tier: small, scaleSetName: self-hosted}]}\n  - {id: site, url: https://github.com/example-company/site, credential: github, tiers: [{tier: large, scaleSetName: linux}]}\ncredentials:\n  - {id: github, tokenFile: /run/secrets/runpool/github}\ntiers:\n  - {id: small, resources: {memory: 1GiB}}\n  - {id: large, resources: {memory: 8GiB}}\n",
+      "Jobs": {
+        "https://github.com/example-company/app self-hosted": {"CPU":2000000000,"Memory":1073741824,"Swap":0,"PIDs":1024,"Timeout":"8h0m0s","RunnerGroup":"","SecretFile":"/run/secrets/runpool/github","UnsafePermissions":false,"Cache":false},
+        "https://github.com/example-company/site linux": {"CPU":2000000000,"Memory":8589934592,"Swap":0,"PIDs":1024,"Timeout":"8h0m0s","RunnerGroup":"","SecretFile":"/run/secrets/runpool/github","UnsafePermissions":false,"Cache":false}
+      },
+      "Limits": {"CPU":1000000000,"Memory":2147483648,"Swap":0,"FreeDisk":21474836480,"Volumes":161061273600,"Volume":16106127360,"UnusedFor":"720h0m0s","History":"2160h0m0s","Level":"info","Format":"json"},
+      "Closed": ["10.0.9.32","10.0.9.160"]
+    },
+    {
+      "File": "apiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\nhost: {topology: dedicated-daemon}\ntargets:\n  - {id: app, url: https://github.com/example-company/app, credential: github, tiers: [{tier: small}, {tier: large}]}\n  - {id: site, url: https://github.com/example-company/site, credential: github, tiers: [{tier: small, scaleSetName: site}, {tier: large}]}\ncredentials:\n  - {id: github, tokenFile: /run/secrets/runpool/github}\ntiers:\n  - {id: small, resources: {memory: 1GiB}}\n  - {id: large, resources: {memory: 8GiB}}\n",
+      "Jobs": {
+        "https://github.com/example-company/app runpool-large": {"CPU":2000000000,"Memory":8589934592,"Swap":0,"PIDs":1024,"Timeout":"8h0m0s","RunnerGroup":"","SecretFile":"/run/secrets/runpool/github","UnsafePermissions":false,"Cache":false},
+        "https://github.com/example-company/app runpool-small": {"CPU":2000000000,"Memory":1073741824,"Swap":0,"PIDs":1024,"Timeout":"8h0m0s","RunnerGroup":"","SecretFile":"/run/secrets/runpool/github","UnsafePermissions":false,"Cache":false},
+        "https://github.com/example-company/site runpool-large": {"CPU":2000000000,"Memory":8589934592,"Swap":0,"PIDs":1024,"Timeout":"8h0m0s","RunnerGroup":"","SecretFile":"/run/secrets/runpool/github","UnsafePermissions":false,"Cache":false},
+        "https://github.com/example-company/site site": {"CPU":2000000000,"Memory":1073741824,"Swap":0,"PIDs":1024,"Timeout":"8h0m0s","RunnerGroup":"","SecretFile":"/run/secrets/runpool/github","UnsafePermissions":false,"Cache":false}
+      },
+      "Limits": {"CPU":1000000000,"Memory":2147483648,"Swap":0,"FreeDisk":21474836480,"Volumes":161061273600,"Volume":16106127360,"UnusedFor":"720h0m0s","History":"2160h0m0s","Level":"info","Format":"json"},
+      "Closed": ["10.0.9.32","10.0.9.160"]
+    },
+    {
+      "File": "apiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\nhost: {topology: dedicated-daemon}\ntargets:\n  - {id: app, url: https://github.com/example-company/app, credential: github, tiers: [{tier: small}]}\n  - {id: site, url: https://github.com/example-company/site, credential: github, tiers: [{tier: large}]}\ncredentials:\n  - {id: github, tokenFile: /run/secrets/runpool/github}\ntiers:\n  - {id: small, resources: {pids: 2000.9}}\n  - {id: large, resources: {pids: 010000}}\n",
+      "Jobs": {
+        "https://github.com/example-company/app runpool-small": {"CPU":2000000000,"Memory":4294967296,"Swap":0,"PIDs":2000,"Timeout":"8h0m0s","RunnerGroup":"","SecretFile":"/run/secrets/runpool/github","UnsafePermissions":false,"Cache":false},
+        "https://github.com/example-company/site runpool-large": {"CPU":2000000000,"Memory":4294967296,"Swap":0,"PIDs":4096,"Timeout":"8h0m0s","RunnerGroup":"","SecretFile":"/run/secrets/runpool/github","UnsafePermissions":false,"Cache":false}
+      },
+      "Limits": {"CPU":1000000000,"Memory":2147483648,"Swap":0,"FreeDisk":21474836480,"Volumes":161061273600,"Volume":16106127360,"UnusedFor":"720h0m0s","History":"2160h0m0s","Level":"info","Format":"json"},
+      "Closed": ["10.0.9.32","10.0.9.160"]
+    },
+    {
+      "File": "apiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\nhost: {topology: dedicated-daemon}\ntargets:\n  - {id: app, url: https://github.com/example-company/app, credential: github, tiers: [{tier: standard, scaleSetName: 'null'}]}\ncredentials:\n  - {id: github, tokenFile: \"/run/it's: here #1\"}\ntiers:\n  - {id: standard}\n",
+      "Jobs": {
+        "https://github.com/example-company/app null": {"CPU":2000000000,"Memory":4294967296,"Swap":0,"PIDs":1024,"Timeout":"8h0m0s","RunnerGroup":"","SecretFile":"/run/it's: here #1","UnsafePermissions":false,"Cache":false}
+      },
+      "Limits": {"CPU":1000000000,"Memory":2147483648,"Swap":0,"FreeDisk":21474836480,"Volumes":161061273600,"Volume":16106127360,"UnusedFor":"720h0m0s","History":"2160h0m0s","Level":"info","Format":"json"},
+      "Closed": ["10.0.9.32","10.0.9.160"]
+    },
+    {
+      "File": "apiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\nhost: {topology: dedicated-daemon}\ntargets:\n  - {id: app, url: https://github.com/example-company/app, credential: github, tiers: [{tier: standard}]}\ncredentials:\n  - {id: github, tokenFile: /run/secrets/runpool/github}\ntiers:\n  - {id: standard}\n",
+      "Jobs": {
+        "https://github.com/example-company/app runpool-standard": {"CPU":2000000000,"Memory":4294967296,"Swap":0,"PIDs":1024,"Timeout":"8h0m0s","RunnerGroup":"","SecretFile":"/run/secrets/runpool/github","UnsafePermissions":false,"Cache":false}
+      },
+      "Limits": {"CPU":1000000000,"Memory":2147483648,"Swap":0,"FreeDisk":21474836480,"Volumes":161061273600,"Volume":16106127360,"UnusedFor":"720h0m0s","History":"2160h0m0s","Level":"info","Format":"json"},
+      "Closed": ["10.0.9.32","10.0.9.160"]
+    },
+    {
+      "File": "apiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\nhost: {topology: dedicated-daemon}\ntargets:\n  - {id: app, url: https://github.com/example-company/app, credential: github, tiers: [{tier: standard}]}\ncredentials:\n  - {id: github, tokenFile: /run/secrets/runpool/github}\ntiers:\n  - {id: standard}\ncache: {global: , defaults: {unusedTTL: ~}}\nretention: {leaseHistory: null}\nnetwork: {denyCIDRs: }\n",
+      "Jobs": {
+        "https://github.com/example-company/app runpool-standard": {"CPU":2000000000,"Memory":4294967296,"Swap":0,"PIDs":1024,"Timeout":"8h0m0s","RunnerGroup":"","SecretFile":"/run/secrets/runpool/github","UnsafePermissions":false,"Cache":false}
+      },
+      "Limits": {"CPU":1000000000,"Memory":2147483648,"Swap":0,"FreeDisk":21474836480,"Volumes":161061273600,"Volume":16106127360,"UnusedFor":"720h0m0s","History":"2160h0m0s","Level":"info","Format":"json"},
+      "Closed": ["10.0.9.32","10.0.9.160"]
+    },
+    {
+      "File": "apiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\nhost: {topology: dedicated-daemon}\ntargets:\n  - {id: app, url: https://github.com/example-company/app, credential: github, tiers: [{tier: standard}]}\ncredentials:\n  - {id: github, tokenFile: /run/secrets/runpool/github}\ntiers:\n  - {id: standard}\nnetwork: {allowPrivateCIDRs: [10.0.8.20/31, 10.0.9.0/24, 10.0.9.0/24], denyCIDRs: [10.0.8.0/22, 10.0.9.64/27, 10.0.8.20/31, 10.0.14.0/24, 10.0.14.0/24]}\n",
+      "Jobs": {
+        "https://github.com/example-company/app runpool-standard": {"CPU":2000000000,"Memory":4294967296,"Swap":0,"PIDs":1024,"Timeout":"8h0m0s","RunnerGroup":"","SecretFile":"/run/secrets/runpool/github","UnsafePermissions":false,"Cache":false}
+      },
+      "Limits": {"CPU":1000000000,"Memory":2147483648,"Swap":0,"FreeDisk":21474836480,"Volumes":161061273600,"Volume":16106127360,"UnusedFor":"720h0m0s","History":"2160h0m0s","Level":"info","Format":"json"},
+      "Closed": ["10.0.8.0","10.0.8.1","10.0.8.2","10.0.8.3","10.0.8.4","10.0.8.5","10.0.8.6","10.0.8.7","10.0.8.8","10.0.8.9","10.0.8.10","10.0.8.11","10.0.8.12","10.0.8.13","10.0.8.14","10.0.8.15","10.0.8.16","10.0.8.17","10.0.8.18","10.0.8.19","10.0.8.22","10.0.8.23","10.0.8.24","10.0.8.25","10.0.8.26","10.0.8.27","10.0.8.28","10.0.8.29","10.0.8.30","10.0.8.31","10.0.8.32","10.0.8.64","10.0.8.96","10.0.8.128","10.0.8.160","10.0.8.192","10.0.8.224","10.0.10.0","10.0.10.32","10.0.10.64","10.0.10.96","10.0.10.128","10.0.10.160","10.0.10.192","10.0.10.224","10.0.11.0","10.0.11.32","10.0.11.64","10.0.11.96","10.0.11.128","10.0.11.160","10.0.11.192","10.0.11.224","10.0.14.0","10.0.14.32","10.0.14.64","10.0.14.96","10.0.14.128","10.0.14.160","10.0.14.192","10.0.14.224"]
+    },
+    {
+      "File": "apiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\nhost: {topology: dedicated-daemon}\ntargets:\n  - {id: app, url: https://github.com/example-company/app, credential: github, tiers: [{tier: standard}]}\ncredentials:\n  - {id: github, tokenFile: /run/secrets/runpool/github}\ntiers:\n  - {id: standard}\nnetwork: {denyCIDRs: [0.0.0.0/0]}\n",
+      "Jobs": {
+        "https://github.com/example-company/app runpool-standard": {"CPU":2000000000,"Memory":4294967296,"Swap":0,"PIDs":1024,"Timeout":"8h0m0s","RunnerGroup":"","SecretFile":"/run/secrets/runpool/github","UnsafePermissions":false,"Cache":false}
+      },
+      "Limits": {"CPU":1000000000,"Memory":2147483648,"Swap":0,"FreeDisk":21474836480,"Volumes":161061273600,"Volume":16106127360,"UnusedFor":"720h0m0s","History":"2160h0m0s","Level":"info","Format":"json"},
+      "Closed": ["10.0.8.0","10.0.8.1","10.0.8.2","10.0.8.3","10.0.8.4","10.0.8.5","10.0.8.6","10.0.8.7","10.0.8.8","10.0.8.9","10.0.8.10","10.0.8.11","10.0.8.12","10.0.8.13","10.0.8.14","10.0.8.15","10.0.8.16","10.0.8.17","10.0.8.18","10.0.8.19","10.0.8.20","10.0.8.21","10.0.8.22","10.0.8.23","10.0.8.24","10.0.8.25","10.0.8.26","10.0.8.27","10.0.8.28","10.0.8.29","10.0.8.30","10.0.8.31","10.0.8.32","10.0.8.64","10.0.8.96","10.0.8.128","10.0.8.160","10.0.8.192","10.0.8.224","10.0.9.0","10.0.9.32","10.0.9.64","10.0.9.96","10.0.9.128","10.0.9.160","10.0.9.192","10.0.9.224","10.0.10.0","10.0.10.32","10.0.10.64","10.0.10.96","10.0.10.128","10.0.10.160","10.0.10.192","10.0.10.224","10.0.11.0","10.0.11.32","10.0.11.64","10.0.11.96","10.0.11.128","10.0.11.160","10.0.11.192","10.0.11.224","10.0.12.0","10.0.12.32","10.0.12.64","10.0.12.96","10.0.12.128","10.0.12.160","10.0.12.192","10.0.12.224","10.0.13.0","10.0.13.32","10.0.13.64","10.0.13.96","10.0.13.128","10.0.13.160","10.0.13.192","10.0.13.224","10.0.14.0","10.0.14.32","10.0.14.64","10.0.14.96","10.0.14.128","10.0.14.160","10.0.14.192","10.0.14.224","10.0.15.0","10.0.15.32","10.0.15.64","10.0.15.96","10.0.15.128","10.0.15.160","10.0.15.192","10.0.15.224"]
+    },
+    {
+      "File": "apiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\nhost: {topology: dedicated-daemon}\ntargets:\n  - {id: app, url: https://github.com/example-company/app, credential: my--token, tiers: [{tier: standard}]}\ncredentials:\n  - {id: my--token, filePermissions: allow-world-read, tokenFile: /run/secrets/runpool/github}\ntiers:\n  - {id: standard}\n",
+      "Jobs": {
+        "https://github.com/example-company/app runpool-standard": {"CPU":2000000000,"Memory":4294967296,"Swap":0,"PIDs":1024,"Timeout":"8h0m0s","RunnerGroup":"","SecretFile":"/run/secrets/runpool/github","UnsafePermissions":true,"Cache":false}
+      },
+      "Limits": {"CPU":1000000000,"Memory":2147483648,"Swap":0,"FreeDisk":21474836480,"Volumes":161061273600,"Volume":16106127360,"UnusedFor":"720h0m0s","History":"2160h0m0s","Level":"info","Format":"json"},
+      "Closed": ["10.0.9.32","10.0.9.160"]
+    },
+    {
+      "File": "apiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\nhost: {topology: dedicated-daemon}\ntargets:\n  - {id: app, url: https://github.com/example-company, credential: github, tiers: [{tier: standard}]}\ncredentials:\n  - {id: github, tokenFile: /run/secrets/runpool/github}\ntiers:\n  - {id: standard}\n"
+    },
+    {
+      "File": "apiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\nhost: {topology: dedicated-daemon}\ntargets:\n  - {id: app, url: https://github.com/example-company/app, credential: github, tiers: [{tier: standard, scaleSetName: ubuntu-latest}]}\n  - {id: site, url: https://github.example.com/tools/app, credential: other, tiers: [{tier: standard, scaleSetName: ubuntu-latest}]}\ncredentials:\n  - {id: other, tokenFile: /opt/other}\n  - {id: github, tokenFile: /run/secrets/runpool/github}\ntiers:\n  - {id: standard}\n"
+    },
+    {
+      "File": "apiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\nhost: {topology: dedicated-daemon}\ntargets:\n  - {id: app, url: https://github.com/example-company/app, credential: github, tiers: [{tier: standard, scaleSetName: ubuntu-latest}]}\ncredentials:\n  - {id: github, tokenFile: /run/secrets/runpool/github}\ntiers:\n  - {id: standard}\n"
+    },
+    {
+      "File": "apiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\nhost: {topology: dedicated-daemon}\ntargets:\n  - {id: app, url: https://github.com/example-company/app, credential: github, tiers: [{tier: standard, scaleSetName: windows}]}\ncredentials:\n  - {id: github, tokenFile: /run/secrets/runpool/github}\ntiers:\n  - {id: standard}\n"
+    },
+    {
+      "File": "apiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\nhost: {topology: dedicated-daemon}\ntargets:\n  - {id: app, url: https://github.com/example-company/app, credential: github, tiers: [{tier: standard, scaleSetName: x64}]}\ncredentials:\n  - {id: github, tokenFile: /run/secrets/runpool/github}\ntiers:\n  - {id: standard}\n"
+    },
+    {
+      "File": "apiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\nhost: {topology: dedicated-daemon}\ntargets:\n  - {id: app, url: https://github.com/example-company/app, credential: github, tiers: [{tier: standard}]}\ncredentials:\n  - {id: github, filePermissions: allow-group-read, tokenFile: /run/secrets/runpool/github}\ntiers:\n  - {id: standard}\n"
+    },
+    {
+      "File": "apiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\nhost: {topology: dedicated-daemon}\ntargets:\n  - {id: app, url: https://github.com/example-company/app, credential: github, tiers: [{tier: standard}]}\ncredentials:\n  - {id: github, filePermissions: ignore-mode-and-owner, tokenFile: /run/secrets/runpool/github}\ntiers:\n  - {id: standard}\n"
+    },
+    {
+      "File": "apiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\nhost: {topology: dedicated-daemon}\ntargets:\n  - {id: app, url: https://github.com/example-company/app, credential: github, tiers: [{tier: standard}]}\ncredentials:\n  - {id: github, tokenEnv: TOKEN}\ntiers:\n  - {id: standard}\n"
+    },
+    {
+      "File": "apiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\nhost: {topology: dedicated-daemon}\ntargets:\n  - {id: app, url: https://github.com/example-company/app, credential: github, tiers: [{tier: standard}]}\ncredentials:\n  - {id: github, tokenFile: /run/secrets/runpool/github}\ntiers:\n  - {id: standard, capsuleImage: 'ci@sha256:0000000000000000000000000000000000000000000000000000000000000000'}\n"
+    },
+    {
+      "File": "apiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\nhost: {topology: dedicated-daemon}\ntargets:\n  - {id: app, url: https://github.com/example-company/app, credential: github, tiers: [{tier: standard}]}\ncredentials:\n  - {id: github, tokenFile: /run/secrets/runpool/github}\ntiers:\n  - {id: standard, jobTimeout: 168h}\n"
+    },
+    {
+      "File": "apiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\nhost: {topology: dedicated-daemon}\ntargets:\n  - {id: app, url: https://github.com/example-company/app, credential: github, tiers: [{tier: standard}]}\ncredentials:\n  - {id: github, tokenFile: /run/secrets/runpool/github}\ntiers:\n  - {id: standard, resources: {cpu: '0.25', memory: 100MiB, pids: 50}}\nnetwork: {profile: unsafe-open-egress}\n"
+    },
+    {
+      "File": "apiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\nhost: {topology: dedicated-daemon}\ntargets:\n  - {id: app, url: https://github.com/example-company/app, credential: github, tiers: [{tier: standard}]}\ncredentials:\n  - {id: github, tokenFile: /run/secrets/runpool/github}\ntiers:\n  - {id: standard}\ncache: {global: {maxManagedBytes: 4000000TiB}}\n"
+    },
+    {
+      "File": "apiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\nhost: {topology: dedicated-daemon}\ntargets:\n  - {id: app, url: https://github.com/example-company/app, credential: github, tiers: [{tier: standard}]}\ncredentials:\n  - {id: github, tokenFile: /run/secrets/runpool/github}\ntiers:\n  - {id: standard}\ncache: {global: {softEmergencyFreeBytes: 50GiB}}\n"
+    },
+    {
+      "File": "apiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\nhost: {topology: dedicated-daemon}\ntargets:\n  - {id: app, url: https://github.com/example-company/app, credential: github, tiers: [{tier: standard}]}\ncredentials:\n  - {id: github, tokenFile: /run/secrets/runpool/github}\ntiers:\n  - {id: standard}\nnetwork: {allowPrivateCIDRs: [10.0.8.0/24], denyCIDRs: [10.0.8.0/23, 10.0.8.0/25, 10.0.7.0/24]}\n"
+    },
+    {
+      "File": "apiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\nhost: {topology: dedicated-daemon}\ntargets:\n  - {id: app, url: https://github.com/example-company/app, credential: github, tiers: [{tier: standard}]}\ncredentials:\n  - {id: github, tokenFile: /run/secrets/runpool/github}\ntiers:\n  - {id: standard}\nnetwork: {profile: unsafe-open-egress}\n"
+    },
+    {
+      "File": "apiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\nhost: {topology: dedicated-daemon}\ntargets:\n  - {id: app, url: https://github.com/example-company/app, credential: github, tiers: [{tier: standard}]}\ncredentials:\n  - {id: github, tokenFile: /run/secrets/runpool/github}\ntiers:\n  - {id: standard}\nretention: {leaseHistory: 0}\n"
+    },
+    {
+      "File": "apiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\nhost: {topology: dedicated-daemon}\ntargets:\n  - {id: app, url: https://github.example.com/tools/app, credential: github, tiers: [{tier: standard, scaleSetName: ubuntu-latest}]}\ncredentials:\n  - {id: github, tokenFile: /run/secrets/runpool/github}\ntiers:\n  - {id: standard}\n"
+    },
+    {
+      "File": "apiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\nhost: {topology: dedicated-daemon}\ntargets:\n  - {id: app, url: https://github.example.com/tools/app, credential: github, tiers: [{tier: standard}]}\n  - {id: site, url: https://github.com/example-company/app, credential: github, tiers: [{tier: standard}]}\ncredentials:\n  - {id: github, tokenFile: /run/secrets/runpool/github}\ntiers:\n  - {id: standard}\n"
+    },
+    {
+      "File": "apiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\nhost: {topology: dedicated-daemon}\ntargets:\n  - {id: app, url: https://github.example.com/tools/app, credential: github, tiers: [{tier: standard}]}\n  - {id: site, url: https://github.com/example-company/app, credential: github, tiers: [{tier: standard}]}\ncredentials:\n  - {id: github, type: github_app, clientID: a, installationID: 1, privateKeyFile: /opt/keys/github}\ntiers:\n  - {id: standard}\n"
+    },
+    {
+      "File": "apiVersion: runpool.rhobuild.com/v1\nkind: RunpoolConfig\nhost: {topology: dedicated-daemon}\ntargets:\n  - {id: site, url: https://github.com/example-company/site, credential: other, tiers: [{tier: standard}]}\n  - {id: app, url: https://github.com/example-company/app, credential: github, tiers: [{tier: standard}]}\ncredentials:\n  - {id: other, tokenFile: /opt/github}\n  - {id: github, tokenEnv: TOKEN}\ntiers:\n  - {id: standard}\n"
+    }
+  ]
+}

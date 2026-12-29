@@ -11,5 +11,3 @@ A record says one decision that limits what the code may do, and why. The name o
   not do yet is owed.
 - **A decision that changes in any part gets a new record,** which holds the whole of it.
 - **A record leaves with what it ruled,** once no other record rests on it. Git keeps it.
-- **The records of version 1 keep their own words of status,** such as `implemented` and `amended`,
-  until they leave with its code.

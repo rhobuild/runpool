@@ -4,7 +4,7 @@
 
 ## Status
 
-Accepted. It replaces [The status document is the metrics interface](2026-08-28-the-status-document-is-the-metrics-interface.md)
+Accepted. It replaces [The status document is the metrics interface](https://github.com/rhobuild/runpool/blob/v1.3.0/docs/adrs/2026-08-28-the-status-document-is-the-metrics-interface.md)
 in version 2.
 
 ## Context

@@ -4,7 +4,7 @@
 
 ## Status
 
-Accepted. It replaces [SQLite driver: modernc.org/sqlite](2026-08-11-sqlite-driver.md) in version 2.
+Accepted. It replaces [SQLite driver: modernc.org/sqlite](https://github.com/rhobuild/runpool/blob/v1.3.0/docs/adrs/2026-08-11-sqlite-driver.md) in version 2.
 
 ## Context
 

@@ -128,7 +128,7 @@ package simulator
 //     Assumed: Measured while both had room for every job. That the other gets what the first has
 //     no room for, and which of an organization and its enterprise comes first, is not measured.
 //   - Gives a set no more than it announced, and takes nothing back when it announces less.
-//     Measured: 2026-08-11-advertised-capacity.md, number-is-kept, reading-at-zero.
+//     Measured: number-is-kept, reading-at-zero.
 //     Assumed: That nothing is taken back later than half a minute after the lower number, or once
 //     a job of the set begins or ends, is not measured.
 //   - Goes by the last number while the set has no session.
@@ -144,7 +144,7 @@ package simulator
 //   - Refuses a second session of a set.
 //     Measured: TestASecondSessionIsRefusedRecognisably.
 //   - Frees a set when its session has been silent for 50 s, by SessionLife.
-//     Assumed: Seen once, by hand, in 2026-08-11-session-conflict.md, with no log and no test.
+//     Assumed: Seen once, by hand, with no log and no test.
 //   - Says at an opening how many jobs the set has, or none, by OpensAtZero.
 //     Assumed: That it may say none while runners work is read in
 //     github.com/actions/actions-runner-controller/issues/4756.
@@ -182,7 +182,7 @@ package simulator
 //     Measured: TestOrganizationJitAssignmentNotBound.
 //     Assumed: When the place is free is not measured.
 //   - Does not tell the end of a job that ran, by Completed.
-//     Measured: 2026-08-11-repository-cache-scope.md.
+//     Measured: 2026-12-29-a-cache-volume-is-of-one-repository.md.
 //     Assumed: Six minutes were watched. That it comes later, and when, is not measured.
 //   - Takes back after 300.4 s a job that no runner took, and tells the set that it was cancelled,
 //     by Lapse.

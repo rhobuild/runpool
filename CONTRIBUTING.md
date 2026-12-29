@@ -119,23 +119,21 @@ each. He keeps none of it in the tree. What bounds a wait is tested in
 Two rules decide it.
 
 **Logic is proved hermetically.** Anything that is a function of its inputs —
-admission arithmetic, the pressure state machine, the egress decision,
-configuration validation, the lease machine, the cache planner — is tested in
-its own package with no daemon.
+how many runners a scale set needs, the life of a runner, what a job may reach,
+what a configuration may say — is tested in its own package with no daemon.
 
 **Mechanics are proved live.** `internal/engine/docker` and
 `internal/githubactions` are thin translations of an external API. A unit test
 there asserts the mock, so they are proved by the suites that run against a real
-daemon and a real provider instead. Those suites ask for what version 2 uses. Of the
-packages in `internal/legacy`, and of the calls of the Docker adapter that they alone
-make, this tree has the hermetic tests alone.
+daemon and a real provider instead.
 
 The exception is what a live daemon cannot be asked for. It cannot be told
 to be unreachable, to answer with something nobody has a name for, or to
-refuse a name that is taken — and those answers decide whether an attempt
-is settled or held for a person. `internal/legacy/capsule` holds the daemon
-through an interface it declares itself, so those refusals can be asked
-for and are proved hermetically. What still needs a daemon:
+end in the middle of a call — and those answers decide whether a runner that
+may have a job is left alone or taken away. `internal/engine` is an interface,
+and the engine in memory of `internal/engine/enginetest` gives each of those
+answers when a test asks for it, so they are proved hermetically. What still
+needs a daemon:
 
 | Code | Proved by |
 | --- | --- |
@@ -154,24 +152,23 @@ for and are proved hermetically. What still needs a daemon:
 | What the store of version 2 does on a disk that is full | `internal/state`, on a small disk that the job `sqlite` gives it for each change |
 
 When a bug is found in that second group, the fix belongs in a pure
-function the first group can reach. The capsule's execution observation is
-the worked example: the decision the daemon's own facts support is
-`classifySupervisorState`/`classifyContainerState`, tested hermetically,
-while only the exec around it needs a container.
+function the first group can reach. What an error of Docker means is the worked
+example: `classify` and what stands on it in `internal/engine/docker/errors.go`
+decide that, and are tested hermetically, while only the call that failed needs
+a daemon.
 
 ## Change design
 
 - Keep provider vocabulary inside its adapter. Core packages use neutral,
   opaque identities, and none of them depends on an adapter.
 - A vocabulary that crosses a package boundary is a named type, not a bare
-  string. Several of them here spell the same words — a supervisor protocol
-  state, an execution observation, an attempt state and a container status all
-  have a "running" — and they decide different things. An untyped one compiles
-  when it is confused with another, and the confusions that matter are in the
-  code that rules on whether a job ran. Review checks this; the compiler is
-  what enforces it once the type exists.
+  string. Several of them here spell the same words — a runner and a scale set
+  may both be `creating`, and a scale set and an image both `failed` or
+  `retiring` — and they decide different things. An untyped one compiles when it
+  is confused with another. Review checks this; the compiler is what enforces it
+  once the type exists.
 - A closed vocabulary starts at a non-empty value, because a state always
-  exists: an attempt has one, a lease has one, a resource kind has one. The
+  exists: a runner has one, a scale set has one, an image has one. The
   exception is a vocabulary that describes a measurement rather than a state,
   because a measurement can simply not have been taken — and then that member
   is named, equals the zero value so an unassigned variable is already correct,
@@ -185,9 +182,10 @@ while only the exec around it needs a container.
 - Errors include the failed operation and enough observed context to act.
 - Destructive operations preview by default and prove ownership before
   changing Docker or durable state.
-- A schema change adds a forward-only migration and updates the schema
-  snapshot, sqlc queries, generated code, and tests together. A migration
-  that shipped is immutable.
+- A change of the tables comes with its queries, the code that sqlc writes and
+  its tests. It is a new file in `internal/state/forms`, since a form that a
+  release had never changes. The last form changes in its place while no release
+  has it.
 
 Dependencies are evaluated on maintenance, security history, release cadence,
 API stability, transitive cost, and the amount of bespoke code they replace.
@@ -215,7 +213,7 @@ after the review is gone, so keep them true until the merge. The commits of your
 branch do not reach `main`, and need no squash of yours.
 
 Give it an imperative, scoped title, for example
-`fix(store): retain ambiguous attempts for review`. Keep generated outputs in
+`fix(state): keep how a runner finished after a kill`. Keep generated outputs in
 the same pull request as their source.
 
 Do not hide a meaningful design change inside a general cleanup. One that limits
