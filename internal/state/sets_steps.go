@@ -215,17 +215,19 @@ func (tx *Tx) RecordStart(id int64) error {
 }
 
 // SetRunnerError says why a runner of a set that started took no job, and for how long that
-// says something: with no other runner by then, no job waits for one. The moment is that of the
-// first in a row.
+// says something: with no other runner by then, no job waits for one. Of several in a row the
+// longest counts, since those that end at once are written in any order, and the moment is that of
+// the first.
 func (tx *Tx) SetRunnerError(id int64, why string, holds time.Duration) error {
 	if why == "" {
 		return errors.New("a runner that took no job gives no reason, so nobody could tell it from a good one")
 	}
 	return tx.changeScaleSet(id, func(row *sqlitedb.ScaleSet) error {
-		if row.RunnerErrorUntil < stamp(tx.now) {
-			endRunnerError(row)
+		if now := stamp(tx.now); row.RunnerErrorUntil < now || row.RunnerErrorSince > now {
+			endRunnerError(row) // What was said is over, or of a clock that was set back since.
 		}
-		row.RunnerError, row.RunnerErrorSince, row.RunnerErrorUntil = cut(why), tx.since(row.RunnerErrorSince), stamp(tx.now.Add(holds))
+		row.RunnerError, row.RunnerErrorSince = cut(why), tx.since(row.RunnerErrorSince)
+		row.RunnerErrorUntil = max(row.RunnerErrorUntil, stamp(tx.now.Add(holds)))
 		return nil
 	})
 }
