@@ -117,17 +117,3 @@ func judgeWorkflows(ctx context.Context, t *tree, _ asked) verdict {
 	}
 	return v
 }
-
-func judgeScripts(ctx context.Context, t *tree, _ asked) verdict {
-	names := t.with("", ".sh")
-	program, err := shellcheck()
-	if err != nil {
-		return verdict{unit: "files", err: err}
-	}
-	if program == "" {
-		return verdict{unit: "files", waits: []string{"every script, since this computer has no shellcheck: GitHub judges them on Linux"}}
-	}
-	v := t.lint(ctx, nil, program, append([]string{"-f", "gcc", "--"}, names...)...)
-	v.unit, v.read = "files", len(names)
-	return v
-}

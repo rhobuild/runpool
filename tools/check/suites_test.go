@@ -26,7 +26,7 @@ const (
 func suited(t *testing.T, but map[string]string) (*tree, verdict) {
 	t.Helper()
 	files := map[string]string{
-		"test/contract/capsule/a_test.go": aSuite + "func TestCapsule(t *testing.T) {}\n", "test/contract/docker/a_test.go": holdsThere,
+		"test/contract/capsule/a_test.go": aSuite + "func TestCapsule(t *testing.T) {}\n", "test/contract/engine/a_test.go": holdsThere,
 		host + "context": "default", host + "containers/before": "", host + "networks/bridge": "", host + "volumes/before": "",
 	}
 	maps.Copy(files, but)
@@ -35,7 +35,7 @@ func suited(t *testing.T, but map[string]string) (*tree, verdict) {
 	t.Setenv("DOCKER_HOST", "")
 	folders := waiting
 	t.Cleanup(func() { waiting = folders })
-	waiting = map[string]string{"test/contract/capsule": aDocker, "test/contract/docker": aDocker} // those of the planted tree
+	waiting = map[string]string{"test/contract/capsule": aDocker, "test/contract/engine": aDocker} // those of the planted tree
 	ask, err := read([]string{docker, "-cell", named})
 	if err != nil {
 		t.Fatal(err)
@@ -43,27 +43,23 @@ func suited(t *testing.T, but map[string]string) (*tree, verdict) {
 	return planted, ask.checks[0].judge(t.Context(), planted, ask)
 }
 
-func TestTheSuitesStartTheCapsuleOfThisTree(t *testing.T) {
-	planted, v := suited(t, nil)
-	if v.code() != holds || v.read != 2 {
+func TestEachSuiteRunsOnTheMachineThatIsNamed(t *testing.T) {
+	if _, v := suited(t, nil); v.code() != holds || v.read != 2 {
 		t.Errorf("it judged %d and ended with %d: %v %q %q", v.read, v.code(), v.err, shown(v.problems), v.left)
-	}
-	if starts, _ := here(planted.path(host + "tags/" + developed)); starts != tagOf("capsule") {
-		t.Errorf("the suites start %q", starts)
 	}
 }
 
 // Nothing of a suite is lost behind the one beside it.
 func TestEachThingThatASuiteLeavesIsTold(t *testing.T) {
-	_, v := suited(t, map[string]string{"test/contract/capsule/a_test.go": leaves, "test/contract/docker/a_test.go": "package a\n"})
+	_, v := suited(t, map[string]string{"test/contract/capsule/a_test.go": leaves, "test/contract/engine/a_test.go": "package a\n"})
 	same(t, shown(v.problems), "test/contract/capsule/a_test.go:14: TestFails: 1",
 		"test/contract/capsule: its tests leave the container c", "test/contract/capsule: its tests leave the network n",
 		"test/contract/capsule: its tests leave the volume v")
-	same(t, v.left, "test/contract/capsule/a_test.go:17: TestSkips was skipped: no reason", "test/contract/docker: there was nothing to judge")
+	same(t, v.left, "test/contract/capsule/a_test.go:17: TestSkips was skipped: no reason", "test/contract/engine: there was nothing to judge")
 }
 
 // The suites make containers with every right, so none runs on a machine that nobody
-// named, nor with a capsule that does not hold.
+// named.
 func TestNothingIsMadeOnAnotherMachine(t *testing.T) {
 	for name, test := range map[string]struct {
 		file, text string
@@ -72,11 +68,9 @@ func TestNothingIsMadeOnAnotherMachine(t *testing.T) {
 	}{
 		"another machine": {host + "platform", "linux/amd64", `this machine is not ` + named + `: the architecture is "amd64", and the name says "arm64"`, stopped},
 		"no engine":       {host + "platform", "-", "every suite, since no engine of Docker answers: no daemon", partial},
-		"an image that does not hold": {host + "capsule/usr/local/bin/capsule-supervisor", "-",
-			"every suite, since the capsule that one of them starts does not hold", broken},
 	} {
 		t.Run(name, func(t *testing.T) {
-			planted, v := suited(t, map[string]string{test.file: test.text, "test/contract/docker/a_test.go": leaves})
+			planted, v := suited(t, map[string]string{test.file: test.text, "test/contract/engine/a_test.go": leaves})
 			said := strings.Join(v.left, "\n")
 			if v.err != nil {
 				said = v.err.Error()

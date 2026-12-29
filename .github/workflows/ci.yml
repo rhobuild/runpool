@@ -170,22 +170,6 @@ jobs:
     timeout-minutes: 15
     steps:
       - *checkout
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache-dependency-path: |
-            go.sum
-            tools/build/main.go
-            tools/check/images.go
-      - name: Lint the Dockerfiles
-        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
-        with:
-          recursive: true
-          dockerfile: build/*/Dockerfile
-          # DL3008 asks for a version of each package of apt. The digest of the
-          # base image answers it, and a mirror keeps no version for long.
-          ignore: DL3008
       - name: Lint the Dockerfile of version 2
         uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
         with:
@@ -194,6 +178,8 @@ jobs:
         uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
         with:
           dockerfile: test/contract/capsule/Dockerfile
+          # DL3008 asks for a version of each package of apt. The digest of the
+          # base image answers it, and a mirror keeps no version for long.
           ignore: DL3008
       - name: Verify the reference deployment
         run: |
@@ -202,10 +188,6 @@ jobs:
             RUNPOOL_CONFIG_PATH="$GITHUB_WORKSPACE/deploy/compose/config.example.yaml" \
             RUNPOOL_CREDENTIALS_PATH=/tmp/runpool-ci-credentials \
             docker compose -f deploy/compose/compose.yaml config --quiet
-      # Built and not pushed: publishing is a decision of a release, and a pull
-      # request must never be able to do it.
-      - name: Verify the two images hold the programs that were built
-        run: go tool check images
 
   # The one image of version 2, with the static iptables that goes in it.
   image:
@@ -251,7 +233,7 @@ jobs:
           CELL: ${{ matrix.cell }}
         run: go tool check docker -cell "$CELL"
 
-  lifecycle:
+  sqlite:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -261,28 +243,12 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - &modules
-        name: Fetch modules
+      - name: Fetch modules
         run: go tool retry go mod download
-      - name: Run the lifecycle drills
-        # The runbook's procedures, against the real image and a volume.
-        run: |
-          dir=$(mktemp -d)
-          bash internal/legacy/test/drills/pack.sh "$dir"
-          bash internal/legacy/test/drills/remote-harness.sh "$dir"
-
-  sqlite:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - *checkout
-      - *go
-      - *modules
       - name: Test the store with the race detector in the driver
         # The hermetic suite compiles the C of the driver without it. A race
         # needs two goroutines, and the driver starts one for a call whose
-        # context can end. These packages make such calls, and the suite below
-        # makes none.
+        # context can end, as these packages make.
         run: go test -race -count=1 ./internal/legacy/store ./internal/legacy/app ./internal/legacy/lease
       - name: Test the store of version 2 the same way, and on a disk that is full
         # Its tests use the disk of the machine, and one of them fills this
@@ -293,15 +259,6 @@ jobs:
           mkdir "$RUNNER_TEMP/small"
           sudo mount -o loop "$RUNNER_TEMP/disk" "$RUNNER_TEMP/small"
           go test -race -count=1 ./internal/state -small-disk="$RUNNER_TEMP/small"
-      - name: Run the durability suite on a named volume
-        # The state database lives on a named volume in production, so it is
-        # tested on one here: WAL behaviour, contention, and SQLITE_FULL on a
-        # capped filesystem.
-        run: |
-          dir=$(mktemp -d)
-          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go test -c -o "$dir/sqlite-contract.test" ./internal/legacy/test/contract/sqlite
-          cp internal/legacy/test/contract/sqlite/testdata/remote-harness.sh "$dir/"
-          bash "$dir/remote-harness.sh" "$dir"
 
   ci-gate:
     # GitHub takes a job that was skipped for one that passed, and skips each
@@ -309,7 +266,7 @@ jobs:
     if: always()
     needs:
       [dependency-review, test, lint, build, test-macos, vulnerabilities, workflow-safety,
-       images, image, docker, lifecycle, sqlite]
+       images, image, docker, sqlite]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

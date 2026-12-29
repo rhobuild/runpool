@@ -947,10 +947,8 @@ func TestAPoolIsNeverOlderThanTheGenerationItServes(t *testing.T) {
 // consulted and another when the connection is made. This relay is not
 // vulnerable to it because it dials the address it checked rather than
 // the name -- but that is a property of one line, and the line could be
-// changed back to a name with every test in this package and the live
-// bypass suite still passing. That suite calls its own section the
-// rebinding case and gives it literal addresses, which prove what the
-// literal-address tests already prove.
+// changed back to a name with every other test in this package still
+// passing.
 //
 // So the resolver and the dial are both seams here: one to say what the
 // name answers, the other to observe which of those answers was used.

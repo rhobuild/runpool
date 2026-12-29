@@ -7,7 +7,7 @@
 // a job that uses its authority over the host: see
 // docs/security/threat-model.md.
 //
-// Inside, the first-party supervisor (cmd/capsule-supervisor) is PID 1:
+// Inside, the first-party supervisor of the capsule's image is PID 1:
 // it boots dockerd, proves readiness, holds the runner unstarted until
 // the controller authorizes it, and reports through a versioned
 // filesystem protocol on tmpfs. The daemon's data root is a fresh volume per
@@ -568,8 +568,7 @@ var ErrIncompatibleImage = errors.New("the capsule image and this controller are
 // protocolVerdict is the decision the read produces, separated from the
 // read so what can be wrong about it — the trimming, an exit code that is
 // not zero, the message an operator acts on — is decidable without a
-// daemon. The read itself is exercised by every capsule the live contract
-// suite prepares, since a capsule that could not answer would not launch.
+// daemon.
 func protocolVerdict(code int, out string) error {
 	got := strings.TrimSpace(out)
 	switch {

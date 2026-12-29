@@ -8,8 +8,7 @@
 //
 // It ends with 0 when the two agree, with 1 when they do not, and with 2 when it
 // could not tell. It takes the place of the engine of the machine and of its
-// settings, and gives it swap when it has none, so it changes no machine but one
-// that GitHub hosts and throws away.
+// settings, so it changes no machine but one that GitHub hosts and throws away.
 package main
 
 import (
@@ -75,9 +74,6 @@ func (m machine) judge(ctx context.Context, name string, out io.Writer) (differe
 	ctx, cancel := context.WithTimeoutCause(ctx, callLimit, fmt.Errorf("the limit of %s ended", callLimit))
 	defer cancel()
 	if err := m.install(ctx, named); err != nil {
-		return nil, err
-	}
-	if err := m.swap(ctx); err != nil {
 		return nil, err
 	}
 	is, err := cell.Read(ctx, m.docker)

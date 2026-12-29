@@ -2393,16 +2393,13 @@ func foreignKeys(t *testing.T, s *Store) map[string][]string {
 	return graph
 }
 
-// TestTheConnectionStringStillAsksForFullSynchronous: the durability
-// suite cannot see this one.
+// TestTheConnectionStringStillAsksForFullSynchronous: a connection
+// cannot tell this one.
 //
-// It reads PRAGMA synchronous from a live connection, and the pinned
-// driver already answers 2 with no pragma set at all, so deleting the
-// pragma passes every assertion there. Setting it to something else does
-// fail, which is the case the suite does cover. What it cannot cover is
-// the pragma quietly going away and the guarantee then resting on a
-// driver default that a later version is free to change. So the string
-// itself is what states it here.
+// The pinned driver answers 2 to PRAGMA synchronous with no pragma set at
+// all, so a connection says the same once the pragma is gone, and the
+// guarantee then rests on a driver default that a later version is free to
+// change. So the string itself is what states it here.
 func TestTheConnectionStringStillAsksForFullSynchronous(t *testing.T) {
 	if got := DSN("/state/runpool.db"); !strings.Contains(got, "_pragma=synchronous(full)") {
 		t.Errorf("the connection string no longer asks for synchronous=FULL: %s\n"+
@@ -2868,9 +2865,8 @@ func TestAnAttemptIsServedByOneLeaseAtATime(t *testing.T) {
 // baseline is immutable, its fingerprint pinned to a constant, so a
 // database this tree creates today is that one. **It is not
 // regenerated.** Rewriting it with whatever tree is current turns the
-// old end of the comparison into the new one, which is the defect this
-// exists to answer: the lifecycle drill builds one binary for both ends,
-// so its upgrade step has never migrated anything.
+// old end of the comparison into the new one, and then this migrates
+// nothing.
 //
 // Today this asserts that a released database still opens and still
 // carries its data. The moment a 000002 lands it asserts the migration:

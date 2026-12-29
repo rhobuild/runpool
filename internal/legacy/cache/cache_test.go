@@ -13,9 +13,8 @@ import (
 )
 
 // fakeVolumes stands in for the daemon: it remembers what was ensured
-// with which labels, and what was removed. The real EnsureOwnedVolume
-// and removal semantics are proven against a live daemon in
-// internal/legacy/test/contract/docker; here the subject is the manager's own logic.
+// with which labels, and what was removed. What a daemon does with a
+// volume is not asked here: the subject is the manager's own logic.
 type fakeVolumes struct {
 	ensured   map[string]map[string]string
 	sizes     map[string]int64
@@ -114,8 +113,8 @@ func release(t *testing.T, st *store.Store, leaseID assignment.LeaseID) error {
 
 // TestLaneIsReusedAcrossLeases: a second job for the same repository and
 // generation must receive the same lane — the same volume name — so the
-// warm data left by the first is what it mounts. That the data itself
-// survives inside the volume is the live daemon's contract test.
+// warm data left by the first is what it mounts. Whether the data itself
+// survives inside the volume is not asked here.
 func TestLaneIsReusedAcrossLeases(t *testing.T) {
 	m, store, _ := newManager(t)
 

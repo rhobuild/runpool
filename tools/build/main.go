@@ -1,8 +1,6 @@
-// Command build compiles the programs that Runpool ships, the controller,
-// the supervisor of its capsule and, for Linux alone, the helper that runs
-// beside a job, into dist/OS/ARCH/. The Dockerfiles
-// in build/ copy them from there, so a program is compiled once and
-// by the Go of go.mod, and no image has a compiler of its own.
+// Command build compiles the programs that Runpool ships, the controller and,
+// for Linux alone, the helper that runs beside a job, into dist/OS/ARCH/, by the
+// Go of go.mod.
 //
 // Go writes into each program the tag of its commit, the commit and its
 // date, and marks a program that was built from a changed tree. With
@@ -78,13 +76,12 @@ func programs(ctx context.Context, arguments []string) error {
 			platforms = append(platforms, value)
 			return nil
 		})
-	capsuleImage := flags.String("capsule-image", "", "the capsule that the controller launches, by its digest (default: the one of a development build)")
 	parse(flags, arguments)
 	if len(platforms) == 0 {
 		platforms = []string{"linux/" + runtime.GOARCH}
 	}
 	for _, platform := range platforms {
-		if err := build(ctx, ".", platform, *capsuleImage); err != nil {
+		if err := build(ctx, ".", platform); err != nil {
 			return err
 		}
 	}
@@ -92,21 +89,17 @@ func programs(ctx context.Context, arguments []string) error {
 }
 
 // build compiles the programs of the module in root for one platform.
-func build(ctx context.Context, root, platform, capsuleImage string) error {
+func build(ctx context.Context, root, platform string) error {
 	goos, goarch, both := strings.Cut(platform, "/")
 	if !both || goos == "" || goarch == "" {
 		return fmt.Errorf("platform %q is not of the form OS/ARCH", platform)
-	}
-	flags := "-s -w"
-	if capsuleImage != "" {
-		flags += " -X main.capsuleImage=" + capsuleImage
 	}
 	settings, err := exact(ctx, root)
 	if err != nil {
 		return err
 	}
 	out := filepath.Join("dist", goos, goarch)
-	command := exec.CommandContext(ctx, "go", append([]string{"build", "-trimpath", "-buildvcs=true", "-ldflags", flags,
+	command := exec.CommandContext(ctx, "go", append([]string{"build", "-trimpath", "-buildvcs=true", "-ldflags=-s -w",
 		"-o", out + string(filepath.Separator)}, packages(goos)...)...)
 	command.Dir = root
 	command.Env = append(os.Environ(), append(settings, "CGO_ENABLED=0", "GOOS="+goos, "GOARCH="+goarch)...)
@@ -136,7 +129,7 @@ func exact(ctx context.Context, root string) ([]string, error) {
 // packages are those of the programs that ship for a system. A capsule is a
 // container of Linux, so a helper of another system would serve nobody.
 func packages(goos string) []string {
-	every := []string{"./cmd/runpool", "./cmd/capsule-supervisor"}
+	every := []string{"./cmd/runpool"}
 	if goos == "linux" {
 		every = append(every, "./cmd/runpool-helper")
 	}

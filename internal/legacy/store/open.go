@@ -35,17 +35,13 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/assignment"
 )
 
-// DSN is the connection contract the durability suite in
-// internal/legacy/test/contract/sqlite qualifies (see
+// DSN is the connection contract (see
 // docs/adr/2026-08-11-sqlite-driver.md): WAL with synchronous=FULL so a
 // committed transition survives abrupt termination, enforced foreign
 // keys, immediate transactions, and a shared busy timeout.
 //
-// It is exported so that the suite opens the same string this package
-// does. Qualifying a copy of it proves nothing about the product: every
-// pragma the suite asserts would still hold on the copy after one was
-// dropped from here, which is the single change the suite exists to
-// refuse.
+// It is exported so that a test of another package opens the same string
+// this package does, and not a copy of it.
 //
 // It is not a way to open the store. Open is, and what it adds is not
 // optional: the single writer connection, the directory lock, and the
@@ -210,9 +206,8 @@ func (s *Store) SchemaVersion() (int, error) {
 	return v, err
 }
 
-// Backup writes a consistent online snapshot to path using VACUUM INTO,
-// the mechanism the durability suite qualifies; it fails if path already
-// exists.
+// Backup writes a consistent online snapshot to path using VACUUM INTO;
+// it fails if path already exists.
 func (s *Store) Backup(ctx context.Context, path string) error {
 	quoted := strings.ReplaceAll(path, "'", "''")
 	if _, err := s.db.ExecContext(ctx, `VACUUM INTO '`+quoted+`'`); err != nil {

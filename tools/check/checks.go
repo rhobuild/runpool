@@ -37,7 +37,6 @@ const (
 var checks = []check{
 	{"code", lint, "golangci-lint, with the rules of .golangci.yml, over each Go file", []string{"tools/golangci"}, callLimit, judgeCode},
 	{"workflows", lint, "actionlint, with shellcheck in the commands", []string{"tools/actionlint"}, callLimit, judgeWorkflows},
-	{"scripts", lint, "shellcheck on each script", nil, callLimit, judgeScripts},
 	{"message", lint, "the text of the commit that a change lands as keeps its signature", nil, callLimit, judgeMessage},
 	{"programs", made, "the programs compile for each platform, and read the examples", nil, callLimit, judgePrograms},
 	{"modules", made, "go.mod and go.sum hold what the code needs and no more", []string{"tools/actionlint", "tools/golangci", "tools/govulncheck", "tools/sqlc"}, callLimit, judgeModules},
@@ -46,7 +45,6 @@ var checks = []check{
 	{"test", tests, "every test that needs no Docker and no GitHub, with the race detector", nil, callLimit, judgeTests},
 	{"vulnerabilities", "", "govulncheck: a known fault in what the programs call", []string{"tools/govulncheck"}, callLimit, judgeVulnerabilities},
 	{"workflow-safety", "", "zizmor: what a workflow gives to somebody who should not have it", nil, callLimit, judgeSafety},
-	{"images", "", "the two images hold the programs that were compiled, and the controller no shell; it needs Docker", nil, callLimit, judgeImages},
 	{"image", "", "the image that `go run ./tools/build image` made starts its programs, and a clean checkout gives the same; it needs Docker", nil, imageLimit, judgeImage},
 	{inCapsules, "", "the programs of that image do their work in the capsules of jobs, and the network of the machine is after them what it was; only a machine of GitHub runs it", nil, capsulesLimit, judgeCapsules},
 	{"answers", "", "what the real GitHub answers to the questions that Runpool rests on; it needs an App of GitHub and its test organization, and RUNPOOL_CONTRACT_WHOLE=true asks as many times as it takes to decide", nil, answersLimit, judgeAnswers},

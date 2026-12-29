@@ -24,6 +24,7 @@ func TestTheImageStartsEachOfItsPrograms(t *testing.T) {
 		"all of them": {code: holds},
 		"the controller is of another commit": {but: map[string]string{controller: `0 {"commit": "2222"}`},
 			want: []string{`Dockerfile: /runpool of the image ended with 0 and did not say "\"` + thisCommit + `\""`}, code: broken},
+		"Docker starts no container": {but: map[string]string{controller: "125 no space left on device"}, code: stopped},
 		"a clean checkout gives another one": {but: map[string]string{"dist/other": "to come"},
 			want: []string{"Dockerfile: the image is ONE, and a clean checkout of its commit gives OTHER"}, code: broken},
 		"a clean checkout gives none":       {but: map[string]string{host + "go.fails": "it is full"}, code: stopped},

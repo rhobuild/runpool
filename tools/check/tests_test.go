@@ -15,7 +15,7 @@ const goMod = "module example.test/a\n\ngo 1.25\n"
 // person has set reaches the tests.
 func TestEachWayInWhichATestEnds(t *testing.T) {
 	const head = "package a\n\nimport (\n\t\"flag\"\n\t\"os\"\n\t\"testing\"\n)\n\nvar _, _ = flag.Lookup, os.Exit\n\n"
-	const waits = "internal/legacy/test/contract/docker"
+	const waits = "test/contract/engine"
 	planted := plant(t, map[string]string{
 		"go.mod": goMod,
 		"bad/a_test.go": head + "func TestBad(t *testing.T) {\n\tt.Log(\"it answered 503\")\n\tt.Error(\"no start\\nof it\")\n" +

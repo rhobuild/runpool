@@ -279,18 +279,6 @@ func (c *Client) RemoveOwnedVolume(ctx context.Context, reference string, instan
 	return c.RemoveVolume(ctx, name)
 }
 
-// ContainerCgroupParent reports the parent cgroup a container was
-// created under. A lease's capsule and gateway must report the same
-// one: that is what makes their limits one aggregate rather than two
-// independent budgets.
-func (c *Client) ContainerCgroupParent(ctx context.Context, id string) (string, error) {
-	inspected, err := c.cli.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
-	if err != nil {
-		return "", err
-	}
-	return inspected.Container.HostConfig.CgroupParent, nil
-}
-
 // ContainerStatus returns the daemon's state for one container: created,
 // running, paused, restarting, removing, exited or dead, with the exit
 // code when it has stopped. A not-found error passes through typed so the

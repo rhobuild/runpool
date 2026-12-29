@@ -32,8 +32,7 @@ func (nopRemover) RemoveOwnedVolume(context.Context, string, assignment.Instance
 // ownership scope it was asked under. The fakes before it declared those
 // parameters and discarded them, so a removal that blanked its lease id
 // — or swapped in another instance's — reached the daemon unnoticed by
-// every hermetic test: the adapter's refusal is proved live, and the
-// caller's wiring was proved by nothing.
+// every hermetic test, and the caller's wiring was proved by nothing.
 type recordingRemover struct {
 	calls []removal
 }

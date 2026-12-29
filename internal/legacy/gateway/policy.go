@@ -244,8 +244,7 @@ func installPolicy(controlDir string, build func(current egress.Policy, inForce 
 // what the install owns — the lock, the read-modify-write, the order of
 // kernel before file — is only observable on a host that has both legs
 // and NET_ADMIN. Named here, those properties can be exercised
-// anywhere, and the step that genuinely needs a gateway container is
-// the one the live contract covers.
+// anywhere, and this step alone needs a gateway container.
 func applyToKernel(next egress.Policy) error {
 	legs, err := ClassifyLegs(next)
 	if err != nil {

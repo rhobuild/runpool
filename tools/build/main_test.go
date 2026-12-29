@@ -18,10 +18,7 @@ import (
 	"testing"
 )
 
-const (
-	capsule = "example.com/capsule@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	tag     = "v2.0.0-rc.1"
-)
+const tag = "v2.0.0-rc.1"
 
 // TestMain lets this program stand for the command.
 func TestMain(m *testing.M) {
@@ -42,12 +39,11 @@ func TestAProgramStatesTheTagThatItWasBuiltFrom(t *testing.T) {
 	type version struct {
 		Version, Commit string
 		Dirty           bool
-		CapsuleImage    string `json:"capsule_image"`
 	}
 	root, here := cloneAt(t), runtime.GOOS+"/"+runtime.GOARCH
 	program := filepath.Join(root, "dist", runtime.GOOS, runtime.GOARCH, "runpool")
 	says := func() (says version) {
-		if err := build(t.Context(), root, here, capsule); err != nil {
+		if err := build(t.Context(), root, here); err != nil {
 			t.Fatal(err)
 		}
 		out, err := exec.Command(program, "version", "--json").Output()
@@ -56,7 +52,7 @@ func TestAProgramStatesTheTagThatItWasBuiltFrom(t *testing.T) {
 		}
 		return says
 	}
-	if got, want := says(), (version{tag, git(t, root, "rev-parse", "HEAD"), false, capsule}); got != want {
+	if got, want := says(), (version{tag, git(t, root, "rev-parse", "HEAD"), false}); got != want {
 		t.Errorf("the program is %+v; want %+v", got, want)
 	}
 
@@ -78,7 +74,7 @@ func TestAProgramStatesTheTagThatItWasBuiltFrom(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", filepath.Join(strings.TrimSpace(string(goroot)), "bin"))
-	if err := build(t.Context(), root, here, capsule); err == nil {
+	if err := build(t.Context(), root, here); err == nil {
 		t.Error("a program is built with no version where git is missing")
 	}
 }
@@ -94,7 +90,7 @@ func TestTheSettingsOfAPersonEnterNoProgram(t *testing.T) {
 	t.Setenv("GOFLAGS", "-tags=netgo")
 	t.Setenv("GOFIPS140", "latest")
 	t.Setenv("GOEXPERIMENT", "nojsonv2")
-	if err := build(t.Context(), root, "linux/amd64", ""); err != nil {
+	if err := build(t.Context(), root, "linux/amd64"); err != nil {
 		t.Fatal(err)
 	}
 	info, err := buildinfo.ReadFile(filepath.Join(root, "dist", "linux", "amd64", "runpool-helper"))

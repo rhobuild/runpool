@@ -13,9 +13,9 @@ reproducible, and supported by evidence proportionate to their risk.
 - on Linux, a C compiler such as `gcc`, which Go's race detector asks for there;
 - Linux with rootful Docker Engine and Buildx for live container contracts;
 - a Docker Engine of Linux containers with Buildx, on any system, for
-  `go tool check images` and `go tool check image`;
-- `shellcheck` for shell changes. On Linux the check asks for it. Elsewhere it
-  says that the scripts are left to GitHub;
+  `go tool check image`;
+- `shellcheck` for changes of a workflow. On Linux the check asks for it. Elsewhere
+  it says that the shell of each step is left to GitHub;
 - Python with `pip` for changes of a workflow. `go tool check workflow-safety`
   brings by it the program that it runs, into `dist/`, and compares its checksum.
 
@@ -35,7 +35,6 @@ go tool check code sql
 go tool check test -run TestName ./internal/runners
 go tool check vulnerabilities
 go tool check workflow-safety
-go tool check images
 go run ./tools/build iptables -architecture amd64
 go run ./tools/build iptables -architecture arm64
 go run ./tools/build image
@@ -46,14 +45,12 @@ go tool check docker -cell NAME
 
 The checks from `vulnerabilities` on run by their name alone, and GitHub runs them for
 each change.
-`images` builds the two images and compares them with the programs. Its containers
-have no network and no privilege, and none is left. The images stay, as
-`runpool-check:controller` and `runpool-check:capsule`, and the next call takes the
-names. Where no engine of Docker answers it ends with 3.
-
 `image` judges the image of version 2 that `go run ./tools/build image` made: it starts
-each program, and makes the image again from a clean checkout. Each of the two builds
-starts a BuildKit in a container with every right on the engine, and removes it.
+each program, and makes the image again from a clean checkout. The containers of the
+programs have no network and no privilege, and none is left. The image stays, as
+`runpool-check:image`, and the next call takes the name. Each of the two builds
+starts a BuildKit in a container with every right on the engine, and removes it. Where no
+engine of Docker answers it ends with 3.
 
 `capsules` runs `test/contract/capsule` with that image. It starts capsules, with every right
 too: it holds the helper to what it promises, compares the rules that the `iptables` writes
@@ -92,7 +89,6 @@ It runs on Linux and on macOS. On Windows the product does not compile, since
 the store locks its file with a call that Windows does not have, so there
 `programs`, `test` and `reference` fail whatever the change is.
 
-`scripts/contracts/sqlite.sh` runs the durability suite on a Linux host of your own.
 Four checks need real credentials of GitHub, and a workflow gives them to each: `contract`
 and `observations` in `GitHub contract tests`, `answers` in `GitHub answers`, and `jobs` in
 `GitHub jobs`. No test may skip in any of them. Never use production credentials or targets
@@ -127,11 +123,12 @@ admission arithmetic, the pressure state machine, the egress decision,
 configuration validation, the lease machine, the cache planner — is tested in
 its own package with no daemon.
 
-**Mechanics are proved live.** `internal/engine/docker`,
-`internal/githubactions`, the daemon-facing half of `internal/legacy/capsule`
-and the socket-facing half of `internal/legacy/gateway` are thin translations
-of an external API. A unit test there asserts the mock, so they are proved by
-the suites that run against a real daemon and a real provider instead.
+**Mechanics are proved live.** `internal/engine/docker` and
+`internal/githubactions` are thin translations of an external API. A unit test
+there asserts the mock, so they are proved by the suites that run against a real
+daemon and a real provider instead. Those suites ask for what version 2 uses. Of the
+packages in `internal/legacy`, and of the calls of the Docker adapter that they alone
+make, this tree has the hermetic tests alone.
 
 The exception is what a live daemon cannot be asked for. It cannot be told
 to be unreachable, to answer with something nobody has a name for, or to
@@ -142,7 +139,6 @@ for and are proved hermetically. What still needs a daemon:
 
 | Code | Proved by |
 | --- | --- |
-| Docker adapter, capsule lifecycle, cgroup and envelope enforcement | `go tool check docker` for each change |
 | What `internal/engine` promises, by its Docker adapter | `test/contract/engine`, by `go tool check docker` for each change: the cases of `internal/engine/enginetest`, which hold the fake engine too, but for the two that only a real one can fail; and that a controller finds its own container and image however an operator started it, or says why it cannot |
 | That one controller of an instance works on a machine | On Linux, `internal/controller` with a socket of the kernel. `test/contract/engine`, by `go tool check docker` for each change: two controllers in containers of their own, one on a state folder and one on its copy |
 | What the helper of version 2 promises of a capsule: that a container inside has the limits that it names, that the credential reaches the runner alone, that its Docker takes the settings of its image, and that one that no credential reaches ends by itself, also when Docker starts again beside it | `test/contract/capsule`, by `go tool check capsules` for each change |
@@ -153,11 +149,9 @@ for and are proved hermetically. What still needs a daemon:
 | What `internal/capsule` promises of a job: that it runs to its end and gives its code, also when another controller takes it up, that it has the variables and the files of its profile, that one that cannot start says why, that nothing of either stays, that the network of the machine is then what it was, that the end of a job is known when Docker starts again beside it, and that what a job does with Docker is tried with no registry, or what it cannot do is told | `test/contract/capsule` (`jobs_test.go`, `restart_test.go`), by `go tool check capsules` for each change |
 | That a controller on the network of its machine, with no right there, reaches GitHub, and hears when an address, a route or a rule comes and when a link goes down | `test/contract/capsule` (`news_test.go`), by `go tool check capsules` for each change |
 | That a controller starts again on a disk that a job filled, once the job has ended, and removes nothing of one that runs | `test/contract/capsule` (`room_test.go`), by `go tool check capsules` for each change: the state and the volumes of the jobs are on one small disk |
-| Egress relay, DNS, firewall, bypass attempts | `internal/legacy/test/contract/capsule` (`bypass_test.go`, `budget_test.go`) |
-| Installing a policy into the kernel: `gateway.installPolicy`, `ApplyFirewall`, `ClassifyLegs` | `internal/legacy/test/contract/capsule/bypass_test.go` — these shell out to `iptables-restore` and read the container's own interfaces, so faking them would be simulating the platform rather than isolating a dependency. What is decidable without one — `RenderIPTables`, `Policy.Validate`, `ClassifyPolicy` — is tested hermetically. |
 | GitHub Actions adapter, scale sets, sessions, acquisition | `test/contract/githubactions`, by `go tool check contract` each week |
 | How that contract starts GitHub's own runner: its user, its rights and its credential | `test/contract/githubactions/runner`, by `go tool check docker` for each change: the runner refuses a credential that cannot be decoded, before it asks anything of GitHub |
-| SQLite durability and crash recovery | `internal/legacy/test/contract/sqlite`, by the job `sqlite` for each change |
+| What the store of version 2 does on a disk that is full | `internal/state`, on a small disk that the job `sqlite` gives it for each change |
 
 When a bug is found in that second group, the fix belongs in a pure
 function the first group can reach. The capsule's execution observation is
