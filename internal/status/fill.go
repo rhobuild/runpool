@@ -4,7 +4,6 @@
 package status
 
 import (
-	"cmp"
 	"errors"
 	"slices"
 	"strings"
@@ -13,6 +12,7 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/config/document"
 	"github.com/rhobuild/runpool/v2/internal/controller"
 	"github.com/rhobuild/runpool/v2/internal/migration"
+	"github.com/rhobuild/runpool/v2/internal/runnerimage"
 	"github.com/rhobuild/runpool/v2/internal/state"
 )
 
@@ -149,7 +149,7 @@ func (k Known) image(one state.Image) RunnerImage {
 		RunnerVersion: known(one.RunnerVersion), RunnerEOLAt: moment(one.RunnerEOLAt), RunnerEOLSource: known(one.RunnerEOLSource)}
 	if k.Config.File != nil {
 		for _, p := range k.Config.File.Profiles {
-			if cmp.Or(p.Image, controller.RunnerImage) == one.Reference {
+			if runnerimage.ReferenceOf(p.Image, controller.RunnerImage) == one.Reference {
 				d.Profiles = append(d.Profiles, p.Name)
 			}
 		}

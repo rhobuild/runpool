@@ -181,6 +181,7 @@ func TestTheAnswerHoldsToItsSchema(t *testing.T) {
 // TestEachFieldSaysWhatItIsOf, by a machine on which no two things are alike: whoever keeps the documents would
 // not see that one has the word of another.
 func TestEachFieldSaysWhatItIsOf(t *testing.T) {
+	const ofGitHub = "ghcr.io/actions/actions-runner" // as the state has the image of a profile that names none
 	k, code := busy(t), 3
 	after := func(minutes int) time.Time { return at.Add(time.Duration(minutes) * time.Minute) }
 	why := func(code string, minutes int) state.ErrorInfo {
@@ -193,7 +194,7 @@ func TestEachFieldSaysWhatItIsOf(t *testing.T) {
 	h.IsolationCheckedAt, h.IsolationFailures = after(2), []string{"port 22"}
 	h.DisksMeasuredAt, h.DisksErrorSince, h.Admission.ChangedAt = after(3), after(4), after(5)
 	h.UnservedTargets[0].ErrorInfo = why("runner_group_missing", 6)
-	k.Seen.Images = []state.Image{{Reference: controller.RunnerImage, Digest: "sha256:2", State: state.ImageFailed, ErrorInfo: why("image_refused", 7), RunnerVersion: "2.339.1", RunnerEOLAt: after(8), RunnerEOLSource: "runpool"}}
+	k.Seen.Images = []state.Image{{Reference: ofGitHub, Digest: "sha256:2", State: state.ImageFailed, ErrorInfo: why("image_refused", 7), RunnerVersion: "2.339.1", RunnerEOLAt: after(8), RunnerEOLSource: "runpool"}}
 	k.Seen.Sets = []state.ScaleSet{{ID: 1, GitHubID: 8, Name: "linux.x64.b7f3c1d2-1", Target: target, RunnerGroup: state.RunnerGroup{Name: "Default"}, Profile: "linux", State: state.ScaleSetFailed,
 		Labels: []state.Label{{Name: "linux", LastRequestedAt: after(9)}}, ErrorInfo: why("github_failing", 10), LastContactAt: after(11), AssignedJobs: 2, AssignedJobsCountedAt: at}}
 	runs := state.Runner{ID: 3, Name: "linux-3", Purpose: state.ForJob, ScaleSetID: 1, Profile: "linux", Size: size, State: state.RunnerFinished, CreatedAt: after(12), FirstBusyAt: after(13), FinishedAt: after(14),
@@ -225,7 +226,7 @@ func TestEachFieldSaysWhatItIsOf(t *testing.T) {
 "cacheVolumes":[{"name":"cache-1","url":"https://github.com/acme","runner":"linux-3","lastUsedAt":"2026-12-25T15:18:00Z","retiring":true}],
 "loops":[{"name":"count","lastHeartbeatAt":"2026-12-25T15:19:00Z","error":{"message":"503","since":"2026-12-25T15:20:00Z"}}]}`
 	var want bytes.Buffer
-	if err := json.Indent(&want, []byte(strings.NewReplacer("\n", "", "IMAGE", controller.RunnerImage, "OVER", `{"name":"linux-4","purpose":"job","scaleSetID":1,"url":"https://github.com/acme","profile":"linux","state":"removed","job":null,`+
+	if err := json.Indent(&want, []byte(strings.NewReplacer("\n", "", "IMAGE", ofGitHub, "OVER", `{"name":"linux-4","purpose":"job","scaleSetID":1,"url":"https://github.com/acme","profile":"linux","state":"removed","job":null,`+
 		`"createdAt":"2026-12-25T15:15:00Z","firstBusyAt":"2026-12-25T15:16:00Z","finishedAt":"2026-12-25T15:17:00Z","exitCode":null,"stopReason":null}`).Replace(wants)), "", "  "); err != nil {
 		t.Fatal(err)
 	}

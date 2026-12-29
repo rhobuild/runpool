@@ -41,6 +41,17 @@ func ofRelease(image string) name {
 	return n
 }
 
+// named is the image of a profile: the one that it names, or the one of the release.
+func named(image, ofTheRelease string) name {
+	if image == "" {
+		return ofRelease(ofTheRelease)
+	}
+	return nameOf(image)
+}
+
+// ReferenceOf gives the reference that the rows of the image of a profile have.
+func ReferenceOf(image, ofTheRelease string) string { return named(image, ofTheRelease).reference }
+
 func repositoryOf(image string) string {
 	text, _, _ := strings.Cut(image, "@")
 	named, err := reference.ParseNormalizedNamed(text)
