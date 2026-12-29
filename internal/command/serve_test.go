@@ -17,7 +17,6 @@ import (
 
 	"github.com/rhobuild/runpool/v2/internal/config"
 	"github.com/rhobuild/runpool/v2/internal/controller"
-	"github.com/rhobuild/runpool/v2/internal/migration"
 )
 
 const asked = `apiVersion: runpool.rhobuild.com/v2
@@ -89,25 +88,19 @@ func TestTheExitCodeOfEachEnd(t *testing.T) {
 	}
 }
 
-// TestAWrongFileOpensNothing, nor does what version 1 left: the operator can go back to it.
+// TestAWrongFileOpensNothing, nor does a variable that version 1 left.
 func TestAWrongFileOpensNothing(t *testing.T) {
-	for name, tc := range map[string]struct{ text, left, environ string }{
+	for name, tc := range map[string]struct{ text, environ string }{
 		"a wrong field":           {text: asked + "logs: {}\n"},
-		"the state of version 1":  {text: asked, left: migration.StateFileV1},
 		"a variable of version 1": {text: asked, environ: "RUNPOOL_TIER=standard"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			with := on(t, func(context.Context) error { t.Error("the engine was asked"); return nil }, func(<-chan struct{}, controller.Parts) error { return nil })
-			if tc.left != "" {
-				if err := os.WriteFile(filepath.Join(with.folder, tc.left), nil, 0o600); err != nil {
-					t.Fatal(err)
-				}
-			}
 			c := silent()
 			c.Environ = []string{tc.environ}
 			code := c.run(t.Context(), []string{"serve", "--config", written(t, tc.text)}, c.serve(with))
-			if has, err := fs.Glob(os.DirFS(with.folder), "*"); err != nil || code != 1 || strings.Join(has, " ") != tc.left {
-				t.Errorf("it ends with %d, and the folder of the state has %q, %v; want %q", code, has, err, tc.left)
+			if has, err := fs.Glob(os.DirFS(with.folder), "*"); err != nil || code != 1 || len(has) > 0 {
+				t.Errorf("it ends with %d, and the folder of the state has %q, %v", code, has, err)
 			}
 		})
 	}

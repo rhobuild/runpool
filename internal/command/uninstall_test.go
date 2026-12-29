@@ -165,15 +165,7 @@ func (m *machine) typesFor(ctx context.Context, words ...string) (code int, out,
 // files are those of the folder of the state.
 func (m *machine) files() map[string]string {
 	m.Helper()
-	all := map[string]string{}
-	names, err := os.ReadDir(m.folder)
-	m.must(err)
-	for _, name := range names {
-		text, err := os.ReadFile(filepath.Join(m.folder, name.Name()))
-		m.must(err)
-		all[name.Name()] = string(text)
-	}
-	return all
+	return contents(m.T, m.folder)
 }
 
 // TestAllThatTheInstanceHasIsShown once, also what no row of the state tells. Nothing is of a runner that
