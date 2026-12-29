@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Rhobuild
 
 // Package egress says what a job may reach, as pure code, for the gateway of a job and for
-// the configuration of an operator. Nothing that ships asks it yet.
+// the configuration of an operator.
 package egress
 
 import (

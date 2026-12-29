@@ -26,7 +26,7 @@ func (i Inventory) Write(to io.Writer) error {
 	} else {
 		fmt.Fprintln(t, " and all this:")
 	}
-	section(t, "Runners, as `runpool serve` last wrote them down", i.Runners, runner)
+	section(t, "Runners, as the controller last wrote them down", i.Runners, runner)
 	section(t, "Scale sets at GitHub", i.Sets, func(r scalesets.Row) string {
 		return fmt.Sprintf("%s\t%s\t%s", r.Name, r.Target.URL, r.State)
 	})

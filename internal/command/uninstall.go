@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/rhobuild/runpool/v2/internal/capsule"
+	"github.com/rhobuild/runpool/v2/internal/compose"
 	"github.com/rhobuild/runpool/v2/internal/config"
 	"github.com/rhobuild/runpool/v2/internal/controller"
 	"github.com/rhobuild/runpool/v2/internal/engine"
@@ -39,8 +40,9 @@ type removal struct {
 	stopJobs             bool
 }
 
-// What becomes of the scale sets. None of them is taken for the other one, nor for no word: a set that is
-// deleted takes with it the jobs that wait for it, and one that stays is given more.
+// What becomes of the scale sets. None of them is taken for the other one, nor for no word: nobody
+// serves the jobs of a set that stays, and what becomes of those that wait for one that is deleted is not
+// measured.
 const (
 	deleted = "delete"
 	kept    = "keep"
@@ -93,7 +95,7 @@ or the command is killed, the same command goes on from there.`,
 			err = c.remove(ctx, on, asked)
 		}
 		if errors.Is(err, state.ErrDiskFull) {
-			err = fmt.Errorf("%w\nThe controller makes room as it starts: run `runpool serve`, stop it, and use this command again", err)
+			err = fmt.Errorf("%w\nThe controller makes room as it starts: start it with `%s`, stop it with `%s`, and use this command again", err, compose.Up, compose.Down)
 		}
 		if err != nil {
 			return c.fails(err, nil)
@@ -119,9 +121,9 @@ func (c Command) look(ctx context.Context, on installed) error {
 	if has.Damaged() {
 		which, ways, why = "this one", ways[1:], "It leaves the scale sets at GitHub: a damaged state may have lost one, which nobody would delete."
 	}
-	fmt.Fprintf(c.Out, "\nNothing was changed. To remove this instance, stop the controller and use %s:\n", which)
+	fmt.Fprintf(c.Out, "\nNothing was changed. To remove this instance, stop the controller with `%s`, and then use %s:\n", compose.Down, which)
 	for _, sets := range ways {
-		fmt.Fprintf(c.Out, "  runpool uninstall --confirm %s --scale-sets %s\n", has.Instance, sets)
+		fmt.Fprintf(c.Out, "  %s uninstall --confirm %s --scale-sets %s\n", compose.Run, has.Instance, sets)
 	}
 	fmt.Fprintln(c.Out, why)
 	if len(has.Unread) > 0 {
@@ -185,7 +187,8 @@ func (c Command) remove(ctx context.Context, on installed, asked removal) error 
 	if asked.sets == kept && len(has.Sets) > 0 {
 		fmt.Fprintln(c.Out, "The scale sets above are still at GitHub, and nobody serves the jobs that it gives them. It forgets their runners by itself.")
 	}
-	fmt.Fprintln(c.Out, "What it was installed with stays: the container and the volume of its service, the image of Runpool, the configuration and the secrets.")
+	fmt.Fprintf(c.Out, "What it was installed with stays: the image of Runpool, the configuration, the secrets, and the volume of its service, with the container when that was only stopped. "+
+		"Remove both, or a controller that starts again makes a new instance:\n  %s --volumes\n", compose.Down)
 	return nil
 }
 

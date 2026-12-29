@@ -3,7 +3,11 @@
 
 package migration
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/rhobuild/runpool/v2/internal/compose"
+)
 
 // Each step says what to do and, in lines of their own, what to type. The
 // names are those of the compose file of 1.x until the step that writes the
@@ -22,7 +26,8 @@ const (
 
 	stepWaitForJobs = `Wait until this prints nothing. Each line is a job that still runs, or a runner
    that has none. Such a runner may never end by itself: when GitHub shows no job
-   that runs on this machine, go on, and the step that takes 1.x out ends it:
+   that runs on this machine, go on, and the step that takes 1.x out ends it. While the
+   controller is stopped no jobTimeout ends a job: cancel at GitHub one that hangs.
 
        docker ps --filter label=io.runpool.role=capsule --format '{{.Names}}  {{.Status}}'`
 
@@ -61,25 +66,30 @@ const (
 	stepTranslate = `Put compose.yaml of version 2 in place. While config.yaml is still that of 1.x,
    this writes the one of version 2 into another file, and says what to look at in it:
 
-       docker compose run --rm -T runpool migrate > config-2.yaml
+       ` + compose.RunToFile + ` migrate > config-2.yaml
 
    Look at that, keep the old file, and put the new one in its place. When 1.x ran by
    its variables and had no config.yaml, there is nothing to translate: write one for
    version 2, which says what takes the place of each variable that it still finds.`
 
+	stepCheckFiles = `Check the new config.yaml, and that each file which it names can be read, such as that
+   of a secret. Correct what this calls bad until it ends with 0. A warning may stay:
+
+       ` + compose.Run + ` doctor --config-only`
+
 	stepStart = `Start version 2. It begins with no history, and does not read the saved one:
 
-       docker compose up -d`
+       ` + compose.Up
 
 	stepResume = `Put compose.yaml and config.yaml of version 2 back, and start it. It goes on
    from its own state:
 
-       docker compose up -d --remove-orphans`
+       ` + compose.Up + ` --remove-orphans`
 
 	stepRecreate = `Make the container again. It keeps the variables that it was made with, so to
    start the same one once more changes nothing:
 
-       docker compose up -d`
+       ` + compose.Up
 
 	stepFixAccess = `Correct what keeps Runpool from looking into that folder, and start it again.
    What is in it decides the rest: when other steps come then, follow those alone.`
@@ -87,11 +97,12 @@ const (
 
 // uninstallSteps gives, in their order, the steps that take 1.x out and start version 2. KeepVolume is for
 // a volume that has a store of version 2 as well. The cleanup comes where 1.x, which may need what it
-// removes, runs no more, and version 2 has not run yet.
+// removes, runs no more, and version 2 has not run yet. The new files are checked after both, since that check
+// ends with 1 while anything of 1.x is left, and looks then at no file that the new configuration names.
 func uninstallSteps(keepVolume bool, cleanup ...string) []string {
 	takeOut := []string{stepRestoreFiles, stepStop, stepWaitForJobs, stepFindVolume, stepBackup, stepUninstall}
 	if keepVolume {
 		return slices.Concat(takeOut, []string{stepRemoveStateFile}, cleanup, []string{stepResume})
 	}
-	return slices.Concat(takeOut, []string{stepRemoveVolume}, cleanup, []string{stepTranslate, stepStart})
+	return slices.Concat(takeOut, []string{stepRemoveVolume}, cleanup, []string{stepTranslate, stepCheckFiles, stepStart})
 }

@@ -90,7 +90,7 @@ func TestAllThatIsLeftIsToldAtOnce(t *testing.T) {
 func TestNoStepLosesAState(t *testing.T) {
 	const stop, runs, save, uninstall = "docker compose stop controller", "role=capsule", "tar -czf - -C /state . > runpool-1.x.tgz", "uninstall --confirm=ID"
 	const cleanup = "the variables leave"
-	inOrder(t, strings.Join(uninstallSteps(false, cleanup), "\n"), stop, runs, save, uninstall, "docker volume rm VOLUME", cleanup, "run --rm -T runpool migrate > config-2.yaml", "docker compose up -d")
+	inOrder(t, strings.Join(uninstallSteps(false, cleanup), "\n"), stop, runs, save, uninstall, "docker volume rm VOLUME", cleanup, "run --rm -T runpool migrate > config-2.yaml", "run --rm runpool doctor --config-only", "docker compose up -d")
 	beside := strings.Join(uninstallSteps(true, cleanup), "\n")
 	inOrder(t, beside, stop, runs, save, uninstall, "rm -f /state/runpool.db", cleanup, "docker compose up -d")
 	if strings.Contains(beside, "docker volume rm") || strings.Contains(beside, stateFile) {

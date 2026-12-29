@@ -17,6 +17,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
+	"github.com/rhobuild/runpool/v2/internal/compose"
 	"github.com/rhobuild/runpool/v2/internal/version"
 )
 
@@ -72,7 +73,7 @@ func (c Command) run(ctx context.Context, words []string, commands ...*cobra.Com
 		return int(code)
 	}
 	if err != nil {
-		fmt.Fprintf(c.Err, "runpool: %v\nrun '%s --help' for its usage\n", err, typed.CommandPath())
+		fmt.Fprintf(c.Err, "runpool: %v\nrun '%s --help' for its usage\n", err, strings.Replace(typed.CommandPath(), root.Name(), compose.Run, 1))
 		return mistyped
 	}
 	return done

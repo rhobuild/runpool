@@ -30,6 +30,7 @@ import (
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 
+	"github.com/rhobuild/runpool/v2/internal/compose"
 	"github.com/rhobuild/runpool/v2/internal/migration"
 	"github.com/rhobuild/runpool/v2/internal/state/internal/seam"
 	"github.com/rhobuild/runpool/v2/internal/state/internal/sqlitedb"
@@ -45,7 +46,7 @@ const (
 
 var (
 	// ErrNoState is of a folder with no store, and with nothing that one left.
-	ErrNoState = errors.New("there is no state of Runpool here: `runpool serve` makes it at its first start")
+	ErrNoState = errors.New("there is no state of Runpool here: the controller makes it at its first start, with `" + compose.Up + "`")
 	// ErrOnlyCopy is of a folder that has the copy of a former store, and no store.
 	ErrOnlyCopy = errors.New("there is no state here, but there is a copy of a former one")
 	// ErrOnlyLog is of a folder that has the log of a store, and no store.
@@ -61,11 +62,11 @@ var (
 	// it knew.
 	ErrDamaged = errors.New("the state is damaged: stop Runpool and copy its whole folder before anything else")
 	// ErrOlder is of a store that this version has not moved forward yet.
-	ErrOlder = errors.New("an older version of Runpool wrote this state: `runpool serve` of this version moves it forward when it starts")
+	ErrOlder = errors.New("an older version of Runpool wrote this state: the controller of this version moves it forward when it starts, with `" + compose.Up + "`")
 	// ErrCut is of a store with a journal beside it, by which SQLite undoes a change that a
 	// kill cut. One that was a copy until now has it where others have a log. Its pages say
 	// nothing for sure until then, and whoever only looks undoes nothing.
-	ErrCut = errors.New("a change of this state was cut before its end: `runpool serve` undoes it when it starts")
+	ErrCut = errors.New("a change of this state was cut before its end: the controller undoes it when it starts, with `" + compose.Up + "`")
 	// ErrNewer is of a store that a newer version made or moved forward.
 	ErrNewer = errors.New("a newer version of Runpool wrote this state, and it was not changed: start that version, or a newer one")
 )

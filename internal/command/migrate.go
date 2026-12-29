@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/rhobuild/runpool/v2/internal/compose"
 	"github.com/rhobuild/runpool/v2/internal/config"
 	"github.com/rhobuild/runpool/v2/internal/migration/translate"
 )
@@ -28,7 +29,7 @@ changes no file, and reads neither a secret nor any file that the configuration 
 Send its output to another file, and never over the old one, which the shell would empty
 before it is read:
 
-    docker compose run --rm -T runpool migrate > config-2.yaml
+    ` + compose.RunToFile + ` migrate > config-2.yaml
 
 It ends with 0 when version 2 takes the new file as it is, and with 1 when a person has
 to correct something in it first or when nothing could be translated.`,
