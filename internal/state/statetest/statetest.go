@@ -18,7 +18,8 @@ import (
 )
 
 // Store is a store in a folder of a test, open as the controller has it. What is
-// under test takes the state.Store in it, and the faults reach that one too.
+// under test takes the state.Store in it, and the faults reach that one too. No
+// other program opens it meanwhile, which SQLite would refuse.
 type Store struct {
 	*state.Store
 	t    testing.TB

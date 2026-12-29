@@ -22,8 +22,16 @@ func (c connector) Connect(ctx context.Context) (driver.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &conn{connection: made.(connection), plan: c.plan}, nil
+	to := made.(connection)
+	if _, err := to.ExecContext(ctx, unshared, nil); err != nil {
+		return nil, errors.Join(err, to.Close())
+	}
+	return &conn{connection: to, plan: c.plan, kept: map[string]statement{}}, nil
 }
+
+// unshared has SQLite ask the system for no lock in each transaction, and wait for no disk. Both are for
+// other programs and for a loss of power, and a store of a test has neither. What it writes is the same.
+const unshared = "PRAGMA locking_mode = exclusive; PRAGMA synchronous = off"
 
 // connection is all that database/sql may ask of a connection of SQLite. It asks
 // only for what it finds, and does without the rest in another way.
@@ -40,11 +48,18 @@ type connection interface {
 	IsReadOnly(schema string) (bool, error)
 }
 
+// atOnce is the context of what SQLite does in no time of a bubble, so that no limit ends meanwhile. To
+// listen for its end takes a goroutine for each statement. database/sql listens between two of them.
+func atOnce(ctx context.Context) context.Context {
+	return context.WithoutCancel(ctx) //nolint:forbidigo // a stop finds the statement over, and not at its middle
+}
+
 type conn struct {
 	connection
 	plan   *plan
-	tx     driver.Tx // the last that began
-	writes []string  // the names of its statements that write, each once in a row
+	tx     driver.Tx            // the last that began
+	writes []string             // the names of its statements that write, each once in a row
+	kept   map[string]statement // those that SQLite has read, and nil for one that is running
 }
 
 func (c *conn) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, error) {
@@ -56,7 +71,7 @@ func (c *conn) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, e
 	if fault != nil && fault.form != done {
 		return nil, fault.answer(ctx)
 	}
-	began, err := c.connection.BeginTx(ctx, opts)
+	began, err := c.connection.BeginTx(atOnce(ctx), opts)
 	if err != nil {
 		return nil, err
 	}
@@ -68,18 +83,30 @@ func (c *conn) ExecContext(ctx context.Context, query string, args []driver.Name
 	if err := c.asks(ctx, query); err != nil {
 		return nil, err
 	}
-	return c.connection.ExecContext(ctx, query, args)
+	if s := c.takes(query); s != nil {
+		defer c.keeps(query, s)
+		return s.ExecContext(atOnce(ctx), args)
+	}
+	return c.connection.ExecContext(atOnce(ctx), query, args)
 }
 
 func (c *conn) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
 	if err := c.asks(ctx, query); err != nil {
 		return nil, err
 	}
-	read, err := c.connection.QueryContext(ctx, query, args)
+	if s := c.takes(query); s != nil {
+		read, err := s.QueryContext(atOnce(ctx), args)
+		if err != nil {
+			c.keeps(query, s)
+			return nil, err
+		}
+		return &rows{Rows: read, conn: c, ctx: ctx, over: func() { c.keeps(query, s) }}, nil
+	}
+	read, err := c.connection.QueryContext(atOnce(ctx), query, args)
 	if err != nil {
 		return nil, err
 	}
-	return &rows{Rows: read, conn: c, ctx: ctx}, nil
+	return &rows{Rows: read, conn: c, ctx: ctx, over: func() {}}, nil
 }
 
 // asks is of a statement, whose name sqlc writes in a line before it. The first one of a file has an
@@ -147,7 +174,13 @@ type rows struct {
 	driver.Rows
 	conn  *conn
 	ctx   context.Context
-	first bool // it was given
+	first bool   // it was given
+	over  func() // is told once they are closed
+}
+
+func (r *rows) Close() error {
+	defer r.over()
+	return r.Rows.Close()
 }
 
 func (r *rows) Next(row []driver.Value) error {
