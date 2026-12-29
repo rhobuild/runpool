@@ -15,15 +15,8 @@ paths:
   .github/workflows/report-failures.yml:
     ignore: &queue
       - 'unexpected key "queue" for "concurrency" section'
-  .github/workflows/controller-e2e.yml:
-    ignore: *queue
   .github/workflows/github-contract-tests.yml:
     ignore: *queue
-
-  # Nor `cache-mode`, by which GitHub gives a job no cache.
-  .github/workflows/release.yml:
-    ignore:
-      - 'unexpected key "cache-mode" for "workflow" section'
 
   # Nor does it know the machines of Ubuntu 26.04 that GitHub hosts.
   .github/workflows/ci.yml:

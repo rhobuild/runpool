@@ -7,9 +7,8 @@ a version speaks for are listed in
 
 ## Unreleased
 
-A release is proved on six machines that GitHub hosts, with two exact versions
-of Docker Engine, on amd64 and arm64. A script that reads `version --json`, or
-the files of a release, finds changes, and so does whoever builds Runpool.
+A script that reads `version --json` finds changes, and so does whoever builds
+Runpool.
 
 ### Breaking changes
 
@@ -18,6 +17,8 @@ the files of a release, finds changes, and so does whoever builds Runpool.
   1.27.5 or newer, where it needed 1.26.0.
 - **`version --json` gives the date of the commit as `commit_time`,** in place of
   `built`, and `version --check-release` takes the tag to compare with.
+- **`version --json` no longer has `release_qualification_reference`.** A
+  program cannot say what proved it, since the proof comes after the build.
 
 ### Security
 
@@ -70,21 +71,7 @@ the files of a release, finds changes, and so does whoever builds Runpool.
 - **The Docker engine inside a capsule is the one that GitHub ships in its runner
   image,** in `/usr/bin`. A package with `dockerd`, `containerd` or `runc` in an
   image derived from the capsule replaces it.
-- **The program in the image states its commit,** and is the same file as the
-  standalone download.
-
-### Release proof
-
-- **`version --json` no longer has `release_qualification_reference`.** A
-  program cannot say what proved it, since the proof comes after the build. The
-  release says it, in `release.json`.
-- **A release after v1.3.0 has `release.json` in place of
-  `release-qualification.json`.** It names the commit, both image digests, the
-  engine of each proof and the checksum of each standalone artifact. The publication
-  waits for the Docker suites on each of those machines, and for a controller that
-  takes real jobs of GitHub, with the same two images that it publishes. The
-  [support matrix](docs/reference/support-matrix.md#where-a-release-is-proved) names
-  the machines, and says what none of them proves.
+- **The program in the image states its commit.**
 
 ## v1.3.0 — 2026-09-02
 
@@ -286,7 +273,7 @@ The first release. It publishes only what its qualification proved for this
 exact commit and these exact image digests: the live and end-to-end suites on
 the reference host, the upstream provider contracts against real fixtures, and
 the artifact checksums. The gates it must clear, and the evidence each one
-leaves, are in [release readiness](docs/release-readiness.md).
+leaves, are in [release readiness](https://github.com/rhobuild/runpool/blob/v1.0.0/docs/release-readiness.md).
 
 This section records the product delivered by the first release, grouped
 by its public and operational effects.

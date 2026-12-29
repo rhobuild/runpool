@@ -15,9 +15,9 @@ import (
 // examples are the configurations that a reader copies.
 var examples = []string{"internal/legacy/config/testdata/example.yaml", "deploy/compose/config.example.yaml"}
 
-// judgePrograms builds the programs as a release does, for each platform that it
-// ships and for the ones that a contributor writes on: a build tag that breaks
-// one of them breaks here. Then the program of this computer reads the examples.
+// judgePrograms builds the programs for each platform that they ship for and for the
+// ones that a contributor writes on: a build tag that breaks one of them breaks here.
+// Then the program of this computer reads the examples.
 func judgePrograms(ctx context.Context, t *tree, _ asked) verdict {
 	platforms := []string{"linux/amd64", "linux/arm64", "darwin/arm64"}
 	here := runtime.GOOS + "/" + runtime.GOARCH
@@ -73,7 +73,7 @@ func (t *tree) compile(ctx context.Context, platforms ...string) (read int, wron
 
 // workflows are the files that GitHub runs, or that a reader copies.
 func (t *tree) workflows() []string {
-	names := []string{"internal/legacy/test/e2e/controller/testdata/workload.yml", "test/contract/githubactions/place/live/jobs.yml"}
+	names := []string{"test/contract/githubactions/place/live/jobs.yml"}
 	for _, folder := range []string{".github/workflows", "deploy/workflows"} {
 		names = slices.Concat(names, t.with(folder, ".yml"), t.with(folder, ".yaml"))
 	}

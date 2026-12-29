@@ -31,14 +31,6 @@ that is what decides which machine can run it.
 | `Report failures` | `report` | Nothing about the tree: it says in an issue that a run of `main` failed, as [Runs of `main`](#runs-of-main) tells | Hosted; after each run on `main` of a workflow that it follows |
 | `GitHub answers` | `answers` | `go tool check answers`: what Runpool rests on and GitHub does not document, asked of the real one with scale sets and jobs of a test organization, each answer with its figures | Hosted; a person starts it, and says whether it asks as many times as it takes to decide, which lasts 40 to 70 minutes by how soon GitHub makes each run. Two questions are asked only then, and one of them may run up to 40 short jobs on machines of GitHub's own. From `main` it uses the environment `contract-tests`, and from any other branch `contract-tests-approval` |
 | `GitHub jobs` | `jobs` with the name of one architecture | `go tool check jobs`: the controller of version 2, in a container as an operator starts one, serves jobs that GitHub sends to a test organization: six that work, two at a time, one that is cancelled, one that goes on through a stop and a kill of the controller, and one of a label that came to its file later. What left the file leaves GitHub, and no job leaves anything on the machine | Hosted, one leg for each architecture; a person starts it. From `main` it uses the environment `contract-tests`, and from any other branch `contract-tests-approval` |
-| `controller-e2e` | `real assignment, SIGKILL, cache and cleanup` | `go tool check controller`: the exact controller and capsule candidates running real assignments, including crash adoption | Hosted, protected `release-qualification`; `Release` calls it, and a person may start it for two images that exist |
-| `Release` | `validate release tag` | The program built from the commit is the release that the tag names, and the changelog's newest section names the tag being released | Hosted |
-| `Release` | `capsule candidate`, `controller candidate` | Each platform built on a runner of its own architecture, pushed once and named from then on by its digest; the controller also runs there, and the download is the same file as its image | Hosted, one leg per platform, protected `release-candidate` |
-| `Release` | `capsule index`, `build immutable candidates` | The index serves every platform the run built, and the standalone artifacts exist by checksum | Hosted, protected `release-candidate` |
-| `Release` | `gate of every change, on the candidates` | Every job of `CI`, whose jobs `docker` judge [the two images of the release](#the-images-of-a-release) and not those that the tree builds | Hosted |
-| `Release` | `controller end to end, on the candidates` | `controller-e2e` holds for the two images of the release, once every engine has judged them | Hosted, protected `release-qualification` |
-| `Release` | `statement of the proof` | Each machine of `tools/cell` and the end-to-end workload proved these two images, and no other; nothing is for an architecture that no machine has; `release.json` says so | Hosted |
-| `Release` | `attest and publish the candidates` | The tag, the commit, both digests and each standalone artifact are those of the statement, and the promoted digests are read back | Hosted, protected `release`; a tag alone |
 
 `CI` and `CodeQL` run on each pull request, on each change in the merge queue,
 on each push to `main`, and weekly on `main`. The weekly run finds what changed
@@ -104,7 +96,7 @@ of macOS name the files of those of Linux.
 `actionlint`, in `go tool check lint`, says whether GitHub can run a workflow.
 [zizmor](https://docs.zizmor.sh/) says what the workflow gives away when it does,
 and `go tool check workflow-safety` runs it over the workflows, over the example that
-a reader copies, over the fixture of the end-to-end suite and over `dependabot.yml`.
+a reader copies, over the one that `GitHub jobs` starts and over `dependabot.yml`.
 The job of `CI` has `contents: read` and no secret, so it judges the change of a fork
 too. A finding of any level fails it. The three fixtures of the contract with GitHub
 are left out. Each puts an input inside a script, but only somebody who may write to
@@ -132,26 +124,21 @@ the fixture repository gives that input, and the token of the run may do nothing
   The list is `tools/check/exposed.go`. The first four are what a workflow leaves open by
   itself, and by the last two the change of a stranger comes in.
 
-A job that may write passes zizmor, since a release needs one. It does not belong in
+A job that may write passes zizmor, since `Report failures` needs one. It does not belong in
 `CI` or `CodeQL`, which run what a pull request wrote: there only what a scan found may
 be written. A job on a machine that GitHub does not host passes it too, and belongs in
 no workflow. Whoever reviews a change of `CI` or `CodeQL` looks at both.
 
-A release takes no cache, by `cache-mode: none` in `release.yml`. GitHub then gives
-none to the workflows that it calls either.
-
 ### What is tried again
 
 A command that only brings something from a service outside has three tries, ten
-seconds apart: a module, an image, the manifest of an index. A push to the
-registry has them too, since it leaves the same whether it is done once or
-twice. `go tool check` does this by itself, and so do `go run ./tools/build iptables`,
-`go run ./tools/build sources`, `go run ./tools/build image`, `tools/cell/install`,
-`tools/statement`, the test that pulls an image inside a capsule, the one that asks GitHub
-as a controller would and the contract that starts GitHub's runner. A step of a workflow
-does it by `go tool retry COMMAND`, which ends with the code of the last try. All take the
-rule from `tools/again`. `docker login` has one try, since the token that it reads is there
-once, and an action has those that it gives itself.
+seconds apart: a module, an image. `go tool check` does this by itself, and so do
+`go run ./tools/build iptables`, `go run ./tools/build sources`,
+`go run ./tools/build image`, `tools/cell/install`, the test that pulls an image inside a
+capsule, the one that asks GitHub as a controller would and the contract that starts
+GitHub's runner. A step of a workflow does it by `go tool retry COMMAND`, which ends with
+the code of the last try. All take the rule from `tools/again`. An action has the tries
+that it gives itself.
 
 The image of `test/contract/capsule` installs two packages of Ubuntu, and there `apt-get`
 tries each download again by itself. Two of its bases are one image, for two
@@ -160,7 +147,7 @@ the first is pulled before. BuildKit brings the other during the build, and trie
 itself.
 
 Nothing else is tried again. A build, a test or a comparison can fail for a
-fault of the tree, and a second try that passes would hide it. So a step that
+fault of the tree, and a second try that passes would hide it. So a check that
 builds an image first pulls its bases, with three tries each, and then builds once. A
 test of `tools/check` holds that an image has its base before its build. The scripts that a
 step calls have one try: the drills build the controller image with no pull before, and
@@ -183,8 +170,8 @@ pull request, the queue and `main`.
 - **`tools/cell` has the names.** The oldest engine there is the oldest one that
   Runpool supports, and a test holds it.
 - **To move an engine,** change its version there, in the matrices of `ci.yml` and
-  `image.yml`, and in the table of the support matrix. A release ends when a machine of
-  `tools/cell` left no proof, and nothing tells when `image.yml` lacks one. The version of
+  `image.yml`, and in the table of the support matrix. Nothing tells when a matrix lacks
+  a machine of `tools/cell`, so whoever reviews the change compares them. The version of
   `containerd.io` is in `tools/cell/install`, and it moves with the newest engine. The
   store of images and the folder of the data are settings that the program writes whole,
   so nothing which GitHub set has a part in them.
@@ -197,73 +184,13 @@ pull request, the queue and `main`.
 - **It runs on a machine that GitHub hosts, and on no other,** since it takes the place
   of the Docker that is there. On a computer it changes nothing and ends with 2.
 
-### The images of a release
-
-In a change, the suites start the capsule that the tree builds. A release publishes
-other bytes: two images that a job built before and a registry holds. So `Release`
-calls `CI` with their digests and the version, and each of the machines judges those:
-
-```bash
-go tool check docker -cell NAME -controller IMAGE -capsule IMAGE -version VERSION
-```
-
-- **It pulls both with no login,** as an operator does. A package that is not public
-  stops a release here.
-- **The controller says what it is.** By its own `version` it is the release of that
-  tag, of the commit of the tree, and it starts the capsule that was given. There is no
-  other program in its image, so no shell.
-- **The supervisor of the capsule is, byte by byte, the one that the tree compiles.**
-  The suites then start that capsule and no other.
-
-When all of it held, and only then, the job leaves `engine.json`: the images, the commit,
-the checksum of the controller's program in its image, and what the engine says of itself.
-It does so for each change too, with no image in it, so what a release needs is not tried
-there for the first time.
-
-**`controller-e2e` comes next, with jobs that GitHub sends.** Its environment waits for a
-reviewer, and he is asked once the six machines have judged what he would let use the
-fixture. It installs no engine: it has the one that GitHub gave the machine, and its own
-`engine.json` says which.
-
-**`tools/statement` reads the seven and writes `release.json`,** which goes with the
-release: the commit, both images, the engine of each proof and the checksum of each
-standalone artifact. The two SBOMs are read from the images once they are published, so
-their attestations speak for them, and not this file.
-It ends with an error when a proof is missing, is of another machine or is of other images.
-It ends so too when a standalone program is not the one that the machines found in the
-image, and when an image or a program is for an architecture that no machine has.
-
-**The publication reads that statement again,** in a job that waits for the approval of the
-environment `release`. `tools/statement -verify` compares it with the tag, the commit, both
-digests and the files that the job has, before anything is published. So a proof that is
-missing stops the release there too, whatever the order of the jobs is. The job builds
-nothing: it copies the two images by digest and takes the binaries that the run already
-has. Whoever reviews a change of `release.yml` looks that nothing is published before that
-step has ended well.
-
-`release.json` also says with which GitHub the calls of the product were tried. `real`
-is the last run of `GitHub contract tests` on `main` that ended, whatever it found:
-it is no condition. `simulated` is the folder of the suite that each change runs against
-the simulated GitHub.
-
-**A person who starts `Release` by hand from `main` rehearses this.** The run builds the
-candidates under a version that no release has, and goes as far as the statement. It has
-no publication, so two things are seen only with a tag: the draft with its files, and the
-version of a real tag.
-
-**One run at a time uses the fixture of `controller-e2e`,** since each one clears what the
-others left in its package. A tag waits for a run that a person started before it, also
-while that one waits for its reviewer, so approve it or cancel it before a tag. GitHub
-keeps up to a hundred of them in the queue (`queue: max`), so none cancels another.
-
 ### What asks the real GitHub
 
-Three workflows ask it beside `controller-e2e`, and none of them is a gate of a release.
-`GitHub answers` and `GitHub contract tests` judge GitHub and not the images, and
-`GitHub jobs` judges the controller of version 2, whose image `Release` does not publish.
-A person starts `GitHub answers` and `GitHub jobs`. `GitHub contract tests` finds drift
-each week, and `release.json` says how its last run on `main` ended. Who needs the live
-contracts of a branch before its merge starts it from that branch.
+Three workflows ask it, and no merge waits for any of them. `GitHub answers` and
+`GitHub contract tests` judge GitHub and not the images, and `GitHub jobs` judges the
+controller of version 2. A person starts `GitHub answers` and `GitHub jobs`.
+`GitHub contract tests` finds drift each week. Who needs the live contracts of a branch
+before its merge starts it from that branch.
 
 Once its contracts hold, it runs the observations: the tests with the tag
 `github_observation`, of upstream behavior for capabilities that the product does not
@@ -278,7 +205,9 @@ neither of the two says which organization or repository it saw: they say `(orga
 program of their own, and `test/contract/githubactions/door` changes all that it writes
 before it comes out.
 
-Its runs share a fixture as those of `controller-e2e` do, and wait in the same way.
+One run of `GitHub contract tests` at a time uses its fixture, since two would fight over
+it. GitHub keeps up to a hundred of them in the queue (`queue: max`), so none cancels
+another.
 
 ### Runs of `main`
 
@@ -298,10 +227,6 @@ for a maintainer who does.
 It is a workflow of its own because it may write issues, and no job that runs the
 code under test has that permission. It has the list of the workflows that it
 follows, and one more that `main` starts by itself goes there too.
-
-A release calls `CI` and `controller-e2e`, each of them once, rather than restating them:
-two definitions of one gate drift. The group of `CI` has the number of its run, so a
-second call in one run would share it with the first.
 
 ## What a merge waits for
 
@@ -364,18 +289,14 @@ close the pull request and open it again.
 short and in lowercase, so it has no `name:`. One that runs several times has its values
 after the id, as `docker (NAME)`.
 
-Some do not follow this yet: `controller-e2e` has the name of its file for a title, and its
-job, as those of `release.yml`, has a sentence.
-
 **A step is named as an imperative, in Sentence case, with its article, for the
 one act it performs.** `Verify the module is tidy`, not `Module tidy check`;
 `Verify the image runs`, not `The image must run`. A check uses `Verify` unless
 the tool's own word is the act, as in `Lint the workflows`.
 
 **One act has one name.** A step that several workflows have, such as the one that
-sets up Go, has the same name in each. A step that does two things gets two names,
-which is why closing the registry session is its own step rather than a clause
-inside a cleanup check.
+sets up Go, has the same name in each. A step that does two things is two steps, each
+with its own name.
 
 **A script is named for its subject, under a directory named for its verb or
 its domain**: `scripts/drills/lifecycle.sh`, `scripts/contracts/sqlite.sh`. Two
@@ -401,6 +322,4 @@ A script is shell when its job is to run other programs: `ssh`, `tar`, `docker`,
 decide something — those get parsed with the parser for the format, and they get
 tests of their own.
 
-No script calls a second language runtime. Where a Go template can answer, it
-does: `docker buildx imagetools inspect --format` prints the platforms an index
-serves, so the release verifies its indexes without parsing a manifest.
+No script calls a second language runtime.

@@ -10,9 +10,6 @@
 //	go tool check capsules -cell NAME   the image of version 2 at its work, on that machine
 //	go tool check docker -cell NAME     what else needs an engine, on that machine
 //
-// With -controller, -capsule and -version the last one judges the two images of a
-// release, which a registry has, and not what this tree builds.
-//
 // The checks of a call start together and none stops another. Each failure is
 // told once, with its file and line, and on GitHub it is an annotation too.
 //
@@ -89,10 +86,9 @@ func run(ctx context.Context, args []string, out io.Writer) code {
 type asked struct {
 	help     bool
 	checks   []check
-	pattern  string       // of the tests to run; empty for all
-	packages []string     // to test; empty for all
-	machine  cell.Cell    // that the suites of an engine run on
-	release  cell.Release // whose images they judge; empty for those of this tree
+	pattern  string    // of the tests to run; empty for all
+	packages []string  // to test; empty for all
+	machine  cell.Cell // that the suites of an engine run on
 }
 
 // limit is how long the call may take: what the check that needs the most does,

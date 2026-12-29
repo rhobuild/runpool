@@ -6,9 +6,9 @@ reproducible, and supported by evidence proportionate to their risk.
 
 ## Development prerequisites
 
-- Go. The gates and the release build with the version in the `go` line of
-  `go.mod`, the one place that names it, and the `go` command of any release
-  since 1.21 fetches it when the one you have is older;
+- Go. The gates build with the version in the `go` line of `go.mod`, the one
+  place that names it, and the `go` command of any release since 1.21 fetches it
+  when the one you have is older;
 - Git;
 - on Linux, a C compiler such as `gcc`, which Go's race detector asks for there;
 - Linux with rootful Docker Engine and Buildx for live container contracts;
@@ -93,16 +93,16 @@ the store locks its file with a call that Windows does not have, so there
 `programs`, `test` and `reference` fail whatever the change is.
 
 `scripts/contracts/sqlite.sh` runs the durability suite on a Linux host of your own.
-Five checks need real credentials of GitHub, and a workflow gives them to each: `contract`
-and `observations` in `GitHub contract tests`, `answers` in `GitHub answers`, `jobs` in
-`GitHub jobs`, and `controller` in `controller-e2e`. No test may skip in any of them. Never
-use production credentials or targets for test fixtures.
+Four checks need real credentials of GitHub, and a workflow gives them to each: `contract`
+and `observations` in `GitHub contract tests`, `answers` in `GitHub answers`, and `jobs` in
+`GitHub jobs`. No test may skip in any of them. Never use production credentials or targets
+for test fixtures.
 
 ### What a test is kept for
 
 **A test is kept for what the program does for whoever uses it,** and stands beside the
 code that it judges, or in `test/` when it needs an engine, GitHub or a disk of its own.
-The programs that check, build and publish the tree have tests of what they do. A test
+The programs that check and build the tree have tests of what they do. A test
 judges a name, a folder, an import, the words of a page or a workflow only when a user
 would lose something without it and nothing else would tell: a secret that is kept as
 plain text, tables of a published store that change under their number, a deployment that
@@ -158,7 +158,6 @@ for and are proved hermetically. What still needs a daemon:
 | GitHub Actions adapter, scale sets, sessions, acquisition | `test/contract/githubactions`, by `go tool check contract` each week |
 | How that contract starts GitHub's own runner: its user, its rights and its credential | `test/contract/githubactions/runner`, by `go tool check docker` for each change: the runner refuses a credential that cannot be decoded, before it asks anything of GitHub |
 | SQLite durability and crash recovery | `internal/legacy/test/contract/sqlite`, by the job `sqlite` for each change |
-| Whole-controller recovery, cache reuse, restart | `internal/legacy/test/e2e/controller`, by `go tool check controller` for each release |
 
 When a bug is found in that second group, the fix belongs in a pure
 function the first group can reach. The capsule's execution observation is

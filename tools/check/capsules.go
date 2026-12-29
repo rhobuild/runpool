@@ -48,7 +48,7 @@ func judgeCapsules(ctx context.Context, t *tree, ask asked) verdict {
 	if image == nil {
 		return v
 	}
-	if _, _, v.err = t.isOn(ctx, ask.machine); v.err != nil {
+	if _, v.err = t.isOn(ctx, ask.machine); v.err != nil {
 		return v
 	}
 	if v.err = errors.Join(t.load(ctx, image, architecture, tagOf("image")), t.pullBases(ctx, capsules+"/Dockerfile")); v.err != nil {

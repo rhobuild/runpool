@@ -80,8 +80,8 @@ asks for it. The last is `internal/legacy/test`, the live suites and the drills
 of version 1, with the program that seeds the state of a drill.
 
 The programs of the repository itself are in `tools/`, each in a folder: those
-that check, build and publish it, and the pins of the programs of other
-authors. Of the product they use `internal/atomicfile` and the words of
+that check and build it, and the pins of the programs of other authors. Of the
+product they use `internal/atomicfile` and the words of
 `internal/helper/protocol` alone. `build/` has the recipes of the two images of
 version 1, and `Dockerfile`, at the root, is the one of version 2. `tools/check`
 and `tools/retry` are tools of `go.mod`, since `go tool` keeps the code that a
@@ -290,4 +290,3 @@ the whole life of its job, and no later pass would revisit it.
 - [Threat model](security/threat-model.md) — what is defended and what is accepted
 - [ADRs](adr/README.md) — each decision that limits the code, with its reason
 - [Runbook](runbook.md) — every operational procedure
-- [Release readiness](release-readiness.md) — what remains before a release

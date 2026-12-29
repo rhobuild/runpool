@@ -24,7 +24,7 @@ import (
 	"github.com/rhobuild/runpool/v2/tools/again"
 )
 
-// shipped is an image that a release publishes.
+// shipped is an image whose Dockerfile is in build/.
 type shipped struct {
 	name    string // of its folder in build/
 	program string // where it has the program that `go run ./tools/build` compiled
@@ -221,7 +221,7 @@ func (t *tree) dockerfile(ctx context.Context, file string) (found []problem, bu
 func (t *tree) contents(ctx context.Context, file string, one shipped) (id string, program []byte, others []string, err error) {
 	args := []string{"build", "--quiet", "--file", file, "--tag", tagOf(one.name), "--output", "type=docker"}
 	if one.alone {
-		return t.unpacked(ctx, one.program, ".", args...)
+		return t.unpacked(ctx, one.program, args...)
 	}
 	o, err := t.run(ctx, anyPlatform, "docker", append(args, ".")...)
 	if err != nil {
@@ -245,16 +245,16 @@ func (t *tree) cat(ctx context.Context, named, image, file string) ([]byte, erro
 	return []byte(o.stdout), nil
 }
 
-// unpacked makes one build of a folder, has Docker write the files of the image beside
+// unpacked makes one build of the tree, has Docker write the files of the image beside
 // it, and reads them as programs does.
-func (t *tree) unpacked(ctx context.Context, at, from string, build ...string) (id string, program []byte, others []string, err error) {
+func (t *tree) unpacked(ctx context.Context, at string, build ...string) (id string, program []byte, others []string, err error) {
 	folder, err := os.MkdirTemp("", "runpool-check-")
 	if err != nil {
 		return "", nil, nil, err
 	}
 	defer func() { _ = os.RemoveAll(folder) }() // what stays is in the temporary folder
 	files := filepath.Join(folder, "files.tar")
-	o, err := t.run(ctx, anyPlatform, "docker", append(build, "--output", "type=tar,dest="+files, from)...)
+	o, err := t.run(ctx, anyPlatform, "docker", append(build, "--output", "type=tar,dest="+files, ".")...)
 	if err != nil {
 		return "", nil, nil, err
 	}

@@ -39,9 +39,7 @@ var installedFixtures = map[string]installedFixture{
 // own.
 //
 // Each dispatching test verifies its own fixture again. This preflight reports
-// all missing or drifted contract fixtures before the longer suite starts. The
-// controller end-to-end fixture has separate credentials and its own parity
-// check.
+// all missing or drifted contract fixtures before the longer suite starts.
 func TestEveryContractFixtureIsInstalled(t *testing.T) {
 	f := against(t)
 	api := f.Organization.API()

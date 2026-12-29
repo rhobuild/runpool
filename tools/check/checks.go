@@ -52,7 +52,6 @@ var checks = []check{
 	{"answers", "", "what the real GitHub answers to the questions that Runpool rests on; it needs an App of GitHub and its test organization, and RUNPOOL_CONTRACT_WHOLE=true asks as many times as it takes to decide", nil, answersLimit, judgeAnswers},
 	{"contract", "", "what the real GitHub does with the scale sets, the sessions and the runners of test/contract/githubactions; it needs the App that the workflow GitHub contract tests gives it, and starts runners on a machine that GitHub throws away", nil, contractLimit, judgeContract},
 	{"observations", "", "what the real GitHub does with labels of a scale set that the product does not ask for; it needs the values that contract does, and any machine serves", nil, observationsLimit, judgeObservations},
-	{"controller", "", "the controller of version 1 takes jobs of GitHub from its start to its end, in the two images that RUNPOOL_E2E_CONTROLLER_IMAGE and RUNPOOL_E2E_CAPSULE_IMAGE name; it needs a token of GitHub and a repository, and only a machine of GitHub runs it", nil, endToEndLimit, judgeController},
 	{"jobs", "", "a controller in the image that `go run ./tools/build image` made serves jobs of GitHub, also after a stop, a kill and a changed file, and gives back what it took; it needs an App of GitHub and its test organization, and only a machine of GitHub runs it", nil, jobsLimit, judgeJobs},
 	{docker, docker, "the suites that need a Docker host, and what they leave there", nil, dockerLimit, judgeDocker},
 }
@@ -60,7 +59,7 @@ var checks = []check{
 func usage() string {
 	var b strings.Builder
 	b.WriteString("usage: go tool check [lint|build|test|NAME]...\n       go tool check test [-run PATTERN] [PACKAGE]...\n" +
-		"       go tool check docker -cell NAME [-controller IMAGE -capsule IMAGE -version VERSION]\n       go tool check capsules -cell NAME\n\n")
+		"       go tool check docker -cell NAME\n       go tool check capsules -cell NAME\n\n")
 	for _, c := range checks {
 		group := c.group
 		if group == "" {
@@ -70,7 +69,7 @@ func usage() string {
 	}
 	b.WriteString("\nWith no name it runs lint, build and test. The second column is the group, and - is a check that runs by its name alone.\n" +
 		"docker and capsules make networks and containers with every right, so they are for a machine that is thrown away after\n" +
-		"them, and name it. With the two images of a release, each by its digest, docker judges those and not the ones of this tree.\n")
+		"them, and name it.\n")
 	return b.String()
 }
 

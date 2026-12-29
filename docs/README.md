@@ -28,10 +28,8 @@ Documentation is organized by the question it answers.
 - [Support matrix](reference/support-matrix.md): runtime compatibility, the
   machines that prove a release, and provider scope.
 
-## Release Runpool
+## Maintain Runpool
 
-- [Release readiness](release-readiness.md): the objective gates a release
-  must satisfy.
 - [Continuous integration](maintainers/ci.md): what each gate proves, where it
   runs, and the names the workflows use.
 - [Repository settings](maintainers/repository-settings.md): GitHub rulesets,

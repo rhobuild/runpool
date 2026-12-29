@@ -54,7 +54,6 @@ var waiting = map[string]string{
 	contract:                                "GitHub and a Docker host",
 	contract + "/runner":                    aDocker,
 	"internal/legacy/test/contract/sqlite":  "a disk of a host",
-	endToEnd:                                "GitHub and a Docker host",
 	"test/contract/engine":                  aDocker,
 	capsules:                                "the image of version 2 and a Docker host",
 	answers:                                 "GitHub",

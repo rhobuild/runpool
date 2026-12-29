@@ -1,9 +1,8 @@
 # Security review scope
 
-[Release readiness](../release-readiness.md) holds publication until findings
-affecting the release boundary are resolved or explicitly accepted. This
-document says where that boundary runs, what already stands as evidence, and
-what a reviewer is being asked to answer.
+Nothing is published until the findings affecting the release boundary are
+resolved or explicitly accepted. This document says where that boundary runs,
+what already stands as evidence, and what a reviewer is being asked to answer.
 
 It exists so a review can start from the interesting questions instead of
 rediscovering the architecture.
@@ -60,12 +59,9 @@ A reviewer should treat these as claims to test, not as answers:
   and capacity semantics
 - The live contract suites under `internal/legacy/test/contract/` — Docker,
   capsule, egress, cache and SQLite properties — and the lifecycle drills beside
-  them, all run without skips for each change and for each release
-- The controller end-to-end suite under `internal/legacy/test/e2e/controller/`
-  — a real assignment through a real provider, including the sentinel
-  assertions that unrelated resources survive cleanup
-- Provenance and SBOM attestations produced at publication for both images and
-  the standalone artifacts
+  them, all run without skips for each change
+- Provenance and SBOM attestations of each published version, for both images
+  and the standalone artifacts
 
 ## Questions a review should be able to answer
 

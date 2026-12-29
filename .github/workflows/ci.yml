@@ -16,14 +16,6 @@ on:
     # Weekly, so that what changed in the machines, the daemon or the pinned
     # images is found when nobody changes the tree.
     - cron: "17 5 * * 1"
-  # A release runs this same gate and no copy of it, since the one that decides it
-  # must be the one every change already passed. It gives the two images that it
-  # would publish, and then each engine judges those and not what the tree builds.
-  workflow_call:
-    inputs:
-      controller: {type: string, default: "", description: The image of the controller by its digest}
-      capsule: {type: string, default: "", description: The image of the capsule by its digest}
-      version: {type: string, default: "", description: The tag of the release}
 
 defaults:
   run:
@@ -221,7 +213,7 @@ jobs:
 
   # The suites that only an engine and a kernel can answer, which the job `test`
   # skips, on machines of GitHub. Each one gets the engine that its name says, and
-  # not the one that GitHub chose. tools/cell has them, and a release ends when one of
+  # not the one that GitHub chose. tools/cell has them, and nothing tells when one of
   # them is not here.
   docker:
     name: docker (${{ matrix.cell }})
@@ -257,19 +249,7 @@ jobs:
       - name: Run each suite
         env:
           CELL: ${{ matrix.cell }}
-          CONTROLLER: ${{ inputs.controller }}
-          CAPSULE: ${{ inputs.capsule }}
-          VERSION: ${{ inputs.version }}
-        run: go tool check docker -cell "$CELL" -controller "$CONTROLLER" -capsule "$CAPSULE" -version "$VERSION"
-      # Only what held leaves it. A release reads the six, and says who judged it. It
-      # does so after a reviewer, whom GitHub gives thirty days.
-      - name: Keep what this engine judged
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: engine-${{ matrix.cell }}
-          path: dist/engine.json
-          retention-days: 35
-          if-no-files-found: error
+        run: go tool check docker -cell "$CELL"
 
   lifecycle:
     runs-on: ubuntu-24.04

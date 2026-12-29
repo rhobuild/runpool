@@ -104,11 +104,11 @@ authority over the host.
 |---|---|---|
 | No state survives a job | A fresh data root of the inner daemon, workspace and control tmpfs per capsule; the data root is a volume removed with the lease | Capsule contract, live |
 | A leaked runner cannot outlive its job | Ephemeral JIT runner, one job, removed on failure paths too — where the removal can be attempted and is accepted. It is not attempted for a target no longer configured or an attempt with no recorded runner id, and it is not accepted when the provider refuses to deregister one it still considers busy, or answers any other way. In every one of those the runner is left for the provider to expire; the refusal specifically is also what the controller reads as the job having been handed over | Live JIT flow, including removing a runner that never started; the refusal path is table-tested |
-| Provider credentials never enter capsules; JIT state does not persist across jobs | The provider token or App private key remains in the controller. JIT arrives over exec stdin, its files are redirected to tmpfs, and it is absent from Docker configuration, environment, labels, and logs. The upstream runner requires it transiently in argv, visible to the assigned workload | Capsule contract asserts volatile materialization and no log disclosure; the controller end-to-end gate drives the same flow against a real assignment |
+| Provider credentials never enter capsules; JIT state does not persist across jobs | The provider token or App private key remains in the controller. JIT arrives over exec stdin, its files are redirected to tmpfs, and it is absent from Docker configuration, environment, labels, and logs. The upstream runner requires it transiently in argv, visible to the assigned workload | Capsule contract asserts volatile materialization and no log disclosure; the end-to-end workload of each published version drove the same flow against a real assignment |
 | A secret that the controller holds is hidden from what prints it | In the controller, the provider token, the App private key and the credential of a run have a type of their own, which a log, an error and a document print as `[hidden]`, also inside another value | Tested: each way of printing, for a secret alone and inside other values; a field with the name of a secret and another type fails |
 | Cross-repository cache contamination | Lanes are daemon-side named volumes, exclusive per lease, named by opaque ids, reused only for the same repository and generation | Live lane contract: marker persists for the same lane, another generation is blind |
-| Runpool deletes only what it owns | Instance- and lease-scoped ownership labels on every created object; creation recovery and destructive intent cleanup re-inspect ownership before acting; no daemon-wide prune | Foreign-resource contracts pass live; the controller E2E asserts unrelated container and network sentinels by exact id, and the volume by name |
-| A crashed controller leaves nothing | Adoption of running capsules, sweep of orphans, singleton flock | Live SIGKILL mid-capsule, successor adopted and cleaned |
+| Runpool deletes only what it owns | Instance- and lease-scoped ownership labels on every created object; creation recovery and destructive intent cleanup re-inspect ownership before acting; no daemon-wide prune | Foreign-resource contracts pass live; the end-to-end workload of each published version asserted unrelated container and network sentinels by exact id, and the volume by name |
+| A crashed controller leaves nothing | Adoption of running capsules, sweep of orphans, singleton flock | The end-to-end workload of v1.3.0, live: SIGKILL mid-capsule, successor adopted and cleaned |
 | The host cannot be starved by a job | One envelope per lease, split between the capsule and its egress gateway and placed under one parent cgroup: the capsule's aggregate covers runner, daemon and every inner container; the gateway holds the rest of the same tier, because every connection a job opens is work it performs. The doctor refuses a configuration whose full tiers plus reserve exceed the host, and the validator refuses a tier too small to split | Counted by the kernel, live: actual pages cross `memory.max` and produce non-zero swap; an inner OOM increments the capsule's hierarchical `oom_kill`; both containers report one parent cgroup and their limits sum to the tier; a fork storm in the gateway stops at its own ceiling |
 | The host is not filled by admitting more work | Disk monitor probes the daemon's filesystem from inside it; admission closes at the soft floor, fails closed at the hard floor, and GC evicts only free lanes. A job that is already running is not stopped, and no limit bounds the disk it uses | Pressure transitions table-tested; disk-full behaviour live for both SQLite and containers |
 | Egress confinement | Under `public-internet-only`, the host kernel drops anything the capsule addresses beyond its bridge; the gateway relays DNS and HTTP(S) under default-deny, resolving before dialing (rebinding defence) | Live bypass suite: no direct route anywhere, denied addresses refused by name and by address, gateway loss removes egress |
@@ -242,12 +242,11 @@ These are consequences of the design, not oversights:
 - The SQLite driver is CGo-free and covered by a durability suite — WAL
   behaviour, contention, kill-recovery rounds, disk-full on a capped
   filesystem — that runs against a Linux named volume.
-- A release is published by a protected workflow, only when the suites on each
-  engine and the end-to-end workload passed for its image digests. The
-  `release.json` that it carries names the commit, both digests, the engine of
-  each proof and the checksum of each standalone artifact, and a program compares both
-  images and those artifacts with it before they are published. A suite whose test was
-  skipped, or that ran none, has not passed.
+- No workflow of this tree publishes. Each published version came from the
+  protected release workflow at its own tag, once every gate had passed for its
+  image digests. The `release-qualification.json` that it carries names its commit
+  and both digests. A suite whose test was skipped, or that ran none, has not
+  passed.
 
 ## What an auditor should attack first
 

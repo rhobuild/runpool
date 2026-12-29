@@ -31,10 +31,3 @@ rules:
     ignore:
       - ci.yml
       - github-jobs.yml
-      - release.yml
-
-  # The action fills the draft that an earlier try of the same run left. The
-  # command that would take its place, `gh release create`, makes a second one.
-  superfluous-actions:
-    ignore:
-      - release.yml

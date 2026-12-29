@@ -627,5 +627,4 @@ account for.
 --delete-scale-sets` removes every owned container, network and volume (cache
 lanes included) plus the recorded remote scale sets, then the operator removes
 the state volume. The drill proves a wrong id is refused and nothing locally
-owned survives a correct one; the release E2E additionally proves remote scale
-set removal.
+owned survives a correct one.

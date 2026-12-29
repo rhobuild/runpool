@@ -23,8 +23,8 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// A step of a release reads the digest of an image from what the command writes, so nothing
-// else goes there.
+// A step may read what the command writes, as the digest of an image, so nothing else goes
+// there.
 func TestItEndsWithTheCodeOfTheLastTry(t *testing.T) {
 	const ends = `echo run | tee -a "$0"; case $(grep -c run "$0") in 1) exit 7;; 2) exit 8;; *) exit `
 	for _, test := range []struct {
