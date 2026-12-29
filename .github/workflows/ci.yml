@@ -170,6 +170,11 @@ jobs:
     timeout-minutes: 15
     steps:
       - *checkout
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
       - name: Lint the Dockerfile of version 2
         uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
         with:
@@ -181,13 +186,21 @@ jobs:
           # DL3008 asks for a version of each package of apt. The digest of the
           # base image answers it, and a mirror keeps no version for long.
           ignore: DL3008
-      - name: Verify the reference deployment
+      # Whether Docker takes the rights, the network and the mounts of the file, with what an operator
+      # puts beside it. A shell is in the place of the program: root with no capability, as that one.
+      - name: Start a container of the delivered deployment
+        env:
+          RUNPOOL_IMAGE: busybox:1.37.0@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
         run: |
-          mkdir -p /tmp/runpool-ci-credentials
-          RUNPOOL_IMAGE=ghcr.io/rhobuild/runpool@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
-            RUNPOOL_CONFIG_PATH="$GITHUB_WORKSPACE/deploy/compose/config.example.yaml" \
-            RUNPOOL_CREDENTIALS_PATH=/tmp/runpool-ci-credentials \
-            docker compose -f deploy/compose/compose.yaml config --quiet
+          go tool retry docker pull --quiet "$RUNPOOL_IMAGE"
+          cd deploy/compose
+          sudo install -d -m 700 secrets
+          sudo install -m 600 /dev/null secrets/token
+          docker compose run --rm -T runpool sh -ec '
+            cat /etc/runpool/config.yaml /run/secrets/runpool/token > /dev/null
+            ls /etc/runpool/files
+            touch /var/lib/runpool/state/written
+            test -S /var/run/docker.sock'
 
   # The one image of version 2, with the static iptables that goes in it.
   image:
