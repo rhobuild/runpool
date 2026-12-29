@@ -490,12 +490,7 @@ unwinding.
 
 ## Lifecycle procedures
 
-Every procedure here is executed, not just described:
-`scripts/drills/lifecycle.sh <host>` runs them all against a real
-daemon and asserts each outcome, and the job `lifecycle` of `CI` runs the
-same drills on [every change](maintainers/ci.md#the-gates).
-
-**Install.** Build or pull the controller image, create the state
+**Install.** Pull the controller image, create the state
 volume, and run `runpool doctor`. On a healthy, unconfigured host the
 host checks all pass and doctor still exits non-zero naming the missing
 configuration — that is the expected shape, not a failure. `serve`
@@ -626,5 +621,4 @@ account for.
 **Uninstall.** `runpool uninstall --confirm=<instance-id>
 --delete-scale-sets` removes every owned container, network and volume (cache
 lanes included) plus the recorded remote scale sets, then the operator removes
-the state volume. The drill proves a wrong id is refused and nothing locally
-owned survives a correct one.
+the state volume. A wrong id is refused.

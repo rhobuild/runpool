@@ -28,11 +28,6 @@ cmd/runpool
         -> internal/legacy/config      configuration, defaults, validation
         -> internal/address            the address of a target, read in one place
 
-cmd/capsule-supervisor                 pid 1 inside a capsule: boots the runner,
-                                       and in the gateway container runs the relay
-    -> internal/legacy/gateway         the egress relay's server, proxy, DNS and firewall
-    -> internal/legacy/egress
-
 cmd/runpool-helper                     pid 1 beside a job of version 2, for Linux
                                        alone: nothing starts it yet
     -> internal/helper                 the life of a capsule, from its order to its end
@@ -51,15 +46,16 @@ internal/engine/docker                 the Moby adapter
 ```
 
 `internal/legacy` has the product of version 1 with its tests, and the first
-two programs are that product. What version 1 uses outside it is shared with
+program is that product. What version 1 uses outside it is shared with
 version 2, but for `internal/assignment`, which stands there because the
 adapters still take its types. Version 2 imports nothing of `internal/legacy`
 but in tests that ask version 1 itself. The folder leaves whole when version 2
 takes its place.
 
-`internal/legacy/gateway` hangs off the second binary, not the controller: the
-relay runs inside the gateway container, and `internal/legacy/app` does not
-import it. The controller's part is computing the policy and handing it over.
+`internal/legacy/gateway` is the egress relay of version 1: its server, proxy, DNS
+and firewall. The relay runs inside the gateway container, and
+`internal/legacy/app` does not import it: the controller's part is computing the
+policy and handing it over. No program of this tree starts it.
 
 `internal/engine` has two vocabularies. The controller speaks the one of
 `engine.go`. The interface `Engine`, with the types in the files beside it, is
@@ -67,7 +63,7 @@ everything that Runpool may ask of an engine, by its property and never by the
 name of a driver. The packages of version 2 ask through it, each for what it
 needs, and no program runs them yet.
 
-The tree above is what hangs off the three binaries. Seven things under
+The tree above is what hangs off the two binaries. Six more things under
 `internal/` hang off none, and are not meant to. Two run through `go run`:
 `internal/legacy/command/gen` and `internal/legacy/store/schema/gen`, which
 write generated files. They live beside the packages whose types they drive.
@@ -76,19 +72,17 @@ Tests alone import four more:
 `internal/engine/enginetest`, which is an engine in memory,
 `internal/gateway/gatewaytest`, which has the gateways of that engine, and
 `internal/state/statetest`, whose store is a real one that fails when a test
-asks for it. The last is `internal/legacy/test`, the live suites and the drills
-of version 1, with the program that seeds the state of a drill.
+asks for it.
 
 The programs of the repository itself are in `tools/`, each in a folder: those
 that check and build it, the one that writes `docs/cli.md`, and the pins of the
 programs of other authors. Of the product they use `internal/atomicfile` and
 the words of `internal/helper/protocol` alone, but for `tools/reference`, which
-asks `internal/command` for the texts of that page. `build/` has the recipes of
-the two images of version 1, and `Dockerfile`, at the root, is the one of
-version 2. `tools/check` and `tools/retry` are tools of `go.mod`, since
-`go tool` keeps the code that a program ends with and the signals that it gets.
-`tools/cell/install` is compiled before it runs, as root, and the others run
-through `go run`.
+asks `internal/command` for the texts of that page. `Dockerfile`, at the root, is
+the recipe of the image of version 2. `tools/check` and `tools/retry` are tools of
+`go.mod`, since `go tool` keeps the code that a program ends with and the signals
+that it gets. `tools/cell/install` is compiled before it runs, as root, and the
+others run through `go run`.
 
 What version 2 is made of also stands under `internal/` before a program calls
 it. The comment of each package says what it is for, and its place in the tree
@@ -138,11 +132,10 @@ Under the restricted network profile the capsule has **no route out**:
 its bridge is internal in Engine 28's isolated gateway mode, so the
 host kernel drops anything it addresses beyond that bridge. That deny
 lives in the host's namespace, so no route or rule that a job changes in
-its own lifts it. The live suite proves the drop with the routes a capsule
-is given; no test changes them. Egress is a per-capsule gateway that
-resolves names and opens connections on the capsule's behalf, checking
-every resolved address against the policy — which is also why DNS
-rebinding changes nothing: the address checked is the address dialed.
+its own lifts it. Egress is a per-capsule gateway that resolves names and
+opens connections on the capsule's behalf, checking every resolved address
+against the policy — which is also why DNS rebinding changes nothing: the
+address checked is the address dialed.
 
 The gateway is inside the lease's budget, not beside it. The tier is
 split — a fixed reserve for the gateway, the rest for the capsule —

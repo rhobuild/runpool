@@ -260,13 +260,12 @@ type networkProbeClient interface {
 // like one that honours it. Under the isolated mode the daemon assigns
 // no gateway, which is the whole point -- the address a capsule would
 // route through is the address that does not exist. That is a decision
-// the daemon took, and it is the half of the deny that the capsule's
-// own bypass suite cannot see: traffic to a host-local address is
-// delivered without ever passing the chain that internal installs.
+// the daemon took, and it is half of the deny: traffic to a host-local
+// address is delivered without ever passing the chain that internal
+// installs.
 //
-// It does not prove the kernel drops anything. The live bypass suite
-// does that, on a kernel; this proves the mode took effect, on this
-// host, before any work arrives.
+// It does not prove the kernel drops anything. It proves the mode took
+// effect, on this host, before any work arrives.
 func checkIsolatedBridge(ctx context.Context, d networkProbeClient, cfg *config.Config) Result {
 	const name = "isolated bridge"
 	// A profile that builds no sandbox never attaches a capsule to this

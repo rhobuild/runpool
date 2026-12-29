@@ -115,9 +115,7 @@ type Relay struct {
 	// that answers differently the second time it is asked is the attack
 	// -- so a test has to control what a name resolves to, and observe
 	// which of those answers was dialed. Neither half is decidable
-	// against a real resolver, and the alternative is a control the live
-	// suite cannot see either: its own rebinding case uses literal
-	// addresses, which prove what the literal-address tests already do.
+	// against a real resolver.
 	resolve  func(ctx context.Context, host string) ([]netip.Addr, error)
 	dialAddr func(ctx context.Context, addr netip.Addr, port int) (net.Conn, error)
 }

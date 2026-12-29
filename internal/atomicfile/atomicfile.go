@@ -1,18 +1,15 @@
 // Package atomicfile replaces a file so that no reader can observe it
 // partly written.
 //
-// It exists because two very different parts of the product need the
-// same guarantee against the same mistake. The egress gateway's policy
-// is installed by one process and read by another with no lock between
-// them; the capsule supervisor's control surface is written inside a
-// container and read from outside it by `docker exec`. In both, the
-// writer's obvious call — os.WriteFile — creates and truncates before it
-// writes, so a read landing in that window succeeds and returns nothing.
-// Nothing is not "not yet": it is a different answer, and both readers
-// act on it.
+// It exists because a file may be written by one process and read by
+// another with no lock between them, as the policy of the egress gateway
+// is. The writer's obvious call — os.WriteFile — creates and truncates
+// before it writes, so a read landing in that window succeeds and returns
+// nothing. Nothing is not "not yet": it is a different answer, and the
+// reader acts on it.
 //
-// Keeping one copy is the point. There were two, and they had already
-// drifted apart on the details that matter.
+// Keeping one copy is the point: two drift apart on the details that
+// matter.
 package atomicfile
 
 import (

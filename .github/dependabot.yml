@@ -73,18 +73,3 @@ updates:
     groups:
       capsule-images:
         patterns: ["*"]
-
-  - package-ecosystem: docker
-    directory: /build/controller
-    schedule:
-      interval: weekly
-      day: monday
-    groups:
-      controller-images:
-        patterns: ["*"]
-
-  - package-ecosystem: docker
-    directory: /build/capsule
-    schedule:
-      interval: weekly
-      day: monday

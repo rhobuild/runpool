@@ -5,6 +5,8 @@ should be able to disagree with the boundary here rather than guess at
 it. Where a defence is claimed, the evidence for it is named, and the name
 says where that evidence comes from: a hermetic test, a suite run live
 against a real Docker host, or a measurement of what the kernel itself counts.
+The live suites are at the tag of a version, as
+[those of v1.3.0](https://github.com/rhobuild/runpool/tree/v1.3.0/test/contract) are.
 
 ## What Runpool is
 
@@ -239,9 +241,9 @@ These are consequences of the design, not oversights:
 - The controller is a static binary on distroless with no shell.
 - `actions/scaleset` is a Public Preview dependency: pinned, with live
   contract tests that fail when upstream behaviour drifts.
-- The SQLite driver is CGo-free and covered by a durability suite — WAL
+- The SQLite driver is CGo-free and covered by the durability suite of v1.3.0 — WAL
   behaviour, contention, kill-recovery rounds, disk-full on a capped
-  filesystem — that runs against a Linux named volume.
+  filesystem — run against a Linux named volume.
 - No workflow of this tree publishes. Each published version came from the
   protected release workflow at its own tag, once every gate had passed for its
   image digests. The `release-qualification.json` that it carries names its commit

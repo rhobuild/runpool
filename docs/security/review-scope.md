@@ -57,9 +57,10 @@ A reviewer should treat these as claims to test, not as answers:
   is proved
 - [Architecture](../architecture.md) — package boundaries, identity, recovery
   and capacity semantics
-- The live contract suites under `internal/legacy/test/contract/` — Docker,
-  capsule, egress, cache and SQLite properties — and the lifecycle drills beside
-  them, all run without skips for each change
+- The live contract suites of v1.3.0, in
+  [`test/contract/`](https://github.com/rhobuild/runpool/tree/v1.3.0/test/contract)
+  at its tag — Docker, capsule, egress, cache and SQLite properties — and the
+  lifecycle drills beside them, in `test/drills/`
 - Provenance and SBOM attestations of each published version, for both images
   and the standalone artifacts
 

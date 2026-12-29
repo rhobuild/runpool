@@ -56,8 +56,7 @@ func TestProtocolVerdict(t *testing.T) {
 // name it. That is the point — the field it used to share with the
 // capsule made "extend the image my jobs run in" mean "replace what
 // confines them", and a required field a caller can leave empty is a
-// caller who eventually does. The live contract suite exercises the
-// container this decides.
+// caller who eventually does.
 func TestTheLauncherOwnsTheGatewayImage(t *testing.T) {
 	const shipped = "ghcr.io/rhobuild/runpool/capsule@sha256:" +
 		"1111111111111111111111111111111111111111111111111111111111111111"

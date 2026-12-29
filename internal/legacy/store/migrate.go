@@ -140,9 +140,8 @@ func alteredSchemaError(dir string) error {
 
 // applyMigrations moves the schema forward to the newest version. Each
 // migration commits its DDL together with PRAGMA user_version and the
-// schema fingerprint in one transaction — the mechanism the durability
-// suite qualifies — and a schema that already holds data is backed up
-// before the first pending migration touches it.
+// schema fingerprint in one transaction, and a schema that already holds
+// data is backed up before the first pending migration touches it.
 func (s *Store) applyMigrations(migrations []migration) error {
 	current, err := s.SchemaVersion()
 	if err != nil {

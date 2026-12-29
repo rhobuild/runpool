@@ -20,7 +20,6 @@ import (
 
 const (
 	noble = "PRETTY_NAME=\"Ubuntu 24.04.5 LTS\"\nNAME=\"Ubuntu\"\nVERSION_ID=\"24.04\"\nVERSION_CODENAME=noble\nID=ubuntu\nID_LIKE=debian\n"
-	swap  = "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n/swapfile                               file\t\t3145724\t\t0\t\t-2\n"
 
 	onOverlay = "29.10.1-overlay2-none-24.04-amd64"
 
@@ -69,7 +68,6 @@ func githubs(t *testing.T, name string) *tried {
 			return nil
 		}}
 	m.put(t, "/etc/os-release", noble)
-	m.put(t, swaps, swap)
 	m.put(t, settingsFile, `{"exec-opts":["native.cgroupdriver=cgroupfs"],"cgroup-parent":"/of_the_machine"}`)
 	return m
 }

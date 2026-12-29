@@ -29,7 +29,7 @@ func whole(ctx context.Context, arguments []string) error {
 		return err
 	}
 	for _, architecture := range image.Architectures() {
-		if err := build(ctx, ".", "linux/"+architecture, ""); err != nil {
+		if err := build(ctx, ".", "linux/"+architecture); err != nil {
 			return err
 		}
 		if *tools != "" {

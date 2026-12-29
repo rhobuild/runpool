@@ -31,8 +31,7 @@ const (
 
 	// NetworkProfilePublicInternetOnly is the restricted profile: the
 	// capsule has no route out, and its gateway relays what the policy
-	// allows. Its live contract suite runs without skips on each engine
-	// that a change and a release are proved on.
+	// allows.
 	NetworkProfilePublicInternetOnly NetworkProfile = "public-internet-only"
 	// NetworkProfileUnsafeOpen builds no sandbox: the capsule reaches
 	// whatever the host reaches. It is named so that no deployment can

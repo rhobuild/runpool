@@ -96,7 +96,7 @@ func TestACodeSaysWhatWasJudged(t *testing.T) {
 
 func TestACallNamesItsChecks(t *testing.T) {
 	for args, want := range map[string]string{ // the checks and what they are asked for, or the error
-		"":                             "code workflows scripts message programs modules sql reference test",
+		"":                             "code workflows message programs modules sql reference test",
 		"sql code code":                "code sql",
 		"test -run TestA ./a ./b":      "test TestA ./a ./b",
 		"test ./a -run TestA":          "-run goes before the packages",
@@ -105,7 +105,7 @@ func TestACallNamesItsChecks(t *testing.T) {
 		"docker -cell mine":            `no machine has the name "mine"`,
 		"docker -cell " + named + " x": `docker takes nothing but its flags, and this is "x"`,
 		"docker":                       "docker needs -cell NAME, the machine that it runs on",
-		"images docker":                "docker is asked for alone",
+		"image docker":                 "docker is asked for alone",
 	} {
 		a, err := read(strings.Fields(args))
 		var got []string
@@ -181,7 +181,7 @@ check: 1, it does not hold: code, programs; it could not judge: test; it judged 
 func TestACallThatLeavesEverythingJudgesNothing(t *testing.T) {
 	var out strings.Builder
 	r := newReport(&out, false, callLimit)
-	r.add("scripts", verdict{waits: []string{"each script"}}, 0)
+	r.add("message", verdict{waits: []string{"the text of a change"}}, 0)
 	if got := r.close(); got != partial || !strings.HasPrefix(out.String(), "LEFT ") {
 		t.Errorf("alone it ended with %d and said\n%s", got, out.String())
 	}

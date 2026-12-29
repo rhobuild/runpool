@@ -19,6 +19,8 @@ Runpool.
   `built`, and `version --check-release` takes the tag to compare with.
 - **`version --json` no longer has `release_qualification_reference`.** A
   program cannot say what proved it, since the proof comes after the build.
+- **This tree has no recipe for the images `runpool` and `runpool/capsule` of a
+  published version.** Each is made from the tag of its version.
 
 ### Security
 
@@ -69,8 +71,7 @@ Runpool.
   not answer.
 - **`doctor` tells a rootless daemon by its option alone.**
 - **The Docker engine inside a capsule is the one that GitHub ships in its runner
-  image,** in `/usr/bin`. A package with `dockerd`, `containerd` or `runc` in an
-  image derived from the capsule replaces it.
+  image,** in `/usr/bin`.
 - **The program in the image states its commit.**
 
 ## v1.3.0 — 2026-09-02

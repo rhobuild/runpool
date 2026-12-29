@@ -233,8 +233,7 @@ func TestAggressiveCollectionPlansLanesTheDaemonCannotSize(t *testing.T) {
 // namespace is shared, so the sweep re-proves ownership before removing
 // — and the proof is only a proof under the right scope. Deleting the
 // call, or asking under another instance's id, was invisible: the fake
-// discarded the arguments, and the adapter's own refusal runs only in
-// the live contracts.
+// discarded the arguments, and the adapter's own refusal is not asked here.
 func TestTheOrphanSweepProvesOwnershipUnderThisInstance(t *testing.T) {
 	m, st, vols := gcFixture(t)
 	loc := addLane(t, m, st, vols, repoURL, "gen", "l1", 1, 50)

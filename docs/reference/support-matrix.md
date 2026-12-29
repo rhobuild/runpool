@@ -57,13 +57,9 @@ Six machines have an engine that the repository installs by its exact version, f
 | 29.10.2 | overlay2 | Ubuntu 24.04 | amd64, arm64 |
 | 29.10.1 | overlay2 | Ubuntu 24.04 | amd64, arm64 |
 
-Each one passes every Docker suite with the capsule that the tree builds.
+Each one passes every Docker suite of the tree.
 [The page of the checks](../maintainers/ci.md#the-engines-by-their-exact-version)
 says how.
-
-Two suites run on amd64 with Ubuntu 24.04 alone, with the Docker Engine that GitHub
-has on that machine, whose version is not chosen here: the durability suite and the
-lifecycle drills.
 
 None of these machines has another distribution, its kernel or its own package of
 Docker, the driver `cgroupfs`, or the nftables backend, so what is said here of one of

@@ -17,19 +17,14 @@ import (
 	"github.com/rhobuild/runpool/v2/tools/cell"
 )
 
-// developed is the capsule that a program starts when its build named none, as
-// cmd/runpool has it, and so the one that its suite starts.
-const developed = "runpool-capsule:dev"
-
 // dockerLimit is over callLimit, since the suites go one after the other. Its job
 // installs an engine before, and ends in time for the gate that waits for it.
 const dockerLimit = 15 * time.Minute
 
 // besideDocker is what the suites run with. No folder waits, so a test that skips is
-// told. They have no race detector, which needs C: one of them copies its own program
-// into a container that has no library.
+// told. They are compiled without C, so that the machine needs no compiler of it.
 var besideDocker = where{
-	environment: []string{"CGO_ENABLED=0", "RUNPOOL_DOCKER_CONTRACT=1", "RUNPOOL_CAPSULE_CONTRACT=1"},
+	environment: []string{"CGO_ENABLED=0", "RUNPOOL_DOCKER_CONTRACT=1"},
 	whole:       8 * time.Minute, // a wait of a suite may take five
 }
 
@@ -61,21 +56,13 @@ func readCell(of string, args []string) (asked, error) {
 // on no other.
 func judgeDocker(ctx context.Context, t *tree, ask asked) verdict {
 	v := verdict{unit: "tests"}
-	// A person may have set the command to ask another engine than the suites do, or
-	// for the images of another platform.
+	// A person may have set the command to ask another engine than the suites do.
 	t = t.over(anyPlatform[0], "DOCKER_CONTEXT=default")
 	none, err := t.isOn(ctx, ask.machine)
 	if none != "" {
 		v.left = []string{"every suite, since " + none}
 	}
 	if v.err = err; none != "" || err != nil {
-		return v
-	}
-	if made := t.hold(ctx, capsule); made.code() != holds {
-		made.left = append(made.left, "every suite, since the capsule that one of them starts does not hold")
-		return made
-	}
-	if _, v.err = t.run(ctx, nil, "docker", "tag", tagOf(capsule.name), developed); v.err != nil {
 		return v
 	}
 	for _, folder := range slices.Sorted(maps.Keys(waiting)) {
@@ -109,7 +96,7 @@ func (t *tree) isOn(ctx context.Context, machine cell.Cell) (none string, err er
 }
 
 // suite runs the tests of one folder, and tells what they leave on the engine. The
-// folders go one after the other: some measure the whole machine.
+// folders go one after the other, or what one leaves would be told of another.
 func (t *tree) suite(ctx context.Context, folder string, with where) verdict {
 	before, err := t.objects(ctx)
 	if err != nil {
