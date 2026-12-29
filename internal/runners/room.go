@@ -35,17 +35,21 @@ func (s Resources) Fit(free Resources) int {
 	return int(max(0, most))
 }
 
-// Free is what the machine has for more runners. Whatever is not removed holds its
-// place, also a probe and one that has finished, since its containers are there.
-// It is less than none when the reserve grew while runners were at work.
-func Free(whole, reserve Resources, all []Runner) Resources {
-	free := whole.less(reserve)
+// Taken is what of the machine these runners have. Whatever is not removed holds its place, also a probe
+// and one that has finished, since its containers are there.
+func Taken(all []Runner) (taken Resources) {
 	for _, r := range all {
 		if r.State != Removed {
-			free = free.less(r.Size)
+			taken = Resources{taken.NanoCPUs + r.Size.NanoCPUs, taken.MemoryBytes + r.Size.MemoryBytes, taken.SwapBytes + r.Size.SwapBytes}
 		}
 	}
-	return free
+	return taken
+}
+
+// Free is what the machine has for more runners. It is less than none when the reserve grew while
+// runners were at work.
+func Free(whole, reserve Resources, all []Runner) Resources {
+	return whole.less(reserve).less(Taken(all))
 }
 
 // Never says why a runner of this size can never start on this machine, and is

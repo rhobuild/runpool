@@ -18,7 +18,9 @@ import (
 
 	"github.com/rhobuild/runpool/v2/internal/config"
 	"github.com/rhobuild/runpool/v2/internal/controller"
+	"github.com/rhobuild/runpool/v2/internal/engine/docker"
 	"github.com/rhobuild/runpool/v2/internal/state"
+	"github.com/rhobuild/runpool/v2/internal/status"
 )
 
 // How long the disk has for an answer. A health check waits for no more than some seconds.
@@ -43,7 +45,7 @@ type looked struct {
 func (c Command) status(ctx context.Context, words []string, at looked) int {
 	command := &cobra.Command{
 		Use:   "status",
-		Short: "Say whether the controller is alive, and whether something needs a person",
+		Short: "Say how the controller of this machine is",
 		Long: `Answer a question about the controller of this machine, from its state and its
 configuration alone. It asks neither the container engine nor GitHub.
 
@@ -53,16 +55,21 @@ before the first one.
 
 --check is for whoever answers for the machine: it ends with 1 when something needs a
 person, with one line for each thing, which begins with its code. With nothing to say it
-prints nothing. It has to run on the network of the machine, as the controller does, or
-it takes that one for stopped.
+prints nothing.
 
-Both end with 1 also when they cannot read the state, and say why.`,
+--json is for a program that shows how the machine is, or keeps it: one document with
+all that is known, also of what needs a person. It ends with 0 whatever that says. Its
+fields are in docs/reference/status-v3.schema.json of the source of this version.
+
+The last two have to run on the network of the machine, as the controller does, or they
+take that one for stopped. Each ends with 1 when it cannot read the state, and says why.`,
 	}
 	path, flags := configured(command), command.Flags()
 	alive := flags.Bool("alive", false, "say whether the controller gives signs of life")
 	flags.Bool("check", false, "name each thing that needs a person")
-	command.MarkFlagsMutuallyExclusive("alive", "check")
-	command.MarkFlagsOneRequired("alive", "check")
+	document := flags.Bool("json", false, "print all that is known, as a document of JSON")
+	command.MarkFlagsMutuallyExclusive("alive", "check", "json")
+	command.MarkFlagsOneRequired("alive", "check", "json")
 	c.Out = harmless{c.Out}
 	return c.call(command, words, func() int {
 		if *alive {
@@ -77,17 +84,20 @@ Both end with 1 also when they cannot read the state, and say why.`,
 			return done
 		}
 		where := fmt.Sprintf("the state is in %s, and the configuration is %s", at.folder, *path)
-		all, err := inTime(ctx, looks, where, func(ctx context.Context) ([]controller.Attention, error) { return c.needs(ctx, *path, at) })
-		if err != nil {
-			return c.fails(err, nil)
+		all, err := inTime(ctx, looks, where, func(ctx context.Context) (status.Known, error) { return c.known(ctx, *path, at) })
+		if err == nil && *document {
+			err = status.Of(all, time.Now()).WriteJSON(c.Out)
 		}
-		for _, one := range all {
+		switch {
+		case err != nil:
+			return c.fails(err, nil)
+		case *document || len(all.Attention) == 0:
+			return done
+		}
+		for _, one := range all.Attention {
 			c.names(one)
 		}
-		if len(all) > 0 {
-			return failed
-		}
-		return done
+		return failed
 	})
 }
 
@@ -121,34 +131,46 @@ func (at looked) silent(ctx context.Context) (names []string, err error) {
 	return names, err
 }
 
-// needs gives what needs a person: in the state, and in the configuration as it is now.
-func (c Command) needs(ctx context.Context, path string, at looked) ([]controller.Attention, error) {
+// known reads the configuration as it is now, and all of the state in one look.
+func (c Command) known(ctx context.Context, path string, at looked) (status.Known, error) {
 	now := controller.Configured{Path: path}
 	if now.File, now.Refused = config.Load(path, at.folder, runtime.GOARCH, c.Environ); now.Refused == nil {
 		now.Files = now.File.ReadFiles(path)
 	}
+	k := status.Known{Version: c.Version.Version, Config: now, Floor: docker.Floor}
 	store, err := state.OpenReadOnly(ctx, at.folder)
 	if errors.Is(err, state.ErrNoState) {
-		return now.Attention(controller.NotStarted(err), state.Engine{}), nil
+		k.Attention = now.Attention(controller.NotStarted(err), state.Engine{})
+		return k, nil
 	}
 	if err != nil {
-		return nil, err
+		return k, err
 	}
 	defer store.Close()
 	// What a damaged state has lost is in no answer, and SQLite may give no error. No controller starts with it,
 	// nor with one whose instance has the name of none.
 	if err := cmp.Or(controller.Named(store.Instance()), store.Intact(ctx)); err != nil {
-		return nil, err
+		return k, err
 	}
 	var seen controller.Seen
-	if err := store.View(ctx, func(v *state.View) (err error) { seen, err = controller.See(v); return err }); err != nil {
-		return nil, err
+	if err := store.View(ctx, func(v *state.View) (err error) {
+		if seen, err = controller.See(v); err != nil {
+			return err
+		}
+		if k.Volumes, err = v.Volumes(); err != nil {
+			return err
+		}
+		k.History, k.Total, err = v.History(status.LastJobs)
+		return err
+	}); err != nil {
+		return k, err
 	}
-	running, err := controller.Running(at.proc, store.Instance())
-	if err != nil {
-		return nil, err
+	k.Seen, k.Instance, k.Supported = &seen, store.Instance(), docker.Supports(seen.Host.Engine.Version)
+	if k.Running, err = controller.Running(at.proc, k.Instance); err != nil {
+		return k, err
 	}
-	return now.Attention(seen.Attention(running), seen.Host.Engine), nil
+	k.Attention = now.Attention(seen.Attention(k.Running), seen.Host.Engine)
+	return k, nil
 }
 
 // names prints one thing in one line, its code first.
