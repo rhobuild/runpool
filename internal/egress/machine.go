@@ -46,7 +46,7 @@ func (m Machine) Reach(denied, allowed []netip.Prefix) (Reach, error) {
 	itself := slices.Concat(own, engine, clouds)
 	var unnamed []netip.Prefix
 	for _, one := range itself {
-		if covers(allowed, one).IsValid() {
+		if Covers(allowed, one).IsValid() {
 			unnamed = append(unnamed, without(one, allowed)...)
 		}
 	}
@@ -95,7 +95,7 @@ func without(one netip.Prefix, allowed []netip.Prefix) []netip.Prefix {
 // with their square.
 func tidy(ranges []netip.Prefix) (kept []netip.Prefix) {
 	for _, one := range slices.SortedFunc(slices.Values(ranges), netip.Prefix.Compare) {
-		if last := kept[max(0, len(kept)-1):]; !covers(last, one).IsValid() {
+		if last := kept[max(0, len(kept)-1):]; !Covers(last, one).IsValid() {
 			kept = append(kept, one)
 		}
 	}

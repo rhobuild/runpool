@@ -23,7 +23,7 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/state"
 )
 
-// cutting is how long the open of the state still has once a stop came.
+// cutting is how long what a disk may hold still has once a stop came, or its time was over.
 const cutting = 5 * time.Second
 
 // controller is one that has its store. Its parts know each other through it, since two of them may
@@ -90,7 +90,7 @@ func Run(ctx context.Context, stop <-chan struct{}, p Parts) error {
 func serve(ctx context.Context, stop <-chan struct{}, p Parts, stands chan<- error) error {
 	starting, begun := until(ctx, stop)
 	defer begun()
-	store, err := p.open(starting)
+	store, err := Within(starting, p.Open)
 	if err != nil {
 		p.Engine.Close()
 		return unless(stop, fmt.Errorf("open the state: %w", err))
@@ -132,28 +132,30 @@ func serve(ctx context.Context, stop <-chan struct{}, p Parts, stands chan<- err
 	return cmp.Or(why, c.lost)
 }
 
-// open gives the state. A disk that hangs holds that whatever ctx says. Nothing has begun by then that a
-// stop would leave in order, so what does not end soon after ctx is left to the end of the process.
-func (p Parts) open(ctx context.Context) (*state.Store, error) {
-	type opened struct {
-		store *state.Store
+// Within gives what do does. A disk that hangs holds that whatever ctx says, so what does not end soon after
+// ctx is left to the end of the process, and the answer is then why ctx ended. It is for what leaves nothing
+// to put in order: at the open of the state nothing has begun yet, and whoever only looks begins nothing.
+func Within[T any](ctx context.Context, do func(ctx context.Context) (T, error)) (T, error) {
+	type ended struct {
+		gives T
 		err   error
 	}
-	came := make(chan opened, 1)
+	came := make(chan ended, 1)
 	go func() {
-		store, err := p.Open(ctx)
-		came <- opened{store, err}
+		gives, err := do(ctx)
+		came <- ended{gives, err}
 	}()
 	select {
 	case one := <-came:
-		return one.store, one.err
+		return one.gives, one.err
 	case <-ctx.Done():
 	}
 	select {
 	case one := <-came:
-		return one.store, one.err
+		return one.gives, one.err
 	case <-time.After(cutting):
-		return nil, context.Cause(ctx)
+		var nothing T
+		return nothing, context.Cause(ctx)
 	}
 }
 

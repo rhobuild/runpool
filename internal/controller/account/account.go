@@ -37,9 +37,6 @@ type Accounts struct {
 
 // New opens no file. The subsystem is the part of Runpool that asks, as GitHub is told, and via
 // carries the requests as githubactions.ClientConfig says.
-//
-// It warns of each file that may be open to others, whatever its mode is now: what makes the
-// file again may give it another one.
 func New(from []config.Credential, subsystem string, via http.RoundTripper, log *slog.Logger) *Accounts {
 	a := &Accounts{named: map[string]*account{}, subsystem: subsystem, via: via}
 	holds := map[config.Credential]*runners.Hold{}
@@ -51,9 +48,6 @@ func New(from []config.Credential, subsystem string, via http.RoundTripper, log 
 			holds[counted(c)] = one.hold
 		}
 		a.named[c.Name] = one
-		if c.UnsafeFilePermissions {
-			log.Warn("the file of a credential is used whoever else may read or change it, since unsafeFilePermissions says so", "credential", c.Name, "file", one.path())
-		}
 	}
 	return a
 }
@@ -99,6 +93,17 @@ func (a *Accounts) Login(ctx context.Context, name, registry string) (*engine.Lo
 		return nil, fmt.Errorf("the credential %s: %w", name, err)
 	}
 	return &engine.Login{Registry: registry, User: secret.Hide(one.Registry.Username), Password: password}, nil
+}
+
+// Check says why the file of a credential gives no secret that could be used, and asks nobody whether
+// it opens anything. It waits as Client does.
+func (a *Accounts) Check(ctx context.Context, name string) error {
+	one, err := a.account(name)
+	if err != nil {
+		return err
+	}
+	_, err = one.secret(ctx)
+	return err
 }
 
 // Heard takes the error of what a client of a credential asked, or of a pull by its login, which

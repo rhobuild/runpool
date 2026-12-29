@@ -56,14 +56,12 @@ func newWorld(t *testing.T, more ...config.Credential) *world {
 	return w
 }
 
-// open makes the accounts. Others may read their files, since a system may not say whether they
-// do, and the log begins after the warning of it.
+// open makes the accounts. Others may read their files, since a system may not say whether they do.
 func (w *world) open(from ...config.Credential) {
 	for i := range from {
 		from[i].UnsafeFilePermissions = true
 	}
 	w.Accounts = New(from, subsystem, w.via, slog.New(slog.NewTextHandler(&w.log, nil)))
-	w.logged()
 	w.t.Cleanup(w.Close)
 	for _, one := range w.named {
 		read := one.read

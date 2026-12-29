@@ -169,7 +169,7 @@ func TestAJobFromItsArrivalToItsEnd(t *testing.T) {
 		p.leaves()
 		s.quiet()
 		for _, line := range slices.DeleteFunc(strings.Split(s.logged(), "\n"), func(line string) bool {
-			return !strings.Contains(line, "level=WARN") || strings.Contains(line, "unsafeFilePermissions")
+			return !strings.Contains(line, "level=WARN")
 		}) {
 			s.Error(line)
 		}

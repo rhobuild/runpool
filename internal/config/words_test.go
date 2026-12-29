@@ -63,8 +63,9 @@ func TestAWordIsTrueAndOfOneProfile(t *testing.T) {
 // machines of GitHub.
 func TestWhatIsAcceptedWithAWarning(t *testing.T) {
 	accepted(t, judged{
-		changed(t, "name: large", "name: large, labels: [»ubuntu-gpu]") + "everyProfile: {labels: [»self-hosted]}\n",
+		changed(t, "name: large", "name: large, labels: [»ubuntu-gpu]", "/run/person", "/run/person, unsafeFilePermissions: »true") + "everyProfile: {labels: [»self-hosted]}\n",
 		"profiles[1].labels[0]: it begins as the labels of GitHub's own machines, which serve the address on line 9 too: it may be one of them some day\n" +
+			"credentials[0].unsafeFilePermissions: the file of this credential is used whoever else may read or change it\n" +
 			"everyProfile.labels[0]: a job that was written for other machines may come here, since every runner of one's own has this word",
 	})
 	accepted(t, judged{file: changed(t, "name: large", "name: large, labels: [ubuntu-latest, ubuntu-gpu]",

@@ -44,14 +44,20 @@ its container has to give it more, since Docker by itself gives it ten seconds.
 A second one ends it at once. The jobs that run go on after both, and the next
 controller takes them up.`, leaves),
 	}
-	path := command.Flags().String("config", config.Path, "read the configuration from this `file`")
+	path := configured(command)
+	return c.call(command, words, func() int { return c.control(ctx, *path, with) })
+}
+
+// configured gives a command the option that names the configuration, and refuses an empty one.
+func configured(command *cobra.Command) (path *string) {
+	path = command.Flags().String("config", config.Path, "read the configuration from this `file`")
 	command.PreRunE = func(*cobra.Command, []string) error {
 		if *path == "" { // As with a variable of the shell or of Compose that nobody has set.
 			return errors.New("--config names no file")
 		}
 		return nil
 	}
-	return c.call(command, words, func() int { return c.control(ctx, *path, with) })
+	return path
 }
 
 // control reads all that the operator wrote before it opens anything, so a file that is wrong leaves
