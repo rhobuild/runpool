@@ -188,25 +188,24 @@ jobs that run go on in any case. When it is closed, `code` is `disk_low`, `disk_
 
 ### scaleSets and unservedTargets
 
-There is one scale set for each address, runner group and profile. One that is being replaced stays beside the new one
-until GitHub has it no more, so tell them apart by `id`.
+There is one scale set for each address, runner group and profile, and for some time the one that it replaces.
 
 | Field | Meaning |
 | --- | --- |
-| `id` | The number that Runpool gives it. No other one of this instance ever has it |
+| `id` | The number that Runpool gives it. No other one of this instance ever has it. Tell two of one address, runner group and profile apart by it: the one that is replaced stays until GitHub has it no more |
 | `githubID` | The number that GitHub gives it. `null` until it did |
 | `name`, `url`, `profile` | Its name at GitHub, its address and its profile |
 | `runnerGroup` | Its runner group, or `null` when GitHub gives no name |
 | `labels` | What jobs ask for it by, the name of the profile first: `name` and `lastRequestedAt`, which is `null` when no job is known to have asked |
 | `state` | `creating`, when GitHub may have it already; `serving`, when GitHub has it; `failed`, when it takes no jobs because of its `error` and is tried again; or `retiring`, when nobody wants it and GitHub may still have it |
-| `error` | What is wrong with it, or `null`. One that serves may have an error too |
+| `error` | What is wrong with it, or `null`. One that serves may have an error too, and with `public_repository` it gets no new jobs |
 | `lastContactAt` | When GitHub last answered in its session |
 | `assignedJobs` | How many jobs GitHub last said that it has, with those that run. `null` before the first count |
 | `runners` | How many of its runners are on the machine |
 | `fitsNow` | How many more of its runners the machine has room for. 0 when none can ever start here. It says nothing of `host.admission`. `null` while `config.valid` is `false`, when the file has no such profile, or before a controller has seen the engine |
 
-An unserved target is one address with one runner group. It has `url`, the `runnerGroup` that the configuration names
-or `null`, and an `error` that is never `null`. Its code is `credential_refused`, `runner_group_missing` or `github_failing`.
+An unserved target has the `url` of an address, the `runnerGroup` that the configuration names or `null`, and always an
+`error`, with the code `credential_refused`, `runner_group_missing`, `public_repository` or `github_failing`.
 
 ### runners and history
 
@@ -333,6 +332,7 @@ start of the controller, or once the machine has slept for 4 minutes:
 | `config_invalid` | file or profile | at once | The file: no controller would start with it. The profile: it gets no job, because of its size, its files, its variables or its image |
 | `credential_refused` | address | at once | The credential cannot be used, or GitHub refuses it there, or says that there is no such address |
 | `runner_group_missing` | address and runner group | at once | GitHub has no such runner group there |
+| `public_repository` | address, or address and runner group | at once | The repository is public, or the runner group lets public repositories in, and the entry does not accept it. It gets no new jobs |
 | `scale_set_refused` | scale set | at once | GitHub refused to make the scale set, or made it otherwise than asked |
 | `scale_set_orphaned` | scale set | at once | The scale set has to go, and no credential of the configuration reaches it |
 | `github_failing` | address | after 10 minutes | GitHub does not answer for this address, answers with an error or asks to wait |

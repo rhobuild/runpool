@@ -164,9 +164,10 @@ GitHub decides who may ask, and Runpool runs what it is sent:
 | A repository | Whoever can have a workflow run there, such as who may push, and the author of a pull request when the settings of the repository allow it |
 | An organization or an enterprise | The same, in each repository that its [runner group](workflows.md#a-runner-group) admits. `runnerGroup` is required, so no machine is offered to all of them by a field that was left out |
 
-- **Runpool does not ask GitHub yet whether a repository is public.** `unsafePublicRepositories: false`
-  closes nothing and warns of nothing. Name no public repository, and leave public ones closed in the runner
-  group.
+- **A public repository gets no jobs,** nor does a runner group that lets public repositories in, unless its
+  entry has [`unsafePublicRepositories: true`](configuration.md#targets). Runpool asks GitHub as it
+  starts and each hour. So for up to an hour after a repository becomes public, and for longer while GitHub
+  does not answer, its jobs are taken.
 - **A pull request from a fork may run the code of a stranger.** GitHub
   [advises against](https://docs.github.com/en/actions/reference/security/secure-use) runners of your own in a
   public repository for that reason. In a private one, see whether its settings run the workflows of forks.
@@ -222,7 +223,7 @@ the check again. `doctor` makes the same check while no controller runs.
 - That the limits hold under load. They are read, and not exhausted.
 - That the machine does not hear a job by a way that its own firewall closes to every container. There the
   check rests on the form of the network, and the log says by which ways.
-- Which networks the machine does not name, which repositories are public, and what an image has inside.
+- Which networks the machine does not name, and what an image has inside.
 
 ## What you have to do
 

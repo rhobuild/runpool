@@ -45,9 +45,9 @@ docker compose logs -f runpool
 `doctor` is optional. It takes some minutes while no controller runs, since it checks that the
 machine keeps a job in: it starts containers, opens a port, and removes all of them at its end.
 
-The controller makes the same check once in each start, before its first job. The check waits for
-the image of a profile and for the room of a small job. Until it has passed, new jobs wait at GitHub
-and `status` says that no job begins yet.
+The controller makes the same check once in each start, before its first job. The check waits for the image
+of a profile and for the room of a small job. Until it has passed, new jobs wait at GitHub and `status`
+says so. The jobs of an address also wait until GitHub answers about it, or is found to give no answer.
 
 A controller that cannot start says why in its log and ends with 1, and Docker starts it again. A
 wrong configuration is found before anything is opened, so it leaves the machine as it was.
@@ -177,10 +177,9 @@ credential_refused: https://github.com/acme: read the number of the address: the
 
 ## Codes of attention
 
-These tables say what to do. The [status document](status-api.md#attention-codes) says what each code
-is about, and how long a thing goes on before it is told. Unless a row says otherwise the controller
-goes on trying, and the code leaves by itself once the cause is mended. A change of the
-configuration needs [a restart](#start).
+These tables say what to do. The [status document](status-api.md#attention-codes) says what each code is
+about and when it is told. Unless a row says otherwise the controller goes on trying, and the code leaves
+once the cause is mended. A change of the configuration needs [a restart](#start).
 
 ### The controller
 
@@ -211,6 +210,7 @@ No new job begins while one of these is told of the whole machine. The jobs that
 | --- | --- |
 | `credential_refused` | Put a valid secret in its file, which is read again by itself, or correct the address: GitHub refuses one that is not there too |
 | `runner_group_missing` | Make the runner group at GitHub, or name another one in `runnerGroup` |
+| `public_repository` | Make the repository private at GitHub, or close the runner group there to public repositories. GitHub is asked again each hour, and as the controller starts. If strangers may run code on this machine, write [`unsafePublicRepositories: true`](configuration.md#targets) in the entry |
 | `scale_set_refused` | Correct what the message says: GitHub did not make the scale set, or made it with other labels |
 | `scale_set_orphaned` | Give the configuration a credential that reaches the address, and restart the controller. With none, Runpool gives the scale set up after about two weeks, and it stays at GitHub until a person deletes it |
 | `github_failing` | See whether the machine reaches GitHub, and [the status of GitHub](https://www.githubstatus.com) |
