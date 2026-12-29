@@ -93,7 +93,8 @@ func (t *translator) tiers(gateway engine.Limits) map[string]config.Profile {
 	for i, tier := range t.itemPaths("tiers") {
 		if valueOr(t.source, tier+".capsuleImage", "", parseText) != "" {
 			t.addNotice(t.values[tier+".capsuleImage"], "it is left out: an image of version 2 is the runner of GitHub, or one of your own with no part of Runpool in it. "+
-				"When the jobs need what that one had, build it so and write it in `image` of the profile")
+				"When the jobs need what that one had, build one from that runner, push it to a registry and write it in `image` of the profile. "+
+				"When the registry asks for a login, `imageCredential` there names a credential with `registry`")
 		}
 		resources := tier + ".resources."
 		cpu := valueOr(t.source, resources+"cpu", 2_000_000_000, parseProcessors)
