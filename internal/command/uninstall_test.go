@@ -237,20 +237,18 @@ func (e partly) Owned(ctx context.Context, of engine.Owner) ([]engine.Object, er
 	return all, errors.Join(err, errPart)
 }
 
-// damage puts the first page of another table in the place of that of a table or an index, as a disk that
-// mistook the two leaves it.
+// damage fills the first page of a table or an index with what no page has, as a disk that lost it leaves it.
 func (m *machine) damage(name string) {
 	m.Helper()
 	path := filepath.Join(m.folder, state.File)
 	db, err := sql.Open("sqlite", path)
 	m.must(err)
-	var from, to, size int64
-	m.must(db.QueryRow(`SELECT host.rootpage, damaged.rootpage, page_size FROM sqlite_schema AS host, sqlite_schema AS damaged, pragma_page_size
-		WHERE host.name = 'host' AND damaged.name = ?`, name).Scan(&from, &to, &size))
+	var page, size int64
+	m.must(db.QueryRow(`SELECT rootpage, page_size FROM sqlite_schema, pragma_page_size WHERE name = ?`, name).Scan(&page, &size))
 	m.must(db.Close())
 	text, err := os.ReadFile(path)
 	m.must(err)
-	copy(text[(to-1)*size:to*size], text[(from-1)*size:])
+	copy(text[(page-1)*size:page*size], bytes.Repeat([]byte{0xff}, int(size)))
 	m.must(os.WriteFile(path, text, 0o600))
 }
 
@@ -263,13 +261,19 @@ func (m *machine) misspells() {
 	m.must(os.WriteFile(path, bytes.ReplaceAll(text, []byte(`"repository":"acme/tools"`), []byte(`"repositorx":"acme/tools"`)), 0o600))
 }
 
+// isOfAll has the state say the word for every instance in the place of its own name.
+func (m *machine) isOfAll() {
+	m.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(m.folder, state.File))
+	m.must(err)
+	_, err = db.Exec("UPDATE host SET instance = ?", engine.AnyInstance)
+	m.must(errors.Join(err, db.Close()))
+}
+
 // TestAStateOfEveryInstanceIsRefused: its one word stands for all of them in a question to the engine.
 func TestAStateOfEveryInstanceIsRefused(t *testing.T) {
 	onMachine(t, func(m *machine) {
-		db, err := sql.Open("sqlite", filepath.Join(m.folder, state.File))
-		m.must(err)
-		_, err = db.Exec("UPDATE host SET instance = ?", engine.AnyInstance)
-		m.must(errors.Join(err, db.Close()))
+		m.isOfAll()
 		if code, out, errs := m.types(); code != 1 || out != "" || !strings.Contains(errs, state.ErrDamaged.Error()) {
 			t.Errorf("it ends with %d, and says %q and\n%s", code, errs, out)
 		}

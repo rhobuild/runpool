@@ -294,7 +294,7 @@ func TestTheNamesInsideAColumnAreOfTheForm(t *testing.T) {
 			"disks_json":      `[{"holds":["images","volumes"],"freeBytes":90000000000},{"holds":["state"],"freeBytes":1073741824}]`,
 			"host_cidrs_json": `["10.0.0.0/24","192.168.1.0/24"]`,
 			"engine_json": `{"id":"one","name":"docker","version":"29.10.2","architecture":"arm64","liveRestore":true,` +
-				`"capacity":{"nanoCPUs":8000000000,"memoryBytes":25000000000,"swapBytes":1073741824}}`,
+				`"capacity":{"nanoCPUs":8000000000,"memoryBytes":25000000000,"swapBytes":1073741824},"swapError":""}`,
 			"isolation_unheard_json":  `["udp over IPv6"]`,
 			"isolation_failures_json": `["memory"]`,
 			"unserved_targets_json":   `[{"url":"https://github.com/example","runnerGroup":"","code":"credential_refused","message":"","since":"2000-01-01T00:00:00Z"}]`,

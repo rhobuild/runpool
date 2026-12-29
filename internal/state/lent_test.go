@@ -57,13 +57,15 @@ func TestALentStoreFailsInTheMiddleOfARead(t *testing.T) {
 	}
 }
 
-// TestALookBlamesNobodyWhoWrites: it does not wait for them, whatever keeps it.
+// TestALookBlamesNobodyWhoWrites: it does not wait for them, whatever keeps it. It says which file gave no
+// answer, and in what time.
 func TestALookBlamesNobodyWhoWrites(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := statetest.New(t)
 		s.Break(statetest.Reads, statetest.Never())
 		err := s.View(t.Context(), func(*state.View) error { return nil })
-		if !errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "another program") {
+		if !errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "another program") ||
+			!strings.Contains(err.Error(), state.File+": the state gave no answer in 5s, ") {
 			t.Errorf("the look ends with %v", err)
 		}
 	})

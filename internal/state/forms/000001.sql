@@ -44,6 +44,7 @@ CREATE TABLE host (
 
     -- What Docker last said of itself: its ID, name, version and architecture, whether the
     -- containers go on while it starts again, and what it has of the machine. {} until then.
+    -- It does not say how much swap there is: that is read beside it, or why it was not.
     -- The images below are of this one: another ID or architecture retires them all.
     engine_json              TEXT NOT NULL DEFAULT '{}',
 

@@ -251,7 +251,11 @@ func (c *controller) meet(ctx context.Context) (self engine.Self, whole runners.
 	}
 	whole, noSwap = c.whole(e)
 	if err := c.store.Update(ctx, func(tx *state.Tx) error {
-		return tx.RecordEngine(state.Engine{ID: e.ID, Name: e.Name, Version: e.Version, Architecture: e.Architecture, LiveRestore: e.Outlives, Capacity: state.Resources(whole)})
+		seen := state.Engine{ID: e.ID, Name: e.Name, Version: e.Version, Architecture: e.Architecture, LiveRestore: e.Outlives, Capacity: state.Resources(whole)}
+		if noSwap != nil {
+			seen.SwapError = oneLine(noSwap)
+		}
+		return tx.RecordEngine(seen)
 	}); err != nil {
 		return self, whole, nil, fmt.Errorf("write down the engine: %w", err)
 	}
