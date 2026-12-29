@@ -23,11 +23,11 @@ const tries = 100
 // whose answer was lost is found by its name. The rows are those of before.
 func (k *Keeper) ensure(ctx context.Context, g GitHub, w Wanted, rows []Row) error {
 	for range tries {
-		r, err := k.Book.EnsureScaleSet(ctx, w)
+		r, err := k.writes(ctx, w)
 		if err != nil {
-			return unsaid{fmt.Errorf("write down a scale set of %s: %w", w.Profile, err)}
+			return err
 		}
-		r.Credential, r.CacheVolume = w.Credential, w.CacheVolume
+		r.Credential, r.CacheVolume, r.AcceptsPublic = w.Credential, w.CacheVolume, w.AcceptsPublic
 		set, found, err := find(ctx, g, r)
 		if err != nil {
 			return k.fails(ctx, r, err)
@@ -65,6 +65,15 @@ func (k *Keeper) ensure(ctx context.Context, g GitHub, w Wanted, rows []Row) err
 		}
 	}
 	return unsaid{fmt.Errorf("GitHub has another scale set by each of %d names for %s", tries, w.Profile)}
+}
+
+// writes gives the row of a set that is wanted, with its target and its group as GitHub last told of them.
+func (k *Keeper) writes(ctx context.Context, w Wanted) (Row, error) {
+	r, err := k.Book.EnsureScaleSet(ctx, w)
+	if err != nil {
+		return Row{}, unsaid{fmt.Errorf("write down a scale set of %s: %w", w.Profile, err)}
+	}
+	return r, nil
 }
 
 // has says whether what GitHub has is the set of a row, as that one asks for it. One that serves is known

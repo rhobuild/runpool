@@ -272,7 +272,8 @@ func entries(f *config.File) (all []scalesets.Entry) {
 			}
 		}
 		for _, at := range t.URLs {
-			all = append(all, scalesets.Entry{Address: at, RunnerGroup: t.RunnerGroup, Credential: t.Credential, CacheVolume: t.CacheVolume, Profiles: profiles})
+			all = append(all, scalesets.Entry{Address: at, RunnerGroup: t.RunnerGroup, Credential: t.Credential, CacheVolume: t.CacheVolume,
+				AcceptsPublic: t.UnsafePublicRepositories, Profiles: profiles})
 		}
 	}
 	return all

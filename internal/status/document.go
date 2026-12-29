@@ -157,7 +157,7 @@ type Label struct {
 	LastRequestedAt *time.Time `json:"lastRequestedAt"`
 }
 
-// UnservedTarget is an address of the configuration with no scale set.
+// UnservedTarget is an address of the configuration that no scale set serves.
 type UnservedTarget struct {
 	URL         string          `json:"url"`
 	RunnerGroup *string         `json:"runnerGroup"`

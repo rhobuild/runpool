@@ -105,6 +105,7 @@ type ScaleSet struct {
 	TargetID                  int64
 	RunnerGroupGitHubID       int64
 	RunnerGroupName           string
+	RunnerGroupPublic         int64
 	Profile                   string
 	Architecture              string
 	AdditionalLabelsJSON      string

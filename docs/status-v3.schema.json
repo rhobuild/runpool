@@ -150,7 +150,7 @@
           },
           "state": {
             "enum": ["creating", "serving", "failed", "retiring"],
-            "description": "GitHub may have one that is being created already. One that serves takes jobs. A failed one takes none because of its error, and is tried again. Nobody wants one that is retiring, and GitHub may still have it."
+            "description": "GitHub may have one that is being created already. One that serves takes jobs, unless its error says why it takes none. A failed one takes none because of its error, and is tried again. Nobody wants one that is retiring, and GitHub may still have it."
           },
           "error": { "$ref": "#/$defs/error" },
           "lastContactAt": { "$ref": "#/$defs/moment", "description": "When GitHub last answered in its session." },
@@ -162,7 +162,7 @@
     },
     "unservedTargets": {
       "type": "array",
-      "description": "The addresses of the configuration that have no scale set, and why.",
+      "description": "The addresses of the configuration that no scale set serves, and why.",
       "items": {
         "type": "object",
         "required": ["url", "runnerGroup", "error"],

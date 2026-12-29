@@ -59,7 +59,8 @@ var brokenRules = map[string][]string{
 	"scale_sets_runner_group_github_id": {
 		"UPDATE scale_sets SET runner_group_github_id = 0",
 		"UPDATE scale_sets SET runner_group_github_id = -1"},
-	"scale_sets_state": {"UPDATE scale_sets SET state = 'open' WHERE id = 1"},
+	"scale_sets_runner_group_public": {"UPDATE scale_sets SET runner_group_public = 2 WHERE id = 1"},
+	"scale_sets_state":               {"UPDATE scale_sets SET state = 'open' WHERE id = 1"},
 	"scale_sets_github_id": {
 		"UPDATE scale_sets SET github_id = 0 WHERE id = 1",
 		"UPDATE scale_sets SET github_id = -1 WHERE id = 1"},

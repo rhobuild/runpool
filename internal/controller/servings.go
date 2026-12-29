@@ -122,8 +122,9 @@ func sizeOf(p config.Profile) runners.Resources {
 }
 
 // Serve lets a set take jobs, and has it heard. A set whose profile has no image stays closed until a
-// call that finds one, and its session announces zero meanwhile. So does one whose profile has a wrong
-// file, until a controller reads that one right, or one with which no job works.
+// call that finds one, and its session announces zero meanwhile. So does one whose row says that it is
+// closed, and one whose profile has a wrong file, until a controller reads that one right, or one with
+// which no job works.
 //
 // It says whether the set takes jobs now. One that has a session and can start no runner does not take
 // the place of the set of before, which goes on with the jobs of the labels that both have.
@@ -149,14 +150,14 @@ func (s *servings) serve(r scalesets.Row, image bool) (open bool, news error) {
 	one := s.of(r)
 	s.Jobs.Cache(r.ID, r.CacheVolume)
 	wrong := s.Jobs.Wrong(r.Profile)
-	now := s.served(r.ID, r.Profile, !image || wrong != nil)
+	now := s.served(r.ID, r.Profile, r.Closed || !image || wrong != nil)
 	known, unfit := true, errors.Join(s.Pool.Serve(now), wrong)
 	if unfit == nil {
 		known, unfit = s.Unfit(now.Profile)
 	}
 	one.over = false
 	s.adjust(one)
-	if open = one.heard() && image && unfit == nil; known {
+	if open = one.heard() && !now.Closed && unfit == nil; known {
 		news = s.judge(one, unfit)
 	}
 	return open, news

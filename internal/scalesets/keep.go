@@ -30,6 +30,7 @@ type Keeper struct {
 	Parts
 	woken    chan struct{} // the next pass comes at once
 	pairs    []*pair
+	looks    int               // how many passes have asked GitHub
 	silent   map[string]bool   // the servers that did not answer in this pass
 	ways     map[int64]*way    // to the sets that are retiring, by their rows
 	told     map[string]string // what was last logged of each thing that fails
@@ -66,8 +67,8 @@ func (k *Keeper) pairOf(e Entry) *pair {
 }
 
 // Keep brings the sets to what the configuration asks for, and goes on until the context ends.
-// What one controller had begun, the next one takes up from the rows. A set that serves goes on
-// before GitHub is asked for anything.
+// What one controller had begun, the next one takes up from the rows. A set that serves goes on once
+// GitHub was asked whether anybody may send it jobs by now, also when it gave no answer.
 func (k *Keeper) Keep(ctx context.Context) {
 	// No pass begins after the end: a call that it cuts would be told as a refused credential.
 	for ctx.Err() == nil {
@@ -80,6 +81,7 @@ func (k *Keeper) Keep(ctx context.Context) {
 			k.tell("rows", err)
 		}
 		k.look(ctx)
+		k.looks++
 		k.goesOn()
 		next := time.Now().Add(each)
 		for _, p := range k.pairs {
@@ -141,7 +143,7 @@ func (k *Keeper) look(ctx context.Context) {
 				p.next = p.rested
 			}
 		}
-		k.tell(p.address.URL+" by the credential "+p.credential, err)
+		k.tell(p.address.URL+" by the credential "+p.credential, errors.Join(err, k.refused(p)))
 	}
 }
 
@@ -169,20 +171,24 @@ func (k *Keeper) settle(ctx context.Context) error {
 	k.tellDoubles(wanted)
 	plan := Compare(wanted, rows)
 	open := map[int64]bool{}
+	var failed []error
 	for _, r := range plan.Same {
-		if open[r.ID] = k.serve(r); r.State == Serving && !open[r.ID] {
+		open[r.ID] = k.serve(r, false)
+		switch {
+		case r.Refused():
+			failed = append(failed, k.note(ctx, r, ErrorInfo{}))
+		case r.State == Serving && !open[r.ID]:
 			k.doubt(r)
 		}
 	}
 	serves := func(w Wanted) bool {
 		return slices.ContainsFunc(plan.Same, func(r Row) bool { return r.is(w) && open[r.ID] })
 	}
-	var failed []error
 	for _, l := range plan.Retire {
 		failed = append(failed, k.retire(ctx, l, wanted, serves))
 		k.goesOn()
 	}
-	failed = append(failed, k.tellUnserved(ctx, plan))
+	failed = append(failed, k.tellUnserved(ctx, plan, wanted))
 	stay, err := k.stay(ctx)
 	if err != nil {
 		return errors.Join(append(failed, err)...)
@@ -197,8 +203,9 @@ func (k *Keeper) settle(ctx context.Context) error {
 }
 
 // serve has the pool serve a set that GitHub has, and says whether it takes jobs by now. One that
-// failed never served.
-func (k *Keeper) serve(r Row) (open bool) {
+// failed never served. One that is refused is served closed, and so is one about which nobody asked yet.
+func (k *Keeper) serve(r Row, unasked bool) (open bool) {
+	r.Closed = r.Refused() || unasked
 	return r.State == Serving && k.Pool.Serve(r)
 }
 
@@ -234,7 +241,7 @@ func (k *Keeper) retire(ctx context.Context, l Retirement, wanted []Wanted, serv
 		k.Pool.Close(l.Row)
 		return nil
 	}
-	k.serve(l.Row)
+	k.serve(l.Row, k.unasked(l, wanted))
 	w, is := l.unread()
 	if is && w.Unread.Code == "" { // What an earlier controller said of it still holds.
 		return nil

@@ -298,6 +298,10 @@ func (p *pool) Serve(r Row) bool {
 		p.w.Errorf("the pool is told to serve %+v", r)
 	}
 	p.told[r.ID] = r
+	if r.Closed {
+		delete(p.open, r.ID)
+		return false
+	}
 	if _, told := p.open[r.ID]; !told {
 		p.open[r.ID] = time.Now()
 	}

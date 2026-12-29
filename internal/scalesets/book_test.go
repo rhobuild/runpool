@@ -30,7 +30,7 @@ func (b *book) copied() book {
 func (b *book) ScaleSets(context.Context) ([]Row, error) {
 	rows := slices.Clone(b.rows)
 	for i := range rows {
-		rows[i].Credential, rows[i].CacheVolume, rows[i].Unread = "", false, ErrorInfo{}
+		rows[i].Credential, rows[i].CacheVolume, rows[i].AcceptsPublic, rows[i].Unread = "", false, false, ErrorInfo{}
 	}
 	return rows, b.w.fails(call{what: "scale sets"})
 }
@@ -53,7 +53,7 @@ func (b *book) EnsureScaleSet(_ context.Context, w Wanted) (r Row, err error) {
 		}
 		b.rows[i].Target, b.rows[i].RunnerGroup = w.Target, w.RunnerGroup
 		r = b.rows[i]
-		r.Credential, r.CacheVolume = "", false
+		r.Credential, r.CacheVolume, r.AcceptsPublic = "", false, false
 		return nil
 	})
 	return r, err

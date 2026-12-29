@@ -72,17 +72,17 @@ func (q *Queries) OtherScaleSetAtGitHub(ctx context.Context, arg OtherScaleSetAt
 }
 
 const saveScaleSet = `-- name: SaveScaleSet :exec
-INSERT INTO scale_sets (id, name, target_id, runner_group_github_id, runner_group_name,
+INSERT INTO scale_sets (id, name, target_id, runner_group_github_id, runner_group_name, runner_group_public,
     profile, architecture, additional_labels_json, labels_last_requested_at_json, github_id, state, state_changed_at,
     error_code, error_message, error_since, assigned_jobs, assigned_jobs_counted_at, last_contact_at,
     session_error, session_changed_at, consecutive_start_failures, start_failing_since, start_retry_at,
     runner_error, runner_error_since, runner_error_until)
-VALUES (?1, ?2, ?3, ?4, ?5,
-    ?6, ?7, ?8, ?9, ?10, ?11, ?12,
-    ?13, ?14, ?15, ?16, ?17, ?18,
-    ?19, ?20, ?21, ?22, ?23,
-    ?24, ?25, ?26)
-ON CONFLICT (id) DO UPDATE SET runner_group_name = excluded.runner_group_name,
+VALUES (?1, ?2, ?3, ?4, ?5, ?6,
+    ?7, ?8, ?9, ?10, ?11, ?12, ?13,
+    ?14, ?15, ?16, ?17, ?18, ?19,
+    ?20, ?21, ?22, ?23, ?24,
+    ?25, ?26, ?27)
+ON CONFLICT (id) DO UPDATE SET runner_group_name = excluded.runner_group_name, runner_group_public = excluded.runner_group_public,
     labels_last_requested_at_json = excluded.labels_last_requested_at_json,
     github_id = excluded.github_id, state = excluded.state, state_changed_at = excluded.state_changed_at,
     error_code = excluded.error_code, error_message = excluded.error_message, error_since = excluded.error_since,
@@ -99,6 +99,7 @@ type SaveScaleSetParams struct {
 	TargetID                  int64
 	RunnerGroupGitHubID       int64
 	RunnerGroupName           string
+	RunnerGroupPublic         int64
 	Profile                   string
 	Architecture              string
 	AdditionalLabelsJSON      string
@@ -129,6 +130,7 @@ func (q *Queries) SaveScaleSet(ctx context.Context, arg SaveScaleSetParams) erro
 		arg.TargetID,
 		arg.RunnerGroupGitHubID,
 		arg.RunnerGroupName,
+		arg.RunnerGroupPublic,
 		arg.Profile,
 		arg.Architecture,
 		arg.AdditionalLabelsJSON,
@@ -155,7 +157,7 @@ func (q *Queries) SaveScaleSet(ctx context.Context, arg SaveScaleSetParams) erro
 }
 
 const scaleSet = `-- name: ScaleSet :one
-SELECT id, name, target_id, runner_group_github_id, runner_group_name, profile, architecture, additional_labels_json, labels_last_requested_at_json, github_id, state, state_changed_at, error_code, error_message, error_since, assigned_jobs, assigned_jobs_counted_at, last_contact_at, session_error, session_changed_at, consecutive_start_failures, start_failing_since, start_retry_at, runner_error, runner_error_since, runner_error_until FROM scale_sets WHERE id = ?1 AND state <> 'retired'
+SELECT id, name, target_id, runner_group_github_id, runner_group_name, runner_group_public, profile, architecture, additional_labels_json, labels_last_requested_at_json, github_id, state, state_changed_at, error_code, error_message, error_since, assigned_jobs, assigned_jobs_counted_at, last_contact_at, session_error, session_changed_at, consecutive_start_failures, start_failing_since, start_retry_at, runner_error, runner_error_since, runner_error_until FROM scale_sets WHERE id = ?1 AND state <> 'retired'
 `
 
 // One that is retired is found by ScaleSets alone, since nothing is to be written in it.
@@ -168,6 +170,7 @@ func (q *Queries) ScaleSet(ctx context.Context, id int64) (ScaleSet, error) {
 		&i.TargetID,
 		&i.RunnerGroupGitHubID,
 		&i.RunnerGroupName,
+		&i.RunnerGroupPublic,
 		&i.Profile,
 		&i.Architecture,
 		&i.AdditionalLabelsJSON,
@@ -195,7 +198,7 @@ func (q *Queries) ScaleSet(ctx context.Context, id int64) (ScaleSet, error) {
 
 const scaleSets = `-- name: ScaleSets :many
 
-SELECT scale_sets.id, scale_sets.name, scale_sets.target_id, scale_sets.runner_group_github_id, scale_sets.runner_group_name, scale_sets.profile, scale_sets.architecture, scale_sets.additional_labels_json, scale_sets.labels_last_requested_at_json, scale_sets.github_id, scale_sets.state, scale_sets.state_changed_at, scale_sets.error_code, scale_sets.error_message, scale_sets.error_since, scale_sets.assigned_jobs, scale_sets.assigned_jobs_counted_at, scale_sets.last_contact_at, scale_sets.session_error, scale_sets.session_changed_at, scale_sets.consecutive_start_failures, scale_sets.start_failing_since, scale_sets.start_retry_at, scale_sets.runner_error, scale_sets.runner_error_since, scale_sets.runner_error_until, targets.id, targets.server, targets.scope, targets.github_id, targets.enterprise_slug, targets.url
+SELECT scale_sets.id, scale_sets.name, scale_sets.target_id, scale_sets.runner_group_github_id, scale_sets.runner_group_name, scale_sets.runner_group_public, scale_sets.profile, scale_sets.architecture, scale_sets.additional_labels_json, scale_sets.labels_last_requested_at_json, scale_sets.github_id, scale_sets.state, scale_sets.state_changed_at, scale_sets.error_code, scale_sets.error_message, scale_sets.error_since, scale_sets.assigned_jobs, scale_sets.assigned_jobs_counted_at, scale_sets.last_contact_at, scale_sets.session_error, scale_sets.session_changed_at, scale_sets.consecutive_start_failures, scale_sets.start_failing_since, scale_sets.start_retry_at, scale_sets.runner_error, scale_sets.runner_error_since, scale_sets.runner_error_until, targets.id, targets.server, targets.scope, targets.github_id, targets.enterprise_slug, targets.url
 FROM scale_sets JOIN targets ON targets.id = scale_sets.target_id ORDER BY scale_sets.id
 `
 
@@ -221,6 +224,7 @@ func (q *Queries) ScaleSets(ctx context.Context) ([]ScaleSetsRow, error) {
 			&i.ScaleSet.TargetID,
 			&i.ScaleSet.RunnerGroupGitHubID,
 			&i.ScaleSet.RunnerGroupName,
+			&i.ScaleSet.RunnerGroupPublic,
 			&i.ScaleSet.Profile,
 			&i.ScaleSet.Architecture,
 			&i.ScaleSet.AdditionalLabelsJSON,
@@ -308,7 +312,7 @@ func (q *Queries) SetLastContact(ctx context.Context, arg SetLastContactParams) 
 }
 
 const wantedScaleSet = `-- name: WantedScaleSet :one
-SELECT id, name, target_id, runner_group_github_id, runner_group_name, profile, architecture, additional_labels_json, labels_last_requested_at_json, github_id, state, state_changed_at, error_code, error_message, error_since, assigned_jobs, assigned_jobs_counted_at, last_contact_at, session_error, session_changed_at, consecutive_start_failures, start_failing_since, start_retry_at, runner_error, runner_error_since, runner_error_until FROM scale_sets
+SELECT id, name, target_id, runner_group_github_id, runner_group_name, runner_group_public, profile, architecture, additional_labels_json, labels_last_requested_at_json, github_id, state, state_changed_at, error_code, error_message, error_since, assigned_jobs, assigned_jobs_counted_at, last_contact_at, session_error, session_changed_at, consecutive_start_failures, start_failing_since, start_retry_at, runner_error, runner_error_since, runner_error_until FROM scale_sets
 WHERE target_id = ?1 AND runner_group_github_id = ?2 AND profile = ?3
     AND architecture = ?4 AND additional_labels_json = ?5 AND state NOT IN ('retiring', 'retired')
 `
@@ -337,6 +341,7 @@ func (q *Queries) WantedScaleSet(ctx context.Context, arg WantedScaleSetParams) 
 		&i.TargetID,
 		&i.RunnerGroupGitHubID,
 		&i.RunnerGroupName,
+		&i.RunnerGroupPublic,
 		&i.Profile,
 		&i.Architecture,
 		&i.AdditionalLabelsJSON,

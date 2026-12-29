@@ -31,6 +31,7 @@ func ToDo(code string) string {
 
 		scalesets.CredentialRefused: "give its file a secret that GitHub takes and that may manage the runners of that address, or correct the address: GitHub refuses one that is not there too. The controller reads the file again by itself." + reads,
 		scalesets.GroupMissing:      "make that runner group at GitHub, or name another one in the configuration. The controller goes on looking for it." + reads,
+		scalesets.PublicRepository:  "make the repository private at GitHub, or close the runner group there to public repositories. The controller asks again each hour, and `" + compose.Run + " doctor` at once. To have strangers run code on this machine, write `unsafePublicRepositories: true` in the entry of that address." + restart,
 		scalesets.SetRefused:        "correct what GitHub says. The controller goes on asking for the scale set.",
 		scalesets.SetOrphaned:       "give the configuration a credential that reaches that address." + restart + " With none Runpool gives the scale set up after about two weeks, and it stays at GitHub.",
 		scalesets.GitHubFailing:     reaches + ".",

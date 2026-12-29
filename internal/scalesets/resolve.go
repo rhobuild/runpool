@@ -15,10 +15,10 @@ import (
 
 // Resolve gives which sets the entries of one address and one credential want. It asks GitHub for the ids
 // of the target and of its groups, once for all of them, or nobody when it is given why nobody can be
-// asked. What is wanted has no id when GitHub did not say it, and then says why.
-func Resolve(ctx context.Context, by Reader, unasked error, at address.Address, entries []Entry, architecture string) (all []Wanted, err error) {
+// asked. What is wanted has no id when GitHub did not say it, and then says why. The groups are all of the
+// target.
+func Resolve(ctx context.Context, by Reader, unasked error, at address.Address, entries []Entry, architecture string) (all []Wanted, groups []RunnerGroup, err error) {
 	target := targetOf(at)
-	var groups []RunnerGroup
 	err = unasked
 	if err == nil && !target.known() {
 		if target.GitHubID, err = by.TargetGitHubID(ctx); err == nil && !target.known() {
@@ -39,7 +39,7 @@ func Resolve(ctx context.Context, by Reader, unasked error, at address.Address, 
 		}
 		all = append(all, e.wants(target, group, architecture, unread)...)
 	}
-	return all, errors.Join(failed...)
+	return all, groups, errors.Join(failed...)
 }
 
 // targetOf is the target of an address, with no id. That of an enterprise is known by its slug.
@@ -62,7 +62,7 @@ func (e Entry) names(g RunnerGroup) bool {
 func (e Entry) wants(target Target, group RunnerGroup, architecture string, unread ErrorInfo) (all []Wanted) {
 	for _, p := range e.Profiles {
 		all = append(all, Wanted{Target: target, RunnerGroup: group, Profile: p.Name, Architecture: architecture,
-			Labels: append([]string{p.Name}, p.Labels...), Credential: e.Credential, CacheVolume: e.CacheVolume, Unread: unread})
+			Labels: append([]string{p.Name}, p.Labels...), Credential: e.Credential, CacheVolume: e.CacheVolume, AcceptsPublic: e.AcceptsPublic, Unread: unread})
 	}
 	return all
 }

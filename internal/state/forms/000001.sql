@@ -120,6 +120,8 @@ CREATE TABLE scale_sets (
     target_id                      INTEGER NOT NULL REFERENCES targets (id),
     runner_group_github_id         INTEGER NOT NULL CONSTRAINT scale_sets_runner_group_github_id CHECK (runner_group_github_id > 0),
     runner_group_name              TEXT NOT NULL, -- as last seen
+    -- Whether that group lets in public repositories, or the one repository is public, as last seen.
+    runner_group_public            INTEGER NOT NULL DEFAULT 0 CONSTRAINT scale_sets_runner_group_public CHECK (runner_group_public IN (0, 1)),
     profile                        TEXT NOT NULL COLLATE NOCASE,
     architecture                   TEXT NOT NULL,
     -- Beside the name of the profile, which is a label too. Sorted with no regard to capitals,

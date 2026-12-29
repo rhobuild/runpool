@@ -18,10 +18,11 @@ import (
 type RunnerGroup struct {
 	GitHubID int
 	Name     string // as last seen
+	Public   bool   // it lets in public repositories, or its one repository is public, as last seen
 }
 
 // NewScaleSet is a scale set that somebody wants. Each of its fields makes it
-// another one, but for the URL and the name of the runner group.
+// another one, but for the URL, the name of the runner group and whether that is Public.
 type NewScaleSet struct {
 	Target       Target
 	RunnerGroup  RunnerGroup
@@ -98,7 +99,7 @@ func scaleSetOf(row sqlitedb.ScaleSet, target Target) (ScaleSet, error) {
 	}
 	return ScaleSet{
 		ID: row.ID, Name: row.Name, Target: target,
-		RunnerGroup: RunnerGroup{GitHubID: int(row.RunnerGroupGitHubID), Name: row.RunnerGroupName},
+		RunnerGroup: RunnerGroup{GitHubID: int(row.RunnerGroupGitHubID), Name: row.RunnerGroupName, Public: row.RunnerGroupPublic != 0},
 		Profile:     row.Profile, Architecture: row.Architecture, Labels: all,
 		GitHubID: int(row.GitHubID), State: ScaleSetState(row.State), StateChangedAt: moment(row.StateChangedAt), ErrorInfo: errorInfoOfScaleSet(row),
 		AssignedJobs: int(row.AssignedJobs), AssignedJobsCountedAt: moment(row.AssignedJobsCountedAt),
@@ -112,10 +113,10 @@ func errorInfoOfScaleSet(row sqlitedb.ScaleSet) ErrorInfo {
 	return ErrorInfo{Code: row.ErrorCode, Message: row.ErrorMessage, Since: moment(row.ErrorSince)}
 }
 
-// EnsureScaleSet gives the set that is wanted, with the URL of its target and the
-// name of its runner group as they are now. When there is none it makes one, whose
-// name nobody else uses. It comes before GitHub is asked for the set, so that one
-// whose answer was lost is found again by its name.
+// EnsureScaleSet gives the set that is wanted, with the URL of its target, the name
+// of its runner group and whether that is Public, as they are now. When there is none
+// it makes one, whose name nobody else uses. It comes before GitHub is asked for the
+// set, so that one whose answer was lost is found again by its name.
 func (tx *Tx) EnsureScaleSet(n NewScaleSet) (ScaleSet, error) {
 	if err := n.Target.validate(); err != nil {
 		return ScaleSet{}, err
@@ -151,7 +152,10 @@ func (tx *Tx) EnsureScaleSet(n NewScaleSet) (ScaleSet, error) {
 	if err != nil {
 		return ScaleSet{}, err
 	}
-	row.RunnerGroupName = n.RunnerGroup.Name
+	row.RunnerGroupName, row.RunnerGroupPublic = n.RunnerGroup.Name, 0
+	if n.RunnerGroup.Public {
+		row.RunnerGroupPublic = 1
+	}
 	if err := tx.saveScaleSet(row); err != nil {
 		return ScaleSet{}, err
 	}

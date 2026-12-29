@@ -267,8 +267,9 @@ func TestASlowTryIsNoFaultOfItsImage(t *testing.T) {
 }
 
 // TestEachFieldChangesWhatServeDoes: those that no job has by itself. What the file asked for before a
-// change does not show. Nothing reads CacheVolumes and Target.UnsafePublicRepositories yet, and Log and
-// Warnings are for whoever starts the controller.
+// change does not show. Target.UnsafePublicRepositories shows at a public repository alone, as in
+// TestNoJobOfAStrangerBegins. Nothing reads CacheVolumes yet, and Log and Warnings are for whoever starts
+// the controller.
 func TestEachFieldChangesWhatServeDoes(t *testing.T) {
 	t.Parallel()
 	var other simulator.Run // a job of the profile that the target does not name
