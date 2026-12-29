@@ -29,15 +29,15 @@ func contents() []string { return append(Programs(), "runpool-tools", "licences"
 // judge refuses an image that is not the base with the files of Folder over it, each one
 // with the time of the commit, that has any other file, that says of itself anything but
 // the words, or that starts in another way than the Dockerfile asks.
-func judge(made, below *oci.Layout, root string, says words, of time.Time) error {
+func judge(made, below *oci.Layout, root string, architectures []string, says words, of time.Time) error {
 	var wrong []error
 	if got := made.Annotations(); !maps.Equal(got, says) {
 		wrong = append(wrong, fmt.Errorf("its index has the annotations %q, and not %q", got, says))
 	}
-	if made.Len() != len(Architectures()) {
-		wrong = append(wrong, fmt.Errorf("its index names %d images, and not one for each of %q", made.Len(), Architectures()))
+	if made.Len() != len(architectures) {
+		wrong = append(wrong, fmt.Errorf("its index names %d images, and not one for each of %q", made.Len(), architectures))
 	}
-	for _, architecture := range Architectures() {
+	for _, architecture := range architectures {
 		if err := judgeOne(made, below, root, architecture, says, of); err != nil {
 			wrong = append(wrong, fmt.Errorf("%s: %w", architecture, err))
 		}

@@ -30,4 +30,3 @@ rules:
   self-repository:
     ignore:
       - ci.yml
-      - github-jobs.yml

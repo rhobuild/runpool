@@ -18,12 +18,13 @@
 //	go run ./tools/build iptables -architecture arm64
 //	go run ./tools/build sources
 //
-// The last one makes the image itself, for every architecture, from its programs,
+// The last one makes the image itself, for every architecture or for one, from its programs,
 // which it compiles, and the iptables of each, which the verb above has to have made.
 // BuildKit runs for it in a container of its own, which has every right on the engine
 // and is removed at the end:
 //
 //	go run ./tools/build image
+//	go run ./tools/build image -architecture arm64
 package main
 
 import (

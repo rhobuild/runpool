@@ -12,10 +12,11 @@ import (
 	"github.com/rhobuild/runpool/v2/test/contract/githubactions/rest"
 )
 
-// every is the time from one call to the next. It makes some 1,030 an hour, so
-// four programs side by side stay under the 5,000 requests that GitHub gives an
-// App, and leave room for the calls that take more than one.
-const every = 3500 * time.Millisecond
+// Every is the time from one call to the next for a program that asks for an hour. It
+// makes some 1,030 calls in it, so four side by side stay under the 5,000 requests that
+// GitHub gives an App, and leave room for the calls that take more than one. A program
+// that ends in minutes may take less.
+const Every = 3500 * time.Millisecond
 
 // pace is the one way to GitHub's REST API, but for the three requests with which
 // a client of the scale sets begins. It lets a call go when its time comes, in the
@@ -25,6 +26,7 @@ type pace struct {
 	// whoever wakes first, those that ask again and again would leave one of them with no
 	// turn, and what it asks for would come too late.
 	ahead chan struct{}
+	every time.Duration // from one call to the next
 
 	mu   sync.Mutex
 	next time.Time     // before it nothing is asked
@@ -53,7 +55,7 @@ func (p *pace) turn(ctx context.Context) error {
 		p.mu.Lock()
 		wait := time.Until(p.next)
 		if wait <= 0 {
-			p.next = time.Now().Add(every)
+			p.next = time.Now().Add(p.every)
 		}
 		p.mu.Unlock()
 		if wait <= 0 {

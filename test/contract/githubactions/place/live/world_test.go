@@ -208,6 +208,7 @@ func (g *github) open(ctx context.Context) (*live.Place, error) {
 	return live.New(ctx, live.Config{
 		ID:        "the-app",
 		App:       &scaleset.SignerJWTProvider{ClientID: "the-app", Signer: private},
+		Every:     aTurn,
 		Transport: httptest.NewTestServer(g, g).Client().Transport,
 	})
 }

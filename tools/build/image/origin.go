@@ -26,9 +26,9 @@ type origin struct {
 }
 
 // originOf reads every program of the image. All of them have to be of one commit.
-func originOf(root string, read func(program string) (*debug.BuildInfo, error)) (origin, error) {
+func originOf(root string, architectures []string, read func(program string) (*debug.BuildInfo, error)) (origin, error) {
 	var first origin
-	for _, architecture := range Architectures() {
+	for _, architecture := range architectures {
 		for _, name := range Programs() {
 			program := filepath.Join(Folder(root, architecture), name)
 			info, err := read(program)

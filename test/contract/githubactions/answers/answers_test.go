@@ -41,7 +41,7 @@ func TestTheAnswersOfGitHub(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	at, err := app.Open(t.Context())
+	at, err := app.Open(t.Context(), live.Every)
 	if err != nil {
 		t.Fatalf("the test organization is not as it has to be: %v", err) // of the REST API, whose errors name nothing
 	}

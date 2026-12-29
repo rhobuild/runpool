@@ -2,8 +2,9 @@
 # SPDX-FileCopyrightText: 2026 Rhobuild
 
 # Has the controller of version 2 serve jobs that GitHub sends, on machines that GitHub
-# hosts and throws away. A person starts it by hand: its jobs wait in the repositories of
-# a test organization. `test/e2e/jobs` says what has to hold.
+# hosts and throws away. A person starts it by hand, since its jobs wait in the repositories of
+# a test organization, and on a commit whose `CI` is green, which judges the image itself.
+# `test/e2e/jobs` says what has to hold.
 name: GitHub jobs
 
 on:
@@ -23,16 +24,12 @@ permissions:
   contents: read
 
 jobs:
-  image:
-    name: Image
-    uses: ./.github/workflows/image.yml
-
   jobs:
     name: jobs (${{ matrix.architecture }})
-    needs: image
     runs-on: ${{ matrix.machine }}
-    # Over the 50 minutes of the check, with the image before it.
-    timeout-minutes: 60
+    # GitHub ends the job here and leaves what the test made there. So the first step says when
+    # the test has to be over, fifteen seconds before.
+    timeout-minutes: 10
     strategy:
       # What one architecture says does not depend on what the other says.
       fail-fast: false
@@ -45,6 +42,9 @@ jobs:
     environment:
       name: ${{ github.ref == 'refs/heads/main' && 'contract-tests' || 'contract-tests-approval' }}
     steps:
+      - name: Start the clock
+        id: clock
+        run: echo "ends=$(($(date +%s) + 585))" >> "$GITHUB_OUTPUT"
       - name: Check out the tree
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,15 +57,30 @@ jobs:
           cache: false
       - name: Fetch modules
         run: go tool retry go mod download
-      - name: Download the static iptables
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: runpool-tools-*
-          path: dist/tools
-      - name: Build the image
-        run: go run ./tools/build image -tools dist/tools
+      # What the last command and the next step need is compiled at once. Each one is waited for
+      # by its number, since `wait` alone ends well whatever they did.
+      - name: Build the image of this architecture
+        timeout-minutes: 4 # after them the test has no time
+        env:
+          ARCHITECTURE: ${{ matrix.architecture }}
+        run: |
+          go build -o "$RUNNER_TEMP/build" ./tools/build
+          "$RUNNER_TEMP/build" iptables -architecture "$ARCHITECTURE" &
+          iptables=$!
+          "$RUNNER_TEMP/build" -platform "linux/$ARCHITECTURE" &
+          programs=$!
+          go tool -n check &
+          check=$!
+          CGO_ENABLED=0 go test -vet=off -run='^$' ./test/e2e/jobs/... &
+          tests=$!
+          wait "$iptables"
+          wait "$programs"
+          wait "$check"
+          wait "$tests"
+          "$RUNNER_TEMP/build" image -architecture "$ARCHITECTURE"
       - name: Run the jobs
         env:
+          RUNPOOL_CONTRACT_ENDS: ${{ steps.clock.outputs.ends }}
           RUNPOOL_CONTRACT_APP_CLIENT_ID: ${{ secrets.RUNPOOL_CONTRACT_APP_CLIENT_ID }}
           RUNPOOL_CONTRACT_APP_PRIVATE_KEY: ${{ secrets.RUNPOOL_CONTRACT_APP_PRIVATE_KEY }}
         run: go tool check jobs

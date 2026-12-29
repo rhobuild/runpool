@@ -70,7 +70,7 @@ func TestABuildThatFailsLeavesNothing(t *testing.T) {
 			if test.name == "who stops it" {
 				e.stop = stop
 			}
-			_, err := origin{version: "v2.0.0", commit: "aa", time: time.Unix(1, 0)}.build(ctx, e.run, root, filepath.Join(root, "image.tar"))
+			_, err := origin{version: "v2.0.0", commit: "aa", time: time.Unix(1, 0)}.build(ctx, e.run, root, filepath.Join(root, "image.tar"), Architectures())
 			if err == nil || !strings.Contains(err.Error(), test.says) {
 				t.Errorf("%s: it ended with %v", test.name, err)
 			}
@@ -111,7 +111,7 @@ func TestTheProgramsOfAnImageAreOfOneCommit(t *testing.T) {
 		{"none that says it", "", "", nil, false},
 		{"all with what a person set", "aa", "aa", []debug.BuildSetting{{Key: "GOEXPERIMENT", Value: "nojsonv2"}}, false},
 	} {
-		got, err := originOf("", func(program string) (*debug.BuildInfo, error) {
+		got, err := originOf("", Architectures(), func(program string) (*debug.BuildInfo, error) {
 			commit := test.commit
 			if program == last {
 				commit = test.ofLast
