@@ -37,10 +37,12 @@ const (
 
        docker volume ls --quiet --filter name=runpool-state`
 
-	stepBackup = `To keep the history of 1.x, save the volume. The second command has to print
-   runpool.db, or nothing was saved:
+	stepBackup = `To keep the history of 1.x, save the volume. The first command writes over no file
+   that is there, and says so. When 1.x has run jobs since that file was made, give it
+   another name and type both again. The second command has to print runpool.db and no
+   error. When it does not, nothing was saved: delete runpool-1.x.tgz and type both again:
 
-       docker run --rm -v VOLUME:/state:ro busybox tar -czf - -C /state . > runpool-1.x.tgz
+       (set -C; docker run --rm -v VOLUME:/state:ro busybox tar -czf - -C /state . > runpool-1.x.tgz)
        tar -tzf runpool-1.x.tgz | grep runpool.db`
 
 	stepUninstall = `Take 1.x out. The first command deletes nothing: it says what would go, and
@@ -55,7 +57,7 @@ const (
 
 	stepRemoveVolume = `Remove the containers of 1.x that are stopped, and then its volume:
 
-       docker compose down --remove-orphans
+       docker compose down --remove-orphans &&
        docker volume rm VOLUME`
 
 	stepRemoveStateFile = `Remove the state of 1.x from the volume. The state of version 2 is in the same
@@ -64,9 +66,11 @@ const (
        docker run --rm -v VOLUME:/state busybox rm -f /state/runpool.db /state/runpool.db-wal /state/runpool.db-shm`
 
 	stepTranslate = `Put compose.yaml of version 2 in place. While config.yaml is still that of 1.x,
-   this writes the one of version 2 into another file, and says what to look at in it:
+   this writes the one of version 2 into another file, and says what to look at in it.
+   It does nothing when that file has something already, such as your corrections. To
+   have it written anew, delete it first:
 
-       ` + compose.RunToFile + ` migrate > config-2.yaml
+       ` + compose.Migrate + `
 
    Look at that, keep the old file, and put the new one in its place. When 1.x ran by
    its variables and had no config.yaml, there is nothing to translate: write one for

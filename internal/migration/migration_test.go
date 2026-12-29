@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -95,6 +96,36 @@ func TestNoStepLosesAState(t *testing.T) {
 	inOrder(t, beside, stop, runs, save, uninstall, "rm -f /state/runpool.db", cleanup, "docker compose up -d")
 	if strings.Contains(beside, "docker volume rm") || strings.Contains(beside, stateFile) {
 		t.Errorf("the state of version 2 is told to go:\n%s", beside)
+	}
+}
+
+// TestNoStepWritesOverAFile types each command that writes one, three times in a folder. The first try fails,
+// and leaves an empty file. The last time the volume may be gone, or the file may hold what somebody
+// corrected in it.
+func TestNoStepWritesOverAFile(t *testing.T) {
+	t.Chdir(t.TempDir())
+	typed := 0
+	for line := range strings.Lines(strings.Join(uninstallSteps(false), "\n")) {
+		command, name, writes := strings.Cut(strings.TrimRight(line, ")\n"), " > ")
+		if !writes || !strings.Contains(command, "docker ") {
+			continue
+		}
+		typed++
+		for _, docker := range []string{"false", "echo first", "echo second"} {
+			err := exec.Command("sh", "-c", "docker() { "+docker+"; }; "+line).Run()
+			if (err == nil) != (docker == "echo first") {
+				t.Errorf("with %q it ends with %v:\n%s", docker, err, line)
+			}
+			if docker == "false" && name == "runpool-1.x.tgz" { // Its step says to delete what a failed try left.
+				os.Remove(name)
+			}
+		}
+		if got, err := os.ReadFile(name); err != nil || string(got) != "first\n" {
+			t.Errorf("%s holds %q, %v after\n%s", name, got, err, line)
+		}
+	}
+	if typed != 2 {
+		t.Errorf("%d commands write a file", typed)
 	}
 }
 

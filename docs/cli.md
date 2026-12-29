@@ -69,9 +69,10 @@ the lines of the old file, and so does each field that version 2 does not have. 
 changes no file, and reads neither a secret nor any file that the configuration names.
 
 Send its output to another file, and never over the old one, which the shell would empty
-before it is read:
+before it is read. This does nothing when config-2.yaml has something already, such as
+your corrections:
 
-    docker compose run --rm -T runpool migrate > config-2.yaml
+    test ! -s config-2.yaml && docker compose run --rm -T runpool migrate > config-2.yaml
 
 It ends with 0 when version 2 takes the new file as it is, and with 1 when a person has
 to correct something in it first or when nothing could be translated.
