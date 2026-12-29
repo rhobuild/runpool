@@ -66,10 +66,7 @@ func (f *followed) forget(has rows) {
 // follow gives each reference that the profiles name.
 func (p *Parts) follow() (all []*followed) {
 	for _, one := range p.Profiles {
-		n := nameOf(one.Image)
-		if one.Image == "" {
-			n = ofRelease(p.Default)
-		}
+		n := named(one.Image, p.Default)
 		i := slices.IndexFunc(all, func(f *followed) bool { return f.reference == n.reference })
 		if i < 0 {
 			i = len(all)

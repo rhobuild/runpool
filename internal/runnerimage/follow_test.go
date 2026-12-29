@@ -55,6 +55,17 @@ func TestATagIsAskedEachHour(t *testing.T) {
 	})
 }
 
+// TestTwoDigestsOfOneRepositoryAreTwoImages, and the jobs of each profile run in the one that it names.
+func TestTwoDigestsOfOneRepositoryAreTwoImages(t *testing.T) {
+	play(t, func(w *world) {
+		first, second := w.publish(node, "first"), w.publish(node, "second")
+		w.serve(Profile{Name: "stays", Image: first}, Profile{Name: "moves", Image: second})
+		w.wait(5 * time.Minute)
+		w.gives("stays", "first")
+		w.gives("moves", "second")
+	})
+}
+
 // TestAReleaseServesWithTheImageBefore until the one that it brings passed. That one is checked last,
 // since no job begins before the first one was.
 func TestAReleaseServesWithTheImageBefore(t *testing.T) {
