@@ -15,6 +15,7 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/config"
 	"github.com/rhobuild/runpool/v2/internal/controller"
 	"github.com/rhobuild/runpool/v2/internal/engine"
+	"github.com/rhobuild/runpool/v2/internal/isolation"
 )
 
 // Machine is the one on which a controller is to serve. This program runs there as the controller will,
@@ -217,6 +218,6 @@ func (l *look) checks(ctx context.Context) {
 	case err != nil:
 		l.says(NotLookedAt, theMachine, "%v", err)
 	case len(found.Failures) == 0:
-		l.says(Good, theMachine, "in the place of %s, nothing got out of its networks or over its limits%s", stands, unheard(found.Unheard))
+		l.says(Good, theMachine, "in the place of %s, nothing got out of its networks or over its limits%s", stands, isolation.RestsOn(found.Unheard))
 	}
 }

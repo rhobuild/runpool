@@ -46,8 +46,13 @@ func (c Command) status(ctx context.Context, words []string, at looked) int {
 	command := &cobra.Command{
 		Use:   "status",
 		Short: "Say how the controller of this machine is",
-		Long: `Answer a question about the controller of this machine, from its state and its
-configuration alone. It asks neither the container engine nor GitHub.
+		Long: `Say how Runpool is on this machine, from its state and its configuration alone. It asks
+neither the container engine nor GitHub, so it answers also while they do not.
+
+With no option it prints a page for a person: what needs one and what to do about it,
+whether new jobs begin, the room of the machine, the addresses that it serves, the
+runners, the images and the last jobs. It ends with 0 whatever that says. Its words may
+change at any time, so a program asks with one of these.
 
 --alive is for whatever starts the controller again: it ends with 1 only for what a new
 start may mend, when the controller gives no sign of life. A start needs some minutes
@@ -58,18 +63,19 @@ person, with one line for each thing, which begins with its code. With nothing t
 prints nothing.
 
 --json is for a program that shows how the machine is, or keeps it: one document with
-all that is known, also of what needs a person. It ends with 0 whatever that says. Its
-fields are in docs/reference/status-v3.schema.json of the source of this version.
+all that is known, also of what needs a person, and of the cache volumes and the loops of
+the controller, which the page leaves out. It ends with 0 whatever that says. Its fields
+are in docs/reference/status-v3.schema.json of the source of this version.
 
-The last two have to run on the network of the machine, as the controller does, or they
-take that one for stopped. Each ends with 1 when it cannot read the state, and says why.`,
+All but --alive have to run on the network of the machine, as the controller does, or
+they take that one for stopped. Each ends with 1 when it cannot read the state, and says
+why.`,
 	}
 	path, flags := configured(command), command.Flags()
 	alive := flags.Bool("alive", false, "say whether the controller gives signs of life")
-	flags.Bool("check", false, "name each thing that needs a person")
+	check := flags.Bool("check", false, "name each thing that needs a person")
 	document := flags.Bool("json", false, "print all that is known, as a document of JSON")
 	command.MarkFlagsMutuallyExclusive("alive", "check", "json")
-	command.MarkFlagsOneRequired("alive", "check", "json")
 	c.Out = harmless{c.Out}
 	return c.call(command, words, func() int {
 		if *alive {
@@ -85,19 +91,25 @@ take that one for stopped. Each ends with 1 when it cannot read the state, and s
 		}
 		where := fmt.Sprintf("the state is in %s, and the configuration is %s", at.folder, *path)
 		all, err := inTime(ctx, looks, where, func(ctx context.Context) (status.Known, error) { return c.known(ctx, *path, at) })
-		if err == nil && *document {
-			err = status.Of(all, time.Now()).WriteJSON(c.Out)
-		}
+		now := time.Now()
 		switch {
 		case err != nil:
+		case *check:
+			for _, one := range all.Attention {
+				c.names(one)
+			}
+			if len(all.Attention) > 0 {
+				return failed
+			}
+		case *document:
+			err = status.Of(all, now).WriteJSON(c.Out)
+		default:
+			err = status.Of(all, now).WritePage(c.Out, now)
+		}
+		if err != nil {
 			return c.fails(err, nil)
-		case *document || len(all.Attention) == 0:
-			return done
 		}
-		for _, one := range all.Attention {
-			c.names(one)
-		}
-		return failed
+		return done
 	})
 }
 
