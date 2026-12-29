@@ -5,6 +5,7 @@ package simulator
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -31,7 +32,28 @@ func (g *GitHub) Transport(t testing.TB) http.RoundTripper {
 	// its own, so with two a long test spends its time in opening them.
 	transport.MaxIdleConnsPerHost = 100
 	transport.IdleConnTimeout = 90 * time.Second
-	return transport
+	return inClear{transport}
+}
+
+// inClear carries what is asked by https with no encryption, since nobody listens to a network in
+// memory, and the keys of each connection take longer than all that goes through it. What a client asks
+// in clear by itself goes nowhere, as a credential may be in it.
+type inClear struct{ *http.Transport }
+
+func (c inClear) RoundTrip(asked *http.Request) (*http.Response, error) {
+	if asked.URL.Scheme != "https" {
+		if asked.Body != nil {
+			asked.Body.Close()
+		}
+		return nil, fmt.Errorf("simulator: GitHub is asked by %s, and answers https alone", asked.URL.Scheme)
+	}
+	sent := asked.Clone(asked.Context())
+	sent.URL.Scheme = "http"
+	answer, err := c.Transport.RoundTrip(sent)
+	if answer != nil {
+		answer.Request = asked
+	}
+	return answer, err
 }
 
 // connections are those that clients have open.
