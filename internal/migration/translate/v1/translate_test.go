@@ -199,7 +199,7 @@ func checkSame(t *testing.T, jobs map[string]jobSettings, before *legacyconfig.C
 
 // TestAJobGetsWhatItGot: version 1 itself says what each file meant, with all that it does not say.
 func TestAJobGetsWhatItGot(t *testing.T) {
-	example, err := os.ReadFile("../../../../deploy/compose/config.example.yaml")
+	example, err := os.ReadFile("testdata/v1.3.0/config.example.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

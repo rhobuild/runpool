@@ -29,7 +29,7 @@ func (f *full) Write(text []byte) (int, error) {
 // TestMigrateEndsWellOnlyWithAWholeFile, which has nothing beside the configuration: whoever types the
 // command sends it to a file. What a person has to know is told apart.
 func TestMigrateEndsWellOnlyWithAWholeFile(t *testing.T) {
-	data, err := os.ReadFile("../../deploy/compose/config.example.yaml")
+	data, err := os.ReadFile("../migration/translate/v1/testdata/v1.3.0/config.example.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
