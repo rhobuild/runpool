@@ -48,7 +48,7 @@ const patience = state.Lasting
 // as when the machine slept. What is older may have ended meanwhile. So what a row says is told once
 // each loop has given a sign since then, and what is judged by its age has its time from then again.
 func (s Seen) Attention(running bool) []Attention {
-	j := judgement{Seen: s, running: running, silent: Stopped(s.Loops, s.At), asOf: s.lastWord()}
+	j := s.judge(running)
 	j.controller()
 	if j.settled() {
 		j.addresses()
@@ -58,6 +58,10 @@ func (s Seen) Attention(running bool) []Attention {
 	}
 	j.loops()
 	return j.told()
+}
+
+func (s Seen) judge(running bool) judgement {
+	return judgement{Seen: s, running: running, silent: Stopped(s.Loops, s.At), asOf: s.lastWord()}
 }
 
 // judgement is one Attention that goes on.

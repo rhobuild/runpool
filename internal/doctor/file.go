@@ -23,19 +23,20 @@ type File struct {
 
 // Look reads the configuration and each file that it names, and asks nothing of Docker, GitHub or a
 // registry. It tells each finding as soon as it has it, and what is wrong with one file hides nothing of
-// the others. It gives nil for a configuration that is refused, or that its disk does not give.
-func (f File) Look(ctx context.Context, tell func(Finding)) *config.File {
+// the others. It gives nil for a configuration that is refused, or that its disk does not give, and for the
+// files of its profiles when their disk gives none.
+func (f File) Look(ctx context.Context, tell func(Finding)) (read *config.File, files []config.Files) {
 	const file = "the configuration"
 	read, err := fromDisk(ctx, func(context.Context) (*config.File, error) {
 		return config.Load(f.Path, f.Folder, f.Architecture, f.Environ)
 	})
 	if errors.Is(err, errSilent) {
 		tell(Finding{NotLookedAt, file, fmt.Sprintf("%v for %s, or for %s, where the state is", err, f.Path, f.Folder)})
-		return nil
+		return nil, nil
 	}
 	if err != nil {
 		tell(Finding{Bad, file, err.Error()})
-		return nil
+		return nil, nil
 	}
 	tell(Finding{Good, file, f.Path + " is read whole, and nothing in it is refused"})
 	for _, one := range read.Warnings {
@@ -50,7 +51,7 @@ func (f File) Look(ctx context.Context, tell func(Finding)) *config.File {
 			"this machine is on, though not the machine itself: name in network.denyCIDRs each network that they have to stay out of"})
 	}
 	words(read, f.Architecture, tell)
-	files, err := fromDisk(ctx, func(context.Context) ([]config.Files, error) { return read.ReadFiles(f.Path), nil })
+	files, err = fromDisk(ctx, func(context.Context) ([]config.Files, error) { return read.ReadFiles(f.Path), nil })
 	if err != nil {
 		tell(Finding{NotLookedAt, "the files for the jobs", err.Error()})
 	}
@@ -72,5 +73,5 @@ func (f File) Look(ctx context.Context, tell func(Finding)) *config.File {
 			tell(Finding{Good, about, "its file can be read, and has a secret in it"})
 		}
 	}
-	return read
+	return read, files
 }

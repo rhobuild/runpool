@@ -32,12 +32,18 @@ func filesOf(path string) []string {
 // reading a file that may not be written, and says so at the first change. It does the
 // same with those that a kill leaves beside it.
 func writable(path string) error {
-	return cmp.Or(forbidden(path, toRead|toWrite, "written"), roomBeside(path))
+	return cmp.Or(forbidden(filesOf(path), toRead|toWrite, "written"), roomBeside(path))
 }
 
-// forbidden gives the first file of a store that the system keeps from this program.
-func forbidden(path string, how uint32, done string) error {
-	for _, file := range filesOf(path) {
+// Writable says why no controller could have the store of a folder, or make one there, by what the system
+// lets this program write. It is for who only looks, and changes nothing.
+func Writable(dir string) error {
+	return cmp.Or(forbidden([]string{filepath.Join(dir, LockFile)}, toRead|toWrite, "written"), writable(filepath.Join(dir, File)))
+}
+
+// forbidden gives the first of some files that the system keeps from this program.
+func forbidden(files []string, how uint32, done string) error {
+	for _, file := range files {
 		if err := syscall.Access(file, how); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("%s may not be %s: %w", filepath.Base(file), done, err)
 		}
@@ -92,7 +98,7 @@ func because(path string, err error) error {
 	case sqlite3.SQLITE_READONLY_ROLLBACK:
 		reason = ErrCut
 	case sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_READONLY_DIRECTORY:
-		reason = cmp.Or(forbidden(path, toRead, "read"), roomBeside(path))
+		reason = cmp.Or(forbidden(filesOf(path), toRead, "read"), roomBeside(path))
 	}
 	if reason == nil {
 		return err

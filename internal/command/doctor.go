@@ -6,25 +6,38 @@ package command
 import (
 	"context"
 	"fmt"
+	"os/signal"
 	"runtime"
 	"strings"
+	"syscall"
 
 	"github.com/spf13/cobra"
 
+	"github.com/rhobuild/runpool/v2/internal/controller"
 	"github.com/rhobuild/runpool/v2/internal/doctor"
 )
 
-// Doctor says what would keep a controller from serving all that the configuration asks for, and changes nothing.
+// Doctor says what would keep a controller from serving on this machine all that the configuration asks for.
+// It changes nothing that either says. SQLite leaves two files beside a state that it reads, which the next
+// start takes up.
 func (c Command) Doctor(ctx context.Context, words []string) int {
-	return c.doctor(ctx, words, folder)
+	return c.doctor(ctx, words, doctor.Machine{Folder: folder, From: controller.From})
 }
 
-func (c Command) doctor(ctx context.Context, words []string, folder string) int {
+func (c Command) doctor(ctx context.Context, words []string, machine doctor.Machine) int {
 	command := &cobra.Command{
 		Use:   "doctor",
 		Short: "Judge the configuration and this machine before a controller serves",
-		Long: `Judge the configuration, with each file that it names, as the controller does when it
-starts, and say what a person has to know before it serves.
+		Long: `Judge the configuration, with each file that it names, and this machine, as the controller
+does when it starts, and say what a person has to know before it serves. It has to run
+in a container like that of the controller: with the same mounts, network_mode: host and
+the label io.runpool.controller=true, as "docker compose run --rm" with the service of
+the controller gives it.
+
+While no controller runs it also checks that a job stays in its networks and in its
+limits. For some minutes that starts containers which try to get out, and opens a port
+of this machine. It removes all of them. Beside a controller it tells what the state says
+of that one and of its check.
 
 It ends with 0 when nothing that it looked at keeps a controller from serving all that
 the configuration asks for, also with a warning, and with 1 when something does or could
@@ -40,11 +53,18 @@ take the credentials, nor whether the jobs of each profile work in its image.`,
 			c.finds(one)
 			report = append(report, one)
 		}
-		doctor.File{Path: *path, Folder: folder, Architecture: runtime.GOARCH, Environ: c.Environ}.Look(ctx, tell)
+		f, files := doctor.File{Path: *path, Folder: machine.Folder, Architecture: runtime.GOARCH, Environ: c.Environ}.Look(ctx, tell)
 		if *alone {
 			fmt.Fprintln(c.Out, "Only the configuration was looked at. This machine, GitHub and the registries of the images were asked nothing.")
 		} else {
-			tell(doctor.Finding{Verdict: doctor.NotLookedAt, About: "the machine", Message: "nothing judges it yet: use --config-only"})
+			// The first signal has the check remove what it made, and a second one ends the program at once.
+			ctx, release := signal.NotifyContext(ctx, syscall.SIGTERM, syscall.SIGINT)
+			defer release()
+			context.AfterFunc(ctx, release)
+			fmt.Fprintln(c.Out, "This machine is next. While no controller runs, its check may take some minutes.")
+			machine.Look(ctx, f, files, tell)
+			fmt.Fprintln(c.Out, "GitHub and the registries of the images were asked nothing: whether they take the credentials, and whether the jobs of each profile "+
+				"work in its image, shows once a controller serves.")
 		}
 		if report.Failed() {
 			return failed

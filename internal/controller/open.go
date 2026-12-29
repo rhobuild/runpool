@@ -69,26 +69,39 @@ func (s start) state(ctx context.Context, dir string) (*state.Store, error) {
 	return s.open(ctx, dir, s)
 }
 
-// onMachine refuses a program that has a network of its own. There each one gets the name
-// of the instance, and none would hear of another.
 func (s start) onMachine(ctx context.Context) error {
 	ctx, enough := context.WithTimeout(ctx, answers)
 	defer enough()
-	self, err := s.engine.Self(ctx)
-	if err != nil {
-		return fmt.Errorf("find our own container: %w", err)
-	}
-	if !self.OnMachine {
-		return errOwnNetwork
-	}
-	return nil
+	_, err := onMachine(ctx, s.engine)
+	return err
 }
 
-// Claim takes the name of an instance. A store that says no name of one is damaged: to
-// the engine it may be the word for every instance, whose containers would be removed.
+// onMachine finds the container of this program, and refuses one that has a network of its own. There
+// each one gets the name of the instance, and none would hear of another.
+func onMachine(ctx context.Context, e Engine) (engine.Self, error) {
+	self, err := e.Self(ctx)
+	if err != nil {
+		return self, fmt.Errorf("find our own container: %w", err)
+	}
+	if !self.OnMachine {
+		return self, errOwnNetwork
+	}
+	return self, nil
+}
+
+// Claim takes the name of an instance.
 func (s start) Claim(ctx context.Context, instance string) (io.Closer, error) {
-	if !engine.OneInstance(instance) {
-		return nil, fmt.Errorf("%w (its instance is %q, which names none)", state.ErrDamaged, instance)
+	if err := Named(instance); err != nil {
+		return nil, err
 	}
 	return s.take(ctx, instance)
+}
+
+// Named refuses the instance of a store that says no name of one, which is damaged: to the engine it may
+// be the word for every instance, whose containers would be removed.
+func Named(instance string) error {
+	if !engine.OneInstance(instance) {
+		return fmt.Errorf("%w (its instance is %q, which names none)", state.ErrDamaged, instance)
+	}
+	return nil
 }

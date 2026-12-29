@@ -82,7 +82,7 @@ func machineOf(t *testing.T, version string, info map[string]any) *Engine {
 // them to no container whose users it remaps.
 func TestTheFactsAreThoseOfTheMachine(t *testing.T) {
 	plain := engine.Facts{
-		Name: "docker", Version: Floor, ID: "an-id", Kernel: "6.12.0", Architecture: "arm64", Cgroups: 2,
+		Name: "docker", Version: Floor, ID: "an-id", Kernel: "6.12.0", Architecture: "arm64", Folder: "/data/docker", Cgroups: 2,
 		Processors: 6 * engine.Processor, Memory: 8 << 30, Walls: []engine.Wall{engine.WallNone}, Supported: true, Floor: Floor,
 	}
 	other := plain
@@ -92,11 +92,11 @@ func TestTheFactsAreThoseOfTheMachine(t *testing.T) {
 		want engine.Facts
 	}{
 		"a plain one": {map[string]any{
-			"ID": "an-id", "KernelVersion": "6.12.0", "Architecture": "aarch64", "CgroupVersion": "2", "NCPU": 6, "MemTotal": 8 << 30,
+			"ID": "an-id", "KernelVersion": "6.12.0", "Architecture": "aarch64", "CgroupVersion": "2", "NCPU": 6, "MemTotal": 8 << 30, "DockerRootDir": "/data/docker",
 			"SecurityOptions": []string{"name=seccomp,profile=/userns.json"}, // the path of a profile is no option
 		}, plain},
 		"another": {map[string]any{
-			"ID": "an-id", "KernelVersion": "6.12.0", "Architecture": "aarch64", "CgroupVersion": "1", "NCPU": 6, "MemTotal": 8 << 30,
+			"ID": "an-id", "KernelVersion": "6.12.0", "Architecture": "aarch64", "CgroupVersion": "1", "NCPU": 6, "MemTotal": 8 << 30, "DockerRootDir": "/data/docker",
 			"SecurityOptions": []string{"name=rootless", "name=userns"}, "LiveRestoreEnabled": true, "FirewallBackend": map[string]any{"Driver": "nftables"},
 		}, other},
 	} {

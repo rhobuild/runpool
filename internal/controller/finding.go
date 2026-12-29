@@ -12,6 +12,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/rhobuild/runpool/v2/internal/config"
 	"github.com/rhobuild/runpool/v2/internal/egress"
 	"github.com/rhobuild/runpool/v2/internal/engine"
 	"github.com/rhobuild/runpool/v2/internal/gateway"
@@ -41,7 +42,7 @@ type finding struct {
 	asked  time.Time // when the look began
 	err    error     // why the networks are not known, and then the next three say nothing
 	uplink engine.Network
-	reach  map[string]egress.Reach // as networks.allowed has the profiles, and "" is of any that the file has not
+	reach  map[string]egress.Reach // as source.allowed has the profiles, and "" is of any that the file has not
 	others []netip.Prefix          // the networks of the machine that are not of its engine
 	next   chan struct{}           // closed when another finding takes its place
 }
@@ -66,10 +67,30 @@ func (f *finding) same(other *finding) bool {
 	return f.uplink == other.uplink && slices.Equal(f.others, other.others) && maps.EqualFunc(f.reach, other.reach, sameReach)
 }
 
+// source is what rules are made of: the engine and the machine as they are, and what the configuration
+// says of their networks.
+type source struct {
+	engine   networked
+	machine  func(ctx context.Context) (hostnet.Networks, error)
+	instance string // whose uplink it is
+
+	denied  []netip.Prefix
+	allowed map[string][]netip.Prefix // by the name of a profile in the form of labels.Fold
+	open    bool                      // private networks are, to the jobs of every profile
+}
+
+func sourceOf(e networked, instance string, c config.Network, profiles []config.Profile) source {
+	s := source{engine: e, instance: instance, denied: c.DenyCIDRs, allowed: map[string][]netip.Prefix{}, open: c.UnsafePrivateNetworks}
+	for _, p := range profiles {
+		s.allowed[labels.Fold(p.Name)] = p.AllowPrivateCIDRs
+	}
+	return s
+}
+
 // read asks for all that rules are made of. A list that cannot be whole is an error, and so is one
 // that no gateway takes. The engine is first, since the first question for an uplink makes it, and
 // the machine is then on it.
-func (n *networks) read(ctx context.Context) *finding {
+func (n source) read(ctx context.Context) *finding {
 	f := &finding{asked: time.Now(), next: make(chan struct{})}
 	var ranges []netip.Prefix
 	var machine hostnet.Networks
@@ -98,10 +119,10 @@ func (n *networks) read(ctx context.Context) *finding {
 }
 
 // ofEngine asks the engine for the uplink and for the ranges of all its networks.
-func (n *networks) ofEngine(ctx context.Context) (uplink engine.Network, ranges []netip.Prefix, err error) {
+func (n source) ofEngine(ctx context.Context) (uplink engine.Network, ranges []netip.Prefix, err error) {
 	ctx, enough := context.WithTimeoutCause(ctx, unheard, fmt.Errorf("the engine did not say its networks in %s", unheard))
 	defer enough()
-	uplink, err = n.engine.Uplink(ctx, n.store.Instance())
+	uplink, err = n.engine.Uplink(ctx, n.instance)
 	if err == nil {
 		ranges, err = n.engine.Ranges(ctx)
 	}
@@ -115,7 +136,7 @@ func (n *networks) ofEngine(ctx context.Context) (uplink engine.Network, ranges 
 }
 
 // reach gives what a job may reach on a machine, as its gateway takes it.
-func (n *networks) reach(all egress.Machine, allowed []netip.Prefix) (egress.Reach, error) {
+func (n source) reach(all egress.Machine, allowed []netip.Prefix) (egress.Reach, error) {
 	reach, err := all.Reach(n.denied, allowed)
 	if err != nil {
 		return egress.Reach{}, err

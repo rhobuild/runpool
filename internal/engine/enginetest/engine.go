@@ -46,7 +46,7 @@ type Engine struct {
 // Machine is one that Runpool supports, with room for some jobs.
 func Machine() engine.Facts {
 	return engine.Facts{
-		Name: "fake", Version: "29.10.1", ID: "fake-engine", Kernel: "6.12.0", Firewall: "iptables", Architecture: "amd64",
+		Name: "fake", Version: "29.10.1", ID: "fake-engine", Kernel: "6.12.0", Firewall: "iptables", Architecture: "amd64", Folder: "/var/lib/engine",
 		Cgroups: 2, Processors: 8 * engine.Processor, Memory: 32 << 30, Walls: []engine.Wall{engine.WallNone}, Supported: true, Floor: "29.10.1",
 	}
 }

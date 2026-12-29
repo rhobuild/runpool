@@ -32,10 +32,7 @@ func smallest(all []config.Profile) []config.Profile {
 // on, since what works in the size of one does in that of a larger one.
 func (c *controller) imagesOf(all []config.Profile) *runnerimage.Keeper {
 	all = smallest(all)
-	profiles := make([]runnerimage.Profile, len(all))
-	for i, one := range all {
-		profiles[i] = runnerimage.Profile{Name: one.Name, Image: one.Image, Credential: one.ImageCredential}
-	}
+	profiles := followed(all)
 	type has struct{ serves, expected bool }
 	passed, had := c.beats.begins(state.LoopRunner, "the images of the runners").passed, map[string]has{}
 	return runnerimage.New(runnerimage.Parts{
@@ -57,6 +54,14 @@ func (c *controller) imagesOf(all []config.Profile) *runnerimage.Keeper {
 			}
 		},
 	})
+}
+
+// followed is what the keeper of the images knows of the profiles.
+func followed(all []config.Profile) (profiles []runnerimage.Profile) {
+	for _, one := range all {
+		profiles = append(profiles, runnerimage.Profile{Name: one.Name, Image: one.Image, Credential: one.ImageCredential})
+	}
+	return profiles
 }
 
 // image is Book.Image.

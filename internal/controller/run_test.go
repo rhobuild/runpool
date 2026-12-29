@@ -5,6 +5,7 @@ package controller
 
 import (
 	"context"
+	"io"
 	"net/netip"
 	"path/filepath"
 	"slices"
@@ -84,6 +85,7 @@ func (s *stand) parts(f *config.File) Parts {
 			return hostnet.Networks{Own: here, Others: []netip.Prefix{lan}}, nil
 		},
 		News: func(ctx context.Context, changed func()) error { changed(); <-ctx.Done(); return nil },
+		Take: func(context.Context, string) (io.Closer, error) { return named(func() {}), nil },
 		Check: func(context.Context, capsule.Maker, isolation.Asked) (v isolation.Verdict, err error) {
 			return v, nil
 		},

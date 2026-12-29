@@ -12,7 +12,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/rhobuild/runpool/v2/internal/capsule"
 	"github.com/rhobuild/runpool/v2/internal/config"
 	"github.com/rhobuild/runpool/v2/internal/controller/account"
 	"github.com/rhobuild/runpool/v2/internal/engine"
@@ -201,7 +200,7 @@ func (c *controller) prepare(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	instance, maker := c.store.Instance(), capsule.Maker{Engine: c.Engine, Image: self.Image.ID, Files: c.Root, Architecture: c.facts.Architecture}
+	instance, maker := c.store.Instance(), c.maker(c.facts, self)
 	c.admission = newAdmission(c.store, func(open bool) { c.pool.Admit(open) }, c.Log)
 	c.disks = newDisks(c.Folder, f.Reserve.FreeDisk, c.store, c.admission, c.Log)
 	c.disks.measure, c.disks.passed = c.Disks, c.beats.begins(state.LoopDisk, "the look at the disks").passed
@@ -215,8 +214,7 @@ func (c *controller) prepare(ctx context.Context) error {
 	book := Book{Store: c.store, Image: c.image}
 	c.pool = runners.NewPool(runners.Shared{
 		Book: book, Machine: c.machine, Whole: whole, Swap: noSwap,
-		Reserve:  runners.Resources{NanoCPUs: int64(f.Reserve.CPU), MemoryBytes: int64(f.Reserve.Memory), SwapBytes: int64(f.Reserve.Swap)},
-		Instance: instance, Passes: c.beats.counts, Log: c.Log,
+		Reserve: reserved(f), Instance: instance, Passes: c.beats.counts, Log: c.Log,
 	})
 	// It comes before the pool begins, or nobody would lead the runners that the last controller left.
 	c.servings, err = newServings(c.inside.ctx, servingParts{Book: book, Pool: c.pool, Jobs: c.jobs, Unfit: c.unfit, Accounts: c.accounts, Profiles: f.Profiles, Beats: c.beats, Log: c.Log})
@@ -241,13 +239,8 @@ func (c *controller) prepare(ctx context.Context) error {
 // meet asks the engine what it is and has, and writes that down before any image is judged: one that
 // passed with another engine would serve.
 func (c *controller) meet(ctx context.Context) (self engine.Self, whole runners.Resources, noSwap, err error) {
-	asked, enough := context.WithTimeoutCause(ctx, answers, fmt.Errorf("it did not answer in %s", answers))
-	defer enough()
-	if c.facts, err = c.Engine.Facts(asked); err != nil {
-		return self, whole, nil, fmt.Errorf("ask the engine what it is: %w", err)
-	}
-	if self, err = c.Engine.Self(asked); err != nil {
-		return self, whole, nil, fmt.Errorf("find our own container: %w", err)
+	if c.facts, self, err = c.Meet(ctx); err != nil {
+		return self, whole, nil, err
 	}
 	e := c.facts
 	if !e.Supported {
@@ -256,8 +249,7 @@ func (c *controller) meet(ctx context.Context) (self engine.Self, whole runners.
 	if !self.Returns {
 		c.Log.Warn(`Docker may leave this container stopped once it ends, and no job begins then until somebody starts it: its restart policy has to be "always"`)
 	}
-	swap, noSwap := runners.ReadSwap(c.Proc)
-	whole = runners.Resources{NanoCPUs: e.Processors, MemoryBytes: e.Memory, SwapBytes: swap}
+	whole, noSwap = c.whole(e)
 	if err := c.store.Update(ctx, func(tx *state.Tx) error {
 		return tx.RecordEngine(state.Engine{ID: e.ID, Name: e.Name, Version: e.Version, Architecture: e.Architecture, LiveRestore: e.Outlives, Capacity: state.Resources(whole)})
 	}); err != nil {
@@ -288,7 +280,7 @@ func (c *controller) begin() {
 		defer close(c.pooled)
 		c.lost = c.pool.Run(c.inside.ctx, c.halt)
 	}()
-	for _, loop := range []func(context.Context){c.networks.Run, c.disks.Run, c.images.Run, c.admission.Run, c.isolation, c.staysTheSame, c.history, c.beats.Run} {
+	for _, loop := range []func(context.Context){c.networks.Run, c.disks.Run, c.images.Run, c.admission.Run, c.isolation, c.clears, c.staysTheSame, c.history, c.beats.Run} {
 		c.inside.running.Go(func() { loop(c.inside.ctx) })
 	}
 	c.outside.running.Go(func() { c.sets.Keep(c.outside.ctx) })

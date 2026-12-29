@@ -5,10 +5,19 @@ package command
 
 import (
 	"bytes"
+	"context"
+	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/rhobuild/runpool/v2/internal/config"
+	"github.com/rhobuild/runpool/v2/internal/controller"
+	"github.com/rhobuild/runpool/v2/internal/disk"
+	"github.com/rhobuild/runpool/v2/internal/doctor"
+	"github.com/rhobuild/runpool/v2/internal/state"
 )
 
 // withToken gives that configuration with a file for its token, which has this mode.
@@ -21,8 +30,8 @@ func withToken(t *testing.T, text string, mode os.FileMode) (config, token strin
 	return strings.Replace(text, "/run/token", token, 1), token
 }
 
-// TestDoctorJudgesTheFiles as the start of the controller does. A warning alone is a yes, and what is
-// wrong with one of them hides nothing of the others.
+// TestDoctorJudgesTheFiles as the start of the controller does, and the machine unless it is told not to. A
+// warning alone is a yes, and what is wrong with one of them hides nothing of the others.
 func TestDoctorJudgesTheFiles(t *testing.T) {
 	right, _ := withToken(t, asked, 0o600)
 	open, token := withToken(t, strings.Replace(asked, "targets:", "  - {name: second, cpu: 1, memory: 1GiB, files: {/a: two}}\n"+
@@ -31,15 +40,30 @@ func TestDoctorJudgesTheFiles(t *testing.T) {
 		text string
 		code int
 		says []string // each at the beginning of a line
+		asks bool     // the machine too
 	}{
-		"all is right":            {right, 0, []string{"good           the configuration: ", "warning        the isolation: ", "good           the profile runpool-standard: ", "good           the credential github: "}},
-		"a refused configuration": {right + "logs: {}\nagain: 1\n", 1, []string{"bad            the configuration: ", "               " /* the second line */}},
+		"all is right":            {right, 0, []string{"good           the configuration: ", "warning        the isolation: ", "good           the profile runpool-standard: ", "good           the credential github: "}, false},
+		"and the machine":         {right, 1, []string{"good           the configuration: ", `bad            the container engine: no\x1b[31m`, "not looked at  the check of this machine: "}, true},
+		"a refused configuration": {right + "logs: {}\nagain: 1\n", 1, []string{"bad            the configuration: ", "               " /* the second line */}, false},
 		"three files": {strings.Replace(open, "profiles: [runpool-standard]", "profiles: [runpool-standard, second, third]", 1), 1,
-			[]string{"warning        the networks: ", "good           the profile runpool-standard: ", "bad            the profile second: ", "bad            the profile third: ", "bad            the credential github: others may use the secret file " + token}},
+			[]string{"warning        the networks: ", "good           the profile runpool-standard: ", "bad            the profile second: ", "bad            the profile third: ", "bad            the credential github: others may use the secret file " + token}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var out bytes.Buffer
-			code := Command{Out: &out}.doctor(t.Context(), []string{"--config-only", "--config", written(t, tc.text)}, t.TempDir())
+			words, asked := []string{"--config", written(t, tc.text)}, false
+			if !tc.asks {
+				words = append(words, "--config-only")
+			}
+			code := Command{Out: &out}.doctor(t.Context(), words, doctor.Machine{Folder: t.TempDir(), From: func(_ context.Context, f *config.File, _ string, _ *slog.Logger) (controller.Parts, error) {
+				asked = true
+				return controller.Parts{
+					File: f, Disks: func(context.Context) ([]disk.Space, error) { return nil, nil },
+					Read: func(context.Context) (*state.Store, error) { return nil, state.ErrNoState },
+				}, errors.New("no\x1b[31m") // which would have a terminal write in red
+			}})
+			if asked != tc.asks {
+				t.Errorf("it asks the machine: %t", asked)
+			}
 			if code != tc.code {
 				t.Errorf("it ends with %d; want %d", code, tc.code)
 			}
