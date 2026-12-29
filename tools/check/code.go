@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -58,10 +59,14 @@ func judgeCode(ctx context.Context, t *tree, _ asked) verdict {
 	}
 	var said []linted
 	for _, b := range builds {
-		one, err := t.golangci(ctx, t.root, b.env, program, b.folders...)
+		one, err := t.golangci(ctx, t.path(b.module), b.env, program, b.folders...)
 		if err != nil {
 			v.err = err
 			return v
+		}
+		for i := range one.Issues { // it names a file from its module
+			at := &one.Issues[i].Pos
+			at.Filename = path.Join(b.module, filepath.ToSlash(at.Filename))
 		}
 		v.read += b.files
 		said = append(said, one)
@@ -126,7 +131,7 @@ func (t *tree) refusals(builds []linted) (found []problem, left []string) {
 // uncompiled gives the errors of a compiler. What the go command says of a
 // package comes at the first line of it, with the places in the text.
 func (t *tree) uncompiled(i issue) []problem {
-	found := t.places(i.Text)
+	found := t.placesFrom(t.home(i.Pos.Filename), i.Text)
 	if len(found) == 0 {
 		first, rest, _ := strings.Cut(strings.TrimPrefix(i.Text, ": "), "\n")
 		found = []problem{{path: filepath.ToSlash(i.Pos.Filename), line: i.Pos.Line, what: first,

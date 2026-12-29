@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -76,6 +77,29 @@ func (t *tree) with(folder, suffix string) []string {
 	return slices.DeleteFunc(slices.Clone(t.files), func(name string) bool {
 		return !strings.HasSuffix(name, suffix) || folder != "" && !strings.HasPrefix(name, folder+"/")
 	})
+}
+
+// modules gives the folders of the modules that have code here, that of the product
+// first. The go command does not go into another module, so each is read by itself.
+func (t *tree) modules() []string {
+	found := []string{"."}
+	for _, name := range t.with("", "/go.mod") {
+		if folder := path.Dir(name); len(t.with(folder, ".go")) > 0 {
+			found = append(found, folder)
+		}
+	}
+	return found
+}
+
+// home gives the folder of the module that has a file or a folder.
+func (t *tree) home(name string) string {
+	home := "."
+	for _, module := range t.modules()[1:] {
+		if strings.HasPrefix(name+"/", module+"/") {
+			home = module
+		}
+	}
+	return home
 }
 
 // output is what a program said and how it ended.
@@ -151,10 +175,10 @@ func (p goPackage) files() []string {
 	return slices.Concat(p.GoFiles, p.CgoFiles, p.TestGoFiles, p.XTestGoFiles)
 }
 
-// packages lists the packages, as a build with this environment and these flags
-// sees them. One that does not compile is in the list too.
-func (t *tree) packages(ctx context.Context, env []string, args ...string) ([]goPackage, error) {
-	args = append([]string{"list", "-e", "-json=ImportPath,Dir,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles"}, args...)
+// packages lists the packages of a module, as a build with this environment and these
+// flags sees them. One that does not compile is in the list too.
+func (t *tree) packages(ctx context.Context, module string, env []string, args ...string) ([]goPackage, error) {
+	args = append([]string{"-C", t.path(module), "list", "-e", "-json=ImportPath,Dir,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles"}, args...)
 	o, err := t.run(ctx, slices.Concat(offline, env), "go", args...)
 	if err != nil {
 		return nil, err
@@ -217,11 +241,18 @@ var told = regexp.MustCompile(`^(.+?):(\d+):(?:\d+:)? (.+)$`)
 
 // places reads the lines that name a place of the tree. What follows one, to
 // the next, is its detail.
-func (t *tree) places(text string) (found []problem) {
+func (t *tree) places(text string) []problem { return t.placesFrom(".", text) }
+
+// placesFrom reads what a program said that ran in a module, and names files from there.
+func (t *tree) placesFrom(module, text string) (found []problem) {
 	for line := range strings.Lines(text) {
 		line = strings.TrimRight(line, "\r\n")
 		if m := told.FindStringSubmatch(line); m != nil {
-			if name, ok := t.relative(m[1]); ok && slices.Contains(t.files, name) {
+			at := m[1]
+			if !filepath.IsAbs(at) {
+				at = filepath.Join(t.path(module), at)
+			}
+			if name, ok := t.relative(at); ok && slices.Contains(t.files, name) {
 				number, _ := strconv.Atoi(m[2]) //nolint:errcheck // the pattern takes digits alone
 				found = append(found, problem{path: name, line: number, what: m[3]})
 				continue

@@ -173,7 +173,7 @@ func (s *stream) lacksCompiler() bool {
 
 // broken gives what the compiler said of a package.
 func (s *stream) broken(t *tree, one *test, in suite) []problem {
-	found := t.places(s.builds[one.build])
+	found := t.placesFrom(t.home(in.folder), s.builds[one.build])
 	for i := range found {
 		found[i].compile = true
 	}

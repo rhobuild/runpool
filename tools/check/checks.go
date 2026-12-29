@@ -19,10 +19,13 @@ type check struct {
 	name  string
 	group string // the call that has it, beside its name; empty for its name alone
 	what  string
-	tools []string      // the folders of the modules of the programs that it runs
+	tools []string      // the folders of the modules of the programs that it runs, and withCode
 	limit time.Duration // of a call that has it
 	judge func(context.Context, *tree, asked) verdict
 }
+
+// withCode stands for each module of the tree that has code, for a check that reads them.
+const withCode = "..."
 
 // The groups: what reads the tree, what is built or written from it, what runs it,
 // and what an engine of Docker answers. Each has a machine of its own on GitHub.
@@ -35,15 +38,15 @@ const (
 
 // checks is every check that there is, in the order in which they are listed.
 var checks = []check{
-	{"code", lint, "golangci-lint, with the rules of .golangci.yml, over each Go file", []string{"tools/golangci"}, callLimit, judgeCode},
+	{"code", lint, "golangci-lint, with the rules of .golangci.yml, over each Go file", []string{"tools/golangci", withCode}, callLimit, judgeCode},
 	{"workflows", lint, "actionlint, with shellcheck in the commands", []string{"tools/actionlint"}, callLimit, judgeWorkflows},
 	{"message", lint, "the text of the commit that a change lands as keeps its signature", nil, callLimit, judgeMessage},
 	{"programs", made, "the programs compile for each platform, and the one of this computer reads its example", nil, callLimit, judgePrograms},
-	{"modules", made, "go.mod and go.sum hold what the code needs and no more", []string{"tools/actionlint", "tools/golangci", "tools/govulncheck", "tools/sqlc"}, callLimit, judgeModules},
+	{"modules", made, "go.mod and go.sum hold what the code needs and no more", []string{"tools/actionlint", "tools/golangci", "tools/govulncheck", "tools/sqlc", withCode}, callLimit, judgeModules},
 	{"sql", made, "the Go code of each store is the one of its queries", []string{"tools/sqlc"}, callLimit, judgeSQL},
 	{"reference", made, "the pages of the commands are those of the program", nil, callLimit, judgeReference},
-	{"test", tests, "every test that needs no Docker and no GitHub, with the race detector", nil, callLimit, judgeTests},
-	{"vulnerabilities", "", "govulncheck: a known fault in what the programs call", []string{"tools/govulncheck"}, callLimit, judgeVulnerabilities},
+	{"test", tests, "every test that needs no Docker and no GitHub, with the race detector", []string{withCode}, callLimit, judgeTests},
+	{"vulnerabilities", "", "govulncheck: a known fault in what the programs call", []string{"tools/govulncheck", withCode}, callLimit, judgeVulnerabilities},
 	{"workflow-safety", "", "zizmor: what a workflow gives to somebody who should not have it", nil, callLimit, judgeSafety},
 	{"image", "", "the image that `go run ./tools/build image` made starts its programs, and a clean checkout gives the same; it needs Docker", nil, imageLimit, judgeImage},
 	{inCapsules, "", "the programs of that image do their work in the capsules of jobs, and the network of the machine is after them what it was; only a machine of GitHub runs it", nil, capsulesLimit, judgeCapsules},

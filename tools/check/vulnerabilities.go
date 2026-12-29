@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -39,30 +40,35 @@ func judgeVulnerabilities(ctx context.Context, t *tree, _ asked) verdict {
 		return v
 	}
 	linux := []string{"GOOS=linux"}
-	list, err := t.packages(ctx, linux, "./...")
-	if err != nil {
-		v.err = err
-		return v
-	}
-	var o output
-	v.err = repeated(ctx, func(ctx context.Context) error {
-		var err error
-		o, err = t.start(ctx, t.root, slices.Concat(offline, linux), program, "-format", "json", "./...")
-		if err == nil && o.code != 0 {
-			err = errors.New(o.said())
+	for _, module := range t.modules() {
+		list, err := t.packages(ctx, module, linux, "./...")
+		if err != nil {
+			v.err = err
+			return v
 		}
-		return err
-	})
-	if v.err != nil {
-		return v
+		var o output
+		if v.err = repeated(ctx, func(ctx context.Context) error {
+			var err error
+			o, err = t.start(ctx, t.path(module), slices.Concat(offline, linux), program, "-format", "json", "./...")
+			if err == nil && o.code != 0 {
+				err = errors.New(o.said())
+			}
+			return err
+		}); v.err != nil {
+			return v
+		}
+		v.read += len(list)
+		found, err := t.findings(module, o.stdout)
+		v.add(found...)
+		if v.err = err; err != nil {
+			return v
+		}
 	}
-	v.read = len(list)
-	v.problems, v.err = t.findings(o.stdout)
 	return v
 }
 
-// findings gives each fault whose function this tree calls, once.
-func (t *tree) findings(text string) (found []problem, err error) {
+// findings gives each fault whose function a module calls, once.
+func (t *tree) findings(module, text string) (found []problem, err error) {
 	told := map[string]bool{}
 	for decoder := json.NewDecoder(strings.NewReader(text)); ; {
 		var message struct{ Finding *finding }
@@ -81,7 +87,7 @@ func (t *tree) findings(text string) (found []problem, err error) {
 		if f.FixedVersion != "" {
 			fixed = f.FixedVersion + " corrects it"
 		}
-		p := problem{path: "go.mod", what: fmt.Sprintf("%s: %s %s has a known fault that this tree reaches, and %s",
+		p := problem{path: file(module, "go.mod"), what: fmt.Sprintf("%s: %s %s has a known fault that this tree reaches, and %s",
 			f.OSV, at.Module, at.Version, fixed)}
 		for _, step := range slices.Backward(f.Trace) {
 			name := step.Function
@@ -91,7 +97,11 @@ func (t *tree) findings(text string) (found []problem, err error) {
 			p.detail = append(p.detail, step.Package+"."+name)
 		}
 		if last := f.Trace[len(f.Trace)-1]; last.Position != nil {
-			if name, ok := t.relative(last.Position.Filename); ok {
+			at := last.Position.Filename
+			if !filepath.IsAbs(at) { // it is from its module
+				at = filepath.Join(t.path(module), at)
+			}
+			if name, ok := t.relative(at); ok {
 				p.path, p.line = name, last.Position.Line
 			}
 		}

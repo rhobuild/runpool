@@ -84,6 +84,30 @@ func TestACallForSomeTests(t *testing.T) {
 	}
 }
 
+// The tests of another module run with the rest, also when the call names all below a
+// folder, or alone when it names their package, and are told by their place from the root.
+func TestATestOfAnotherModule(t *testing.T) {
+	const head = "package a\n\nimport \"testing\"\n\n"
+	planted := plant(t, map[string]string{"go.mod": goMod, "b/go.mod": "module example.test/b\n\ngo 1.25\n",
+		"a_test.go":     head + "func TestGood(t *testing.T) {}\n",
+		"b/c/a_test.go": head + "func TestBad(t *testing.T) { t.Error(1) }\n",
+		"b/d/a_test.go": head + "func TestTypes(t *testing.T) { var _ int = \"x\" }\n"})
+	const bad, types = "b/c/a_test.go:5: TestBad: 1", "b/d/a_test.go:5: cannot use \"x\" (untyped string constant) as int value in variable declaration"
+	for call, want := range map[string][]string{"": {bad, types}, "b/c": {bad}, "...": {bad, types}} {
+		var ask asked
+		if call != "" {
+			ask.packages = []string{planted.path(call)}
+		}
+		v := judgeTests(t.Context(), planted, ask)
+		got := shown(v.problems)
+		slices.Sort(got)
+		same(t, got, want...)
+		if v.read != len(want) { // TestGood runs with all of them, and TestTypes never
+			t.Errorf("of %q it read %d", call, v.read)
+		}
+	}
+}
+
 // With a tag a package has other files, and a test that one of them brings and that never
 // ran is told.
 func TestATagSaysWhichTestsThereAre(t *testing.T) {

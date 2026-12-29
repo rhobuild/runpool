@@ -195,7 +195,9 @@ Standard-library code is preferred when it is clearer, but avoiding a mature
 dependency is not a goal by itself. A program that checks the code is declared in a
 module below `tools/` and runs through `go tool -modfile=`, so an update or an alert
 of one is not read as one of the product; the project does not add a second language
-toolchain for repository linting.
+toolchain for repository linting. `tools/publish`, which publishes a release, has a module
+of its own for the same reason, and its code in it: `go tool check` judges each module that
+has code.
 
 ## Pull requests and commits
 
