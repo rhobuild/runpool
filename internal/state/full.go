@@ -20,7 +20,7 @@ import (
 )
 
 // ErrDiskFull is of a controller that finds no room on the disk of its folder, also once
-// its machine was asked for some, and of a command in its place, which asks for none.
+// its machine was asked for some, and of a command, which asks for none.
 var ErrDiskFull = errors.New("the disk has no room for the state")
 
 // beside is more than SQLite makes beside a store to open it, which is 32 KiB for each
@@ -53,19 +53,28 @@ func (s *Store) enterFreeing(ctx context.Context, by door, forms []string, faile
 	return by.judge(s.path, because(s.path, s.enter(ctx, by, forms)))
 }
 
-// judge says of a failure that the disk has no room, when that is what the system says.
+// judge says of a failure that the disk has no room, when that is what the system says. A
+// command beside the controller writes nothing to ask the disk.
 func (by door) judge(path string, failed error) error {
 	number := code(failed)
-	if number == sqlite3.SQLITE_FULL || full(failed) {
+	if number == sqlite3.SQLITE_FULL || full(failed) || !by.locks && noneBeside(path, number) {
 		return fmt.Errorf("%w: %w", ErrDiskFull, failed)
 	}
-	if !mayBeFull(number) {
+	if !by.locks || !mayBeFull(number) {
 		return failed
 	}
 	if said := by.room(path); full(said) {
 		return fmt.Errorf("%w (%w): %w", ErrDiskFull, said, failed)
 	}
 	return failed
+}
+
+// noneBeside says whether SQLite had no room for the files beside a store. It has a number
+// for one that it cannot fill. Of one that it cannot make, the disk says how many it takes.
+func noneBeside(path string, number int) bool {
+	var on syscall.Statfs_t
+	return number == sqlite3.SQLITE_IOERR_SHMSIZE ||
+		number&0xff == sqlite3.SQLITE_CANTOPEN && syscall.Statfs(filepath.Dir(path), &on) == nil && on.Files > 0 && on.Ffree == 0
 }
 
 // room asks the disk of a store whether it takes what SQLite makes beside it.

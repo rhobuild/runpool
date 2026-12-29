@@ -56,8 +56,9 @@ var (
 	ErrNotOurs = errors.New("this is not a state of Runpool, or its beginning is damaged, and it was not changed: " +
 		"if Runpool worked in this folder, copy it whole first; if not, give Runpool a folder of its own")
 	// ErrDamaged is of a store in which SQLite finds a fault, or that does not say
-	// which instance it is of. It promises no repair: one that opens again may have
-	// lost its instance and all that it knew.
+	// which instance it is of, or that has a row with a text that cannot be read. It
+	// promises no repair: one that opens again may have lost its instance and all that
+	// it knew.
 	ErrDamaged = errors.New("the state is damaged: stop Runpool and copy its whole folder before anything else")
 	// ErrOlder is of a store that this version has not moved forward yet.
 	ErrOlder = errors.New("an older version of Runpool wrote this state: `runpool serve` of this version moves it forward when it starts")
@@ -143,10 +144,7 @@ func open(ctx context.Context, dir string, by door, forms []string) (*Store, err
 		}
 		s.lock = lock
 	}
-	err := because(path, s.enter(ctx, by, forms))
-	if err != nil && by.locks {
-		err = by.judge(path, err)
-	}
+	err := by.judge(path, because(path, s.enter(ctx, by, forms)))
 	if err != nil && by.mode == makes {
 		err = s.enterFreeing(ctx, by, forms, err)
 	}

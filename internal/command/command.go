@@ -86,7 +86,7 @@ func (c Command) fails(why error, log *slog.Logger) int {
 	told := make(chan struct{})
 	go func() {
 		defer close(told)
-		fmt.Fprintln(c.Err, "runpool:", why)
+		fmt.Fprintln(harmless{c.Err}, "runpool:", why)
 		if log != nil {
 			log.Error("the controller ended", "error", why)
 		}
