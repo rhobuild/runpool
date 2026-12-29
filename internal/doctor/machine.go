@@ -25,7 +25,8 @@ type Machine struct {
 	From func(ctx context.Context, f *config.File, dir string, log *slog.Logger) (controller.Parts, error)
 }
 
-// Look judges the machine for a configuration and the files of its profiles, or for none when that was refused.
+// Look judges the machine for a configuration and the files of its profiles, or for none when that was refused,
+// and what GitHub answers at the addresses of that configuration by the way that a controller there goes.
 // It tells each finding as soon as it has it, and what is wrong with one part hides nothing of the others. The
 // check that the controller makes of its machine comes last, since it takes minutes.
 func (m Machine) Look(ctx context.Context, f *config.File, files []config.Files, tell func(Finding)) {
@@ -51,6 +52,7 @@ func (m Machine) Look(ctx context.Context, f *config.File, files []config.Files,
 	l.folder()
 	l.state(ctx)
 	l.former(ctx)
+	l.github(ctx)
 	l.check(ctx)
 	if ctx.Err() != nil {
 		tell(Finding{NotLookedAt, "the rest", "this command was stopped before its end"})
