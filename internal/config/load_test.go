@@ -92,17 +92,17 @@ func TestAFileIsLoadedForTheMachine(t *testing.T) {
 func TestAllThatStopsTheStartIsToldAtOnce(t *testing.T) {
 	const variable, byIt, ofFile = "RUNPOOL_GITHUB_TOKEN=a-made-up-token", "1 of the variables", "its apiVersion is"
 	old, wrong := t.TempDir(), with(t, "memory: 6GiB", "memory: a-secret")
-	writes(t, filepath.Join(old, migration.File), "")
+	writes(t, filepath.Join(old, migration.StateFileV1), "")
 	for name, test := range map[string]struct {
 		path, state string
 		environ     []string
 		says        []string // in this order
 		never       string
 	}{
-		"a volume":               {configured(t, smallest), old, nil, []string{migration.File}, "\n\n" + "config.yaml"},
+		"a volume":               {configured(t, smallest), old, nil, []string{migration.StateFileV1}, "\n\n" + "config.yaml"},
 		"a variable and a field": {configured(t, wrong), t.TempDir(), []string{variable}, []string{byIt, "\n\n", "profiles[0].memory: "}, ofFile},
-		"a volume and no file":   {filepath.Join(old, "none"), old, nil, []string{migration.File, "there is no such file"}, ofFile},
-		"all of version 1":       {configured(t, ofVersionOne), old, []string{variable}, []string{migration.File, ofFile, byIt}, "it has to be runpool"},
+		"a volume and no file":   {filepath.Join(old, "none"), old, nil, []string{migration.StateFileV1, "there is no such file"}, ofFile},
+		"all of version 1":       {configured(t, ofVersionOne), old, []string{variable}, []string{migration.StateFileV1, ofFile, byIt}, "it has to be runpool"},
 		"a volume that nobody can look at": {
 			configured(t, wrong), "no name has\x00this", []string{variable}, []string{"look for the state of Runpool 1.x: ", "RUNPOOL_GITHUB_TOKEN\n", "profiles[0].memory: "}, ofFile,
 		},

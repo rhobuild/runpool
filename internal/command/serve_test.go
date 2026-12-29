@@ -92,7 +92,7 @@ func TestTheExitCodeOfEachEnd(t *testing.T) {
 func TestAWrongFileOpensNothing(t *testing.T) {
 	for name, tc := range map[string]struct{ text, left, environ string }{
 		"a wrong field":           {text: asked + "logs: {}\n"},
-		"the state of version 1":  {text: asked, left: migration.File},
+		"the state of version 1":  {text: asked, left: migration.StateFileV1},
 		"a variable of version 1": {text: asked, environ: "RUNPOOL_TIER=standard"},
 	} {
 		t.Run(name, func(t *testing.T) {

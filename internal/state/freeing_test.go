@@ -276,8 +276,8 @@ func TestRoomIsAskedForNoOtherFailure(t *testing.T) {
 		}
 	})
 	t.Run("a volume of version 1", func(t *testing.T) {
-		dir := folder(t, map[string]string{migration.File: "what 1.x wrote"})
-		if r := (*migration.Refusal)(nil); !errors.As(refused(t, place{frees: nothing(t)}.opens(disk{}), dir), &r) {
+		dir := folder(t, map[string]string{migration.StateFileV1: "what 1.x wrote"})
+		if r := (*migration.RequiredError)(nil); !errors.As(refused(t, place{frees: nothing(t)}.opens(disk{}), dir), &r) {
 			t.Error("it is not refused for what it is")
 		}
 	})

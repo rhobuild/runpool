@@ -9,36 +9,36 @@ import "slices"
 // names are those of the compose file of 1.x until the step that writes the
 // one of version 2.
 const (
-	putBack = `If RUNPOOL_IMAGE, compose.yaml or config.yaml is already that of version 2, put
+	stepRestoreFiles = `If RUNPOOL_IMAGE, compose.yaml or config.yaml is already that of version 2, put
    back the one of 1.x: the next steps need the three. A platform may run the
    project under a name of its own: this says which, and each docker compose below
    then needs -p with that name:
 
        docker compose ls --all`
 
-	stop = `Stop the controller. It takes no new job, and those that run go on:
+	stepStop = `Stop the controller. It takes no new job, and those that run go on:
 
        docker compose stop controller`
 
-	wait = `Wait until this prints nothing. Each line is a job that still runs, or a runner
+	stepWaitForJobs = `Wait until this prints nothing. Each line is a job that still runs, or a runner
    that has none. Such a runner may never end by itself: when GitHub shows no job
    that runs on this machine, go on, and the step that takes 1.x out ends it:
 
        docker ps --filter label=io.runpool.role=capsule --format '{{.Names}}  {{.Status}}'`
 
-	find = `Read the name of the volume, which the next steps call VOLUME. When
+	stepFindVolume = `Read the name of the volume, which the next steps call VOLUME. When
    RUNPOOL_STATE_DIR names a folder, it is what compose.yaml of 1.x mounts there,
    whatever this prints:
 
        docker volume ls --quiet --filter name=runpool-state`
 
-	save = `To keep the history of 1.x, save the volume. The second command has to print
+	stepBackup = `To keep the history of 1.x, save the volume. The second command has to print
    runpool.db, or nothing was saved:
 
        docker run --rm -v VOLUME:/state:ro busybox tar -czf - -C /state . > runpool-1.x.tgz
        tar -tzf runpool-1.x.tgz | grep runpool.db`
 
-	uninstall = `Take 1.x out. The first command deletes nothing: it says what would go, and
+	stepUninstall = `Take 1.x out. The first command deletes nothing: it says what would go, and
    prints ID. The second deletes the containers, the networks, the caches, the
    scale sets at GitHub and the history of 1.x. An attempt that waits for a lease
    is a job that 1.x took and did not begin: it may have to be run again at GitHub.
@@ -48,20 +48,20 @@ const (
        docker compose run --rm controller uninstall --delete-scale-sets
        docker compose run --rm controller uninstall --confirm=ID --delete-scale-sets`
 
-	removeVolume = `Remove the containers of 1.x that are stopped, and then its volume:
+	stepRemoveVolume = `Remove the containers of 1.x that are stopped, and then its volume:
 
        docker compose down --remove-orphans
        docker volume rm VOLUME`
 
-	removeFile = `Remove the state of 1.x from the volume. The state of version 2 is in the same
+	stepRemoveStateFile = `Remove the state of 1.x from the volume. The state of version 2 is in the same
    volume and stays:
 
        docker run --rm -v VOLUME:/state busybox rm -f /state/runpool.db /state/runpool.db-wal /state/runpool.db-shm`
 
-	remap = `If this machine will use userns-remap, turn it on in Docker now, and not
+	stepRemapUsers = `If this machine will use userns-remap, turn it on in Docker now, and not
    before. It hides the images, containers and volumes that Docker already has.`
 
-	write = `Put compose.yaml of version 2 in place. While config.yaml is still that of 1.x,
+	stepTranslate = `Put compose.yaml of version 2 in place. While config.yaml is still that of 1.x,
    this writes the one of version 2 into another file, and says what to look at in it:
 
        docker compose run --rm -T runpool migrate > config-2.yaml
@@ -70,31 +70,31 @@ const (
    its variables and had no config.yaml, there is nothing to translate: write one for
    version 2, which says what takes the place of each variable that it still finds.`
 
-	start = `Start version 2. It begins with no history, and does not read the saved one:
+	stepStart = `Start version 2. It begins with no history, and does not read the saved one:
 
        docker compose up -d`
 
-	goOn = `Put compose.yaml and config.yaml of version 2 back, and start it. It goes on
+	stepResume = `Put compose.yaml and config.yaml of version 2 back, and start it. It goes on
    from its own state:
 
        docker compose up -d --remove-orphans`
 
-	again = `Make the container again. It keeps the variables that it was made with, so to
+	stepRecreate = `Make the container again. It keeps the variables that it was made with, so to
    start the same one once more changes nothing:
 
        docker compose up -d`
 
-	look = `Correct what keeps Runpool from looking into that folder, and start it again.
+	stepFixAccess = `Correct what keeps Runpool from looking into that folder, and start it again.
    What is in it decides the rest: when other steps come then, follow those alone.`
 )
 
-// Steps gives, in their order, the steps from 1.x to version 2. Beside is for a
-// volume that has a store of version 2 as well, which has to stay. What is to clean
-// comes where 1.x, which may need it, runs no more, and version 2 has not run yet.
-func Steps(beside bool, clean ...string) []string {
-	takeOut := []string{putBack, stop, wait, find, save, uninstall}
-	if beside {
-		return slices.Concat(takeOut, []string{removeFile}, clean, []string{goOn})
+// uninstallSteps gives, in their order, the steps that take 1.x out and start version 2. KeepVolume is for
+// a volume that has a store of version 2 as well. The cleanup comes where 1.x, which may need what it
+// removes, runs no more, and version 2 has not run yet.
+func uninstallSteps(keepVolume bool, cleanup ...string) []string {
+	takeOut := []string{stepRestoreFiles, stepStop, stepWaitForJobs, stepFindVolume, stepBackup, stepUninstall}
+	if keepVolume {
+		return slices.Concat(takeOut, []string{stepRemoveStateFile}, cleanup, []string{stepResume})
 	}
-	return slices.Concat(takeOut, []string{removeVolume, remap}, clean, []string{write, start})
+	return slices.Concat(takeOut, []string{stepRemoveVolume, stepRemapUsers}, cleanup, []string{stepTranslate, stepStart})
 }

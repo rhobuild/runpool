@@ -53,13 +53,13 @@ func Config(name string, data []byte, architecture string) (Result, error) {
 	var notices, removed document.Problems
 	switch version, found := apiVersion(top); {
 	case !found:
-		err = document.Problems{{Place: top.Place, Field: "apiVersion", What: "it is not here, and one of 1.x has " + migration.APIVersion}}
-	case version.Text() == migration.APIVersion:
+		err = document.Problems{{Place: top.Place, Field: "apiVersion", What: "it is not here, and one of 1.x has " + migration.APIVersionV1}}
+	case version.Text() == migration.APIVersionV1:
 		file, notices, removed, err = v1.Translate(top, architecture)
 	case version.Text() == config.APIVersion:
 		err = document.Problems{{Place: version.Place, Field: version.Field, What: "the file is of version 2 already"}}
 	default:
-		err = document.Problems{{Place: version.Place, Field: version.Field, What: "one of 1.x has " + migration.APIVersion}}
+		err = document.Problems{{Place: version.Place, Field: version.Field, What: "one of 1.x has " + migration.APIVersionV1}}
 	}
 	if err != nil {
 		return Result{}, err

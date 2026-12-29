@@ -19,21 +19,21 @@ const Path = "/etc/runpool/config.yaml"
 
 // Load reads the configuration that path names, for a machine of this architecture. Its
 // error has at once all that keeps Runpool from starting: first what 1.x left, which is a
-// *migration.Refusal, and then what is wrong with the file, which is document.Problems. A
+// *migration.RequiredError, and then what is wrong with the file, which is document.Problems. A
 // file of 1.x has other fields, so none of them is judged.
 //
 // State is the folder of the state volume, and environ has the form of os.Environ. Of
 // both only names are looked at, and no variable says anything of the configuration.
 func Load(path, state, architecture string, environ []string) (*File, error) {
 	f, other, err := fromFile(path, architecture)
-	left := migration.Left(other, state, environ)
+	required := migration.Check(other, state, environ)
 	switch {
-	case left == nil:
+	case required == nil:
 		return f, err
-	case err == nil, other == migration.APIVersion:
-		return nil, left
+	case err == nil, other == migration.APIVersionV1:
+		return nil, required
 	}
-	return nil, fmt.Errorf("%w\n\n%w", left, err)
+	return nil, fmt.Errorf("%w\n\n%w", required, err)
 }
 
 // fromFile reads a file as parse does. A link is followed wherever it leads: whoever

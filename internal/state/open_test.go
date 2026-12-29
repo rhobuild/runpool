@@ -40,9 +40,9 @@ func TestAStoreKeepsItsInstance(t *testing.T) {
 func TestNoDoorOpensAVolumeOfVersionOne(t *testing.T) {
 	for name, by := range openers {
 		t.Run(name, func(t *testing.T) {
-			dir := folder(t, map[string]string{migration.File: "what 1.x wrote"})
+			dir := folder(t, map[string]string{migration.StateFileV1: "what 1.x wrote"})
 			before := contents(t, dir)
-			if r := (*migration.Refusal)(nil); !errors.As(refused(t, by, dir), &r) || !removesTheVolume(r) {
+			if r := (*migration.RequiredError)(nil); !errors.As(refused(t, by, dir), &r) || !removesTheVolume(r) {
 				t.Errorf("the refusal is %+v; want the one of a volume that 1.x alone used", r)
 			}
 			if after := contents(t, dir); !maps.Equal(before, after) {
@@ -56,12 +56,12 @@ func TestNoDoorOpensAVolumeOfVersionOne(t *testing.T) {
 // one that migration looks for. With another, the steps that the operator gets
 // would remove the volume, and the store with it.
 func TestTheRefusalOfVersionOneKnowsThisStore(t *testing.T) {
-	dir := folder(t, map[string]string{migration.File: "what 1.x wrote"})
+	dir := folder(t, map[string]string{migration.StateFileV1: "what 1.x wrote"})
 	made := t.TempDir()
 	closed(t, enter(t, Open, made))
 	copied(t, made, dir)
 	for name, by := range openers {
-		if r := (*migration.Refusal)(nil); !errors.As(refused(t, by, dir), &r) || removesTheVolume(r) {
+		if r := (*migration.RequiredError)(nil); !errors.As(refused(t, by, dir), &r) || removesTheVolume(r) {
 			t.Errorf("%s: the refusal is %+v; want one that knows of the store beside", name, r)
 		}
 	}
@@ -69,7 +69,7 @@ func TestTheRefusalOfVersionOneKnowsThisStore(t *testing.T) {
 
 // removesTheVolume says whether the steps of a refusal end the volume, which is
 // right only when no store of this version is in it.
-func removesTheVolume(r *migration.Refusal) bool {
+func removesTheVolume(r *migration.RequiredError) bool {
 	return strings.Contains(r.Error(), "docker volume rm")
 }
 
