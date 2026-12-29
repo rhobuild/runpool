@@ -105,3 +105,11 @@ func because(path string, err error) error {
 	}
 	return fmt.Errorf("%w (%w)", reason, err)
 }
+
+// located is because for who has the store open, and names its file.
+func (s *Store) located(err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("%s: %w", s.path, because(s.path, err))
+}

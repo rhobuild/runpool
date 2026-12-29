@@ -44,11 +44,11 @@ func (s *Store) Intact(ctx context.Context) error {
 	defer s.running.RUnlock()
 	// It reads by a connection of its own, so a look tells first whether the store is still
 	// open: with one that was closed, somebody else may have the folder.
-	err := s.View(ctx, func(*View) error { return nil })
+	err := s.view(ctx, func(*View) error { return nil })
 	if err == nil {
 		err = intactBy(ctx, s.path, reads)
 	}
-	return because(s.path, err)
+	return s.located(err)
 }
 
 func intactBy(ctx context.Context, path, mode string) error {

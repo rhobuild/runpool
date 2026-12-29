@@ -58,6 +58,7 @@ type Engine struct {
 	Architecture string    `json:"architecture"` // in the words of Go
 	LiveRestore  bool      `json:"liveRestore"`  // the jobs go on when the engine itself starts again
 	Capacity     Resources `json:"capacity"`
+	SwapError    string    `json:"swapError"` // why nobody could read the swap, which is 0 in Capacity then
 }
 
 // Resources is what a machine has, or what is taken of it. A processor is counted
@@ -243,6 +244,7 @@ func (tx *Tx) RecordEngine(engine Engine) error {
 			return err
 		}
 	}
+	engine.SwapError = cut(engine.SwapError)
 	text, err := encode(engine)
 	if err != nil {
 		return err

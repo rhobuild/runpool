@@ -43,8 +43,13 @@ type Tx struct {
 }
 
 // View gives do a look at the store. It waits for nobody who writes by another
-// Store, and for whatever goes on by this one.
+// Store, and for whatever goes on by this one. Its error names the file, with what to
+// do when that is damaged, and says of a limit that the disk may be slow.
 func (s *Store) View(ctx context.Context, do func(*View) error) error {
+	return s.located(s.view(ctx, do))
+}
+
+func (s *Store) view(ctx context.Context, do func(*View) error) error {
 	return s.transact(ctx, true, func(v View) error { return do(&v) })
 }
 
@@ -64,7 +69,7 @@ func (s *Store) Update(ctx context.Context, do func(*Tx) error) error {
 	})
 }
 
-func (s *Store) transact(caller context.Context, readOnly bool, do func(View) error) error {
+func (s *Store) transact(caller context.Context, readOnly bool, do func(View) error) (err error) {
 	if begins := s.told.Load(); begins != nil {
 		defer (*begins)()()
 	}
@@ -80,7 +85,14 @@ func (s *Store) transact(caller context.Context, readOnly bool, do func(View) er
 		return fmt.Errorf("begin a transaction: %w", s.keeper.blamed(caller, asked, err))
 	}
 	defer conn.Close()
-	if !readOnly {
+	if readOnly {
+		// From here on it waits for the disk alone. The error of a change is given as it is.
+		defer func() {
+			if err != nil && ctx.Err() != nil && caller.Err() == nil {
+				err = fmt.Errorf("the state gave no answer in %s, as when its disk is slow or hangs: %w", limit, err)
+			}
+		}()
+	} else {
 		s.keeper.asks()
 	}
 	tx, err := conn.BeginTx(ctx, &sql.TxOptions{ReadOnly: readOnly})

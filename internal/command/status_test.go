@@ -1,0 +1,200 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Rhobuild
+
+package command
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"testing/synctest"
+	"time"
+
+	"github.com/rhobuild/runpool/v2/internal/state"
+)
+
+// works is what a controller writes that has nothing to do.
+func works(tx *state.Tx) error {
+	err := errors.Join(tx.RecordControllerStarted(), tx.RecordStarted(), tx.OpenAdmission())
+	for _, name := range []state.LoopName{state.LoopSessions, state.LoopCount, state.LoopDisk, state.LoopNetwork, state.LoopRunner} {
+		err = errors.Join(err, tx.RecordHeartbeat(name, ""))
+	}
+	return err
+}
+
+// stateWith gives a machine whose controller runs, with these changes in its state.
+func stateWith(t *testing.T, changes ...func(tx *state.Tx) error) looked {
+	t.Helper()
+	at := looked{folder: t.TempDir()}
+	store, err := state.Open(t.Context(), at.folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() }) // The controller has it while status looks.
+	for _, change := range changes {
+		if err := store.Update(t.Context(), change); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at.proc = machineOf("0000000000000000: 00000002 00000000 00010000 0001 01 31337 @runpool-controller-" + store.Instance() + "\n")
+	return at
+}
+
+// machineOf is the /proc of a machine with these programs that have a name on its network.
+func machineOf(named string) fs.FS {
+	return fstest.MapFS{"net/unix": {Data: []byte("Num RefCount Protocol Flags Type St Inode Path\n" + named)}}
+}
+
+// asks gives the code of a question to status, and what it says on each side.
+func (at looked) asks(t *testing.T, words ...string) (code int, out, errs string) {
+	t.Helper()
+	var one, other bytes.Buffer
+	code = Command{Out: &one, Err: &other}.status(t.Context(), words, at)
+	return code, one.String(), other.String()
+}
+
+// TestAliveFailsOnlyForWhatARestartRepairs: a program that is started again for a refused credential, for a
+// low disk or for a wrong configuration is started again for ever.
+func TestAliveFailsOnlyForWhatARestartRepairs(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		at := stateWith(t, works, func(tx *state.Tx) error {
+			return errors.Join(tx.CloseAdmission("disk_low", "10 GiB are free"), tx.RecordHeartbeat(state.LoopCount, "GitHub answers 500"),
+				tx.RecordUnservedTargets([]state.UnservedTarget{{URL: "https://github.com/acme", ErrorInfo: state.ErrorInfo{Code: "credential_refused"}}}))
+		})
+		ask := func(want int) string {
+			t.Helper()
+			code, out, errs := at.asks(t, "--alive", "--config", "/none")
+			if code != want || (errs != "") != (want != 0) || out != "" {
+				t.Errorf("it ends with %d and says %q %q; want %d", code, out, errs, want)
+			}
+			return errs
+		}
+		ask(0)
+		time.Sleep(state.Silence) //nolint:forbidigo // in a bubble it moves the simulated clock, and waits for no machine
+		if says := ask(1); !strings.Contains(says, "sessions, count, disk, network, runner") {
+			t.Errorf("it does not name the loops: %q", says)
+		}
+	})
+}
+
+// TestCheckNamesEachThing in a line of its own, in the state and in the configuration, and says nothing on
+// a machine that is well.
+func TestCheckNamesEachThing(t *testing.T) {
+	path, lacks := written(t, asked), written(t, asked)
+	if err := os.Remove(filepath.Join(filepath.Dir(lacks), "files", "one")); err != nil {
+		t.Fatal(err)
+	}
+	refused := func(tx *state.Tx) error {
+		return tx.RecordUnservedTargets([]state.UnservedTarget{{URL: "https://github.com/acme", ErrorInfo: state.ErrorInfo{Code: "credential_refused", Message: "it is old\nand \x1b[2J"}}})
+	}
+	well, wrong := stateWith(t, works), stateWith(t, works, refused)
+	stopped := looked{well.folder, machineOf("")}
+	for name, tc := range map[string]struct {
+		at    looked
+		path  string
+		lines []string // how each begins
+	}{
+		"all is well":            {well, path, nil},
+		"two things":             {wrong, path + ".old", []string{`credential_refused: https://github.com/acme: it is old; and \x1b[2J, since 20`, "config_invalid: " + path + ".old: no controller starts "}},
+		"a file is gone":         {well, lacks, []string{"config_invalid: runpool-standard: a controller that starts "}},
+		"the controller stopped": {stopped, path, []string{"controller_stopped: no program has the name "}},
+		"none ever began":        {looked{folder: filepath.Join(t.TempDir(), "none")}, path, []string{"controller_stopped: "}},
+	} {
+		code, out, errs := tc.at.asks(t, "--check", "--config", tc.path)
+		have, right := strings.SplitAfter(out, "\n"), true
+		for i, line := range tc.lines {
+			right = right && i < len(have) && strings.HasPrefix(have[i], line)
+		}
+		if !right || len(have) != len(tc.lines)+1 || (code != 0) != (len(tc.lines) > 0) || errs != "" {
+			t.Errorf("%s: it ends with %d and says %q %q; want %q", name, code, out, errs, tc.lines)
+		}
+	}
+}
+
+// TestWhatCannotBeReadIsNoAnswer: a damaged state would pass for a machine that is well or on which no
+// controller ever began, and a machine that nobody could ask for one that has stopped.
+func TestWhatCannotBeReadIsNoAnswer(t *testing.T) {
+	path := written(t, asked)
+	folder := func(file, text string) looked {
+		at := looked{folder: t.TempDir()}
+		if err := os.WriteFile(filepath.Join(at.folder, file), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+	fails := func(t *testing.T, at looked, says string, questions ...string) {
+		t.Helper()
+		for _, question := range questions {
+			if code, out, errs := at.asks(t, question, "--config", path); code != 1 || out != "" || !strings.Contains(errs, says) {
+				t.Errorf("asked with %s it ends with %d and says %q %q; want %q", question, code, out, errs, says)
+			}
+		}
+	}
+	fails(t, folder(state.File, "a note"), state.ErrNotOurs.Error(), "--alive", "--check")
+	fails(t, folder(state.File+"-wal", "a log"), state.ErrOnlyLog.Error(), "--alive", "--check")
+	fails(t, looked{folder: t.TempDir()}, state.ErrNoState.Error(), "--alive")
+	fails(t, looked{stateWith(t, works).folder, fstest.MapFS{}}, "find out whether a controller runs", "--check")
+	damaged := state.File + ": " + state.ErrDamaged.Error()
+	onMachine(t, func(m *machine) {
+		store, err := state.OpenBeside(m.Context(), m.folder)
+		m.must(err)
+		m.must(errors.Join(store.Update(m.Context(), works), store.Close()))
+		m.damage("sqlite_autoindex_cache_volumes_1") // It is in the way of no reading.
+		at := looked{m.folder, machineOf("")}
+		fails(m.T, at, damaged, "--check")
+		if code, _, errs := at.asks(m.T, "--alive"); code != 0 {
+			m.Errorf("a controller that works would be ended, and none starts with a damaged state: it ends with %d and says %q", code, errs)
+		}
+	})
+	onMachine(t, func(m *machine) {
+		m.isOfAll()
+		fails(m.T, looked{m.folder, machineOf("")}, state.ErrDamaged.Error(), "--check")
+	})
+	onMachine(t, func(m *machine) {
+		m.damage("loops")
+		fails(m.T, looked{folder: m.folder}, damaged, "--alive")
+	})
+	if code, _, _ := stateWith(t, works).asks(t, "--check", "--alive"); code != 2 {
+		t.Errorf("of two questions it answers one alone, and ends with %d", code)
+	}
+}
+
+// hangs is a disk that gives no answer until the test is over.
+type hangs struct {
+	fs.FS
+	over <-chan struct{}
+}
+
+func (h hangs) Open(name string) (fs.File, error) {
+	<-h.over
+	return h.FS.Open(name)
+}
+
+// TestADiskThatHangsHoldsNoQuestion, or whoever asks each minute would have one more each time that does not end.
+// It says where all is that it was reading.
+func TestADiskThatHangsHoldsNoQuestion(t *testing.T) {
+	path := written(t, asked)
+	synctest.Test(t, func(t *testing.T) {
+		at, began := stateWith(t, works), time.Now()
+		at.proc = hangs{at.proc, t.Context().Done()}
+		code, out, errs := at.asks(t, "--check", "--config", path)
+		says := "in 30s: the state is in " + at.folder + ", and the configuration is " + path
+		if took := time.Since(began); code != 1 || out != "" || !strings.Contains(errs, says) || took > 40*time.Second {
+			t.Errorf("after %s it ends with %d and says %q %q; want %q", took, code, out, errs, says)
+		}
+		// One that is only slow is given up by SQLite, which says no more than this.
+		_, err := inTime(t.Context(), looks, "the state is there", func(ctx context.Context) (none struct{}, err error) {
+			<-ctx.Done()
+			return none, errors.New("interrupted (9)")
+		})
+		if err == nil || !strings.Contains(err.Error(), "in 30s: the state is there") {
+			t.Errorf("of a disk that is slow it says %v", err)
+		}
+	})
+}

@@ -15,7 +15,7 @@ import (
 // Attention is one thing that needs a person.
 type Attention struct {
 	Code    string    // for a program, and the same for as long as it goes on
-	About   string    // the loop, address, profile, scale set, image, registry or runner, or empty for the whole machine
+	About   string    // the loop, address, profile, scale set, image, registry, runner or file, or empty for the whole machine
 	Message string    // for a person
 	Since   time.Time // since when it goes on, or zero when the state does not say
 }
