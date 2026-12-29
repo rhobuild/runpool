@@ -346,7 +346,7 @@ func TestWhatAReadingTells(t *testing.T) {
 		},
 		"six images wait for the disk": {is: changes{shut(diskLow, 0), waitForDisk(6)}, told: diskLow},
 		"what was wrong before a sleep": {
-			is: changes{imageIs("new", state.ImageCandidate, "image_missing", time.Hour), setSilent(0, "503", time.Hour), heard(9 * minute)},
+			is: changes{imageIs("new", state.ImageFailed, "image_refused", time.Hour), setSilent(0, "503", time.Hour), heard(9 * minute)},
 		},
 		"it does not come":             {is: changes{imageIs("new", state.ImageCandidate, "", 30*minute)}, told: "image_pending new"},
 		"nor while the engine is away": {is: changes{imageIs("new", state.ImageCandidate, "", time.Hour), shut(networksUnread, 0)}, told: networksUnread},
