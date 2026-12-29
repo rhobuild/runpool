@@ -151,12 +151,13 @@ func TestARunnerFindsItsImage(t *testing.T) {
 		if found, err := w.keeper.Find(w.Context(), image); err != nil || found.ID == "" || found.Digest != image.Digest {
 			w.Errorf("it found %+v, %v", found, err)
 		}
+		w.asking(slow(enginetest.Pull, time.Minute))
 		w.prune(pinned)
 		if _, err := w.keeper.Find(w.Context(), image); !errors.Is(err, engine.ErrNotFound) {
 			w.Errorf("one that was removed gave %v", err)
 		}
 		w.gives("java", "") // until it is here
-		w.wait(0)
+		w.wait(time.Minute)
 		w.gives("java", "first")
 	})
 }
