@@ -49,7 +49,7 @@ func New(p Parts) *Keeper {
 			k.pairs = append(k.pairs, of)
 		}
 		of.entries = append(of.entries, e)
-		of.wanted = append(of.wanted, k.wants(e, targetOf(e.Address), RunnerGroup{Name: e.RunnerGroup}, ErrorInfo{})...)
+		of.wanted = append(of.wanted, e.wants(targetOf(e.Address), RunnerGroup{Name: e.RunnerGroup}, p.Architecture, ErrorInfo{})...)
 	}
 	return k
 }
