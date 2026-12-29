@@ -13,18 +13,13 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/rhobuild/runpool/v2/internal/controller"
 	"github.com/rhobuild/runpool/v2/internal/doctor"
 )
 
-// Doctor says what would keep a controller from serving on this machine all that the configuration asks for.
+// doctor says what would keep a controller from serving on this machine all that the configuration asks for.
 // It changes nothing that either says, and nothing at GitHub. SQLite leaves two files beside a state that it
 // reads, which the next start takes up.
-func (c Command) Doctor(ctx context.Context, words []string) int {
-	return c.doctor(ctx, words, doctor.Machine{Folder: folder, From: controller.From})
-}
-
-func (c Command) doctor(ctx context.Context, words []string, machine doctor.Machine) int {
+func (c Command) doctor(machine doctor.Machine) *cobra.Command {
 	command := &cobra.Command{
 		Use:   "doctor",
 		Short: "Judge the configuration, this machine and what GitHub answers before a controller serves",
@@ -51,7 +46,7 @@ whether they take the credentials, nor whether the jobs of each profile work in 
 	path := configured(command)
 	alone := command.Flags().Bool("config-only", false, "look at the configuration and its files alone, and not at this machine or at GitHub")
 	c.Out = harmless{c.Out}
-	return c.call(command, words, func() int {
+	command.RunE = does(func(ctx context.Context) int {
 		var report doctor.Report
 		tell := func(one doctor.Finding) {
 			c.finds(one)
@@ -75,6 +70,7 @@ whether they take the credentials, nor whether the jobs of each profile work in 
 		}
 		return done
 	})
+	return command
 }
 
 // finds prints a finding after its verdict, with all of its lines below one another.

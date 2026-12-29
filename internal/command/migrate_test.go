@@ -56,7 +56,8 @@ func TestMigrateEndsWellOnlyWithAWholeFile(t *testing.T) {
 			if to == nil {
 				to = &out
 			}
-			code := (Command{Out: to, Err: &errs}).Migrate([]string{"--config", one.path})
+			c := Command{Out: to, Err: &errs}
+			code := c.run(t.Context(), []string{"migrate", "--config", one.path}, c.migrate())
 			if code != one.code || slices.ContainsFunc(one.says, func(line string) bool { return !strings.Contains(errs.String(), line) }) {
 				t.Errorf("it ends with %d and has to say %q, and says\n%s", code, one.says, &errs)
 			}

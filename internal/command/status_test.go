@@ -57,7 +57,8 @@ func machineOf(named string) fs.FS {
 func (at looked) asks(t *testing.T, words ...string) (code int, out, errs string) {
 	t.Helper()
 	var one, other bytes.Buffer
-	code = Command{Out: &one, Err: &other}.status(t.Context(), words, at)
+	c := Command{Out: &one, Err: &other}
+	code = c.run(t.Context(), append([]string{"status"}, words...), c.status(at))
 	return code, one.String(), other.String()
 }
 

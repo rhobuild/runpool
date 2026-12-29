@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"runtime"
 	"strings"
 	"time"
@@ -29,20 +28,16 @@ const (
 	looks  = 30 * time.Second
 )
 
-// Status says how the instance of this machine is, by its state and its configuration alone. It asks
-// neither the container engine nor GitHub, so it answers also while they do not. The state says the same
-// after it, and SQLite may leave beside it the two files by which it reads one.
-func (c Command) Status(ctx context.Context, words []string) int {
-	return c.status(ctx, words, looked{folder, os.DirFS("/proc")})
-}
-
 // looked is what status looks at beside the configuration: the folder of the state, and /proc.
 type looked struct {
 	folder string
 	proc   fs.FS
 }
 
-func (c Command) status(ctx context.Context, words []string, at looked) int {
+// status says how the instance of this machine is, by its state and its configuration alone. It asks
+// neither the container engine nor GitHub, so it answers also while they do not. The state says the same
+// after it, and SQLite may leave beside it the two files by which it reads one.
+func (c Command) status(at looked) *cobra.Command {
 	command := &cobra.Command{
 		Use:   "status",
 		Short: "Say how the controller of this machine is",
@@ -77,7 +72,7 @@ why.`,
 	document := flags.Bool("json", false, "print all that is known, as a document of JSON")
 	command.MarkFlagsMutuallyExclusive("alive", "check", "json")
 	c.Out = harmless{c.Out}
-	return c.call(command, words, func() int {
+	command.RunE = does(func(ctx context.Context) int {
 		if *alive {
 			silent, err := inTime(ctx, alives, "the state is in "+at.folder, at.silent)
 			if err == nil && len(silent) > 0 {
@@ -111,6 +106,7 @@ why.`,
 		}
 		return done
 	})
+	return command
 }
 
 // inTime gives what a look at the disk finds, unless that takes too long. Then it says where all is that was

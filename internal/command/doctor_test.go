@@ -63,17 +63,17 @@ func TestDoctorJudgesTheFiles(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			var out bytes.Buffer
 			var github refusing
-			words, asked := []string{"--config", written(t, tc.text)}, false
+			c, words, asked := Command{Out: &out}, []string{"doctor", "--config", written(t, tc.text)}, false
 			if !tc.asks {
 				words = append(words, "--config-only")
 			}
-			code := Command{Out: &out}.doctor(t.Context(), words, doctor.Machine{Folder: t.TempDir(), From: func(_ context.Context, f *config.File, _ string, _ *slog.Logger) (controller.Parts, error) {
+			code := c.run(t.Context(), words, c.doctor(doctor.Machine{Folder: t.TempDir(), From: func(_ context.Context, f *config.File, _ string, _ *slog.Logger) (controller.Parts, error) {
 				asked = true
 				return controller.Parts{
 					File: f, Via: &github, Disks: func(context.Context) ([]disk.Space, error) { return nil, nil },
 					Read: func(context.Context) (*state.Store, error) { return nil, state.ErrNoState },
 				}, errors.New("no\x1b[31m") // which would have a terminal write in red
-			}})
+			}}))
 			if asked != tc.asks || github.asked != tc.asks {
 				t.Errorf("it asks the machine: %t, and GitHub: %t", asked, github.asked)
 			}
