@@ -58,9 +58,6 @@ const (
 
        docker run --rm -v VOLUME:/state busybox rm -f /state/runpool.db /state/runpool.db-wal /state/runpool.db-shm`
 
-	stepRemapUsers = `If this machine will use userns-remap, turn it on in Docker now, and not
-   before. It hides the images, containers and volumes that Docker already has.`
-
 	stepTranslate = `Put compose.yaml of version 2 in place. While config.yaml is still that of 1.x,
    this writes the one of version 2 into another file, and says what to look at in it:
 
@@ -96,5 +93,5 @@ func uninstallSteps(keepVolume bool, cleanup ...string) []string {
 	if keepVolume {
 		return slices.Concat(takeOut, []string{stepRemoveStateFile}, cleanup, []string{stepResume})
 	}
-	return slices.Concat(takeOut, []string{stepRemoveVolume, stepRemapUsers}, cleanup, []string{stepTranslate, stepStart})
+	return slices.Concat(takeOut, []string{stepRemoveVolume}, cleanup, []string{stepTranslate, stepStart})
 }
