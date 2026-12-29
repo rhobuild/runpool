@@ -5,7 +5,9 @@ package main
 
 import (
 	"slices"
+	"strconv"
 	"testing"
+	"time"
 )
 
 // Each suite of the real GitHub holds with the values that its workflow gives. Without them
@@ -21,6 +23,8 @@ func TestASuiteOfGitHubThatLacksSomethingDoesNotHold(t *testing.T) {
 	)
 	tagged := "//go:build " + tags + "\n\n" + aSuite
 	const hosted, own = "github-hosted", "self-hosted"
+	step := "func TestSteps(t *testing.T) { t.Run(\"one\", func(t *testing.T) { t.Skip(\"left out: no time\") }) }\n"
+	t.Setenv(jobsEnd, strconv.FormatInt(time.Now().Add(callLimit).Unix(), 10))
 	for name, test := range map[string]struct {
 		check          string
 		folder, text   string
@@ -30,6 +34,7 @@ func TestASuiteOfGitHubThatLacksSomethingDoesNotHold(t *testing.T) {
 	}{
 		"jobs":                              {"jobs", realJobs, aSuite + app, "a value", hosted, nil, holds},
 		"jobs with no App":                  {"jobs", realJobs, aSuite + app, "", hosted, []string{realJobs + "/a_test.go:10: TestApp was skipped: it is not set"}, partial},
+		"jobs with a step left out":         {"jobs", realJobs, aSuite + step, "a value", hosted, []string{realJobs + "/a_test.go:10: TestSteps/one was skipped: left out: no time"}, partial},
 		"jobs on a runner of our own":       {"jobs", realJobs, aSuite + app, "a value", own, []string{realJobs + needsThrownAway}, partial},
 		"answers":                           {"answers", answers, aSuite + app, "a value", own, nil, holds},
 		"observations":                      {"observations", contract, tagged + seen, "a value", own, nil, holds},
@@ -51,5 +56,20 @@ func TestASuiteOfGitHubThatLacksSomethingDoesNotHold(t *testing.T) {
 				t.Errorf("it ended with %d, %v; want %d", v.code(), v.err, test.code)
 			}
 		})
+	}
+}
+
+// The jobs of GitHub have to leave it before their machine is taken away. So with no time, or
+// with none left, the tests do not begin.
+func TestJobsWithNoTimeDoNotBegin(t *testing.T) {
+	planted := engined(t, map[string]string{built: "to come", realJobs + "/a_test.go": aSuite + "func TestOne(t *testing.T) {}\n"})
+	draw(t, planted.path(built), "runs")
+	t.Setenv("GITHUB_ACTIONS", "true")
+	t.Setenv("RUNNER_ENVIRONMENT", "github-hosted")
+	for _, end := range []string{"", "soon", strconv.FormatInt(time.Now().Unix(), 10)} {
+		t.Setenv(jobsEnd, end)
+		if v := judged(t, planted, "jobs"); v.err == nil || v.read > 0 {
+			t.Errorf("with the end %q it read %d tests and gave %v", end, v.read, v.err)
+		}
 	}
 }

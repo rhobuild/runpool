@@ -130,8 +130,10 @@ jobs:
         with:
           pattern: runpool-tools-*
           path: dist/tools
-      - name: Build the image
-        run: go run ./tools/build image -tools dist/tools
+      - name: Build the image for this architecture
+        env:
+          CELL: ${{ matrix.cell }}
+        run: go run ./tools/build image -tools dist/tools -architecture "${CELL##*-}"
       - name: Verify that the image does its work in the capsules of jobs
         env:
           CELL: ${{ matrix.cell }}

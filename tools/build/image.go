@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 
 	"github.com/rhobuild/runpool/v2/tools/build/image"
 )
@@ -22,13 +23,21 @@ import (
 func whole(ctx context.Context, arguments []string) error {
 	flags := flag.NewFlagSet("build image", flag.ExitOnError)
 	tools := flags.String("tools", "", "a folder with runpool-tools-ARCHITECTURE/runpool-tools.tar for each one, as `build iptables -archive` wrote it (default: what that verb left in dist)")
+	only := flags.String("architecture", "", "the one that the image is for, when it only runs here (default: every one)")
 	output := flags.String("output", filepath.Join("dist", "runpool-image.tar"), "the file to write, a tar of the image layout")
 	parse(flags, arguments)
+	architectures := image.Architectures()
+	if *only != "" {
+		if !slices.Contains(architectures, *only) {
+			return fmt.Errorf("the image has no architecture %q: %q are those that it has", *only, architectures)
+		}
+		architectures = []string{*only}
+	}
 	settings, err := exact(ctx, ".")
 	if err != nil {
 		return err
 	}
-	for _, architecture := range image.Architectures() {
+	for _, architecture := range architectures {
 		if err := build(ctx, ".", "linux/"+architecture); err != nil {
 			return err
 		}
@@ -42,7 +51,7 @@ func whole(ctx context.Context, arguments []string) error {
 			return err
 		}
 	}
-	digest, err := image.Build(ctx, docker, ".", *output)
+	digest, err := image.Build(ctx, docker, ".", *output, architectures...)
 	if err != nil {
 		return err
 	}

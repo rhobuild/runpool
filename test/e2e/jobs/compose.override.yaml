@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Rhobuild
+
+# Compose reads this file by itself beside compose.yaml. It puts the program of version 2 over the one of
+# the image, which still has that of 1.x, and leaves once the image has it too.
+services:
+  runpool:
+    volumes:
+      - type: bind
+        source: ./runpool
+        target: /runpool
+        read_only: true
+        bind:
+          create_host_path: false

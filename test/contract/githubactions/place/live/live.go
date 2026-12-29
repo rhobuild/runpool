@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/actions/scaleset"
 
@@ -30,6 +31,8 @@ type Config struct {
 	// ID is that of the App of GitHub, and App signs for it, so its key stays there.
 	ID  string
 	App scaleset.JWTProvider
+	// Every is the time from one call of GitHub's REST API to the next.
+	Every time.Duration
 	// Transport carries the requests. With none they go by the network.
 	Transport http.RoundTripper
 }
@@ -55,7 +58,7 @@ var _ place.Place = (*Place)(nil)
 func New(ctx context.Context, c Config) (*Place, error) {
 	h := &http.Client{Transport: c.Transport}
 	app := asks(c.App, h)
-	p := &Place{config: c, github: rest.New(app.Token, h), pace: pace{ahead: make(chan struct{}, 1)},
+	p := &Place{config: c, github: rest.New(app.Token, h), pace: pace{ahead: make(chan struct{}, 1), every: c.Every},
 		left: map[int64]int{}, read: map[place.Address]bool{}, own: map[place.Address]*scaleset.Client{}}
 	err := p.pace.ask(ctx, func() (err error) { p.Names, err = Find(ctx, c.ID, app); return err })
 	if err != nil {

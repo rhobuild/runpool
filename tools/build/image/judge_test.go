@@ -166,7 +166,7 @@ func TestAWrongImageIsRefused(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			err = judge(made, base, root, says, of)
+			err = judge(made, base, root, Architectures(), says, of)
 			if err == nil || strings.Count(err.Error(), always) != len(Architectures()) {
 				t.Fatalf("it said %v", err)
 			}

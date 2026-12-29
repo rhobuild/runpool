@@ -11,6 +11,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/actions/scaleset"
 
@@ -43,13 +44,13 @@ func Given() (App, error) {
 	return app, os.Unsetenv(KeyName)
 }
 
-// Open is the place where the App is installed.
-func (a App) Open(ctx context.Context) (*Place, error) {
+// Open is the place where the App is installed, asked once in each time that is given.
+func (a App) Open(ctx context.Context, every time.Duration) (*Place, error) {
 	signer, err := a.signer()
 	if err != nil {
 		return nil, err
 	}
-	return New(ctx, Config{ID: a.ID, App: signer})
+	return New(ctx, Config{ID: a.ID, App: signer, Every: every})
 }
 
 // REST is the App for GitHub's REST API, whose calls go through h.

@@ -5,8 +5,11 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -14,9 +17,13 @@ import (
 // The suites that ask the real GitHub, each with the limit of its call. None of their tests
 // may skip, so without the values that its workflow gives no suite holds.
 const (
-	// realJobs is the one whose jobs GitHub sends to a controller in the image of this tree.
+	// realJobs is the one whose jobs GitHub sends to a controller in the image of this tree. Its
+	// job there has ten minutes for all that it does, so jobsEnd gives the second, since 1970, at
+	// which the call has to be over. That one ends it. This limit is twice the job, so that a run
+	// that takes the time that it has is not told as a call with too much in it.
 	realJobs  = "test/e2e/jobs"
-	jobsLimit = 50 * time.Minute
+	jobsEnd   = "RUNPOOL_CONTRACT_ENDS"
+	jobsLimit = 20 * time.Minute
 
 	// answers asks each question that Runpool rests on, in several rounds.
 	answers      = "test/contract/githubactions/answers"
@@ -47,6 +54,9 @@ func withGitHub(limit time.Duration, environment ...string) where {
 	return w
 }
 
+// toName is what judgeJobs has after its tests, to name what hung.
+const toName = 5 * time.Second
+
 // judgeJobs gives the image to the engine and has a controller in it serve jobs of GitHub.
 func judgeJobs(ctx context.Context, t *tree, _ asked) verdict {
 	v := verdict{unit: "tests"}
@@ -54,6 +64,14 @@ func judgeJobs(ctx context.Context, t *tree, _ asked) verdict {
 		v.left = []string{realJobs + needsThrownAway}
 		return v
 	}
+	second, err := strconv.ParseInt(os.Getenv(jobsEnd), 10, 64)
+	end := time.Unix(second, 0)
+	if err != nil || time.Until(end) <= toName {
+		v.err = fmt.Errorf("%s has to be the second, since 1970, at which this ends, and one to come: it is %q", jobsEnd, os.Getenv(jobsEnd))
+		return v
+	}
+	ctx, done := context.WithDeadlineCause(ctx, end, errors.New("the time of the run ended"))
+	defer done()
 	t = t.over(anyPlatform...)
 	image, architecture := t.built(ctx, &v)
 	if image == nil {
@@ -62,7 +80,9 @@ func judgeJobs(ctx context.Context, t *tree, _ asked) verdict {
 	if v.err = t.load(ctx, image, architecture, tagOf("image")); v.err != nil {
 		return v
 	}
-	return t.tested(ctx, asked{packages: []string{t.path(realJobs)}}, withGitHub(jobsLimit, atWork.environment...))
+	with := withGitHub(jobsLimit, atWork.environment...)
+	with.whole = (time.Until(end) - toName).Round(time.Second)
+	return t.tested(ctx, asked{packages: []string{t.path(realJobs)}}, with)
 }
 
 // judgeAnswers asks the real GitHub. It starts no container, so any machine serves.

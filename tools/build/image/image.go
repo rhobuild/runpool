@@ -69,16 +69,17 @@ func baseOf(dockerfile string) (base, error) {
 
 // Build makes the image from the Dockerfile of a repository and the files in Folder,
 // judges it, and writes it as a tar of the image layout. It gives its digest. An image
-// that is not what it has to be is not left there.
-func Build(ctx context.Context, docker Docker, root, output string) (digest string, err error) {
-	of, err := originOf(root, buildinfo.ReadFile)
+// that is not what it has to be is not left there. What ships has all the Architectures,
+// and who only runs it on one machine may ask for that one.
+func Build(ctx context.Context, docker Docker, root, output string, architectures ...string) (digest string, err error) {
+	of, err := originOf(root, architectures, buildinfo.ReadFile)
 	if err != nil {
 		return "", err
 	}
-	return of.build(ctx, docker, root, output)
+	return of.build(ctx, docker, root, output, architectures)
 }
 
-func (o origin) build(ctx context.Context, docker Docker, root, output string) (digest string, err error) {
+func (o origin) build(ctx context.Context, docker Docker, root, output string, architectures []string) (digest string, err error) {
 	dockerfile := filepath.Join(root, "Dockerfile")
 	under, err := baseOf(dockerfile)
 	if err != nil {
@@ -98,7 +99,8 @@ func (o origin) build(ctx context.Context, docker Docker, root, output string) (
 
 	build := func(ctx context.Context, more ...string) error {
 		_, err := docker(ctx, append([]string{
-			"buildx", "build", "--builder", builder, "--platform", platforms(), "--provenance=false", "--sbom=false",
+			"buildx", "build", "--builder", builder, "--platform", platforms(architectures), "--provenance=false", "--sbom=false",
+			"--build-arg", "BUILDKIT_MULTI_PLATFORM=1", // an index also for one architecture, which BuildKit leaves out otherwise
 		}, more...)...)
 		return err
 	}
@@ -130,15 +132,15 @@ func (o origin) build(ctx context.Context, docker Docker, root, output string) (
 	if err != nil {
 		return "", err
 	}
-	if err := judge(made, below, root, says, o.time); err != nil {
+	if err := judge(made, below, root, architectures, says, o.time); err != nil {
 		return "", fmt.Errorf("the image is not what it has to be: %w", err)
 	}
 	return made.Digest(), os.Rename(whole, output)
 }
 
-func platforms() string {
+func platforms(architectures []string) string {
 	var all []string
-	for _, architecture := range Architectures() {
+	for _, architecture := range architectures {
 		all = append(all, "linux/"+architecture)
 	}
 	return strings.Join(all, ",")
