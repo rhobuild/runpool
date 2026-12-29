@@ -65,6 +65,7 @@ func (s *stand) cached(asks bool, profiles ...config.Profile) *begun {
 // TestAVolumeIsOfOneJobAtATime: two jobs of a repository have one each, though they are of two sets,
 // and the next one has that of the job which ended. They stay for the jobs that come.
 func TestAVolumeIsOfOneJobAtATime(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		s.room = 16 << 30
 		b := s.cached(true, whole("linux"), whole("java"))
@@ -99,6 +100,7 @@ func TestAVolumeIsOfOneJobAtATime(t *testing.T) {
 // the next one, which may be of a stranger. GitHub counts the sets of each repository by itself, so by
 // its number one could be taken for the other.
 func TestARepositoryThatAsksForNoVolumeGetsNone(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		s.room = 16 << 30
 		b := s.begin(whole("linux"))
@@ -123,6 +125,7 @@ func TestARepositoryThatAsksForNoVolumeGetsNone(t *testing.T) {
 // is asked for again is the one of before. While a controller goes on, a repository may be known by
 // another of its addresses, which asks for none.
 func TestAJobGetsWhatItsTargetAsksForNow(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		s.room = 16 << 30
 		var got []string
@@ -152,6 +155,7 @@ func TestAJobGetsWhatItsTargetAsksForNow(t *testing.T) {
 // store knows and nobody else. The next one makes no capsule for that runner, whose volume goes to the
 // next job.
 func TestAVolumeIsWrittenBeforeItIsMade(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		s.room = 16 << 30
 		mend := s.engine.Break(enginetest.MakeVolume, enginetest.Never())

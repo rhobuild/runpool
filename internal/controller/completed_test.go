@@ -50,6 +50,7 @@ func (c *controlled) restarts(after time.Duration) *controlled {
 // TestARunnerThatOutlivesItsJobIsStopped ten minutes after GitHub completed the job, whatever
 // happens meanwhile, and nobody else is.
 func TestARunnerThatOutlivesItsJobIsStopped(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		lag       time.Duration
 		meanwhile func(s *stand, c *controlled, r state.Runner) // for nine minutes and a half
@@ -101,6 +102,7 @@ func TestARunnerThatOutlivesItsJobIsStopped(t *testing.T) {
 // TestACompletedJobWaitsForTheEngine: its runner is stopped as soon as Docker does it, however
 // often the row is read until then.
 func TestACompletedJobWaitsForTheEngine(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		_, r := s.outlived(day, day)
 		mend := s.engine.Break(enginetest.Stop, enginetest.Always(engine.ErrUnavailable))
@@ -119,6 +121,7 @@ func TestACompletedJobWaitsForTheEngine(t *testing.T) {
 
 // TestACompletedJobOfASetThatNobodyLeads is left as it is, and keeps nobody else waiting.
 func TestACompletedJobOfASetThatNobodyLeads(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		s.room = 2
 		c, r := s.outlived(day, day)
@@ -140,6 +143,7 @@ func TestACompletedJobOfASetThatNobodyLeads(t *testing.T) {
 // TestTheFirstOfTwoTimesEndsARunner: that of its limit, and ten minutes after GitHub completed
 // its job. The one that came first says why, also when the stop lasts until the other.
 func TestTheFirstOfTwoTimesEndsARunner(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		lasts  time.Duration
 		reason string
@@ -169,6 +173,7 @@ func TestTheFirstOfTwoTimesEndsARunner(t *testing.T) {
 // TestARunnerThatEndsAfterItsJobWasCompleted ended by itself, also when nobody saw it and its time
 // is over by now. A message that comes once more changes nothing.
 func TestARunnerThatEndsAfterItsJobWasCompleted(t *testing.T) {
+	t.Parallel()
 	for name, away := range map[string]time.Duration{"with its controller": 0, "with none": 30 * time.Minute} {
 		t.Run(name, func(t *testing.T) {
 			play(t, nil, func(s *stand) {
@@ -194,6 +199,7 @@ func TestARunnerThatEndsAfterItsJobWasCompleted(t *testing.T) {
 // TestARunnerThatIsScaledDownAsItsJobCompletes says so, also when GitHub's message comes while it
 // is being stopped.
 func TestARunnerThatIsScaledDownAsItsJobCompletes(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		s.lag, s.stays = day, day
 		of := s.set("linux")
@@ -219,6 +225,7 @@ func TestARunnerThatIsScaledDownAsItsJobCompletes(t *testing.T) {
 // TestTheNextJobWaitsForNoCompletedOne: it begins at once in another place, and the one of the
 // runner that goes on is free when that one is removed.
 func TestTheNextJobWaitsForNoCompletedOne(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		s.room = 2
 		c, first := s.outlived(day, day)
@@ -248,6 +255,7 @@ func TestTheNextJobWaitsForNoCompletedOne(t *testing.T) {
 
 // TestAJobThatWasTakenBackStopsNobody: its message names no runner.
 func TestAJobThatWasTakenBackStopsNobody(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		of := s.set("linux")
 		run := s.queue(of, time.Hour)

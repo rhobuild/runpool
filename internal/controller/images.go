@@ -14,6 +14,7 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/config"
 	"github.com/rhobuild/runpool/v2/internal/controller/imagebook"
 	"github.com/rhobuild/runpool/v2/internal/engine"
+	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 	"github.com/rhobuild/runpool/v2/internal/runnerimage"
 	"github.com/rhobuild/runpool/v2/internal/runners"
 	"github.com/rhobuild/runpool/v2/internal/state"
@@ -25,7 +26,7 @@ const RunnerImage = "ghcr.io/actions/actions-runner:2.339.1@sha256:c42d2486c3e48
 
 // trying is how long a check of an image has once there is room for it. It is more than all that a
 // runner has to be ready, so what hangs says itself what it is.
-const trying = finds + 4*time.Minute
+const trying = finds + 4*time.Minute + protocol.TryTime
 
 // smallest gives the profiles from the smallest to the largest.
 func smallest(all []config.Profile) []config.Profile {
@@ -46,7 +47,7 @@ func (c *controller) imagesOf(all []config.Profile) *runnerimage.Keeper {
 	return runnerimage.New(runnerimage.Parts{
 		Profiles: profiles, Default: c.Image, Architecture: c.facts.Architecture, Engine: c.Engine, Book: imagebook.Book{Store: c.store},
 		Login: c.accounts.Login, Heard: func(credential string, err error) error { return c.accounts.Heard(credential, nil, err) },
-		May: c.disks.room.Load, Check: c.try, Log: c.Log,
+		Free: c.disks.free.Load, Check: c.try, Log: c.Log,
 		Passed: func(failed error) {
 			passed(failed)
 			changed := false

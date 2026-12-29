@@ -120,12 +120,7 @@ func (d *daemon) answers(ctx context.Context, socket string) error {
 }
 
 // why adds the last words of Docker to a reason.
-func (d *daemon) why(what string, reason error) error {
-	if words := d.said.words(); words != "" {
-		return fmt.Errorf("%s: %w: %s", what, reason, words)
-	}
-	return fmt.Errorf("%s: %w, and it said nothing", what, reason)
-}
+func (d *daemon) why(what string, reason error) error { return d.said.why(what, reason) }
 
 func ping(ctx context.Context, client *http.Client) error {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://docker/_ping", nil)
@@ -217,4 +212,12 @@ func (l *last) words() string {
 		words, logged = append(words, line), ofLog
 	}
 	return strings.Join(words, " ")
+}
+
+// why adds the last words to a reason.
+func (l *last) why(what string, reason error) error {
+	if words := l.words(); words != "" {
+		return fmt.Errorf("%s: %w: %s", what, reason, words)
+	}
+	return fmt.Errorf("%s: %w, and it said nothing", what, reason)
 }

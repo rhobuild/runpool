@@ -19,7 +19,7 @@ jobs:
   iptables:
     name: iptables (${{ matrix.architecture }})
     runs-on: ${{ matrix.machine }}
-    timeout-minutes: 11
+    timeout-minutes: 5
     strategy:
       # Each one says what it found, whatever the other did.
       fail-fast: false
@@ -59,9 +59,9 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-  # Each machine makes the image for both architectures, twice, starts the programs of
-  # its own and runs capsules with them. With the job above and the gate it has to stay
-  # under the 30 minutes that the merge queue waits.
+  # Each machine makes the image for both architectures, twice, and starts the programs of
+  # its own. With the job above and the gate, the longer of this one and the next has to
+  # stay under the 30 minutes that the merge queue waits.
   build:
     name: build (${{ matrix.architecture }})
     needs: iptables
@@ -88,5 +88,51 @@ jobs:
           path: dist/tools
       - name: Build the image
         run: go run ./tools/build image -tools dist/tools
-      - name: Verify that the image starts, does its work in a capsule and is made again the same
+      - name: Verify that the image starts and is made again the same
         run: go tool check image
+
+  # The programs of the image at their work, on each engine that tools/cell names.
+  capsules:
+    name: capsules (${{ matrix.cell }})
+    needs: iptables
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 19 # the engine may take seven and the call ten
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {cell: 29.10.2-containerd-none-26.04-amd64, machine: ubuntu-26.04}
+          - {cell: 29.10.2-containerd-none-26.04-arm64, machine: ubuntu-26.04-arm}
+          - {cell: 29.10.2-overlay2-none-24.04-amd64, machine: ubuntu-24.04}
+          - {cell: 29.10.2-overlay2-none-24.04-arm64, machine: ubuntu-24.04-arm}
+          - {cell: 29.10.1-overlay2-none-24.04-amd64, machine: ubuntu-24.04}
+          - {cell: 29.10.1-overlay2-none-24.04-arm64, machine: ubuntu-24.04-arm}
+    steps:
+      - *checkout
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            tools/check/capsules.go
+      - name: Fetch modules
+        run: go tool retry go mod download
+      # `go run` would give 1 for every code but 0, and compile as root.
+      - name: Build the program that installs the engine
+        run: go build -o "$RUNNER_TEMP/install" ./tools/cell/install
+      - name: Install the engine and compare it with its name
+        env:
+          CELL: ${{ matrix.cell }}
+        run: sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT "$RUNNER_TEMP/install" "$CELL"
+      - name: Download the static iptables
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: runpool-tools-*
+          path: dist/tools
+      - name: Build the image
+        run: go run ./tools/build image -tools dist/tools
+      - name: Verify that the image does its work in the capsules of jobs
+        env:
+          CELL: ${{ matrix.cell }}
+        run: go tool check capsules -cell "$CELL"

@@ -19,6 +19,7 @@ import (
 type place struct {
 	root      string // where the paths of the files of the profile begin
 	order     string // the file of the order
+	helper    string // the file of this program
 	bin       string // the folder of Runpool's programs
 	cgroup    string // the folder of the capsule's own cgroup
 	names     string // the file of the servers of names
@@ -33,7 +34,7 @@ type place struct {
 // inside is the place of a capsule in its container.
 func inside() place {
 	return place{
-		root: "/", order: protocol.Path, bin: protocol.BinFolder, socket: Socket,
+		root: "/", order: protocol.Path, helper: protocol.HelperPath, bin: protocol.BinFolder, socket: Socket,
 		cgroup: "/sys/fs/cgroup", names: "/etc/resolv.conf", processes: "/proc",
 		route: netroute.Default, chown: os.Chown, run: (*exec.Cmd).Run, start: (*exec.Cmd).Start,
 	}

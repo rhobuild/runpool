@@ -19,6 +19,7 @@ import (
 
 // TestASessionIsOfItsInstance, so whoever is refused another one for the same set reads whose it is.
 func TestASessionIsOfItsInstance(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		b, r := s.begin(sized("linux", 1)), s.serving("linux")
 		b.Serve(r)
@@ -36,6 +37,7 @@ func TestASessionIsOfItsInstance(t *testing.T) {
 // TestAStoreThatRefusesTheSignOfLifeIsSaidOnce, though between two answers of GitHub there are passes
 // that have nothing to write.
 func TestAStoreThatRefusesTheSignOfLifeIsSaidOnce(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		b := s.begin(sized("linux", 1))
 		b.Serve(s.serving("linux"))
@@ -57,6 +59,7 @@ func TestAStoreThatRefusesTheSignOfLifeIsSaidOnce(t *testing.T) {
 // TestASetWithNoSessionLeavesItsPlace: GitHub has the set no more, and the place is not kept for the
 // job that it had.
 func TestASetWithNoSessionLeavesItsPlace(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		b := s.begin(sized("linux", 1), sized("java", 1))
 		b.Serve(s.serving("linux"))
@@ -96,6 +99,7 @@ func (w stuck) RoundTrip(q *http.Request) (*http.Response, error) {
 
 // TestOneSetThatHangsHoldsNoOther, nor who serves and closes them, nor the stop.
 func TestOneSetThatHangsHoldsNoOther(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		hangs, serves := s.serving("java"), s.serving("linux")
 		s.via = stuck{s.via, hangs.GitHubID}
@@ -128,6 +132,7 @@ func TestOneSetThatHangsHoldsNoOther(t *testing.T) {
 
 // TestAStoreThatHangsHoldsNoCall: who keeps the sets is told at once what is open.
 func TestAStoreThatHangsHoldsNoCall(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		b, r := s.begin(sized("linux", 2)), s.serving("linux")
 		mend := s.store.Break(statetest.Writes, statetest.Never())
@@ -154,6 +159,7 @@ func TestAStoreThatHangsHoldsNoCall(t *testing.T) {
 // TestASessionThatIsNotClosedIsSaid once, whether its set is over or the controller stops. The next
 // session of the set is refused until GitHub lets that one go. A controller that is cut closes none.
 func TestASessionThatIsNotClosedIsSaid(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		ends func(s *stand, b *begun, r scalesets.Row)
 		want int
@@ -185,6 +191,7 @@ func TestASessionThatIsNotClosedIsSaid(t *testing.T) {
 
 // TestASetThatNeverHadASessionIsLeftInSilence: whoever listens has said already why there is none.
 func TestASetThatNeverHadASessionIsLeftInSilence(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		b, r := s.begin(sized("linux", 1)), s.serving("linux")
 		s.github.Break(simulator.Open, simulator.Always(http.StatusNotImplemented))
@@ -208,6 +215,7 @@ func (s *stand) retires(b *begun, r scalesets.Row) {
 
 // TestAHundredSets each have their session, and a stop closes them in the time of one.
 func TestAHundredSets(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		s.room = 20
 		var rows []scalesets.Row

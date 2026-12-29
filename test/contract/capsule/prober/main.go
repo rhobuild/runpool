@@ -14,6 +14,8 @@
 //	prober fetch ADDRESS take COUNT what the server took, as its SHA-256
 //	prober path ADDRESS CODE        what it knows of the way after that ICMP answer
 //	prober name SERVER PROTO NAME   the addresses of a name
+//	prober networks                 the networks around it, at once and after each change
+//	prober reach URL                asks a server on the internet, and takes any answer
 package main
 
 import (
@@ -23,8 +25,12 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"strconv"
+	"time"
+
+	"github.com/rhobuild/runpool/v2/internal/hostnet"
 )
 
 func main() {
@@ -61,6 +67,10 @@ func run(ctx context.Context, arguments []string, in io.Reader, out io.Writer) e
 		return path(ctx, rest[0], rest[1], out)
 	case verb == "name" && len(rest) == 3:
 		return name(ctx, rest[0], rest[1], rest[2], out)
+	case verb == "networks" && len(rest) == 0:
+		return networks(ctx, out)
+	case verb == "reach" && len(rest) == 1:
+		return reach(ctx, rest[0])
 	}
 	return fmt.Errorf("no such verb, or not so: %q", arguments)
 }
@@ -74,6 +84,38 @@ func name(ctx context.Context, server, network, asked string, out io.Writer) err
 		return err
 	}
 	return json.NewEncoder(out).Encode(found)
+}
+
+// reach asks a server for a page. Whatever it answers will do: its certificate was judged first.
+func reach(ctx context.Context, url string) error {
+	ctx, enough := context.WithTimeout(ctx, 30*time.Second)
+	defer enough()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	answer, err := http.DefaultClient.Do(request)
+	if err != nil {
+		return err
+	}
+	return answer.Body.Close()
+}
+
+// networks tells what a controller reads each time that it hears of a change.
+func networks(ctx context.Context, out io.Writer) error {
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	to := json.NewEncoder(out)
+	ended := hostnet.Hear(ctx, func() {
+		now, err := hostnet.Read(ctx)
+		if err == nil {
+			err = to.Encode(now)
+		}
+		if err != nil {
+			stop(err)
+		}
+	})
+	return errors.Join(ended, context.Cause(ctx))
 }
 
 // count reads how many bytes are asked for.

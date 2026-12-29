@@ -26,32 +26,12 @@ const built = "dist/runpool-image.tar"
 // makes the image before it.
 const imageLimit = 8 * time.Minute
 
-// capsules is the suite of the programs of the image at work, and atWork what it runs
-// with: the name that the image has on the engine. It starts containers with every
-// right, so it has its Docker from this check alone, and on a machine that is thrown
-// away.
-const capsules = "test/contract/capsule"
-
-var atWork = where{
-	environment: []string{"CGO_ENABLED=0", "RUNPOOL_IMAGE_CONTRACT=" + tagOf("image")},
-	whole:       6 * time.Minute,
-}
-
-// needsThrownAway is why a suite is left on every other machine.
-const needsThrownAway = ", which starts containers with every right and needs a machine that GitHub throws away"
-
-// thrownAway says that GitHub hosts this machine, which ends with its job.
-func thrownAway() bool {
-	return os.Getenv("GITHUB_ACTIONS") == "true" && os.Getenv("RUNNER_ENVIRONMENT") == "github-hosted"
-}
-
 // judgeImage says of the image what its own making cannot. What it holds was judged
 // there, by its bytes. That each program runs, on this architecture and with no library
-// beside it, only an engine can say, and so that they do their work in a capsule; and that
-// nothing of this folder nor of an earlier build is in it, only another build, from a
-// clean checkout.
+// beside it, only an engine can say; and that nothing of this folder nor of an earlier
+// build is in it, only another build, from a clean checkout.
 func judgeImage(ctx context.Context, t *tree, _ asked) verdict {
-	v := verdict{unit: "programs and tests"}
+	v := verdict{unit: "programs"}
 	t = t.over(anyPlatform...)
 	image, architecture := t.built(ctx, &v)
 	if image == nil {
@@ -62,28 +42,12 @@ func judgeImage(ctx context.Context, t *tree, _ asked) verdict {
 		v.err = err
 		return v
 	}
-	before, err := t.objects(ctx)
-	if err != nil {
-		v.err = err
-		return v
-	}
 	again := make(chan verdict, 1)
 	go func() { again <- t.remake(ctx, image.Digest()) }()
 	v.join("the programs", t.starts(ctx, image, architecture, commit))
-	switch {
-	case v.code() != holds:
-		v.left = append(v.left, capsules+", since the programs of the image do not hold")
-	case !thrownAway():
-		v.waits = []string{capsules + needsThrownAway}
-	default:
-		v.join(capsules, t.capsules(ctx))
-	}
 	second := <-again
 	v.add(second.problems...)
 	v.err = errors.Join(v.err, second.err)
-	if v.err == nil && thrownAway() { // elsewhere another program may have made it meanwhile
-		v.err = t.leaves(ctx, &v, capsules, before)
-	}
 	return v
 }
 
@@ -103,14 +67,6 @@ func (t *tree) built(ctx context.Context, v *verdict) (image *oci.Layout, archit
 		return nil, ""
 	}
 	return image, strings.TrimPrefix(platform, "linux/")
-}
-
-// capsules starts capsules with the programs of the image.
-func (t *tree) capsules(ctx context.Context) verdict {
-	if err := t.pullBase(ctx, capsules+"/Dockerfile"); err != nil {
-		return verdict{err: err}
-	}
-	return t.tested(ctx, asked{packages: []string{t.path(capsules)}}, atWork)
 }
 
 // remake makes the image again from a clone of this commit in another folder, with an

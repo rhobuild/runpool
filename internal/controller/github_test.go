@@ -42,6 +42,7 @@ func (s *stand) asks(of set) GitHub {
 // TestARunnerIsLetGoWithTheNewSecret: the App gets another key while a job runs. Whoever leads the
 // runner is refused until the file has that key, and then takes the runner out of GitHub.
 func TestARunnerIsLetGoWithTheNewSecret(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		file := filepath.Join(s.TempDir(), "key")
 		// install has GitHub take one key alone, and gives it as it is written in a file.
@@ -78,6 +79,7 @@ func TestARunnerIsLetGoWithTheNewSecret(t *testing.T) {
 // TestASetIsAskedAboutByItsCredentialOfThatMoment: while it has none, or one that the
 // configuration has no more, nobody is asked. Its runners are the same ones all along.
 func TestASetIsAskedAboutByItsCredentialOfThatMoment(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		s.set("another")
 		of := s.set("linux")
@@ -125,6 +127,7 @@ func TestASetIsAskedAboutByItsCredentialOfThatMoment(t *testing.T) {
 // TestAFailureIsNoAnswerAboutARunner: nobody said that it is not there, not even who does not find
 // its target.
 func TestAFailureIsNoAnswerAboutARunner(t *testing.T) {
+	t.Parallel()
 	const silence = 0
 	for _, status := range []int{401, 403, 404, 429, 500, 501, 503, silence} {
 		t.Run(strconv.Itoa(status), func(t *testing.T) {
@@ -172,6 +175,7 @@ func (r reading) RoundTrip(q *http.Request) (*http.Response, error) {
 
 // TestARunnerIsToldWhereItsJobsWork: in the folder _work of its own.
 func TestARunnerIsToldWhereItsJobsWork(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		g, told := s.asks(s.set("linux")), false
 		s.via = reading{s.via, func(body string) { told = told || strings.Contains(body, `"workFolder":"_work"`) }}

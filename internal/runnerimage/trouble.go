@@ -28,11 +28,11 @@ const (
 	// RegistryFailing is of a reference of which an image serves on, though its registry does not
 	// say whether the tag has another one, or does not give that one.
 	RegistryFailing = "registry_failing"
-	// DiskLow is of an image that is not pulled while the disks have no room for it.
+	// DiskLow is of an image that is not pulled, since its disk has no room or got low by its pulls.
 	DiskLow = "disk_low"
 )
 
-var errLow = errors.New("the disks of the machine are low, so no image is pulled")
+var errLow = errors.New("the disk of the images is low, so none is pulled")
 
 // told has the reasons of one trouble that were logged. It may come back at each try for days,
 // by turns for one reason and for another, and each is logged once.
@@ -82,8 +82,10 @@ func (k *Keeper) wrongWith(f *followed, r *Row, seen sights) ErrorInfo {
 		return ErrorInfo{}
 	}
 	switch {
-	case seen.gone(r.Digest) && k.low:
+	case seen.gone(r.Digest) && k.free == 0:
 		return ErrorInfo{DiskLow, errLow.Error()}
+	case seen.gone(r.Digest) && a.pull.work != nil && a.pull.wrong.Code == DiskLow:
+		return ErrorInfo{} // It is pulled again, since there is room.
 	case seen.gone(r.Digest) && a.pull.wrong.Code != "":
 		return a.pull.wrong
 	case seen.gone(r.Digest):

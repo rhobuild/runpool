@@ -7,7 +7,8 @@
 //	go tool check lint                  one group
 //	go tool check code sql              some checks, by name
 //	go tool check test -run X ./internal/runners
-//	go tool check docker -cell NAME     what needs an engine, on that machine
+//	go tool check capsules -cell NAME   the image of version 2 at its work, on that machine
+//	go tool check docker -cell NAME     what else needs an engine, on that machine
 //
 // With -controller, -capsule and -version the last one judges the two images of a
 // release, which a registry has, and not what this tree builds.
@@ -90,7 +91,7 @@ type asked struct {
 	checks   []check
 	pattern  string       // of the tests to run; empty for all
 	packages []string     // to test; empty for all
-	machine  cell.Cell    // that the suites of Docker run on
+	machine  cell.Cell    // that the suites of an engine run on
 	release  cell.Release // whose images they judge; empty for those of this tree
 }
 

@@ -114,6 +114,11 @@ func (c Capsule) boot(ctx context.Context) (b booted, err error) {
 	if err != nil {
 		return b, err
 	}
+	if b.order.Try {
+		if err := c.try(ctx, b); err != nil {
+			return b, err
+		}
+	}
 	return b, protocol.Say(c.words, protocol.Word{Word: protocol.Ready, Runner: version})
 }
 

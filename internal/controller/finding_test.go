@@ -30,6 +30,7 @@ func (e leaving) Ranges(ctx context.Context) ([]netip.Prefix, error) {
 
 // TestAnEngineThatLeavesOutItsUplinkIsNotBelieved, since it may leave out others.
 func TestAnEngineThatLeavesOutItsUplinkIsNotBelieved(t *testing.T) {
+	t.Parallel()
 	open(t, nil, func(o *office) {
 		if f := o.networks.read(o.Context()); f.err != nil {
 			o.Fatal(f.err)
@@ -44,6 +45,7 @@ func TestAnEngineThatLeavesOutItsUplinkIsNotBelieved(t *testing.T) {
 
 // TestRulesByAnotherUplinkAreOthers, though all that a job reaches there is the same.
 func TestRulesByAnotherUplinkAreOthers(t *testing.T) {
+	t.Parallel()
 	one := rules{uplink: engine.Network{ID: "a", Range: lan}}
 	if !one.equal(rules{uplink: engine.Network{ID: "b", Range: lan}}) || one.equal(rules{uplink: engine.Network{ID: "a", Range: branch}}) {
 		t.Error("rules are told apart by the name of their uplink, and not by its range")
@@ -53,6 +55,7 @@ func TestRulesByAnotherUplinkAreOthers(t *testing.T) {
 // TestAListThatIsNotKnownClosesTheMachine at once, by whichever part of it, and one that is read
 // opens it again.
 func TestAListThatIsNotKnownClosesTheMachine(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		breaks func(o *office) (mend func())
 		after  time.Duration

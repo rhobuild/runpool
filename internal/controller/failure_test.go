@@ -38,6 +38,7 @@ var questions = map[string]func(ctx context.Context, g scalesets.GitHub) error{
 // TestEachRefusalHasItsStatus and GitHub's id of the call, whatever was asked. Only one of 429
 // asks to wait. A silence has the status zero, and no id.
 func TestEachRefusalHasItsStatus(t *testing.T) {
+	t.Parallel()
 	const silence = 0
 	for _, status := range []int{401, 403, 404, 409, 422, 429, 500, 501, 503, silence} {
 		name, fault, id := strconv.Itoa(status), simulator.Always(status), "ABCD:1234"
@@ -68,6 +69,7 @@ func TestEachRefusalHasItsStatus(t *testing.T) {
 
 // TestAnyAnswerMayAskToWait: the credential rests for as long as GitHub says.
 func TestAnyAnswerMayAskToWait(t *testing.T) {
+	t.Parallel()
 	for _, status := range []int{403, 429, 500, 501, 503} {
 		for what, ask := range questions {
 			t.Run(fmt.Sprint(status, " to ", what), func(t *testing.T) {
@@ -96,6 +98,7 @@ func (broken) Read([]byte) (int, error) { panic("the client broke") }
 // TestAMistakeIsNoAnswerOfGitHub: it has no status, by which its server would be taken for silent
 // or its credential for refused.
 func TestAMistakeIsNoAnswerOfGitHub(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		behaves func(*simulator.Behavior)
 		makes   func(h *hub) (scalesets.Set, error)

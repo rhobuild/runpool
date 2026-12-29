@@ -37,6 +37,7 @@ func (s *stand) host() (now state.Host) {
 // is made again. What the last verdict found is shown while the machine cannot be checked, also by the
 // next controller and when a disk was shown before it.
 func TestNoJobRunsBeforeTheMachineWasChecked(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		run := s.runs(time.Minute, "linux")
 		waits := func(after time.Duration, code, why string) state.Host {
@@ -106,6 +107,7 @@ func (e *replaced) Facts(ctx context.Context) (engine.Facts, error) {
 // TestAnEngineThatBecameAnotherOneEndsTheController in order, and the next one judges the machine by it
 // while the jobs go on. One that does not answer for a while is still the same.
 func TestAnEngineThatBecameAnotherOneEndsTheController(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		parts, updated := s.parts(s.asked()), &replaced{Engine: s.engine}
 		parts.Engine = updated
@@ -156,6 +158,7 @@ func TestAnEngineThatBecameAnotherOneEndsTheController(t *testing.T) {
 
 // TestAStopThatCutsACheckIsNoFault of the machine, which the state would show until the next check.
 func TestAStopThatCutsACheckIsNoFault(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		parts := s.parts(s.asked())
 		parts.Check = func(ctx context.Context, _ capsule.Maker, _ isolation.Asked) (v isolation.Verdict, err error) {
@@ -174,6 +177,7 @@ func TestAStopThatCutsACheckIsNoFault(t *testing.T) {
 // TestAFailureIsNotForgotten though the state took nothing when it was found, and an engine that became
 // another one was shown after it. The next controller cannot check the machine.
 func TestAFailureIsNotForgotten(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		parts, updated, found := s.parts(s.asked()), &replaced{Engine: s.engine}, "a job reached 192.168.1.7:22"
 		parts.Engine = updated
@@ -211,6 +215,7 @@ func TestAFailureIsNotForgotten(t *testing.T) {
 // TestTheMachineIsCheckedAsAJobThatReachesItsServer: with another profile, or asked for another address, a
 // machine whose jobs work would stay closed. It is looked again, since the machine may leave a network.
 func TestTheMachineIsCheckedAsAJobThatReachesItsServer(t *testing.T) {
+	t.Parallel()
 	const (
 		private, second = "192.168.1.9", "acme.ghe.com" // of the servers, and the second is that of the profile other
 		public, inside  = "9.9.9.9:3128", private + ":3128"
@@ -307,6 +312,7 @@ func TestTheMachineIsCheckedAsAJobThatReachesItsServer(t *testing.T) {
 // TestTheGatewayOfACheckKeepsItsPolicy while the networks of the machine change, or the check would judge
 // another one than it tries. The jobs follow them meanwhile.
 func TestTheGatewayOfACheckKeepsItsPolicy(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		s.guided()
 		parts, changed := s.parts(s.asked()), new(atomic.Bool)

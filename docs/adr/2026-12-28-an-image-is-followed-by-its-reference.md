@@ -4,7 +4,8 @@
 
 ## Status
 
-Accepted.
+Superseded by
+[An image is followed, and tried again once its machine is well](2026-12-28-an-image-is-followed-and-tried-again-once-its-machine-is-well.md).
 
 ## Context
 

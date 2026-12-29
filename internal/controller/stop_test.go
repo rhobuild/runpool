@@ -40,6 +40,7 @@ func (s *stand) alive() (n int) {
 // TestAJobOutlivesItsController, stopped or killed: the next one leads it to its end, also while GitHub
 // refuses each call and no set serves. After a stop GitHub gives this machine no more jobs.
 func TestAJobOutlivesItsController(t *testing.T) {
+	t.Parallel()
 	for name, stops := range map[string]bool{"stopped": true, "killed": false} {
 		t.Run(name, func(t *testing.T) {
 			play(t, nil, func(s *stand) {
@@ -81,6 +82,7 @@ func TestAJobOutlivesItsController(t *testing.T) {
 // TestTheWholeStopsInTime, also when nobody answers. The state says that it stopped, though nothing was to
 // be waited for.
 func TestTheWholeStopsInTime(t *testing.T) {
+	t.Parallel()
 	for name, silent := range map[string]bool{"no address is served": false, "nobody answers": true} {
 		t.Run(name, func(t *testing.T) {
 			play(t, nil, func(s *stand) {
@@ -112,6 +114,7 @@ func TestTheWholeStopsInTime(t *testing.T) {
 // TestAStartThatIsRefusedChangesNothing, neither at GitHub nor in the engine. One that is stopped is no
 // fault, and waits neither for an engine that is silent nor for a disk that hangs.
 func TestAStartThatIsRefusedChangesNothing(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		mend, mended := s.engine.Break(enginetest.Everything, enginetest.Never()), make(chan struct{})
 		silent, hangs := s.parts(s.asked()), s.parts(s.asked())
@@ -142,6 +145,7 @@ func TestAStartThatIsRefusedChangesNothing(t *testing.T) {
 // TestAFailedLoopEndsTheProgram, which says why and leaves in order first: whoever starts it again may
 // give it an engine that answers.
 func TestAFailedLoopEndsTheProgram(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		p := s.run(s.parts(s.asked()))
 		s.pass(time.Minute)
@@ -160,6 +164,7 @@ func TestAFailedLoopEndsTheProgram(t *testing.T) {
 // TestALookThatStandsStillEndsTheProgram: the machine takes no job by then, and only a new process has
 // another look.
 func TestALookThatStandsStillEndsTheProgram(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		parts, mended := s.parts(s.asked()), make(chan struct{})
 		var stands atomic.Bool
@@ -198,6 +203,7 @@ func (h hanging) Handle(ctx context.Context, r slog.Record) error {
 // TestADiskThatHangsHoldsNoEnd: what stands still ends the program, also when it is stopping by then and
 // the store never closes, and when all that is not taken is a line of the log.
 func TestADiskThatHangsHoldsNoEnd(t *testing.T) {
+	t.Parallel()
 	for name, log := range map[string]bool{"the state, while it stops": false, "a line of the log": true} {
 		t.Run(name, func(t *testing.T) {
 			play(t, nil, func(s *stand) {
@@ -225,6 +231,7 @@ func TestADiskThatHangsHoldsNoEnd(t *testing.T) {
 
 // TestTheHistoryEndsByItsAge, while the controller serves, and what is younger stays.
 func TestTheHistoryEndsByItsAge(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		ran := func(name string) (r state.Runner) {
 			s.must(s.store.Update(s.Context(), func(tx *state.Tx) (err error) {

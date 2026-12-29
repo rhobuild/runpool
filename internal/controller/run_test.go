@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"testing/synctest"
@@ -146,6 +145,7 @@ func (s *stand) admitted() state.Admission {
 // TestAJobFromItsArrivalToItsEnd, on a machine that has nothing yet: its image is pulled and checked,
 // its scale set made, and nothing is left when the controller has stopped.
 func TestAJobFromItsArrivalToItsEnd(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		p := s.run(s.parts(s.asked()))
 		run := s.runs(time.Minute, "jvm")
@@ -179,6 +179,7 @@ func TestAJobFromItsArrivalToItsEnd(t *testing.T) {
 // TestASetServesOnceItsImageIsHere, and not a minute later: whoever keeps the sets hears of it. The
 // registry refuses the first password of the file, and takes the one that comes in its place.
 func TestASetServesOnceItsImageIsHere(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		f := s.asked()
 		password := f.Credentials[1].Registry.PasswordFile
@@ -195,30 +196,44 @@ func TestASetServesOnceItsImageIsHere(t *testing.T) {
 	})
 }
 
-// TestADiskThatGetsLowEndsAPull, which would fill it, and the state says so.
+// TestADiskThatGetsLowEndsAPull, which would fill it, and the state says so. So does one that gives no
+// measure. That of the volumes ends none.
 func TestADiskThatGetsLowEndsAPull(t *testing.T) {
-	play(t, nil, func(s *stand) {
-		s.engine.Break(enginetest.Pull, enginetest.Never())
-		parts, free := s.parts(s.asked()), new(atomic.Int64)
-		free.Store(50 * gib)
-		parts.Disks = func(context.Context) ([]disk.Space, error) {
-			return []disk.Space{space(free.Load(), root, inDir)}, nil
-		}
-		p := s.run(parts)
-		s.pass(time.Minute)
-		free.Store(10 * gib)
-		s.pass(2 * time.Minute)
-		rows, err := imagebook.Book{Store: s.store.Store}.Images(s.Context())
-		s.must(err)
-		if !slices.ContainsFunc(rows, func(r runnerimage.Row) bool { return r.Reference == java && r.Code == "disk_low" }) {
-			s.Errorf("the images are %+v", rows)
-		}
-		p.leaves()
-	})
+	t.Parallel()
+	images, volumes := space(50*gib, root), space(50*gib, inDir)
+	for name, c := range map[string]struct {
+		all  []disk.Space
+		err  error
+		code string
+	}{
+		"that of the images gets low":         {[]disk.Space{space(10*gib, root), volumes}, nil, "disk_low"},
+		"that of the images gives no measure": {[]disk.Space{volumes}, errUnread, "disk_low"},
+		"that of the volumes gets low":        {[]disk.Space{images, space(10*gib, inDir)}, nil, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			play(t, nil, func(s *stand) {
+				s.engine.Break(enginetest.Pull, enginetest.Never())
+				parts := s.parts(s.asked())
+				parts.Disks = gives(nil, images, volumes)
+				begin := answersOf(disksOf, c.all, c.err)(s, &parts)
+				p := s.run(parts)
+				s.pass(time.Minute)
+				begin()
+				s.pass(3 * time.Minute)
+				rows, err := imagebook.Book{Store: s.store.Store}.Images(s.Context())
+				s.must(err)
+				if !slices.ContainsFunc(rows, func(r runnerimage.Row) bool { return r.Reference == java && r.Code == c.code }) {
+					s.Errorf("the images are %+v, want the code %q", rows, c.code)
+				}
+				p.leaves()
+			})
+		})
+	}
 }
 
 // TestAnImageThatDoesNotServeGetsNoJob, and the state says that it is the fault of the image.
 func TestAnImageThatDoesNotServeGetsNoJob(t *testing.T) {
+	t.Parallel()
 	play(t, nil, func(s *stand) {
 		s.refuses = lacking
 		p := s.run(s.parts(s.asked()))
@@ -234,10 +249,26 @@ func TestAnImageThatDoesNotServeGetsNoJob(t *testing.T) {
 	})
 }
 
+// TestASlowTryIsNoFaultOfItsImage: a check of an image has all the time that a runner has to be ready.
+func TestASlowTryIsNoFaultOfItsImage(t *testing.T) {
+	play(t, nil, func(s *stand) {
+		s.slow = 150*time.Second + protocol.TryTime
+		p := s.run(s.parts(s.asked()))
+		s.pass(7 * time.Minute)
+		rows, err := imagebook.Book{Store: s.store.Store}.Images(s.Context())
+		s.must(err)
+		if !slices.ContainsFunc(rows, func(r runnerimage.Row) bool { return r.Reference == java && r.State == runnerimage.Current }) {
+			s.Errorf("the images are %+v, and the log says\n%s", rows, s.logged())
+		}
+		p.leaves()
+	})
+}
+
 // TestEachFieldChangesWhatServeDoes: those that no job has by itself. What the file asked for before a
 // change does not show. Nothing reads CacheVolumes and Target.UnsafePublicRepositories yet, and Log and
 // Warnings are for whoever starts the controller.
 func TestEachFieldChangesWhatServeDoes(t *testing.T) {
+	t.Parallel()
 	var other simulator.Run // a job of the profile that the target does not name
 	closed := func(s *stand) bool {
 		return slices.ContainsFunc(s.sets(), func(r scalesets.Row) bool { return r.ErrorInfo.Code == configInvalid })

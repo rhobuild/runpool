@@ -204,7 +204,14 @@ func (c *capsule) ready(t *testing.T) {
 // log is all that the capsule has written, its words too.
 func (c *capsule) log(t *testing.T) string {
 	t.Helper()
-	text, err := exec.Command("docker", "logs", c.name).CombinedOutput()
+	return written(t, c.name)
+}
+
+// written is all that a container has written, on both of its outputs: a program tells on the
+// second one why it ended.
+func written(t *testing.T, container string) string {
+	t.Helper()
+	text, err := exec.Command("docker", "logs", container).CombinedOutput()
 	if err != nil {
 		t.Fatalf("docker logs: %v: %s", err, text)
 	}
@@ -267,12 +274,21 @@ func code(err error) int {
 	return -1
 }
 
-func docker(in string, args ...string) (string, error) {
+func docker(in string, args ...string) (string, error) { return program(in, "docker", args...) }
+
+// program gives what one of this machine says.
+func program(in, name string, args ...string) (string, error) {
 	var out, said strings.Builder
-	c := exec.Command("docker", args...)
+	c := exec.Command(name, args...)
 	c.Stdin, c.Stdout, c.Stderr = strings.NewReader(in), &out, &said
 	if err := c.Run(); err != nil {
-		return "", fmt.Errorf("docker %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(said.String()))
+		return "", fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, strings.TrimSpace(said.String()))
 	}
 	return strings.TrimSpace(out.String()), nil
+}
+
+// root gives what a program says that needs every right on this machine. The person of a
+// machine of GitHub is asked for no password.
+func root(in string, args ...string) (string, error) {
+	return program(in, "sudo", append([]string{"--non-interactive"}, args...)...)
 }
