@@ -33,9 +33,9 @@ func TestEachRefusalIsOneOfOurs(t *testing.T) {
 	}{
 		"no answer":                       {"RemoveRunner", answers{dropRunner: dies}, ErrNoAnswer, 0, 0},
 		"no answer after one that came":   {"RemoveRunner", answers{dropRunner: inTurn(says(http.StatusBadGateway, ""), dies)}, ErrNoAnswer, 0, 0},
-		"an answer that is cut":           {"RunnerGroupID", answers{findGroup: cut(ok, `{"count":1`)}, ErrNoAnswer, 0, 0},
+		"an answer that is cut":           {"Groups, of a repository", answers{findGroup: cut(ok, `{"count":1`)}, ErrNoAnswer, 0, 0},
 		"a refusal that is cut":           {"RemoveRunner", answers{dropRunner: cut(http.StatusForbidden, "no")}, ErrRefused, http.StatusForbidden, 0},
-		"a failure of GitHub":             {"Acknowledge", answers{acknowledge: says(http.StatusBadGateway, "")}, ErrFailed, http.StatusBadGateway, 0},
+		"a failure of GitHub":             {"Handled", answers{acknowledge: says(http.StatusBadGateway, "")}, ErrFailed, http.StatusBadGateway, 0},
 		"a limit":                         {"RemoveRunner", answers{dropRunner: says(http.StatusTooManyRequests, "", "Retry-After", "60")}, ErrLimited, http.StatusTooManyRequests, time.Minute},
 		"a limit until a date":            {"RemoveRunner", answers{dropRunner: says(http.StatusForbidden, "", "Retry-After", "Sat, 01 Jan 2000 01:00:00 GMT")}, ErrLimited, http.StatusForbidden, time.Hour},
 		"a limit until the hour":          {"RemoveRunner", answers{dropRunner: spent}, ErrLimited, http.StatusForbidden, time.Hour},
@@ -46,20 +46,20 @@ func TestEachRefusalIsOneOfOurs(t *testing.T) {
 		"a set of that name":              {"MakeSet", answers{createSet: refusal(http.StatusBadRequest, "RunnerScaleSetExistsException")}, ErrSetExists, http.StatusBadRequest, 0},
 		"no such set":                     {"DeleteScaleSet", answers{deleteSet: refusal(http.StatusNotFound, "RunnerScaleSetNotFoundException")}, ErrNotFound, http.StatusNotFound, 0},
 		"no such set to listen to":        {"OpenSession", answers{open: says(http.StatusNotFound, "")}, ErrNotFound, http.StatusNotFound, 0},
-		"no such group":                   {"ScaleSetByName", answers{findGroup: says(ok, `{"count":0,"value":[]}`)}, ErrNoGroup, ok, 0},
+		"no such group":                   {"Groups, of a repository", answers{findGroup: says(ok, `{"count":0,"value":[]}`)}, ErrNoGroup, ok, 0},
 		"another session":                 {"OpenSession", answers{open: says(http.StatusConflict, "")}, ErrSessionConflict, http.StatusConflict, 0},
 		"another conflict":                {"DeleteScaleSet", answers{deleteSet: says(http.StatusConflict, "")}, ErrFailed, http.StatusConflict, 0},
 		"a session that expired":          {"Close", answers{closeIt: refusal(http.StatusBadRequest, "RunnerScaleSetSessionExpiredException")}, ErrSessionLost, http.StatusBadRequest, 0},
 		"a session that is gone":          {"Close", answers{closeIt: says(http.StatusNotFound, "")}, ErrSessionLost, http.StatusNotFound, 0},
-		"a renewal that does not serve":   {"Receive", answers{poll: refused}, ErrSessionLost, http.StatusUnauthorized, 0},
-		"a renewal that is refused":       {"Receive", answers{poll: refused, renew: refused}, ErrRefused, http.StatusUnauthorized, 0},
+		"a renewal that does not serve":   {"Poll", answers{poll: refused}, ErrSessionLost, http.StatusUnauthorized, 0},
+		"a renewal that is refused":       {"Poll", answers{poll: refused, renew: refused}, ErrRefused, http.StatusUnauthorized, 0},
 		"a renewal with no address":       {"Poll", answers{poll: refused, renew: sessionWithout("messageQueueUrl")}, ErrSessionLost, 0, 0},
 		"a renewal with no token":         {"Poll", answers{poll: refused, renew: sessionWithout("messageQueueAccessToken")}, ErrSessionLost, http.StatusUnauthorized, 0},
-		"a credential":                    {"RunnerGroupID, with a token to get", answers{registering: refused}, ErrRefused, http.StatusUnauthorized, 0},
-		"an answer that is no JSON":       {"ScaleSetByName", answers{findSet: says(ok, "<html>")}, ErrMalformed, ok, 0},
-		"an address that is none":         {"Receive", answers{open: says(ok, strings.Replace(openSession, ".com/", ".com:x/", 1))}, ErrMalformed, 0, 0},
-		"a group that is counted alone":   {"RunnerGroupID", answers{findGroup: says(ok, `{"count":1,"value":[]}`)}, ErrMalformed, ok, 0},
-		"a set with no id":                {"ScaleSetByName", answers{findSet: says(ok, `{"count":1,"value":[{}]}`)}, ErrMalformed, ok, 0},
+		"a credential":                    {"SetNamed, with a token to get", answers{registering: refused}, ErrRefused, http.StatusUnauthorized, 0},
+		"an answer that is no JSON":       {"SetNamed", answers{findSet: says(ok, "<html>")}, ErrMalformed, ok, 0},
+		"an address that is none":         {"Poll", answers{open: says(ok, strings.Replace(openSession, ".com/", ".com:x/", 1))}, ErrMalformed, 0, 0},
+		"a group that is counted alone":   {"Groups, of a repository", answers{findGroup: says(ok, `{"count":1,"value":[]}`)}, ErrMalformed, ok, 0},
+		"a set with no id":                {"SetNamed", answers{findSet: says(ok, `{"count":1,"value":[{}]}`)}, ErrMalformed, ok, 0},
 		"nobody says that no set is":      {"SetNamed", answers{findSet: says(ok, `{}`)}, ErrMalformed, ok, 0},
 		"a part of a list of sets":        {"SetsOf", answers{findSet: says(ok, `{"count":2,"value":[`+newSet+`]}`)}, ErrMalformed, ok, 0},
 		"a runner that may have a job":    {"RunnersOf", answers{listRunners: says(ok, `{"total_count":1,"runners":[{"id":5,"name":"a","status":"online"}]}`)}, ErrMalformed, ok, 0},
@@ -134,7 +134,7 @@ func TestNoErrorNorLogTellsASecret(t *testing.T) {
 	removes := usage{name: "RemoveRunner", ask: useOf(t, "RemoveRunner")}
 	fails("in the name of a refusal", token, removes, answers{dropRunner: says(http.StatusBadRequest, `{"typeName":"/a?`+marked+`"}`, "ActivityId", "http://example.com/"+marked)})
 	for _, address := range []string{"http://example.com:x", "http://", "ftp://example.com"} {
-		fails("at "+address, token, usage{name: "Receive", ask: useOf(t, "Receive")},
+		fails("at "+address, token, usage{name: "Poll", ask: useOf(t, "Poll")},
 			answers{open: says(http.StatusOK, strings.Replace(openSession, "http://example.com", address, 1))})
 	}
 	for _, target := range []string{"https://github.com/a/b?of=" + marked, "https://user:" + marked + "@github.com/a/b", "https://github.com:x/" + marked} {

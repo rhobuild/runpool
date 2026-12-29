@@ -31,14 +31,8 @@ func serves(t *testing.T, gh *githubactions.Client, name string) {
 	if _, err := gh.Address(testCtx(t)); err != nil {
 		t.Error(err)
 	}
-	groups, err := gh.Groups(testCtx(t))
-	first := slices.IndexFunc(groups, func(one githubactions.Group) bool { return one.Default })
-	if err != nil || first < 0 {
-		t.Fatalf("the runner groups are %+v, %v; want a default one", groups, err)
-	}
-	group := groups[first]
-
-	set, err := gh.MakeSet(testCtx(t), group.ID, name, []string{name + "-linux", name + "-large"})
+	group := defaultGroup(t, gh)
+	set, err := gh.MakeSet(testCtx(t), group, name, []string{name + "-linux", name + "-large"})
 	deleted := set.ID == 0
 	t.Cleanup(func() {
 		ctx, enough := context.WithTimeout(context.Background(), 30*time.Second)
@@ -53,16 +47,24 @@ func serves(t *testing.T, gh *githubactions.Client, name string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if found, there, err := gh.SetNamed(testCtx(t), group.ID, name); err != nil || !there || found.ID != set.ID || len(found.Labels) != len(set.Labels) {
+	// A controller looks for its set in both ways, and makes another one when any of these is not as it was.
+	same := func(found githubactions.Set) bool {
+		return found.ID == set.ID && found.Group == group && found.Name == name && !found.Updates &&
+			slices.Equal(slices.Sorted(slices.Values(found.Labels)), slices.Sorted(slices.Values(set.Labels)))
+	}
+	if found, there, err := gh.SetNamed(testCtx(t), group, name); err != nil || !there || !same(found) {
 		t.Errorf("by its name the set is %+v, %t, %v; want %+v", found, there, err, set)
 	}
-	if found, there, err := gh.SetByID(testCtx(t), set.ID); err != nil || !there || found.Name != name || !found.Counted || found.Assigned != 0 {
-		t.Errorf("by its number the set is %+v, %t, %v; want one with no job", found, there, err)
+	if found, there, err := gh.SetByID(testCtx(t), set.ID); err != nil || !there || !same(found) || !found.Counted || found.Assigned != 0 {
+		t.Errorf("by its number the set is %+v, %t, %v; want %+v, and no job", found, there, err, set)
 	}
 
 	session, err := gh.OpenSession(testCtx(t), set.ID, "runpool-contract")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if n := session.Assigned(); n != 0 {
+		t.Errorf("a new scale set opens with %d jobs; want none", n)
 	}
 	// GitHub holds a poll for less than a minute when it has nothing to tell.
 	if u, err := session.Poll(testCtx(t), 1); err != nil || u.Unread != nil || u.Assigned != 0 {

@@ -33,7 +33,7 @@ func (s *stand) set(name string) set {
 		Credential: credential.Secret{Token: secret.Hide(simulator.Token)}, Transport: s})
 	s.must(err)
 	s.Cleanup(client.Close)
-	made, err := client.EnsureScaleSet(s.Context(), "", name, 0, false, func() error { return nil })
+	made, err := client.MakeSet(s.Context(), 1, name, []string{name})
 	s.must(err)
 	of := set{client: client, name: name, githubID: int64(made.ID)}
 	s.must(s.store.Update(s.Context(), func(tx *state.Tx) error {

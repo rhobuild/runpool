@@ -128,12 +128,3 @@ func lost(err error) bool {
 	return client.IsErrConnectionFailed(err) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET) ||
 		errors.As(err, new(*net.OpError))
 }
-
-// ignoreNotFound takes what is there no more for removed, so that a cleanup which
-// ran in part can end.
-func ignoreNotFound(err error) error {
-	if err == nil || cerrdefs.IsNotFound(err) {
-		return nil
-	}
-	return err
-}

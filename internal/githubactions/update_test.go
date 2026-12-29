@@ -144,6 +144,15 @@ func TestOffersAreTakenUpToTheRoom(t *testing.T) {
 	}
 }
 
+// TestARefusedOfferCostsNoMessage: its number counts, and one that is never handled would stay
+// before every other.
+func TestARefusedOfferCostsNoMessage(t *testing.T) {
+	got, err := polled(t, 1, answers{poll: says(http.StatusOK, message(usualType, 5, offers)), takeJobs: says(http.StatusForbidden, "")})
+	if err != nil || got.ID != 3 || got.Assigned != 5 || !errors.Is(got.AcquireError, ErrRefused) {
+		t.Errorf("the poll brought %+v: %v; want the message 3 with its 5 jobs, and the refusal told beside them", got, err)
+	}
+}
+
 // TestAMessageIsNotAskedForAgain once it was handled, also when GitHub refuses to forget
 // it. Nothing else says whether it was: what comes after it is what the next poll asks.
 func TestAMessageIsNotAskedForAgain(t *testing.T) {

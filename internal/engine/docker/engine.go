@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 Rhobuild
 
+// Package docker reaches the Docker of this machine.
 package docker
 
 import (

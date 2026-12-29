@@ -93,15 +93,14 @@ func TestADeadConnectionIsAnErrorInTime(t *testing.T) {
 		asked        int32         // how many times GitHub heard it
 		kind         error
 	}{
-		"a poll":                     {"Poll", poll, 0, 1, ErrNoAnswer},
-		"a poll that is asked again": {"Receive", poll, 0, 2, nil},
+		"a poll": {"Poll", poll, 0, 1, ErrNoAnswer},
 		"a runner, by a connection that was dead": {"NewRunner", makeRunner, 20 * time.Second, 0, ErrNoAnswer},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				var asked, lines atomic.Int32
 				client := clientByItself(t, answers{tc.request: counted(&asked, inTurn(silent, usual(tc.request)))}, firstDies(&lines, 5*time.Second))
-				if err := useOf(t, "RunnerGroupID")(t.Context(), client); err != nil {
+				if err := useOf(t, "SetNamed")(t.Context(), client); err != nil {
 					t.Fatal(err)
 				}
 				<-time.After(tc.quiet)
@@ -113,7 +112,7 @@ func TestADeadConnectionIsAnErrorInTime(t *testing.T) {
 				if err != nil && strings.Contains(asOurs(t, err).Error(), "example.com") {
 					t.Errorf("error = %v; want no address in it", err)
 				}
-				if err := useOf(t, "RunnerGroupID")(t.Context(), client); err != nil || lines.Load() != 2 {
+				if err := useOf(t, "SetNamed")(t.Context(), client); err != nil || lines.Load() != 2 {
 					t.Errorf("what is asked next, by the connection %d: %v; want no error, by the second", lines.Load(), err)
 				}
 			})

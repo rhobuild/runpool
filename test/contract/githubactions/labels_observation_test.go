@@ -1,16 +1,24 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Rhobuild
+
 //go:build github_observation
 
 package githubactions_test
 
 import (
+	"context"
+	"errors"
+	"net/http"
 	"slices"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/actions/scaleset"
 )
 
-// createLabelledScaleSet creates a scale set as the product does, and with
-// labels of its own, which the product never asks for.
+// createLabelledScaleSet creates a scale set with these labels by the client
+// itself, whose answer an observation reads as it came.
 func createLabelledScaleSet(t *testing.T, c *scaleset.Client, group *scaleset.RunnerGroup, name string, labels ...string) *scaleset.RunnerScaleSet {
 	t.Helper()
 	spec := &scaleset.RunnerScaleSet{
@@ -24,6 +32,36 @@ func createLabelledScaleSet(t *testing.T, c *scaleset.Client, group *scaleset.Ru
 	return createScaleSet(t, c, spec)
 }
 
+// createScaleSet creates the scale set as described, for a test that needs
+// one the product does not make: the adapter makes every other. It
+// guarantees the deletion, even when the test fails midway.
+func createScaleSet(t *testing.T, c *scaleset.Client, spec *scaleset.RunnerScaleSet) *scaleset.RunnerScaleSet {
+	t.Helper()
+	name := spec.Name
+	created, err := c.CreateRunnerScaleSet(testCtx(t), spec)
+	if err != nil {
+		t.Fatalf("create scale set %q: %v", name, err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		// Absence is success only for a set this run deleted on purpose.
+		// Every other test here leaves its set to this cleanup and never
+		// touches it, so a set missing at cleanup is a set something
+		// else removed -- which is worth a failure, and would be
+		// swallowed by tolerating absence for all of them.
+		if err := c.DeleteRunnerScaleSet(ctx, created.ID); err != nil {
+			if !deletedEarly(created.ID) || !hasStatus(err, http.StatusNotFound) {
+				t.Errorf("cleanup: delete scale set %d: %v", created.ID, err)
+			}
+		}
+	})
+	if created.ID == 0 {
+		t.Fatal("created scale set has no id")
+	}
+	return created
+}
+
 // deleteNow removes a scale set the moment an observation is complete.
 // The removal is recorded so shared cleanup can distinguish it from a
 // scale set that disappeared unexpectedly.
@@ -35,6 +73,24 @@ func deleteNow(t *testing.T, c *scaleset.Client, set *scaleset.RunnerScaleSet) {
 	if err := c.DeleteRunnerScaleSet(testCtx(t), set.ID); err != nil {
 		t.Errorf("delete scale set %d: %v", set.ID, err)
 	}
+}
+
+var (
+	earlyMu sync.Mutex
+	early   = map[int]bool{}
+)
+
+func deletedEarly(id int) bool {
+	earlyMu.Lock()
+	defer earlyMu.Unlock()
+	return early[id]
+}
+
+// hasStatus reports an answer of GitHub with this status, and not a failure
+// to reach it.
+func hasStatus(err error, status int) bool {
+	e, ok := errors.AsType[*scaleset.RequestResponseError](err)
+	return ok && e.Response != nil && e.Response.StatusCode == status
 }
 
 // TestObservationCustomLabelsAreReturnedWithoutName records the labels

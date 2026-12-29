@@ -159,7 +159,7 @@ func (g *GitHub) createSet(c *call) answer {
 	s := &scaleSet{address: address, id: g.count(address).set + 1, name: in.Name, group: in.GroupID,
 		noUpdate: in.Setting.DisableUpdate, made: time.Now(), lastMessage: firstMessage - 1}
 	g.count(address).set++
-	if len(in.Labels) == 0 || g.behavior.DropsLabels {
+	if g.behavior.DropsLabels {
 		in.Labels = []label{{Name: in.Name}}
 	}
 	for _, x := range in.Labels {
@@ -195,23 +195,6 @@ func (g *GitHub) readSet(c *call) answer {
 			setView
 			Statistics statistics `json:"statistics"`
 		}{g.view(s), g.statistics(s)})
-	})
-}
-
-// updateSet changes what the runners may do. Other labels are accepted and
-// change nothing, and a set keeps its name and its group here.
-func (g *GitHub) updateSet(c *call) answer {
-	return g.withSet(c, func(s *scaleSet) answer {
-		in := g.view(s)
-		in.Labels = nil
-		if err := c.read(&in); err != nil {
-			return refuse(http.StatusBadRequest, "", "%v", err)
-		}
-		if in.Name != s.name || in.GroupID != s.group {
-			return refuse(http.StatusNotImplemented, "", "the simulator gives a set no other name and no other group")
-		}
-		s.noUpdate = in.Setting.DisableUpdate
-		return reply(http.StatusOK, g.view(s))
 	})
 }
 

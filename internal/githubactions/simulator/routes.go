@@ -23,7 +23,6 @@ const (
 	Group        Route = "group"
 	Find         Route = "find"
 	Create       Route = "create"
-	Update       Route = "update"
 	Delete       Route = "delete"
 	JIT          Route = "jit"
 	Open         Route = "open"
@@ -86,7 +85,6 @@ var routes = []struct {
 	{Find, actions, http.MethodGet, sets, locked((*GitHub).findSets)},
 	{Create, actions, http.MethodPost, sets, locked((*GitHub).createSet)},
 	{Find, actions, http.MethodGet, oneSet, locked((*GitHub).readSet)},
-	{Update, actions, http.MethodPatch, oneSet, locked((*GitHub).updateSet)},
 	{Delete, actions, http.MethodDelete, oneSet, locked((*GitHub).deleteSet)},
 	{JIT, actions, http.MethodPost, oneSet + "/generatejitconfig", locked((*GitHub).configureRunner)},
 

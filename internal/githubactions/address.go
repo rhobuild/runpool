@@ -7,6 +7,8 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/actions/scaleset"
+
 	"github.com/rhobuild/runpool/v2/internal/address"
 )
 
@@ -74,7 +76,7 @@ func (c *Client) Groups(ctx context.Context) ([]Group, error) {
 		if err != nil {
 			return nil, err
 		}
-		only, err := c.group(ctx, "")
+		only, err := c.defaultGroup(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -90,6 +92,17 @@ func (c *Client) Groups(ctx context.Context) ([]Group, error) {
 			Chosen: one.Visibility == "selected" && c.at.Scope == address.Organization}
 	}
 	return all, nil
+}
+
+// defaultGroup is the runner group that every address has, as the Actions service has it.
+func (c *Client) defaultGroup(ctx context.Context) (*scaleset.RunnerGroup, error) {
+	return ask(ctx, fmt.Sprintf("find runner group %q", scaleset.DefaultRunnerGroup), repeating, func(ctx context.Context) (*scaleset.RunnerGroup, error) {
+		group, err := c.c.GetRunnerGroupByName(ctx, scaleset.DefaultRunnerGroup)
+		if err == nil && group.ID == 0 {
+			return nil, lacking("id")
+		}
+		return group, err
+	})
 }
 
 // Admitted gives the number of every repository that a Chosen group is open to. Of another

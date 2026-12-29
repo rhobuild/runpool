@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Rhobuild
+
 package githubactions_test
 
 import (
@@ -29,7 +32,7 @@ func TestASecondSessionIsRefusedRecognisably(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 
-	set := ensureSet(t, gh, uniqueName(t))
+	set := makeSet(t, gh, uniqueName(t))
 
 	held, err := gh.OpenSession(ctx, set.ID, "runpool-conflict-contract")
 	if err != nil {

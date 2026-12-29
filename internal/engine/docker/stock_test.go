@@ -4,9 +4,11 @@
 package docker
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -18,9 +20,35 @@ import (
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/network"
 	"github.com/moby/moby/api/types/volume"
+	"github.com/moby/moby/client"
 
 	"github.com/rhobuild/runpool/v2/internal/engine"
 )
+
+// daemon answers the requests of a client with no network between the two. A body
+// that is a reader goes as it is, and any other one as JSON.
+type daemon func(*http.Request) (status int, body any, err error)
+
+func (d daemon) RoundTrip(r *http.Request) (*http.Response, error) {
+	status, body, err := d(r)
+	if err != nil {
+		return nil, err
+	}
+	content, ok := body.(io.Reader)
+	if !ok {
+		encoded, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+		content = bytes.NewReader(encoded)
+	}
+	return &http.Response{
+		StatusCode: status,
+		Header:     http.Header{"Content-Type": {"application/json"}},
+		Body:       io.NopCloser(content),
+		Request:    r,
+	}, nil
+}
 
 // stock is a Docker that has things. It keeps to the rules of Docker on names and
 // labels. What a request leaves out it fills with what serves nobody, as the settings of
@@ -101,7 +129,7 @@ func (s *stock) list(kind string, query url.Values) any {
 	var chosen struct{ Label map[string]bool }
 	_ = json.Unmarshal([]byte(query.Get("filters")), &chosen) // there may be none
 	has := func(labels map[string]string) bool {
-		return !slices.ContainsFunc(keys(chosen.Label), func(label string) bool {
+		return !slices.ContainsFunc(slices.Collect(maps.Keys(chosen.Label)), func(label string) bool {
 			key, value, valued := strings.Cut(label, "=")
 			got, ok := labels[key]
 			return !ok || valued && got != value
@@ -264,6 +292,15 @@ func aNetwork(instance string) network.Network {
 func engineOf(t *testing.T, d daemon) *Engine {
 	t.Helper()
 	return &Engine{cli: speaking(t, d, "1.57")}
+}
+
+func speaking(t *testing.T, d daemon, version string) *client.Client {
+	t.Helper()
+	cli, err := client.New(client.WithHTTPClient(&http.Client{Transport: d}), client.WithAPIVersion(version))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cli
 }
 
 // said is an answer with an error, as Docker writes one.

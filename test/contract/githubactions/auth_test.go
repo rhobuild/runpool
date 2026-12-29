@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Rhobuild
+
 package githubactions_test
 
 import (
@@ -16,7 +19,7 @@ func TestInvalidCredentialFailsClosed(t *testing.T) {
 	at.Token = secret.Hide("runpool-ct-invalid-token")
 	gh := newWrapper(t, at)
 
-	_, err := gh.RunnerGroupID(testCtx(t), "")
+	_, _, err := gh.SetNamed(testCtx(t), 1, uniqueName(t))
 	if !errors.Is(err, githubactions.ErrRefused) {
 		t.Fatalf("an invalid token was answered with %v; want the credential refused", err)
 	}

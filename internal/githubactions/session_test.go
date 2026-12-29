@@ -5,11 +5,9 @@ package githubactions
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
-	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -17,8 +15,6 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
-
-	"github.com/rhobuild/runpool/v2/internal/assignment"
 )
 
 // sessionWithout is the answer of a session that lacks a field.
@@ -36,79 +32,6 @@ func TestASessionThatLacksSomethingIsNotOpen(t *testing.T) {
 			t.Errorf("with no %s: %v, and it was closed %d times; want “%v”, and %d", field, err, closed.Load(), ErrMalformed, times)
 		}
 	}
-}
-
-// TestAPollWithNothingToTellIsNoMessage, and it announced the room of the set, by which GitHub
-// gives it jobs.
-func TestAPollWithNothingToTellIsNoMessage(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		var announced string
-		session, err := clientOf(t, answers{poll: func(w http.ResponseWriter, r *http.Request) {
-			announced = r.Header.Get("X-ScaleSetMaxCapacity")
-			says(http.StatusAccepted, "")(w, r)
-		}}).OpenSession(t.Context(), 7, "owner")
-		if err != nil {
-			t.Fatal(err)
-		}
-		session.SetCapacity(4)
-		if got, err := session.Receive(t.Context()); got != nil || err != nil || announced != "4" {
-			t.Errorf("it announced %q and brought %+v, %v; want 4, and nothing", announced, got, err)
-		}
-	})
-}
-
-// TestAMessageGivesEachJobOnce: a run may hold many jobs, so a job is known by its own id. One that
-// is offered is taken by the number of its request alone, so two that share one are not asked for,
-// and a grant that comes twice, or that nobody asked for, is no job.
-func TestAMessageGivesEachJobOnce(t *testing.T) {
-	const entries = `[{"messageType":"JobAssigned","jobId":"linux","ownerName":"acme","repositoryName":"app","workflowRunId":9,"requestLabels":["small"]},
-		{"messageType":"JobAssigned","jobId":"macos","workflowRunId":9},
-		{"messageType":"JobAvailable","jobId":"a","runnerRequestId":7},
-		{"messageType":"JobAvailable","jobId":"b","runnerRequestId":7},
-		{"messageType":"JobAvailable","jobId":"c","runnerRequestId":8},
-		{"messageType":"JobStarted","jobId":"d","ownerName":"acme","repositoryName":"app","runnerName":"one"},
-		{"messageType":"JobCompleted","jobId":"e","runnerName":"two","result":"canceled"},
-		{"messageType":"JobCompleted","jobId":"f","runnerName":"three","result":"failed"}]`
-	want := &Message{ID: 3, Statistics: &Statistics{Assigned: 5},
-		Assigned: []assignment.WorkloadAssignment{
-			{SourceWorkloadKey: "linux", TenantKey: "acme", ProjectKey: "app", SourceRunID: 9, Labels: []string{"small"}},
-			{SourceWorkloadKey: "macos", SourceRunID: 9}},
-		Acquired:       []assignment.WorkloadAssignment{{SourceWorkloadKey: "c", SourceRequestID: 8}},
-		StrandedGrants: []int64{8, 6},
-		Started:        []assignment.WorkloadLifecycleEvent{{SourceWorkloadKey: "d", TenantKey: "acme", ProjectKey: "app", RuntimeName: "one"}},
-		Completed: []assignment.WorkloadLifecycleEvent{{SourceWorkloadKey: "e", RuntimeName: "two", Result: "canceled", Canceled: true},
-			{SourceWorkloadKey: "f", RuntimeName: "three", Result: "failed"}}}
-	synctest.Test(t, func(t *testing.T) {
-		var asked []int64
-		session, err := clientOf(t, answers{poll: says(http.StatusOK, message(usualType, 5, entries)), takeJobs: func(w http.ResponseWriter, r *http.Request) {
-			if err := json.NewDecoder(r.Body).Decode(&asked); err != nil {
-				t.Error(err)
-			}
-			says(http.StatusOK, `{"count":3,"value":[8,8,6]}`)(w, r)
-		}}).OpenSession(t.Context(), 7, "owner")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got, err := session.Receive(t.Context()); err != nil || !reflect.DeepEqual(got, want) || !slices.Equal(asked, []int64{8}) {
-			t.Errorf("%v were asked for, and the message is\n%+v, %v; want 8 asked for, and\n%+v", asked, got, err, want)
-		}
-	})
-}
-
-// TestARefusedOfferCostsNoMessage: its jobs are of this scale set already, and one that is never
-// acknowledged would stay before every other.
-func TestARefusedOfferCostsNoMessage(t *testing.T) {
-	const entries = `[{"messageType":"JobAssigned","jobId":"a"},{"messageType":"JobAvailable","jobId":"b","runnerRequestId":7}]`
-	synctest.Test(t, func(t *testing.T) {
-		session, err := clientOf(t, answers{poll: says(http.StatusOK, message(usualType, 5, entries)),
-			takeJobs: says(http.StatusForbidden, "")}).OpenSession(t.Context(), 7, "owner")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got, err := session.Receive(t.Context()); err != nil || len(got.Assigned) != 1 || !errors.Is(got.AcquireError, ErrRefused) {
-			t.Errorf("the message is %+v, %v; want its job, and the refusal told beside it", got, err)
-		}
-	})
 }
 
 // TestASetIsLeftAtZero: the last number that GitHub hears of a scale set is zero, or it goes on

@@ -159,8 +159,10 @@ a daemon.
 
 ## Change design
 
-- Keep provider vocabulary inside its adapter. Core packages use neutral,
-  opaque identities, and none of them depends on an adapter.
+- Keep the types of a provider's client inside its adapter: those of GitHub's in
+  `internal/githubactions`, and those of Docker's in `internal/engine/docker`.
+  What decides, as `internal/runners` and `internal/scalesets` do, depends on
+  neither of the two.
 - A vocabulary that crosses a package boundary is a named type, not a bare
   string. Several of them here spell the same words — a runner and a scale set
   may both be `creating`, and a scale set and an image both `failed` or
@@ -169,12 +171,12 @@ a daemon.
   once the type exists.
 - A closed vocabulary starts at a non-empty value, because a state always
   exists: a runner has one, a scale set has one, an image has one. The
-  exception is a vocabulary that describes a measurement rather than a state,
-  because a measurement can simply not have been taken — and then that member
-  is named, equals the zero value so an unassigned variable is already correct,
-  and joins the totality list so nothing decides for it by omission. Either way
-  the empty literal appears once, in the constant that defines it, and never at
-  a call site. An optional string is not a vocabulary and needs no constant.
+  exception is a vocabulary that says what is known of a thing, because there
+  may be nothing to know — and then that member is named, as `Unsaid` of
+  `internal/labels` is, and equals the zero value, so an unassigned variable is
+  already correct. Either way the empty literal appears once, in the constant
+  that defines it, and never at a call site. An optional string is not a
+  vocabulary and needs no constant.
 - Keep responsibilities cohesive. Split a package or component when its
   invariants, dependencies, or lifecycle can be tested independently.
 - Comments explain exported contracts, invariants, or non-obvious reasons.

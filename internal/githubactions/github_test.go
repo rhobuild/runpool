@@ -31,7 +31,6 @@ const (
 	findSet      = "GET " + service + "runnerscalesets"
 	createSet    = "POST " + service + "runnerscalesets"
 	readSet      = "GET " + theSet
-	updateSet    = "PATCH " + theSet
 	deleteSet    = "DELETE " + theSet
 	makeRunner   = "POST " + theSet + "/generatejitconfig"
 	takeJobs     = "POST " + theSet + "/acquirejobs"
@@ -77,7 +76,6 @@ var whenAllGoesWell = answers{
 	},
 	createSet:  says(http.StatusOK, newSet),
 	readSet:    says(http.StatusOK, oldSet),
-	updateSet:  says(http.StatusOK, `{"id":7,"name":"old","RunnerSetting":{"disableUpdate":true}}`),
 	deleteSet:  says(http.StatusNoContent, ""),
 	makeRunner: says(http.StatusOK, `{"runner":{"id":5,"name":"runner"},"encodedJITConfig":"`+marked+`-credential"}`),
 	takeJobs:   says(http.StatusOK, `{"count":1,"value":[11]}`),
@@ -103,23 +101,15 @@ type usage struct {
 }
 
 var uses = []usage{
-	{"RunnerGroupID", findGroup, func(ctx context.Context, c *Client) error { _, err := c.RunnerGroupID(ctx, ""); return err }},
-	{"RunnerGroupID, with a token to get", registering, func(ctx context.Context, c *Client) error { _, err := c.RunnerGroupID(ctx, ""); return err }},
-	{"ScaleSetByName", findSet, func(ctx context.Context, c *Client) error { _, _, err := c.ScaleSetByName(ctx, "", "old"); return err }},
-	{"EnsureScaleSet, of a new one", createSet, ensure("new")},
-	{"EnsureScaleSet, of an old one", updateSet, ensure("old")},
 	{"MakeSet", createSet, func(ctx context.Context, c *Client) error {
 		_, err := c.MakeSet(ctx, 1, "new", []string{"java"})
 		return err
 	}},
 	{"SetNamed", findSet, func(ctx context.Context, c *Client) error { _, _, err := c.SetNamed(ctx, 1, "old"); return err }},
+	{"SetNamed, with a token to get", registering, func(ctx context.Context, c *Client) error { _, _, err := c.SetNamed(ctx, 1, "old"); return err }},
 	{"SetByID", readSet, func(ctx context.Context, c *Client) error { _, _, err := c.SetByID(ctx, 7); return err }},
 	{"SetsOf", findSet, func(ctx context.Context, c *Client) error { _, err := c.SetsOf(ctx, 1); return err }},
 	{"DeleteScaleSet", deleteSet, func(ctx context.Context, c *Client) error { return c.DeleteScaleSet(ctx, 7) }},
-	{"GenerateJITConfig", makeRunner, func(ctx context.Context, c *Client) error {
-		_, err := c.GenerateJITConfig(ctx, 7, "runner", "_work")
-		return err
-	}},
 	{"NewRunner", makeRunner, func(ctx context.Context, c *Client) error {
 		_, err := c.NewRunner(ctx, 7, "runner", "_work")
 		return err
@@ -133,14 +123,6 @@ var uses = []usage{
 	{"RunnersOf", listRunners, func(ctx context.Context, c *Client) error { _, err := c.RunnersOf(ctx, 7); return err }},
 	{"RunnersOf, with the set of each", findRunner, func(ctx context.Context, c *Client) error { _, err := c.RunnersOf(ctx, 7); return err }},
 	{"OpenSession", open, func(ctx context.Context, c *Client) error { _, err := c.OpenSession(ctx, 7, "owner"); return err }},
-	{"Receive", poll, during(func(ctx context.Context, s *Session) error { _, err := s.Receive(ctx); return err })},
-	{"Receive, with an offer", takeJobs, during(func(ctx context.Context, s *Session) error {
-		m, err := s.Receive(ctx)
-		if err != nil {
-			return err
-		}
-		return m.AcquireError
-	})},
 	{"Poll", poll, during(func(ctx context.Context, s *Session) error { _, err := s.Poll(ctx, 1); return err })},
 	{"Poll, with an offer", takeJobs, during(func(ctx context.Context, s *Session) error {
 		u, err := s.Poll(ctx, 1)
@@ -150,16 +132,8 @@ var uses = []usage{
 		return u.AcquireError
 	})},
 	{"Handled", acknowledge, during(func(ctx context.Context, s *Session) error { return s.Handled(ctx, 3) })},
-	{"Acknowledge", acknowledge, during(func(ctx context.Context, s *Session) error { return s.Acknowledge(ctx, 3) })},
 	{"Close", closeIt, during(func(ctx context.Context, s *Session) error { return s.Close(ctx) })},
 	{"Leave", closeIt, during(func(ctx context.Context, s *Session) error { return s.Leave(ctx) })},
-}
-
-func ensure(name string) func(context.Context, *Client) error {
-	return func(ctx context.Context, c *Client) error {
-		_, err := c.EnsureScaleSet(ctx, "", name, 0, true, func() error { return nil })
-		return err
-	}
 }
 
 func during(ask func(context.Context, *Session) error) func(context.Context, *Client) error {
