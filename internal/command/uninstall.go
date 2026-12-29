@@ -22,12 +22,6 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/uninstall"
 )
 
-// Uninstall shows what the instance of this machine has, and touches nothing of it. With the name of the
-// instance it removes all of it, once it found nothing that keeps it.
-func (c Command) Uninstall(ctx context.Context, words []string) int {
-	return c.uninstall(ctx, words, installed{folder: folder, engine: reach, take: controller.TakeState, sweep: controller.Sweep})
-}
-
 // installed is what uninstall works on: the folder of the state, the container engine, who gives the
 // place of the controller, who removes what a check of the machine left, and what carries the requests to
 // GitHub, or nil for the network.
@@ -52,7 +46,9 @@ const (
 	kept    = "keep"
 )
 
-func (c Command) uninstall(ctx context.Context, words []string, on installed) int {
+// uninstall shows what the instance of this machine has, and touches nothing of it. With the name of the
+// instance it removes all of it, once it found nothing that keeps it.
+func (c Command) uninstall(on installed) *cobra.Command {
 	command := &cobra.Command{
 		Use:   "uninstall",
 		Short: "Remove this instance of Runpool, or show what it has",
@@ -89,7 +85,7 @@ or the command is killed, the same command goes on from there.`,
 		return nil
 	}
 	c.Out = harmless{c.Out}
-	return c.call(command, words, func() int {
+	command.RunE = does(func(ctx context.Context) int {
 		var err error
 		if asked.instance == "" {
 			err = c.look(ctx, on)
@@ -104,6 +100,7 @@ or the command is killed, the same command goes on from there.`,
 		}
 		return done
 	})
+	return command
 }
 
 // look shows what the instance has. The state says the same after it, and SQLite may leave beside it the

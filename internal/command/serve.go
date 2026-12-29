@@ -20,12 +20,6 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/controller"
 )
 
-// Serve runs the controller that the configuration asks for, until a signal ends it. The program ends
-// with the code that it gives, and at once: what hangs in it is left as it is.
-func (c Command) Serve(ctx context.Context, words []string) int {
-	return c.serve(ctx, words, served{folder, controller.From, controller.Run})
-}
-
 // served is what serve works with: the folder of the state, and the controller.
 type served struct {
 	folder string
@@ -33,7 +27,8 @@ type served struct {
 	run    func(ctx context.Context, stop <-chan struct{}, p controller.Parts) error
 }
 
-func (c Command) serve(ctx context.Context, words []string, with served) int {
+// serve runs the controller that the configuration asks for, until a signal ends it.
+func (c Command) serve(with served) *cobra.Command {
 	command := &cobra.Command{
 		Use:   "serve",
 		Short: "Run the controller",
@@ -45,7 +40,8 @@ A second one ends it at once. The jobs that run go on after both, and the next
 controller takes them up.`, leaves),
 	}
 	path := configured(command)
-	return c.call(command, words, func() int { return c.control(ctx, *path, with) })
+	command.RunE = does(func(ctx context.Context) int { return c.control(ctx, *path, with) })
+	return command
 }
 
 // configured gives a command the option that names the configuration, and refuses an empty one.

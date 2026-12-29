@@ -80,7 +80,8 @@ func TestTheExitCodeOfEachEnd(t *testing.T) {
 				return tc.run
 			})
 			var told bytes.Buffer
-			code := Command{Out: io.Discard, Err: &told}.serve(t.Context(), tc.words, with)
+			c := Command{Out: io.Discard, Err: &told}
+			code := c.run(t.Context(), append([]string{"serve"}, tc.words...), c.serve(with))
 			if why := strings.Contains(told.String(), "runpool: "); code != tc.code || why != (code != 0) || strings.Contains(told.String(), secret) {
 				t.Errorf("it ends with %d; want %d. It says\n%s", code, tc.code, &told)
 			}
@@ -104,7 +105,7 @@ func TestAWrongFileOpensNothing(t *testing.T) {
 			}
 			c := silent()
 			c.Environ = []string{tc.environ}
-			code := c.serve(t.Context(), []string{"--config", written(t, tc.text)}, with)
+			code := c.run(t.Context(), []string{"serve", "--config", written(t, tc.text)}, c.serve(with))
 			if has, err := fs.Glob(os.DirFS(with.folder), "*"); err != nil || code != 1 || strings.Join(has, " ") != tc.left {
 				t.Errorf("it ends with %d, and the folder of the state has %q, %v; want %q", code, has, err, tc.left)
 			}
@@ -125,8 +126,8 @@ func TestTheLogIsAsTheFileAsks(t *testing.T) {
 	for level, lines := range map[string]int{"debug": 8, "info": 7, "warn": 5, "error": 3} {
 		for _, format := range []string{"json", "text"} {
 			var out bytes.Buffer
-			path := written(t, text+"log: {level: "+level+", format: "+format+"}\n")
-			code := Command{Err: &out}.serve(t.Context(), []string{"--config", path}, with)
+			c, path := Command{Err: &out}, written(t, text+"log: {level: "+level+", format: "+format+"}\n")
+			code := c.run(t.Context(), []string{"serve", "--config", path}, c.serve(with))
 			if n := bytes.Count(out.Bytes(), []byte("\n")); code != 1 || n != lines || (out.Bytes()[0] == '{') != (format == "json") {
 				t.Errorf("a log of the level %s in the form %s has\n%s", level, format, &out)
 			}

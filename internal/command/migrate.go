@@ -4,6 +4,7 @@
 package command
 
 import (
+	"context"
 	"fmt"
 	"runtime"
 
@@ -13,9 +14,9 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/migration/translate"
 )
 
-// Migrate writes the configuration of version 2 that asks for what one of 1.x asked for. It opens that
+// migrate writes the configuration of version 2 that asks for what one of 1.x asked for. It opens that
 // file alone, and changes none.
-func (c Command) Migrate(words []string) int {
+func (c Command) migrate() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "migrate",
 		Short: "Translate a configuration of Runpool 1.x",
@@ -33,7 +34,8 @@ It ends with 0 when version 2 takes the new file as it is, and with 1 when a per
 to correct something in it first or when nothing could be translated.`,
 	}
 	path := configured(command)
-	return c.call(command, words, func() int { return c.translate(*path) })
+	command.RunE = does(func(context.Context) int { return c.translate(*path) })
+	return command
 }
 
 func (c Command) translate(path string) int {

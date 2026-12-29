@@ -34,7 +34,7 @@ func TestASignalStopsAndTheSecondEnds(t *testing.T) {
 			with served
 			code int
 		}{"it runs": {stops, 0}, "it starts": {cut, 0}, "it has just started": {late, 0}, "it hangs": {hangs, 128 + int(s)}} {
-			if code := silent().serve(t.Context(), []string{"--config", path}, tc.with); code != tc.code {
+			if code := silent().run(t.Context(), []string{"serve", "--config", path}, silent().serve(tc.with)); code != tc.code {
 				t.Errorf("%s: after %s it ends with %d; want %d", name, s, code, tc.code)
 			}
 		}

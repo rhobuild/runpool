@@ -157,7 +157,8 @@ func (m *machine) types(words ...string) (code int, out, errs string) {
 
 func (m *machine) typesFor(ctx context.Context, words ...string) (code int, out, errs string) {
 	var shown, told bytes.Buffer
-	code = Command{Out: &shown, Err: &told}.uninstall(ctx, words, m.installed)
+	c := Command{Out: &shown, Err: &told}
+	code = c.run(ctx, append([]string{"uninstall"}, words...), c.uninstall(m.installed))
 	return code, shown.String(), told.String()
 }
 
