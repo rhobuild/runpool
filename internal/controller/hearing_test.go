@@ -64,8 +64,9 @@ func TestASetWithNoSessionLeavesItsPlace(t *testing.T) {
 		b := s.begin(sized("linux", 1), sized("java", 1))
 		b.Serve(s.serving("linux"))
 		s.pass(time.Second)
-		s.runs(3*time.Minute, "linux")
-		s.pass(time.Second)
+		first := s.runs(3*time.Minute, "linux")
+		// GitHub may hear a poll that was ended after the one that follows it. Then the job comes with the next.
+		s.until("the other set has the only place", func() bool { return !s.github.Job(first).Started.IsZero() })
 		java := s.set("java")
 		s.queue(java, time.Minute)
 		gone := s.served(java)
