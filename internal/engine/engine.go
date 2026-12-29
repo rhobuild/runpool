@@ -41,11 +41,7 @@ const (
 // It is a named type because it crosses this port in both directions and
 // is dispatched on at the far end: the adapter picks which inspect to
 // call from it, so a value spelled a second time somewhere else is a
-// resolution that silently finds nothing. The store carries the same
-// vocabulary for what it persists, as store.ResourceKind, and the two
-// meet only where an intent is written -- neither is derived from the
-// other, because one is a fact about a running object and the other is a
-// row that outlives it.
+// resolution that silently finds nothing.
 type ObjectKind string
 
 const (

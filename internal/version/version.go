@@ -4,13 +4,7 @@
 // different ones.
 package version
 
-import (
-	"fmt"
-	"runtime/debug"
-
-	"golang.org/x/mod/module"
-	"golang.org/x/mod/semver"
-)
+import "runtime/debug"
 
 // Info is what Go wrote into a program.
 type Info struct {
@@ -47,19 +41,4 @@ func Read() Info {
 		}
 	}
 	return program
-}
-
-// CheckRelease refuses a program that is not the release that tag names.
-// The two are compared whole: a build of a changed tree, of a commit with
-// no tag and of another tag all have a version that SemVer accepts.
-func (i Info) CheckRelease(tag string) error {
-	// Canonical completes `v2` and takes the build metadata away, so
-	// only the whole form of a version comes back as it went in.
-	if tag == "" || semver.Canonical(tag) != tag || module.IsPseudoVersion(tag) {
-		return fmt.Errorf("%q is not the tag of a release, which looks like v2.0.0 or v2.0.0-rc.1", tag)
-	}
-	if i.Version != tag {
-		return fmt.Errorf("this program is %s, and not %s: a release is built from its own tag, with no file changed", i.Version, tag)
-	}
-	return nil
 }

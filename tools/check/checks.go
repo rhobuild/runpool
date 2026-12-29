@@ -43,7 +43,7 @@ var checks = []check{
 	{"message", lint, "the text of the commit that a change lands as keeps its signature", nil, callLimit, judgeMessage},
 	{"programs", made, "the programs compile for each platform", nil, callLimit, judgePrograms},
 	{"modules", made, "go.mod and go.sum hold what the code needs and no more", []string{"tools/actionlint", "tools/golangci", "tools/govulncheck", "tools/sqlc", withCode}, callLimit, judgeModules},
-	{"sql", made, "the Go code of each store is the one of its queries", []string{"tools/sqlc"}, callLimit, judgeSQL},
+	{"sql", made, "the Go code of the store is the one of its queries", []string{"tools/sqlc"}, callLimit, judgeSQL},
 	{"reference", made, "the page of the commands is the one of the program", nil, callLimit, judgeReference},
 	{"test", tests, "every test that needs no Docker and no GitHub, with the race detector", []string{withCode}, callLimit, judgeTests},
 	{"vulnerabilities", "", "govulncheck: a known fault in what the programs call", []string{"tools/govulncheck", withCode}, callLimit, judgeVulnerabilities},

@@ -4,12 +4,11 @@
 package state
 
 import (
-	"errors"
+	"os"
+	"path/filepath"
 	"runtime"
 	"syscall"
 	"testing"
-
-	"github.com/rhobuild/runpool/v2/internal/legacy/store"
 )
 
 func TestOneControllerHoldsAVolume(t *testing.T) {
@@ -94,31 +93,26 @@ func TestALockEndsWithItsStore(t *testing.T) {
 
 // TestVersionOneAndThisOneShareALock: a controller of 1.x that still runs holds
 // the folder, also before it has made its store there, and so does one of this
-// version.
+// version. 1.x opens a file of this name, and asks for its lock in this way.
 func TestVersionOneAndThisOneShareALock(t *testing.T) {
 	dir := t.TempDir()
-	former, err := store.TryAcquire(dir)
+	lockOf1x := func() (*os.File, error) {
+		f, err := os.OpenFile(filepath.Join(dir, "runpool.lock"), os.O_CREATE|os.O_RDWR, 0o644)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { f.Close() })
+		return f, syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	}
+	former, err := lockOf1x()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s, err := Open(t.Context(), dir); !errors.Is(err, ErrLocked) {
-		if err == nil {
-			s.Close()
-		}
-		t.Errorf("beside a controller of 1.x the store gives %v; want %v", err, ErrLocked)
-	}
-	if err := former.Release(); err != nil {
+	wants(t, refused(t, Open, dir), ErrLocked)
+	if err := syscall.Flock(int(former.Fd()), syscall.LOCK_UN); err != nil {
 		t.Fatal(err)
 	}
-	s, err := Open(t.Context(), dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if former, err := store.TryAcquire(dir); !errors.Is(err, store.ErrLockHeld) {
-		if err == nil {
-			err = former.Release()
-		}
-		t.Errorf("beside this version the lock of 1.x gives %v; want %v", err, store.ErrLockHeld)
-	}
+	enter(t, Open, dir)
+	_, err = lockOf1x()
+	wants(t, err, syscall.EWOULDBLOCK)
 }

@@ -5,7 +5,7 @@ package v1_test
 
 import (
 	"bytes"
-	"cmp"
+	"encoding/json"
 	"maps"
 	"net/netip"
 	"os"
@@ -15,14 +15,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/rhobuild/runpool/v2/internal/address"
 	"github.com/rhobuild/runpool/v2/internal/config"
 	"github.com/rhobuild/runpool/v2/internal/config/document"
 	"github.com/rhobuild/runpool/v2/internal/egress"
-	legacyconfig "github.com/rhobuild/runpool/v2/internal/legacy/config"
-	legacyegress "github.com/rhobuild/runpool/v2/internal/legacy/egress"
 	"github.com/rhobuild/runpool/v2/internal/migration/translate"
 	v1 "github.com/rhobuild/runpool/v2/internal/migration/translate/v1"
 )
@@ -55,59 +51,67 @@ func replaceInMinimal(t *testing.T, pairs ...string) string {
 // architecture is that of the machine of the tests.
 const architecture = "amd64"
 
-// translateAndLoad reads a file as each version does: 1.x the file, and version 2 its translation.
-func translateAndLoad(t *testing.T, text string) (before *legacyconfig.Config, result translate.Result, after *config.File) {
+// answersOfV1 is what 1.3.0 makes of the files of these tests, as its own code wrote it down. That code is not
+// in this tree, so a file that changes here, or that is new, needs its answer from 1.3.0.
+type answersOfV1 struct {
+	Fields []string // each field of its configuration, as the lines of a file have them
+	Files  []answerOfV1
+}
+
+// answerOfV1 is of a file that 1.3.0 takes. One that is here for its notices alone has nothing more. The rest is
+// in the terms of version 2: a time has whole seconds, an address with runner groups has the name of one, and
+// the free disk is the larger of the two that 1.x keeps.
+type answerOfV1 struct {
+	File   string
+	Jobs   map[string]jobSettings // as jobsOfV2 gives them
+	Limits sharedLimits
+	Closed []netip.Addr // those of checkReach that its jobs do not reach, on the machine that is there
+}
+
+func readAnswersOfV1(t *testing.T) (all answersOfV1) {
 	t.Helper()
-	dir := t.TempDir()
-	oldPath, newPath := filepath.Join(dir, "config.yaml"), filepath.Join(dir, "config-2.yaml")
-	if err := os.WriteFile(oldPath, []byte(text), 0o600); err != nil {
+	data, err := os.ReadFile("testdata/v1.3.0/answers.json")
+	if err != nil {
 		t.Fatal(err)
 	}
-	before, err := legacyconfig.LoadFile(oldPath)
-	if err != nil {
-		t.Fatalf("1.x refuses the file of the test: %v", err)
+	read := json.NewDecoder(bytes.NewReader(data))
+	read.DisallowUnknownFields()
+	if err := read.Decode(&all); err != nil {
+		t.Fatal(err)
 	}
-	result, err = translate.Config("config.yaml", []byte(text), architecture)
+	return all
+}
+
+// translateAndLoad gives what each version makes of a file: 1.x of the file, and version 2 of its translation.
+func translateAndLoad(t *testing.T, text string) (before answerOfV1, result translate.Result, after *config.File) {
+	t.Helper()
+	answers := readAnswersOfV1(t).Files
+	asked := slices.IndexFunc(answers, func(one answerOfV1) bool { return one.File == text })
+	if asked < 0 {
+		t.Fatalf("testdata has no answer of 1.3.0 to this file:\n%s", text)
+	}
+	result, err := translate.Config("config.yaml", []byte(text), architecture)
 	if err != nil {
 		t.Fatalf("it is not translated:\n%v", err)
 	}
-	if err := os.WriteFile(newPath, result.File, 0o600); err != nil {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(path, result.File, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	after, err = config.Load(newPath, dir, architecture, nil)
+	after, err = config.Load(path, dir, architecture, nil)
 	if err != nil || result.ValidationErr != nil {
 		t.Fatalf("version 2 refuses, and the translation says %v:\n%v\n%s", result.ValidationErr, err, result.File)
 	}
-	return before, result, after
+	return answers[asked], result, after
 }
 
 // jobSettings are what the jobs of an address get by a word.
 type jobSettings struct {
-	cpu, memory, swap, pids int64
-	timeout                 time.Duration
-	group, secretFile       string
-	open, cache             bool
-}
-
-// wholeSeconds is a time as version 2 has it, which has no part of a second.
-func wholeSeconds(d time.Duration) time.Duration { return (d + time.Second - 1).Truncate(time.Second) }
-
-// jobsOfV1 gives what each job gets, by its address and its word, as jobsOfV2 does.
-func jobsOfV1(c *legacyconfig.Config) map[string]jobSettings {
-	all := map[string]jobSettings{}
-	for _, to := range c.Targets {
-		by := c.Credentials[slices.IndexFunc(c.Credentials, func(one legacyconfig.Credential) bool { return one.ID == to.CredentialID })]
-		for _, set := range to.Tiers {
-			has := c.Tiers[slices.IndexFunc(c.Tiers, func(one legacyconfig.Tier) bool { return one.ID == set.TierID })]
-			one := jobSettings{int64(has.Resources.CPU), int64(has.Resources.Memory), int64(has.Resources.Swap), has.Resources.PIDs, wholeSeconds(has.Ceiling()),
-				to.RunnerGroup, by.TokenFile + by.PrivateKeyFile, by.FilePermissions != "" && by.FilePermissions != legacyconfig.CredentialFilePermissionsOwnerOnly, to.Cache.Enabled}
-			if a, err := address.Parse(to.URL); err == nil && a.Scope != address.Repository {
-				one.group = cmp.Or(one.group, "Default")
-			}
-			all[to.URL+" "+set.ScaleSetName] = one
-		}
-	}
-	return all
+	CPU, Memory, Swap, PIDs  int64
+	Timeout                  string
+	RunnerGroup, SecretFile  string
+	UnsafePermissions, Cache bool
 }
 
 func jobsOfV2(t *testing.T, f *config.File) map[string]jobSettings {
@@ -122,7 +126,7 @@ func jobsOfV2(t *testing.T, f *config.File) map[string]jobSettings {
 				if _, twice := all[key]; twice {
 					t.Errorf("a job that asks for %s may get any of two", key)
 				}
-				all[key] = jobSettings{int64(has.CPU), int64(has.Memory), int64(has.Swap), has.PIDs, has.JobTimeout,
+				all[key] = jobSettings{int64(has.CPU), int64(has.Memory), int64(has.Swap), has.PIDs, has.JobTimeout.String(),
 					to.RunnerGroup, by.GitHubTokenFile + by.GitHubApp.PrivateKeyFile, by.UnsafeFilePermissions, to.CacheVolume}
 			}
 		}
@@ -132,72 +136,56 @@ func jobsOfV2(t *testing.T, f *config.File) map[string]jobSettings {
 
 // sharedLimits are what the jobs of a file have together.
 type sharedLimits struct {
-	cpu, memory, swap, disk, volumes, volume int64
-	unused, history                          time.Duration
-	level, format                            string
-}
-
-func limitsOfV1(c *legacyconfig.Config) sharedLimits {
-	r, g := c.Host.Reserve, c.Cache.Global
-	return sharedLimits{int64(r.CPU), int64(r.Memory), int64(r.Swap), int64(max(r.FreeDisk, g.SoftEmergencyFreeBytes)), int64(g.MaxManagedBytes), int64(c.Cache.Defaults.RepositoryMaxBytes),
-		wholeSeconds(time.Duration(c.Cache.Defaults.UnusedTTL)), c.Retention.Window(), string(c.Observability.Log.Level), string(c.Observability.Log.Format)}
+	CPU, Memory, Swap, FreeDisk, Volumes, Volume int64
+	UnusedFor, History                           string
+	Level, Format                                string
 }
 
 func limitsOfV2(f *config.File) sharedLimits {
 	return sharedLimits{int64(f.Reserve.CPU), int64(f.Reserve.Memory), int64(f.Reserve.Swap), int64(f.Reserve.FreeDisk), int64(f.CacheVolumes.MaxSize), int64(f.CacheVolumes.MaxSizePerRepository),
-		f.CacheVolumes.UnusedFor, f.History.MaxAge, string(f.Log.Level), string(f.Log.Format)}
+		f.CacheVolumes.UnusedFor.String(), f.History.MaxAge.String(), string(f.Log.Level), string(f.Log.Format)}
 }
 
 // checkReach holds that the lists of the two versions leave the same open, for the first address of each /27
 // below 10.0.8.0/21 and for those of its first one. The machine is 10.0.9.32 and its Docker has
 // 10.0.9.160/27: no range opens those in version 2, which has to be told.
-func checkReach(t *testing.T, before *legacyconfig.Config, result translate.Result, after *config.File) {
+func checkReach(t *testing.T, before answerOfV1, result translate.Result, after *config.File) {
 	t.Helper()
 	itself := []netip.Prefix{netip.MustParsePrefix("10.0.9.32/32"), netip.MustParsePrefix("10.0.9.160/27")}
 	told := slices.ContainsFunc(result.Notices, func(one document.Problem) bool { return one.Field == "network.allowPrivateCIDRs" })
-	policy := legacyegress.Policy{InternalSubnet: "10.1.0.0/24", UplinkSubnet: "10.2.0.0/24", Deny: []string{itself[0].String(), itself[1].String()}}
-	for _, one := range before.Network.AllowPrivateCIDRs {
-		policy.Allow = append(policy.Allow, one.String())
-	}
-	for _, one := range before.Network.DenyCIDRs {
-		policy.Deny = append(policy.Deny, one.String())
-	}
-	policyV1, err := policy.Compile()
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Nothing but the lists closes the other addresses, as in that policy.
-	policyV2, err := egress.Machine{Own: itself[:1], Networks: itself[:1], Engine: itself[1:], Open: true}.Reach(after.Network.DenyCIDRs, after.EveryProfile.AllowPrivateCIDRs)
+	// Nothing but the lists closes the other addresses, as when 1.3.0 answered.
+	policy, err := egress.Machine{Own: itself[:1], Networks: itself[:1], Engine: itself[1:], Open: true}.Reach(after.Network.DenyCIDRs, after.EveryProfile.AllowPrivateCIDRs)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for n := range 2048 {
 		a := netip.AddrFrom4([4]byte{10, 0, 8 + byte(n>>8), byte(n)})
-		if n >= 32 && n%32 != 0 || policyV1.Allowed(a) == policyV2.Allows(a) {
+		if n >= 32 && n%32 != 0 {
 			continue
 		}
-		if its := itself[0].Contains(a) || itself[1].Contains(a); !its || !told || policyV2.Allows(a) {
-			t.Errorf("%s is open: %t, and it was %t. It is told: %t", a, policyV2.Allows(a), policyV1.Allowed(a), told)
+		open, was := policy.Allows(a), !slices.Contains(before.Closed, a)
+		if its := itself[0].Contains(a) || itself[1].Contains(a); open != was && (open || !its || !told) {
+			t.Errorf("%s is open: %t, and it was %t. It is told: %t", a, open, was, told)
 		}
 	}
 }
 
 // checkSame holds that the jobs of a file have in version 2 what they had, each by its word and all together.
-func checkSame(t *testing.T, jobs map[string]jobSettings, before *legacyconfig.Config, result translate.Result, after *config.File) {
+func checkSame(t *testing.T, before answerOfV1, result translate.Result, after *config.File) {
 	t.Helper()
 	got := jobsOfV2(t, after)
-	for by, want := range jobs {
+	for by, want := range before.Jobs {
 		if got[by] != want {
 			t.Errorf("a job that asks for %s gets\n%+v\nand got\n%+v", by, got[by], want)
 		}
 	}
-	if got, want := limitsOfV2(after), limitsOfV1(before); got != want {
+	if got, want := limitsOfV2(after), before.Limits; got != want {
 		t.Errorf("all have\n%+v\nand had\n%+v", got, want)
 	}
 	checkReach(t, before, result, after)
 }
 
-// TestAJobGetsWhatItGot: version 1 itself says what each file meant, with all that it does not say.
+// TestAJobGetsWhatItGot: 1.3.0 itself says what each file means, with all that it does not say.
 func TestAJobGetsWhatItGot(t *testing.T) {
 	example, err := os.ReadFile("testdata/v1.3.0/config.example.yaml")
 	if err != nil {
@@ -236,27 +224,12 @@ func TestAJobGetsWhatItGot(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			before, result, after := translateAndLoad(t, text)
-			checkSame(t, jobsOfV1(before), before, result, after)
+			checkSame(t, before, result, after)
 			if t.Failed() {
 				t.Logf("the new file is\n%s", result.File)
 			}
 		})
 	}
-}
-
-// fieldPaths gives each field of a type of version 1, as the lines of a file have them.
-func fieldPaths(typ reflect.Type, at string) (all []string) {
-	switch {
-	case typ.Kind() == reflect.Slice:
-		return fieldPaths(typ.Elem(), at+"[]")
-	case typ.Kind() != reflect.Struct || typ == reflect.TypeFor[legacyconfig.CIDR]():
-		return []string{at}
-	}
-	for i := range typ.NumField() {
-		name, _, _ := strings.Cut(typ.Field(i).Tag.Get("yaml"), ",")
-		all = append(all, fieldPaths(typ.Field(i).Type, strings.TrimPrefix(at+"."+name, "."))...)
-	}
-	return all
 }
 
 // writtenFields gives each field that a value has inside with something written in it, by its path with no
@@ -285,7 +258,7 @@ func TestEachFieldIsReadOrNamed(t *testing.T) {
 		t.Fatal(err)
 	}
 	written := writtenFields(top)
-	notices, all := []string{}, fieldPaths(reflect.TypeFor[legacyconfig.Config](), "")
+	notices, all := []string{}, readAnswersOfV1(t).Fields
 	for _, field := range all {
 		if !written[field] {
 			t.Errorf("the file of the test has no %s", field)
@@ -324,15 +297,14 @@ func TestEachFieldIsReadOrNamed(t *testing.T) {
 		"cache.global.softEmergencyFreeBytes", "network.profile", "network.allowPrivateCIDRs", "network.denyCIDRs[0]"}; !slices.Equal(notices, want) {
 		t.Errorf("a person has to look at\n%q\nand not at\n%q", want, notices)
 	}
-	jobs := jobsOfV1(before)
-	for by, one := range jobs {
+	for by, one := range before.Jobs {
 		// Version 1 had these secrets in variables, and version 2 has a file for each.
-		if url, _, _ := strings.Cut(by, " "); one.secretFile == "" {
-			one.secretFile = map[string]string{"https://github.com/example-person/app": "/run/secrets/runpool/person", "https://github.example.com/tools/site": "/run/secrets/runpool/server-app"}[url]
-			jobs[by] = one
+		if url, _, _ := strings.Cut(by, " "); one.SecretFile == "" {
+			one.SecretFile = map[string]string{"https://github.com/example-person/app": "/run/secrets/runpool/person", "https://github.example.com/tools/site": "/run/secrets/runpool/server-app"}[url]
+			before.Jobs[by] = one
 		}
 	}
-	checkSame(t, jobs, before, result, after)
+	checkSame(t, before, result, after)
 	if want := (config.GitHubApp{ClientID: "Iv1.0123456789abcdef", InstallationID: 12345678, PrivateKeyFile: "/run/secrets/runpool/company.pem"}); after.Credentials[0].GitHubApp != want {
 		t.Errorf("the App is %+v", after.Credentials[0].GitHubApp)
 	}

@@ -261,14 +261,11 @@ jobs:
           go-version-file: go.mod
       - name: Fetch modules
         run: go tool retry go mod download
-      - name: Test the store with the race detector in the driver
-        # The hermetic suite compiles the C of the driver without it. A race
-        # needs two goroutines, and the driver starts one for a call whose
-        # context can end, as these packages make.
-        run: go test -race -count=1 ./internal/legacy/store ./internal/legacy/app ./internal/legacy/lease
-      - name: Test the store of version 2 the same way, and on a disk that is full
-        # Its tests use the disk of the machine, and one of them fills this
-        # small one, which no computer has by itself.
+      - name: Test the store with the race detector in the driver, and on a disk that is full
+        # The job `test` compiles the C of the driver without it. A race needs
+        # two goroutines, and the driver starts one for a call whose context can
+        # end, as the store makes. Its tests use the disk of the machine, and one
+        # of them fills this small one, which no computer has by itself.
         run: |
           truncate --size 16M "$RUNNER_TEMP/disk"
           mkfs.ext4 -q -b 4096 -E root_owner="$(id -u):$(id -g)" "$RUNNER_TEMP/disk"

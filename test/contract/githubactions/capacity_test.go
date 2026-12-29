@@ -33,6 +33,37 @@ func TestAWaitingJobIsDeliveredAfterARaise(t *testing.T) {
 	}
 }
 
+// TestAPlaceGoesToTheSetWhoseJobWaits holds what lets one place serve many
+// scale sets: a set that finds no work gives the place back, and the next one
+// that announces it is given the job that waited. Together they never announce
+// more than that place.
+func TestAPlaceGoesToTheSetWhoseJobWaits(t *testing.T) {
+	f := against(t)
+	at, repo := f.Repository, f.RepositoryA
+	api := at.API()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Minute)
+	defer cancel()
+	verifyOrganizationProbeFixtures(t, ctx, api, repo)
+
+	gh, client := newWrapper(t, at), newClient(t, at)
+	quiet, asked := ensureSet(t, gh, uniqueName(t)), ensureSet(t, gh, uniqueName(t))
+	first := &capacityProbe{ctx: ctx, session: openContractSession(t, ctx, client, quiet.ID, "runpool-first-place-contract")}
+	next := &capacityProbe{ctx: ctx, session: openContractSession(t, ctx, client, asked.ID, "runpool-next-place-contract")}
+
+	next.run = dispatchOrganizationProbe(t, ctx, api, repo, asked.Name)
+	t.Cleanup(func() { cancelProbeRun(t, api, repo, next.run) })
+
+	for _, capacity := range []int{1, 0} {
+		if runs := first.pollUntilQuiet(t, capacity); len(runs) != 0 {
+			t.Fatalf("at a capacity of %d runs %v were delivered to the set that no job asks for", capacity, runs)
+		}
+	}
+	if runs := next.pollUntilQuiet(t, 1); !slices.Contains(runs, next.run) {
+		t.Fatalf("with the place of the other set, runs %v were delivered; want run %d, which waited", runs, next.run)
+	}
+}
+
 // capacityProbe is one session of a scale set of its own, with the one run
 // that asks for it.
 type capacityProbe struct {

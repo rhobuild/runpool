@@ -15,7 +15,7 @@ import (
 
 // judgeSQL writes the code of the queries again, beside the tree, and compares.
 // sqlc diff does less: it says nothing of a file whose queries are gone. The
-// folders of each store are in sqlc.yaml alone.
+// folders of the store are in sqlc.yaml alone.
 func judgeSQL(ctx context.Context, t *tree, _ asked) verdict {
 	program, err := t.tool(ctx, "tools/sqlc", "sqlc")
 	if err != nil {

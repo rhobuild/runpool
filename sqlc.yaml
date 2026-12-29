@@ -1,25 +1,25 @@
-# sqlc generates the typed persistence layer for the delivery/attempt
-# bounded context. The schema file is a mechanical projection of the
-# runtime migrations (go run ./internal/legacy/store/schema/gen) — migrations
-# stay the single authority. Generated code lands in
-# internal/legacy/store/sqlitedb and is imported by internal/legacy/store only;
-# interfaces are defined by consumers, and persistence rows are not JSON
-# DTOs, so neither is emitted.
+# sqlc writes the Go code of the queries of the store. The program runs the files
+# of the schema to make its tables, so nothing is projected. What sqlc writes ends
+# in .sql.go, since the comment of the package is in a doc.go that a person wrote
+# beside it. It is imported by internal/state alone, which declares no interface
+# for it, and its rows are not what a program reads as JSON.
 version: "2"
 sql:
   - engine: "sqlite"
-    schema: "internal/legacy/store/schema/current.sql"
-    queries: "internal/legacy/store/query"
+    schema: "internal/state/forms"
+    queries: "internal/state/query"
     gen:
       go:
         package: "sqlitedb"
-        out: "internal/legacy/store/sqlitedb"
+        out: "internal/state/internal/sqlitedb"
+        output_db_file_name: "db.sql.go"
+        output_models_file_name: "models.sql.go"
         sql_package: "database/sql"
         emit_empty_slices: true
         emit_interface: false
         emit_json_tags: false
         emit_prepared_queries: false
-        initialisms: &initialisms
+        initialisms:
           - acl
           - api
           - ascii
@@ -56,24 +56,6 @@ sql:
           - xmpp
           - xsrf
           - xss
-  # The store of version 2. The program runs these same files to make its
-  # tables, so nothing is projected. What sqlc writes ends in .sql.go, since the
-  # comment of the package is in a doc.go that a person wrote beside it.
-  - engine: "sqlite"
-    schema: "internal/state/forms"
-    queries: "internal/state/query"
-    gen:
-      go:
-        package: "sqlitedb"
-        out: "internal/state/internal/sqlitedb"
-        output_db_file_name: "db.sql.go"
-        output_models_file_name: "models.sql.go"
-        sql_package: "database/sql"
-        emit_empty_slices: true
-        emit_interface: false
-        emit_json_tags: false
-        emit_prepared_queries: false
-        initialisms: *initialisms
         # The names with GitHub, CPUs, CIDRs or EOL, whose capitals no initialism gives.
         rename:
           github_id: "GitHubID"
