@@ -42,8 +42,8 @@ type Engine interface {
 	Pull(ctx context.Context, name, architecture string, login *Login) (Image, error)
 	Images(ctx context.Context) ([]Image, error)
 	// RemoveImage takes the ID of an image, or its name with its digest. It forces
-	// nothing: an image that a container has, running or not, stays, and that is an
-	// error.
+	// nothing: an image that a container has, running or not, stays, and that is
+	// ErrInUse.
 	RemoveImage(ctx context.Context, name string) error
 
 	// Uplink gives the network by which the gateways of an instance leave the

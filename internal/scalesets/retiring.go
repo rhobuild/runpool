@@ -177,9 +177,6 @@ func (k *Keeper) remove(ctx context.Context, g GitHub, f Found) (there bool, err
 	if f.Other != nil {
 		k.unknown(f.Row, f.Other)
 	}
-	if !f.There {
-		return false, nil
-	}
-	err = g.DeleteSet(ctx, f.Set.GitHubID)
+	err = f.delete(ctx, g)
 	return err != nil, err
 }

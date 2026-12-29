@@ -53,6 +53,11 @@ func TakeState(ctx context.Context, dir, instance string, e Engine) (*state.Stor
 	return start{engine: e, take: only, open: state.OpenExisting}.state(ctx, dir)
 }
 
+// Sweep is that of Parts, for such a command.
+func Sweep(ctx context.Context, e engine.Engine) error {
+	return Parts{Engine: e, Take: take}.Sweep(ctx)
+}
+
 // start is what a controller begins with, or a command in its place, and the
 // state.Machine of its store. The two functions are those of the machine.
 type start struct {
