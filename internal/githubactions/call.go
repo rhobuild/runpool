@@ -18,10 +18,6 @@ import (
 const (
 	callLimit = 30 * time.Second // what fails at once is asked again for 23 at most
 	pollLimit = 90 * time.Second
-	// twoPollsLimit is for a poll that is asked again. A connection that died after
-	// its first ping ends one 70 seconds after it began, and then the other may be
-	// held for its 50.
-	twoPollsLimit = 140 * time.Second
 	// returns is how long the client has to come back once a call is over. It does at
 	// once, unless it waits for the token that another call asks for: that lock looks at
 	// no context, and the other call may have much longer.

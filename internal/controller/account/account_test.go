@@ -102,7 +102,7 @@ func (w *world) client(name, url string) *githubactions.Client {
 
 // asks has the Actions service answer, for which GitHub gives a token of an hour.
 func (w *world) asks(c *githubactions.Client) error {
-	_, err := c.RunnerGroupID(w.t.Context(), "")
+	_, _, err := c.SetNamed(w.t.Context(), 1, "any")
 	return err
 }
 

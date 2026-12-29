@@ -4,7 +4,6 @@
 package githubactions
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"reflect"
@@ -137,65 +136,6 @@ func TestATargetThatIsGoneIsNoSetThatIsGone(t *testing.T) {
 	}{registering: {http.StatusNotFound, ErrNotFound}, readSet: {http.StatusForbidden, ErrRefused}} {
 		if _, err := failure(t, "SetByID", answers{request: says(tc.status, "")}); !errors.Is(err, tc.kind) {
 			t.Errorf("a %d to %s is told as %v; want “%v”", tc.status, request, err, tc.kind)
-		}
-	}
-}
-
-// TestASetIsMadeInItsGroup, which says whose jobs it gets, and is found there after a restart. None
-// is made before it is written down that it will be, or after a crash nobody would know whose it is.
-func TestASetIsMadeInItsGroup(t *testing.T) {
-	simulated(t, func(t *testing.T, _ *simulator.GitHub, c *Client) {
-		full, written := errors.New("the store is full"), func() error { return nil }
-		_, refused := c.EnsureScaleSet(t.Context(), "Second", "set", 0, false, func() error { return full })
-		if _, found, err := c.SetNamed(t.Context(), second, "set"); !errors.Is(refused, full) || found || err != nil {
-			t.Errorf("with nothing written: %v, and there: %t, %v; want no set", refused, found, err)
-		}
-		set, failed := c.EnsureScaleSet(t.Context(), "Second", "set", 0, false, written)
-		again, lost := c.EnsureScaleSet(t.Context(), "Second", "set", set.ID, false, written)
-		if _, found, err := c.SetNamed(t.Context(), second, "set"); errors.Join(failed, lost, err) != nil || !found || again.ID != set.ID {
-			t.Errorf("there: %t, and then the set %d: %v; want the set %d in the group that was named", found, again.ID, errors.Join(failed, lost, err), set.ID)
-		}
-	})
-}
-
-// TestASetOfSomebodyElseIsNotTaken: only one that this instance made, or was about to make, is its own.
-func TestASetOfSomebodyElseIsNotTaken(t *testing.T) {
-	simulated(t, func(t *testing.T, _ *simulator.GitHub, c *Client) {
-		theirs := made(t, c, 1, "set", "java").ID
-		for name, tc := range map[string]struct {
-			known    int
-			intended bool
-			mine     bool
-		}{
-			"nothing is known":  {0, false, false},
-			"another is known":  {theirs + 1, false, false},
-			"it is known":       {theirs, false, true},
-			"it was to be made": {0, true, true},
-		} {
-			got, err := c.EnsureScaleSet(t.Context(), "", "set", tc.known, tc.intended, func() error { return errors.New("it is there") })
-			if (err == nil) != tc.mine || tc.mine && (got.ID != theirs || !got.Adopted) {
-				t.Errorf("%s: %+v, %v; want it taken: %t", name, got, err, tc.mine)
-			}
-		}
-	})
-}
-
-// TestARunnerMayNotUpdateItself, or it is no longer the one of the image: GitHub is asked for it
-// when a set is made and when one is found that permits it, and a set that goes on so is refused.
-func TestARunnerMayNotUpdateItself(t *testing.T) {
-	for use, request := range map[string]string{"EnsureScaleSet, of a new one": createSet, "EnsureScaleSet, of an old one": updateSet} {
-		var asked struct{ RunnerSetting struct{ DisableUpdate bool } }
-		_, err := failure(t, use, answers{request: func(w http.ResponseWriter, r *http.Request) {
-			if err := json.NewDecoder(r.Body).Decode(&asked); err != nil {
-				t.Error(err)
-			}
-			usual(request)(w, r)
-		}})
-		if err != nil || !asked.RunnerSetting.DisableUpdate {
-			t.Errorf("%s: GitHub was asked for %+v: %v; want updates forbidden", use, asked, err)
-		}
-		if _, err := failure(t, use, answers{request: says(http.StatusOK, oldSet)}); err == nil {
-			t.Errorf("%s: a set that permits updates is taken", use)
 		}
 	}
 }

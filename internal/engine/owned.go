@@ -13,11 +13,21 @@ import (
 	"time"
 )
 
-// What Owner.Labels writes beside labelInstance. It never writes labelManaged: a
-// controller that chooses by that label would take the object for one of its own.
+// What Owner.Labels writes. It never writes io.runpool.managed: a controller that chooses
+// by that label would take the object for one of its own.
 const (
-	labelPart   = "io.runpool.part"
-	labelRunner = "io.runpool.runner"
+	labelInstance = "io.runpool.instance"
+	labelPart     = "io.runpool.part"
+	labelRunner   = "io.runpool.runner"
+)
+
+// ObjectKind is which of the things of an engine an object is.
+type ObjectKind string
+
+const (
+	KindContainer ObjectKind = "container"
+	KindNetwork   ObjectKind = "network"
+	KindVolume    ObjectKind = "volume"
 )
 
 // Part is what an object of an instance is for. The values are in the labels of

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Rhobuild
+
 package githubactions_test
 
 import (
@@ -47,7 +50,7 @@ func TestAPlaceGoesToTheSetWhoseJobWaits(t *testing.T) {
 	verifyOrganizationProbeFixtures(t, ctx, api, repo)
 
 	gh, client := newWrapper(t, at), newClient(t, at)
-	quiet, asked := ensureSet(t, gh, uniqueName(t)), ensureSet(t, gh, uniqueName(t))
+	quiet, asked := makeSet(t, gh, uniqueName(t)), makeSet(t, gh, uniqueName(t))
 	first := &capacityProbe{ctx: ctx, session: openContractSession(t, ctx, client, quiet.ID, "runpool-first-place-contract")}
 	next := &capacityProbe{ctx: ctx, session: openContractSession(t, ctx, client, asked.ID, "runpool-next-place-contract")}
 
@@ -86,7 +89,7 @@ func queueAtZeroCapacity(t *testing.T, owner string) *capacityProbe {
 	t.Cleanup(cancel)
 	verifyOrganizationProbeFixtures(t, ctx, api, repo)
 
-	set := ensureSet(t, newWrapper(t, at), uniqueName(t))
+	set := makeSet(t, newWrapper(t, at), uniqueName(t))
 	p := &capacityProbe{
 		ctx:     ctx,
 		session: openContractSession(t, ctx, newClient(t, at), set.ID, owner),

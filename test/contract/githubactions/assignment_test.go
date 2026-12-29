@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Rhobuild
+
 package githubactions_test
 
 import (
@@ -27,7 +30,7 @@ const (
 // announces free capacity, a queued job arrives directly as JobAssigned
 // with runnerRequestId=0 — no JobAvailable, no AcquireJobs, no local
 // per-job acceptance step. Announcing capacity IS accepting work, which
-// is why the capacity allocator must govern maxCapacity.
+// is why no poll may announce more than the machine has room for.
 //
 // The not-bound proof is a symmetric crossover. Repository B's job is
 // assigned first, then A's. Two JIT runners start in the opposite
@@ -61,7 +64,7 @@ func TestOrganizationJitAssignmentNotBound(t *testing.T) {
 
 	label := "runpool-org-" + randomHex(t, 5)
 	gh := newWrapper(t, at)
-	set := ensureSet(t, gh, label)
+	set := makeSet(t, gh, label)
 
 	// Open the listener before dispatch so no assignment can precede the
 	// observed cursor.

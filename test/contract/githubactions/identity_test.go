@@ -119,31 +119,31 @@ func newIdentityFixture(t *testing.T, ctx context.Context) *identityFixture {
 	}
 	f.evidence.FixtureSHA256 = got
 
-	// A random name per run, created not adopted. If the name is somehow
-	// taken, that is a foreign resource, and the adapter refuses a set that
-	// nobody recorded an intention to create.
+	// A random name per run. If the name is somehow taken, that is a foreign
+	// resource, and GitHub refuses to make a second one.
 	f.label = "runpool-identity-" + randomHex(t, 5)
 	f.evidence.ScaleSetLabel = f.label
 	gh := newWrapper(t, at)
 	f.sets = gh
-	set, err := gh.EnsureScaleSet(ctx, "", f.label, 0, false, (&intentRecorder{}).record)
+	set, err := gh.MakeSet(ctx, defaultGroup(t, gh), f.label, []string{f.label})
+	f.evidence.ScaleSetID = set.ID
+	if set.ID != 0 { // one that comes with an error is at GitHub too
+		t.Cleanup(func() {
+			cctx, ccancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer ccancel()
+			// By id, never by name: the id is the only thing this run knows
+			// it created.
+			if err := gh.DeleteScaleSet(cctx, set.ID); err != nil {
+				f.evidence.Cleanup["scale_set"] = err.Error()
+				t.Errorf("cleanup: scale set %d was not deleted: %v", set.ID, err)
+			} else {
+				f.evidence.Cleanup["scale_set"] = "deleted"
+			}
+		})
+	}
 	if err != nil {
 		t.Fatalf("create scale set: %v", err)
 	}
-	f.evidence.ScaleSetID = set.ID
-	createdID := set.ID
-	t.Cleanup(func() {
-		cctx, ccancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer ccancel()
-		// By id, never by name: the id is the only thing this run knows
-		// it created.
-		if err := gh.DeleteScaleSet(cctx, createdID); err != nil {
-			f.evidence.Cleanup["scale_set"] = err.Error()
-			t.Errorf("cleanup: scale set %d was not deleted: %v", createdID, err)
-		} else {
-			f.evidence.Cleanup["scale_set"] = "deleted"
-		}
-	})
 
 	session, err := c.MessageSessionClient(ctx, set.ID, "runpool-identity")
 	if err != nil {

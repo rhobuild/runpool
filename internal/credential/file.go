@@ -29,14 +29,6 @@ func Read(path string, othersMayRead bool) (secret.Text, error) {
 	return thisProcess().read(path, othersMayRead)
 }
 
-// ReadIf gives the secret that a file holds, without the space around it, once
-// accept has let its mode and its owner pass. A file with nothing in it gives the
-// zero Text. It is for the configuration of 1.x, which has rules of its own for a
-// mode, and leaves with it.
-func ReadIf(path string, accept func(fs.FileInfo) error) (secret.Text, error) {
-	return thisProcess().readIf(path, accept)
-}
-
 // reader is a user that opens files, and the disk that they are on.
 type reader struct {
 	regularfile.Reader
@@ -45,37 +37,27 @@ type reader struct {
 
 func thisProcess() reader { return reader{regularfile.ThisProcess(), regularfile.Machine{}} }
 
+// read judges the mode by the descriptor that it reads, so the bytes are those of the file
+// that passed.
 func (r reader) read(path string, othersMayRead bool) (secret.Text, error) {
-	text, err := r.readIf(path, func(info fs.FileInfo) error {
-		switch {
-		case othersMayRead:
-			return nil
-		case r.Modeless:
-			return fmt.Errorf("this system does not say who may read the secret file %s; unsafeFilePermissions has it read all the same", path)
-		case info.Mode().Perm()&0o077 != 0:
-			return r.unreadable(path, OpenToOthers, info)
-		}
-		return nil
-	})
-	if err == nil && text.IsZero() {
-		err = fmt.Errorf("secret file %s is empty", path)
-	}
-	return text, err
-}
-
-// readIf reads by the descriptor that accept judged, so the bytes are those of the
-// file whose mode and owner passed.
-func (r reader) readIf(path string, accept func(fs.FileInfo) error) (secret.Text, error) {
 	file, info, err := r.openRegular(path)
 	if err != nil {
 		return secret.Text{}, err
 	}
 	defer file.Close()
-	if err := accept(info); err != nil {
-		return secret.Text{}, err
+	switch {
+	case othersMayRead:
+	case r.Modeless:
+		return secret.Text{}, fmt.Errorf("this system does not say who may read the secret file %s; unsafeFilePermissions has it read all the same", path)
+	case info.Mode().Perm()&0o077 != 0:
+		return secret.Text{}, r.unreadable(path, OpenToOthers, info)
 	}
 	data, err := contents(file, path)
-	return secret.Hide(strings.TrimSpace(string(data))), err
+	text := secret.Hide(strings.TrimSpace(string(data)))
+	if err == nil && text.IsZero() {
+		err = fmt.Errorf("secret file %s is empty", path)
+	}
+	return text, err
 }
 
 // openRegular opens a regular file, or says what is wrong with the one of a secret. What

@@ -48,7 +48,7 @@ type Job struct {
 // that was read is given even when ctx ended meanwhile, and AcquireError says so.
 func (s *Session) Poll(ctx context.Context, room int) (Update, error) {
 	room = max(room, 0)
-	msg, seen, err := s.next(ctx, polling, room)
+	msg, seen, err := s.next(ctx, room)
 	if e, ours := errors.AsType[*Error](err); ours && e.message.ID != 0 {
 		u := e.message
 		u.Unread = e
@@ -69,7 +69,7 @@ func (s *Session) Poll(ctx context.Context, room int) (Update, error) {
 		offers = append(offers, j.RunnerRequestID)
 	}
 	if offers = offers[:min(len(offers), room)]; len(offers) > 0 {
-		_, u.AcquireError = s.acquire(ctx, creating, offers)
+		u.AcquireError = s.acquire(ctx, offers)
 	}
 	return u, nil
 }

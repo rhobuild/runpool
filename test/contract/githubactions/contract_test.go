@@ -29,8 +29,8 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -166,101 +166,33 @@ func newWrapper(t *testing.T, at target.Scope) *githubactions.Client {
 	return gh
 }
 
-// ensureSet ensures a scale set through the wrapper and guarantees its
-// deletion, even when the test fails midway.
-func ensureSet(t *testing.T, gh *githubactions.Client, name string) githubactions.ScaleSet {
+// makeSet makes a scale set in the default group as the product does, with its name as its
+// one label, and guarantees its deletion, even when the test fails midway.
+func makeSet(t *testing.T, gh *githubactions.Client, name string) githubactions.Set {
 	t.Helper()
-	intent := &intentRecorder{}
-	set, err := gh.EnsureScaleSet(testCtx(t), "", name, 0, false, intent.record)
+	set, err := gh.MakeSet(testCtx(t), defaultGroup(t, gh), name, []string{name})
+	if set.ID != 0 { // one that comes with an error is at GitHub too
+		t.Cleanup(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			if err := gh.DeleteScaleSet(ctx, set.ID); err != nil {
+				t.Errorf("cleanup: delete scale set %d: %v", set.ID, err)
+			}
+		})
+	}
 	if err != nil {
-		t.Fatalf("ensure scale set %q: %v", name, err)
+		t.Fatalf("make the scale set %q: %v", name, err)
 	}
-	if intent.calls != 1 {
-		t.Fatalf("the intention was recorded %d times while creating %q; a create that is not"+
-			" written down first cannot be recovered from", intent.calls, name)
-	}
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		if err := gh.DeleteScaleSet(ctx, set.ID); err != nil {
-			t.Errorf("cleanup: delete scale set %d: %v", set.ID, err)
-		}
-	})
 	return set
 }
 
-// createScaleSet creates the scale set as described, for a test that needs
-// one the product does not make: the adapter makes every other. It
-// guarantees the deletion, even when the test fails midway.
-func createScaleSet(t *testing.T, c *scaleset.Client, spec *scaleset.RunnerScaleSet) *scaleset.RunnerScaleSet {
+// defaultGroup gives the number of the runner group that every address has.
+func defaultGroup(t *testing.T, gh *githubactions.Client) int {
 	t.Helper()
-	name := spec.Name
-	created, err := c.CreateRunnerScaleSet(testCtx(t), spec)
-	if err != nil {
-		t.Fatalf("create scale set %q: %v", name, err)
+	groups, err := gh.Groups(testCtx(t))
+	first := slices.IndexFunc(groups, func(one githubactions.Group) bool { return one.Default })
+	if err != nil || first < 0 {
+		t.Fatalf("the runner groups are %+v, %v; want a default one", groups, err)
 	}
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		// Absence is success only for a set this run deleted on purpose.
-		// Every other test here leaves its set to this cleanup and never
-		// touches it, so a set missing at cleanup is a set something
-		// else removed -- which is worth a failure, and would be
-		// swallowed by tolerating absence for all of them.
-		if err := c.DeleteRunnerScaleSet(ctx, created.ID); err != nil {
-			if !deletedEarly(created.ID) || !hasStatus(err, http.StatusNotFound) {
-				t.Errorf("cleanup: delete scale set %d: %v", created.ID, err)
-			}
-		}
-	})
-	if created.ID == 0 {
-		t.Fatal("created scale set has no id")
-	}
-	return created
-}
-
-// intentRecorder stands in for the controller.s durable record of the
-// name it is about to create. Which branch calls it is a property only
-// these contracts can observe: the real provider decides whether the name
-// is free, and recording the intention on a path that adopts rather than
-// one that creates is what turns a refusal into an adoption on the pass
-// that follows it.
-type intentRecorder struct{ calls int }
-
-func (r *intentRecorder) record() error {
-	r.calls++
-	return nil
-}
-
-// adoption returns a recorder that fails the test if it is ever called.
-// Adoption is not a create, and an intention recorded on this path is the
-// record that tells a refusal from a crash — written by a pass that had
-// nothing to write down.
-func adoption(t *testing.T) *intentRecorder {
-	t.Helper()
-	r := &intentRecorder{}
-	t.Cleanup(func() {
-		if r.calls != 0 {
-			t.Errorf("adopting an existing scale set recorded the intention to create one, %d times", r.calls)
-		}
-	})
-	return r
-}
-
-var (
-	earlyMu sync.Mutex
-	early   = map[int]bool{}
-)
-
-func deletedEarly(id int) bool {
-	earlyMu.Lock()
-	defer earlyMu.Unlock()
-	return early[id]
-}
-
-// hasStatus reports an answer of GitHub with this status, and not a failure
-// to reach it.
-func hasStatus(err error, status int) bool {
-	e, ok := errors.AsType[*scaleset.RequestResponseError](err)
-	return ok && e.Response != nil && e.Response.StatusCode == status
+	return groups[first].ID
 }

@@ -74,7 +74,7 @@ func play(t *testing.T, change func(*simulator.Behavior), body func(w *world)) {
 			t.Fatal(err)
 		}
 		t.Cleanup(client.Close)
-		set, err := client.EnsureScaleSet(t.Context(), "", label, 0, false, func() error { return nil })
+		set, err := client.MakeSet(t.Context(), 1, label, []string{label})
 		if err != nil {
 			t.Fatal(err)
 		}

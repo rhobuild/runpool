@@ -26,7 +26,6 @@ func TestACallEndsInItsTime(t *testing.T) {
 	}{
 		"RemoveRunner": {dropRunner, 30 * time.Second},
 		"Poll":         {poll, 90 * time.Second},
-		"Receive":      {poll, 140 * time.Second},
 		"Leave":        {closeIt, 8 * time.Second},
 	} {
 		for name, answer := range map[string]http.HandlerFunc{"no answer": silent, "an answer with no end": endless} {
@@ -79,7 +78,7 @@ func TestACallEndsWithItsCaller(t *testing.T) {
 // TestWhatFailsForAMomentIsAskedAgain after a pause, but for what may have been done all the same
 // and would be done twice.
 func TestWhatFailsForAMomentIsAskedAgain(t *testing.T) {
-	once := map[string]bool{"EnsureScaleSet, of a new one": true, "MakeSet": true, "NewRunner": true, "OpenSession": true, "Poll, with an offer": true, "Poll": true}
+	once := map[string]bool{"MakeSet": true, "NewRunner": true, "OpenSession": true, "Poll, with an offer": true, "Poll": true}
 	for _, u := range uses {
 		for name, tc := range map[string]struct {
 			answer http.HandlerFunc

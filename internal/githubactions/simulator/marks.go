@@ -54,12 +54,8 @@ package simulator
 //     Assumed: The logs of the weekly contract show other numbers at each address. That a new
 //     repository begins at 1 is read in github.com/vitalyiegorov/tart-runner-fleet/issues/144.
 //   - Finds the default group in any case.
-//     Measured: TestOrganizationDefaultGroupScaleSet.
+//     Measured: TestGitHubServesAController.
 //     Assumed: It is asked for in lower case alone. The case of another group is not measured.
-//   - Makes the name of a set its label when it is given none.
-//     Measured: TestScaleSetSystemLabel.
-//     Assumed: The client sends the name as the label of a set that has none, so what GitHub does
-//     by itself is not measured.
 //   - Keeps the labels that a set is given, without its name.
 //     Measured: TestObservationCustomLabelsAreReturnedWithoutName, forms-of-a-label.
 //     Assumed: Here it takes every word, and any number of them. Measured for capitals, a dot, an
@@ -72,23 +68,18 @@ package simulator
 //     characters or less and none of ", /, :, <, >, \, |, * and ?. Here it takes these too. What
 //     GitHub does with one of them, and whether it counts characters or their bytes, is not
 //     measured. The words of the refusal are the simulator's own.
-//   - Accepts an update of the labels and changes none.
-//     Measured: TestObservationScaleSetLabelsAreFixedAtCreation.
-//   - Lets an update forbid a runner to update itself.
-//     Measured: TestAnAdoptedScaleSetForbidsRunnerSelfUpdate.
 //   - Refuses a second set of one name in a group, and not of one label.
 //     Measured: TestObservationScaleSetsMayShareALabel.
 //     Assumed: The refusal of the name is read in
 //     github.com/vitalyiegorov/tart-runner-fleet/issues/144. That another group may have it is not
 //     measured.
-//   - Tells of a set that is made, listed or updated its name, group, labels, setting and age, and
-//     no more.
+//   - Tells of a set that is made or listed its name, group, labels, setting and age, and no more.
 //     Assumed: The real answer has more fields, such as a status, by
 //     github.com/vitalyiegorov/tart-runner-fleet/issues/144. None says who made the set.
 //   - Tells, of a set that is read by its number, what it has, also while it announces zero.
 //     Measured: reading-at-zero.
 //     Assumed: Measured for the assigned jobs alone, and that it shows none of those that wait.
-//     That a list of sets, a new one and an update tell none is not measured.
+//     That a list of sets and a new one tell none is not measured.
 //   - Drops the labels of a set on a server that does not take them, by DropsLabels.
 //     Assumed: the README of github.com/actions/scaleset v0.5.0, on GitHub Enterprise Server.
 //   - Gives back the jobs of a set that is deleted, and forgets its runners.
@@ -205,7 +196,7 @@ package simulator
 //     Measured: TestOrganizationJitAssignmentNotBound.
 //     Assumed: The weekly contract saw 5.3 to 13.0 s from the start until the set was told.
 //   - Registers a runner before it starts, and forgets it when it is asked to.
-//     Measured: TestRepositoryScaleSetAndJitRunner, forms-of-a-label.
+//     Measured: TestGitHubServesAController, forms-of-a-label.
 //     Assumed: Here it takes every name. The run 52203333676 of that question had one of 64
 //     characters taken, and which ones GitHub refuses is not measured.
 //   - Tells a set how many runners it has, and how many of them have a job or wait for one.

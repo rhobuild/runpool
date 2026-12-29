@@ -50,10 +50,7 @@ to one of those. Of the product, `internal/githubactions` alone imports the clie
 GitHub, and `internal/engine/docker` alone that of Docker.
 
 The interface `Engine` of `internal/engine`, with the types in the files beside it, is everything
-that Runpool may ask of an engine, by its property and never by the name of a driver. `engine.go`
-has a second vocabulary. Of that one the programs use the errors, the kinds of an object and the
-short form of an id, and nothing calls the rest, the `Client` of `internal/engine/docker` that
-speaks it, or `internal/assignment`.
+that Runpool may ask of an engine, by its property and never by the name of a driver.
 
 Tests alone import four packages: `internal/githubactions/simulator`, which answers over
 HTTP as GitHub does, `internal/engine/enginetest`, which is an engine in memory,

@@ -1,11 +1,11 @@
-// Package githubactions is the GitHub Actions provider adapter: it
-// wraps the actions/scaleset upstream API into typed scale-set
-// operations with explicit not-found results, and message sessions that
-// normalize the broker's two admission shapes into one. Everything
-// GitHub-specific — scale sets, runner groups, JIT runners, request ids
-// — lives here and in its contract tests; the rest of the controller
-// sees provider-neutral assignments. Capacity policy belongs to the
-// allocator; this package only announces what it is told.
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Rhobuild
+
+// Package githubactions is GitHub Actions as Runpool needs it: the runner groups, the
+// scale sets and the runners of one target, and the session by which a scale set hears of
+// its jobs. What GitHub says, and what fails, comes out as a type of this package, so
+// nobody else reads one of the client below. It decides nothing: which sets and runners
+// there are, and for how many jobs there is room, is told to it.
 package githubactions
 
 import (
@@ -108,210 +108,23 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 	return c, nil
 }
 
-// ScaleSet is one upstream scale set this instance created or adopted.
-type ScaleSet struct {
-	ID        int
-	Name      string
-	GroupID   int
-	GroupName string
-	// Adopted reports that the set existed before this call — the
-	// restart path, where creating a duplicate would strand the
-	// original and its queued work.
-	Adopted bool
-	// DisableUpdate reports whether the set forbids runner self-update,
-	// as the provider holds it - read back on adoption, and from the
-	// create response on creation, so the caller always sees what the
-	// provider recorded rather than what was asked for.
-	DisableUpdate bool
-}
-
-// ScaleSetByName returns the current remote scale set without creating one.
-// The boolean distinguishes an absent set from a failed lookup.
-func (c *Client) ScaleSetByName(ctx context.Context, groupName, name string) (ScaleSet, bool, error) {
-	group, err := c.group(ctx, groupName)
-	if err != nil {
-		return ScaleSet{}, false, err
-	}
-	set, err := ask(ctx, fmt.Sprintf("find scale set %q", name), repeating, func(ctx context.Context) (*scaleset.RunnerScaleSet, error) {
-		return known(c.c.GetRunnerScaleSet(ctx, group.ID, name))
-	})
-	if err != nil {
-		return ScaleSet{}, false, err
-	}
-	if set == nil {
-		return ScaleSet{Name: name, GroupID: group.ID, GroupName: group.Name}, false, nil
-	}
-	return ScaleSet{
-		ID: set.ID, Name: name, GroupID: group.ID, GroupName: group.Name,
-		DisableUpdate: set.RunnerSetting.DisableUpdate,
-	}, true, nil
-}
-
-// known refuses a scale set with no id, of which nothing more can be asked. A set
-// that is not there is nil.
-func known(set *scaleset.RunnerScaleSet, err error) (*scaleset.RunnerScaleSet, error) {
-	if err == nil && set != nil && set.ID == 0 {
-		return nil, lacking("id")
-	}
-	return set, err
-}
-
-// RunnerGroupID resolves a runner group by name (empty means Default).
-// It creates nothing, so the doctor can prove a credential reaches its
-// target before any scale set exists.
-func (c *Client) RunnerGroupID(ctx context.Context, groupName string) (int, error) {
-	group, err := c.group(ctx, groupName)
-	if err != nil {
-		return 0, err
-	}
-	return group.ID, nil
-}
-
-func (c *Client) group(ctx context.Context, name string) (*scaleset.RunnerGroup, error) {
-	if name == "" {
-		name = scaleset.DefaultRunnerGroup
-	}
-	return ask(ctx, fmt.Sprintf("find runner group %q", name), repeating, func(ctx context.Context) (*scaleset.RunnerGroup, error) {
-		group, err := c.c.GetRunnerGroupByName(ctx, name)
-		if err == nil && group.ID == 0 {
-			return nil, lacking("id")
-		}
-		return group, err
-	})
-}
-
-// EnsureScaleSet resolves the runner group (empty means Default) and
-// returns the scale set for this binding, creating it when absent.
-//
-// knownID is the GitHub id this instance previously recorded for the
-// binding, or zero when it has never created one. A set that already
-// exists under the requested name is adopted only when its id matches
-// that record: name equality is not ownership, and adopting a
-// stranger's set would route work through it and later delete it.
-// intended says an earlier pass recorded that it was about to create
-// this exact name. It is what separates a set this instance created and
-// failed to write down from a set that was simply already there: without
-// it the first is indistinguishable from the second and the binding can
-// never serve again.
-//
-// recordIntent writes that record, and is called only once the name is
-// known to be free. Recording it any earlier would have a pass that is
-// about to be refused leave behind the very evidence that tells a
-// refusal from a crash, and the next pass would adopt the stranger this
-// one declined.
-func (c *Client) EnsureScaleSet(ctx context.Context, groupName, name string, knownID int, intended bool, recordIntent func() error) (ScaleSet, error) {
-	existing, found, err := c.ScaleSetByName(ctx, groupName, name)
-	if err != nil {
-		return ScaleSet{}, err
-	}
-	if found {
-		if knownID == 0 && !intended {
-			return ScaleSet{}, fmt.Errorf(
-				"scale set %q already exists in runner group %q (id %d) and this instance has no record of creating it; "+
-					"choose another scaleSetName or remove the existing set",
-				name, existing.GroupName, existing.ID)
-		}
-		if knownID != 0 && existing.ID != knownID {
-			return ScaleSet{}, fmt.Errorf(
-				"scale set %q in runner group %q has id %d but this instance recorded id %d; refusing to adopt a different set",
-				name, existing.GroupName, existing.ID, knownID)
-		}
-		// The setting below is a property of the set, not of creating
-		// one, so adoption asserts it too: a set this instance created
-		// under an earlier build carries whatever that build asked for,
-		// and every start after the first takes this branch. Only when it
-		// is wrong, though — the read above already carries the answer,
-		// and an unconditional write would put every restart's startup at
-		// the mercy of one PATCH the healthy path never needed.
-		if !existing.DisableUpdate {
-			updated, err := ask(ctx, fmt.Sprintf("forbid runner self-update on scale set %q", name), repeating, func(ctx context.Context) (*scaleset.RunnerScaleSet, error) {
-				return known(c.c.UpdateRunnerScaleSet(ctx, existing.ID, &scaleset.RunnerScaleSet{
-					RunnerSetting: scaleset.RunnerSetting{DisableUpdate: true},
-				}))
-			})
-			if err != nil {
-				return ScaleSet{}, err
-			}
-			// The provider's answer is the only in-band evidence the
-			// setting took; this endpoint is an undocumented preview, and
-			// a 200 that ignored the field would otherwise read as done.
-			if !updated.RunnerSetting.DisableUpdate {
-				return ScaleSet{}, fmt.Errorf(
-					"scale set %q still permits runner self-update after the update was accepted", name)
-			}
-			existing.DisableUpdate = true
-		}
-		existing.Adopted = true
-		return existing, nil
-	}
-	// The name is free, so this is the moment the intention becomes true:
-	// written down before the set exists, and only for a name nothing else
-	// holds. The create below is the step that can be lost, and this is
-	// what makes losing it recoverable.
-	if err := recordIntent(); err != nil {
-		return ScaleSet{}, fmt.Errorf("record the intention to create scale set %q: %w", name, err)
-	}
-	// DisableUpdate is what keeps the runner inside the image it was
-	// built from. Left unset, the scale set tells a runner to upgrade
-	// itself before taking work — which either replaces the binary the
-	// capsule image pins by digest, or, under the restricted network
-	// profile, is refused by the egress policy and fails the runner
-	// before the job begins. Neither is a thing to discover at runtime.
-	wanted := &scaleset.RunnerScaleSet{
-		Name:          name,
-		RunnerGroupID: existing.GroupID,
-		RunnerSetting: scaleset.RunnerSetting{DisableUpdate: true},
-	}
-	created, err := ask(ctx, fmt.Sprintf("create scale set %q", name), creating, func(ctx context.Context) (*scaleset.RunnerScaleSet, error) {
-		return known(c.c.CreateRunnerScaleSet(ctx, wanted))
-	})
-	if err != nil {
-		return ScaleSet{}, err
-	}
-	// The same proof the adoption branch demands, for the same reason:
-	// this is an undocumented preview endpoint, and a 200 that ignored
-	// the field would run this instance's whole first lifetime with
-	// self-update permitted - the one thing the setting exists to stop.
-	if !created.RunnerSetting.DisableUpdate {
-		return ScaleSet{}, fmt.Errorf(
-			"scale set %q was created permitting runner self-update despite asking otherwise", name)
-	}
-	return ScaleSet{
-		ID: created.ID, Name: name, GroupID: existing.GroupID, GroupName: existing.GroupName,
-		DisableUpdate: true,
-	}, nil
-}
-
 func (c *Client) DeleteScaleSet(ctx context.Context, id int) error {
 	return tell(ctx, fmt.Sprintf("delete scale set %d", id), func(ctx context.Context) error {
 		return c.c.DeleteRunnerScaleSet(ctx, id)
 	})
 }
 
-// JITConfig registers an ephemeral runner that has not started yet.
-// Encoded is a one-shot secret: hand it to the runner process and drop
-// it — it is never logged or persisted.
+// JITConfig is what a runner that was registered starts with, once. Encoded is its
+// credential: it goes to the program of the runner, and into no log and no store.
 type JITConfig struct {
-	RunnerID   int
-	RunnerName string
-	Encoded    secret.Text
+	RunnerID int
+	Encoded  secret.Text
 }
 
 // NewRunner registers a runner with one request. After an error there may be a runner
 // of that name all the same, with a credential that nobody has.
 func (c *Client) NewRunner(ctx context.Context, scaleSetID int, name, workFolder string) (JITConfig, error) {
-	return c.runner(ctx, creating, scaleSetID, name, workFolder)
-}
-
-// GenerateJITConfig is NewRunner for a caller that gives the job up after a few
-// errors, so what fails for a moment is asked again here. GitHub gives no second
-// runner of a name.
-func (c *Client) GenerateJITConfig(ctx context.Context, scaleSetID int, runnerName, workFolder string) (JITConfig, error) {
-	return c.runner(ctx, repeating, scaleSetID, runnerName, workFolder)
-}
-
-func (c *Client) runner(ctx context.Context, how way, scaleSetID int, name, workFolder string) (JITConfig, error) {
-	return ask(ctx, fmt.Sprintf("register runner %q", name), how, func(ctx context.Context) (JITConfig, error) {
+	return ask(ctx, fmt.Sprintf("register runner %q", name), creating, func(ctx context.Context) (JITConfig, error) {
 		jit, err := c.c.GenerateJitRunnerConfig(ctx, &scaleset.RunnerScaleSetJitRunnerSetting{
 			Name:       name,
 			WorkFolder: workFolder,
@@ -322,7 +135,7 @@ func (c *Client) runner(ctx context.Context, how way, scaleSetID int, name, work
 		if jit.Runner == nil || jit.Runner.ID == 0 || jit.EncodedJITConfig == "" {
 			return JITConfig{}, lacking("runner, or no credential for it")
 		}
-		return JITConfig{RunnerID: jit.Runner.ID, RunnerName: jit.Runner.Name, Encoded: secret.Hide(jit.EncodedJITConfig)}, nil
+		return JITConfig{RunnerID: jit.Runner.ID, Encoded: secret.Hide(jit.EncodedJITConfig)}, nil
 	})
 }
 

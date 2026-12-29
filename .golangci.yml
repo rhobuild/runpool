@@ -71,7 +71,6 @@ linters:
       # The folders that broke a rule before it came, one line for each folder and
       # rule. A line leaves when its folder is corrected or written again.
       # No change adds one, nor any other exclusion.
-      - {path: '^internal/assignment/[^/]+$', linters: [exhaustive]}
       - {path: '^tools/report-run/[^/]+$', linters: [errcheck]}
       - {path: '^tools/report-run/[^/]+$', linters: [forbidigo]}
       - {path: '^internal/engine/docker/[^/]+$', linters: [errcheck]}
