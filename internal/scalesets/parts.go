@@ -101,21 +101,27 @@ type Runner struct {
 	AbsentAtGitHubSince time.Time // since when GitHub has no such runner, or zero
 }
 
-// GitHub is asked about one address by one credential. Each call ends by itself. Its error has one
-// Failure in it when GitHub gave no answer that serves or none at all, and a runners.Limited too
-// when GitHub asks to wait. One with no Failure is of a set that was made otherwise than asked, of
-// this program or of a stop. None of these is a silence.
-type GitHub interface {
+// Reader reads what GitHub has at one address, by one credential, and can change nothing there. Each call
+// ends by itself. Its error has one Failure in it when GitHub gave no answer that serves or none at all,
+// and a runners.Limited too when GitHub asks to wait. One with no Failure is of this program or of a
+// stop. None of these is a silence.
+type Reader interface {
 	// TargetGitHubID is the id of what the address names, which another name does not change. It
 	// is not asked of an enterprise, which has none.
 	TargetGitHubID(ctx context.Context) (int64, error)
 	// Groups gives every runner group of the address. A repository has one, the default.
 	Groups(ctx context.Context) ([]RunnerGroup, error)
+	SetNamed(ctx context.Context, runnerGroupGitHubID int, name string) (set Set, found bool, err error)
+	SetByID(ctx context.Context, githubID int) (set Set, found bool, err error)
+}
+
+// GitHub is a Reader that changes the sets of its address too. An error with no Failure may then be of a
+// set that was made otherwise than asked.
+type GitHub interface {
+	Reader
 	// MakeSet is sent once. A set that comes with an error is there and is not the one that was
 	// asked for. With any other error there may be one all the same.
 	MakeSet(ctx context.Context, runnerGroupGitHubID int, name string, labels []string) (Set, error)
-	SetNamed(ctx context.Context, runnerGroupGitHubID int, name string) (set Set, found bool, err error)
-	SetByID(ctx context.Context, githubID int) (set Set, found bool, err error)
 	DeleteSet(ctx context.Context, githubID int) error
 }
 
