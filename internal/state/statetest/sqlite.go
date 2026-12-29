@@ -152,7 +152,7 @@ func (t *tx) Commit() error {
 		if err := t.Tx.Commit(); err != nil || !t.writes {
 			return err
 		}
-		if fault != nil { // It hangs after, since a commit that has not begun hears the end of its context.
+		if fault != nil { // The change is kept once the disk goes on, whatever the context of the call says.
 			<-fault.goesOn
 		}
 		return t.conn.plan.keep(t.conn.Serialize)
