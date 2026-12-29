@@ -161,7 +161,8 @@ func networksOf(p *Parts) *func(context.Context) (hostnet.Networks, error) { ret
 // of it until it is mended. He is told neither too soon, of what goes by itself, nor of anything else.
 func TestAnOutageHasOneName(t *testing.T) {
 	t.Parallel()
-	const minute, always = time.Minute, time.Hour
+	const minute, rest = time.Minute, 15 * time.Minute
+	const never = -rest // nobody mends it, so nothing is watched after
 	low := []disk.Space{space(10*gib, root, inDir)}
 	for name, c := range map[string]struct {
 		first bool // it is there as the program starts, and does not come once all went well
@@ -213,9 +214,9 @@ func TestAnOutageHasOneName(t *testing.T) {
 		"nothing outside answers": {true, atRestart(unseen("nothing answers", ofGitHub(simulator.Everything, simulator.Never()),
 			ofEngine(enginetest.Digest, enginetest.Always(errors.New("no route"))))), "isolation_unchecked", "github.com:443: nothing answers", 10 * minute, 10 * minute},
 		"a job has all the room": {true, atRestart(crowded), "", "", 0, 0},
-		"a profile never fits":   {true, stays(func(p *Parts) { p.File.Reserve.CPU = 7e9 }), "config_invalid linux", "", 0, always},
+		"a profile never fits":   {true, stays(func(p *Parts) { p.File.Reserve.CPU = 7e9 }), "config_invalid linux", "", 0, never},
 		"it spoils its jobs":     {true, atRestart(spoilt), "config_invalid linux", "without its env and its files", 0, 50 * minute},
-		"it lacks a file":        {true, stays(func(p *Parts) { p.Files[0].Err = errors.New("no such file") }), "config_invalid linux", "no such file", 0, always},
+		"it lacks a file":        {true, stays(func(p *Parts) { p.Files[0].Err = errors.New("no such file") }), "config_invalid linux", "no such file", 0, never},
 		"the state takes nothing": {false, func(s *stand, _ *Parts) func() func() {
 			return func() func() { return s.store.Break(statetest.Writes, statetest.Always(errors.New("full"))) }
 		}, "store_failing", "", 3 * minute, minute},
@@ -259,8 +260,8 @@ func TestAnOutageHasOneName(t *testing.T) {
 					p = s.run(parts)
 				}
 				mended := time.Now()
-				s.watches(p, c.over+15*time.Minute, func(told []Attention) bool {
-					return len(told) == 0 || time.Since(mended) <= c.over && len(told) == 1 && strings.HasPrefix(told[0].Code, strings.Fields(names[len(names)-1])[0]) || c.over == always
+				s.watches(p, c.over+rest, func(told []Attention) bool {
+					return len(told) == 0 || time.Since(mended) <= c.over && len(told) == 1 && strings.HasPrefix(told[0].Code, strings.Fields(names[len(names)-1])[0])
 				})
 				p.dies()
 			})
