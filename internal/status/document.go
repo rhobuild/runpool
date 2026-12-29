@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 Rhobuild
 
-// Package status makes the document that says how an instance is, for a program that reads it.
+// Package status makes the document that says how an instance is, and writes it for a program or for a person.
 package status
 
 import (

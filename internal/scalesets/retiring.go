@@ -87,7 +87,7 @@ func (k *Keeper) end(ctx context.Context, r Row, stays bool, wanted []Wanted) er
 		return nil
 	}
 	untold := Unreachable(err)
-	if untold && !there && over && r.ErrorInfo.Code == setOrphaned && time.Since(r.ErrorInfo.Since) >= lapses {
+	if untold && !there && over && r.ErrorInfo.Code == SetOrphaned && time.Since(r.ErrorInfo.Since) >= lapses {
 		k.Log.Warn("a scale set is given up, and GitHub may still have it", append(logged(err), "address", r.Target.URL, "name", r.Name)...)
 		err = nil
 	}
@@ -105,8 +105,8 @@ func (k *Keeper) end(ctx context.Context, r Row, stays bool, wanted []Wanted) er
 	// The time runs for as long as nobody reaches the target. It ends when GitHub says that it has
 	// the set, and an answer that says nothing of the target neither begins nor ends it.
 	info := errorInfoOf(err, GitHubFailing)
-	if !there && (untold || r.ErrorInfo.Code == setOrphaned) {
-		info.Code = setOrphaned
+	if !there && (untold || r.ErrorInfo.Code == SetOrphaned) {
+		info.Code = SetOrphaned
 	}
 	return k.note(ctx, r, info)
 }

@@ -138,7 +138,7 @@ func (k *Keeper) create(ctx context.Context, g GitHub, r Row) error {
 			// group. The groups are read again before the next try.
 			return errors.Join(err, k.note(ctx, r, ErrorInfo{Code: GroupMissing, Message: err.Error()}))
 		case failed && failure.Status >= 400 && failure.Status < 500:
-			info := errorInfoOf(err, setRefused)
+			info := errorInfoOf(err, SetRefused)
 			if err := k.Book.FailScaleSet(ctx, r.ID, info.Code, info.Message); err != nil {
 				return unsaid{fmt.Errorf("write down that the scale set %s failed: %w", r.Name, err)}
 			}
@@ -167,7 +167,7 @@ func (k *Keeper) create(ctx context.Context, g GitHub, r Row) error {
 // before it is deleted, so that one that stays is known for ours.
 func (k *Keeper) undo(ctx context.Context, g GitHub, r Row, set Set, why error) error {
 	err := fmt.Errorf("the scale set %s was made otherwise than asked: %w", r.Name, why)
-	if err := k.Book.FailScaleSetMadeOtherwise(ctx, r.ID, set.GitHubID, setRefused, err.Error()); err != nil {
+	if err := k.Book.FailScaleSetMadeOtherwise(ctx, r.ID, set.GitHubID, SetRefused, err.Error()); err != nil {
 		return unsaid{fmt.Errorf("write down that GitHub has the scale set %s: %w", r.Name, err)}
 	}
 	r.GitHubID = set.GitHubID

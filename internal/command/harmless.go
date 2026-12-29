@@ -5,27 +5,20 @@ package command
 
 import (
 	"io"
-	"strconv"
-	"unicode"
-	"unicode/utf8"
+	"strings"
+
+	"github.com/rhobuild/runpool/v2/internal/terminal"
 )
 
-// harmless writes for a person, and quotes as Go does whatever a terminal would obey. Some of what a
-// command tells was written by a job, which is root in its capsule, or read from a state that is damaged.
+// harmless writes for a person, and quotes whatever a terminal would obey but the ends of the lines.
 type harmless struct{ to io.Writer }
 
 func (h harmless) Write(text []byte) (int, error) {
-	var plain []byte
-	for left := text; len(left) > 0; {
-		r, size := utf8.DecodeRune(left)
-		one := string(left[:size])
-		if r != '\n' && !unicode.IsPrint(r) || r == utf8.RuneError && size == 1 {
-			one = strconv.Quote(one)
-			one = one[1 : len(one)-1]
-		}
-		plain, left = append(plain, one...), left[size:]
+	lines := strings.Split(string(text), "\n")
+	for i, line := range lines {
+		lines[i] = terminal.Plain(line)
 	}
-	if _, err := h.to.Write(plain); err != nil {
+	if _, err := io.WriteString(h.to, strings.Join(lines, "\n")); err != nil {
 		return 0, err
 	}
 	return len(text), nil

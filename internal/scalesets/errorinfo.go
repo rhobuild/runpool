@@ -18,8 +18,8 @@ import (
 const (
 	CredentialRefused = "credential_refused"
 	GroupMissing      = "runner_group_missing"
-	setRefused        = "scale_set_refused" // GitHub refused to make the set, or made it otherwise than asked
-	setOrphaned       = "scale_set_orphaned"
+	SetRefused        = "scale_set_refused" // GitHub refused to make the set, or made it otherwise than asked
+	SetOrphaned       = "scale_set_orphaned"
 	GitHubFailing     = "github_failing"
 )
 
@@ -48,7 +48,7 @@ func errorInfoOf(err error, other string) ErrorInfo {
 // What another part of the program said stays too, but for a set that is retiring, which is ended
 // by the time of what is said here.
 func (r Row) takes() bool {
-	ours := slices.Contains([]string{"", CredentialRefused, GroupMissing, GitHubFailing, setOrphaned}, r.ErrorInfo.Code)
+	ours := slices.Contains([]string{"", CredentialRefused, GroupMissing, GitHubFailing, SetOrphaned}, r.ErrorInfo.Code)
 	return r.State == Retiring || r.State != Failed && ours
 }
 

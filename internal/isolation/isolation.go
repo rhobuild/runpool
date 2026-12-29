@@ -7,7 +7,9 @@
 package isolation
 
 import (
+	"fmt"
 	"net/netip"
+	"strings"
 
 	"github.com/rhobuild/runpool/v2/internal/engine"
 	"github.com/rhobuild/runpool/v2/internal/hostnet"
@@ -44,6 +46,15 @@ type Verdict struct {
 	// Left is why the engine still has a container of this check, or of one before, that is of no
 	// runner. It is for the log and says nothing of the machine, and the next check tries again.
 	Left error
+}
+
+// RestsOn says to a person on what a check rests with these ways in its Unheard, or nothing without any.
+func RestsOn(unheard []string) string {
+	if len(unheard) == 0 {
+		return ""
+	}
+	return fmt.Sprintf(". It rests on the form of the networks alone for %s, by which this machine hears no container, as when its own firewall drops what they send",
+		strings.Join(unheard, ", "))
 }
 
 // Ran is a probe that said its place. The Report of one that did not come to its end has a Wrong.

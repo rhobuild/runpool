@@ -47,13 +47,13 @@ func (j *judgement) images() {
 // leftOut says whether another image of the same name is in force in place of one.
 func (j *judgement) leftOut(one state.Image) bool {
 	return one.State != state.ImageCurrent && slices.ContainsFunc(j.Images, func(other state.Image) bool {
-		return other.Reference == one.Reference && offers(other)
+		return other.Reference == one.Reference && Offers(other)
 	})
 }
 
-// offers says whether an image is in force and its jobs work in it, or may: nobody could see that yet as one
+// Offers says whether an image is in force and its jobs work in it, or may: nobody could see that yet as one
 // of its profiles. The machine is checked for them meanwhile.
-func offers(one state.Image) bool {
+func Offers(one state.Image) bool {
 	return (one.State == state.ImageCurrent || one.State == state.ImagePrevious) &&
 		(one.Code == "" || one.Code == runnerimage.RegistryFailing || one.Code == runnerimage.ImageUnchecked)
 }

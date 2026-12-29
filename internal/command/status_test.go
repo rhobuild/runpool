@@ -86,7 +86,8 @@ func TestAliveFailsOnlyForWhatARestartRepairs(t *testing.T) {
 }
 
 // TestCheckNamesEachThing in a line of its own, in the state and in the configuration, and says nothing on
-// a machine that is well. The document has the same things, and all the rest whatever is wrong.
+// a machine that is well. The document has the same things, and all the rest whatever is wrong. So has the
+// page, which a person reads from its beginning.
 func TestCheckNamesEachThing(t *testing.T) {
 	path, lacks := written(t, asked), written(t, asked)
 	if err := os.Remove(filepath.Join(filepath.Dir(lacks), "files", "one")); err != nil {
@@ -120,6 +121,15 @@ func TestCheckNamesEachThing(t *testing.T) {
 		}
 		if d.Controller != tc.is || len(d.Attention) != len(tc.lines) || (len(d.Loops) == 5) != (tc.is != status.NeverStarted) {
 			t.Errorf("%s: the document gives %+v; want the controller %s and %q", name, d, tc.is, tc.lines)
+		}
+		code, out, errs = tc.at.asks(t, "--config", tc.path)
+		first, _, is := strings.Cut(out, "\nController: "+strings.ReplaceAll(string(tc.is), "_", " ")+"\n")
+		for _, line := range tc.lines {
+			what, _, _ := strings.Cut(line, ":")
+			is = is && strings.Contains(first, "\n  "+what)
+		}
+		if !is || strings.HasPrefix(first, "Nothing ") != (tc.lines == nil) || code != 0 || errs != "" {
+			t.Errorf("%s: the page ends with %d and is %q %q; want the controller %s after %q", name, code, out, errs, tc.is, tc.lines)
 		}
 	}
 }
@@ -159,6 +169,7 @@ func TestTheDocumentHasWhatRan(t *testing.T) {
 // TestWhatCannotBeReadIsNoAnswer: a damaged state would pass for a machine that is well or on which no
 // controller ever began, and a machine that nobody could ask for one that has stopped.
 func TestWhatCannotBeReadIsNoAnswer(t *testing.T) {
+	const page = "" // is what it prints with no option
 	path := written(t, asked)
 	folder := func(file, text string) looked {
 		at := looked{folder: t.TempDir()}
@@ -170,15 +181,15 @@ func TestWhatCannotBeReadIsNoAnswer(t *testing.T) {
 	fails := func(t *testing.T, at looked, says string, questions ...string) {
 		t.Helper()
 		for _, question := range questions {
-			if code, out, errs := at.asks(t, question, "--config", path); code != 1 || out != "" || !strings.Contains(errs, says) {
-				t.Errorf("asked with %s it ends with %d and says %q %q; want %q", question, code, out, errs, says)
+			if code, out, errs := at.asks(t, append(strings.Fields(question), "--config", path)...); code != 1 || out != "" || !strings.Contains(errs, says) {
+				t.Errorf("asked with %q it ends with %d and says %q %q; want %q", question, code, out, errs, says)
 			}
 		}
 	}
-	fails(t, folder(state.File, "a note"), state.ErrNotOurs.Error(), "--alive", "--check", "--json")
-	fails(t, folder(state.File+"-wal", "a log"), state.ErrOnlyLog.Error(), "--alive", "--check", "--json")
+	fails(t, folder(state.File, "a note"), state.ErrNotOurs.Error(), "--alive", "--check", "--json", page)
+	fails(t, folder(state.File+"-wal", "a log"), state.ErrOnlyLog.Error(), "--alive", "--check", "--json", page)
 	fails(t, looked{folder: t.TempDir()}, state.ErrNoState.Error(), "--alive")
-	fails(t, looked{stateWith(t, works).folder, fstest.MapFS{}}, "find out whether a controller runs", "--check", "--json")
+	fails(t, looked{stateWith(t, works).folder, fstest.MapFS{}}, "find out whether a controller runs", "--check", "--json", page)
 	damaged := state.File + ": " + state.ErrDamaged.Error()
 	onMachine(t, func(m *machine) {
 		store, err := state.OpenBeside(m.Context(), m.folder)
@@ -186,14 +197,14 @@ func TestWhatCannotBeReadIsNoAnswer(t *testing.T) {
 		m.must(errors.Join(store.Update(m.Context(), works), store.Close()))
 		m.damage("sqlite_autoindex_cache_volumes_1") // It is in the way of no reading.
 		at := looked{m.folder, machineOf("")}
-		fails(m.T, at, damaged, "--check", "--json")
+		fails(m.T, at, damaged, "--check", "--json", page)
 		if code, _, errs := at.asks(m.T, "--alive"); code != 0 {
 			m.Errorf("a controller that works would be ended, and none starts with a damaged state: it ends with %d and says %q", code, errs)
 		}
 	})
 	onMachine(t, func(m *machine) {
 		m.isOfAll()
-		fails(m.T, looked{m.folder, machineOf("")}, state.ErrDamaged.Error(), "--check", "--json")
+		fails(m.T, looked{m.folder, machineOf("")}, state.ErrDamaged.Error(), "--check", "--json", page)
 	})
 	onMachine(t, func(m *machine) {
 		m.damage("loops")
