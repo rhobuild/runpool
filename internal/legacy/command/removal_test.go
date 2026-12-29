@@ -145,11 +145,11 @@ func TestCleanupTakesWhatNoJobUses(t *testing.T) {
 	}
 }
 
-// configured gives the command the example of the deployment, with a credential
+// configured gives the command the example that 1.3.0 delivered, with a credential
 // that is there.
 func configured(t *testing.T) {
 	t.Helper()
-	example, err := os.ReadFile(filepath.Join("..", "..", "..", "deploy", "compose", "config.example.yaml"))
+	example, err := os.ReadFile("../../migration/translate/v1/testdata/v1.3.0/config.example.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
