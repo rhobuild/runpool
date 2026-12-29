@@ -4,7 +4,7 @@
 package controller
 
 import (
-	"errors"
+	"cmp"
 	"math"
 	"time"
 
@@ -30,7 +30,8 @@ func See(v *state.View) (Seen, error) {
 	s.Sets, noSets = v.ScaleSets()
 	s.Runners, noRunners = v.Runners()
 	s.Images, noImages = v.Images()
-	if err := errors.Join(noHost, noLoops, noSets, noRunners, noImages); err != nil {
+	// An error of SQLite ends the look, and those after it say only that.
+	if err := cmp.Or(noHost, noLoops, noSets, noRunners, noImages); err != nil {
 		return Seen{}, err
 	}
 	return s, nil
