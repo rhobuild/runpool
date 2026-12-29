@@ -16,6 +16,8 @@ import (
 // the history has those of months.
 var plans = map[string]string{
 	"OpenRunners":         "SCAN runners runners_open",
+	"LastJobs":            "SCAN runners runners_of_jobs",
+	"CountJobs":           "SCAN runners runners_of_jobs",
 	"Runner":              "SEARCH runners rowid",
 	"RunnerNamed":         "SEARCH runners sqlite_autoindex_runners_1",
 	"TakenResources":      "SCAN runners runners_open",

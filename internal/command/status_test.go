@@ -6,6 +6,7 @@ package command
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/state"
+	"github.com/rhobuild/runpool/v2/internal/status"
 )
 
 // works is what a controller writes that has nothing to do.
@@ -84,7 +86,7 @@ func TestAliveFailsOnlyForWhatARestartRepairs(t *testing.T) {
 }
 
 // TestCheckNamesEachThing in a line of its own, in the state and in the configuration, and says nothing on
-// a machine that is well.
+// a machine that is well. The document has the same things, and all the rest whatever is wrong.
 func TestCheckNamesEachThing(t *testing.T) {
 	path, lacks := written(t, asked), written(t, asked)
 	if err := os.Remove(filepath.Join(filepath.Dir(lacks), "files", "one")); err != nil {
@@ -98,23 +100,60 @@ func TestCheckNamesEachThing(t *testing.T) {
 	for name, tc := range map[string]struct {
 		at    looked
 		path  string
+		is    status.Controller
 		lines []string // how each begins
 	}{
-		"all is well":            {well, path, nil},
-		"two things":             {wrong, path + ".old", []string{`credential_refused: https://github.com/acme: it is old; and \x1b[2J, since 20`, "config_invalid: " + path + ".old: no controller starts "}},
-		"a file is gone":         {well, lacks, []string{"config_invalid: runpool-standard: a controller that starts "}},
-		"the controller stopped": {stopped, path, []string{"controller_stopped: no program has the name "}},
-		"none ever began":        {looked{folder: filepath.Join(t.TempDir(), "none")}, path, []string{"controller_stopped: "}},
+		"all is well":            {well, path, status.Running, nil},
+		"two things":             {wrong, path + ".old", status.Running, []string{`credential_refused: https://github.com/acme: it is old; and \x1b[2J, since 20`, "config_invalid: " + path + ".old: no controller starts "}},
+		"a file is gone":         {well, lacks, status.Running, []string{"config_invalid: runpool-standard: a controller that starts "}},
+		"the controller stopped": {stopped, path, status.Stopped, []string{"controller_stopped: no program has the name "}},
+		"none ever began":        {looked{folder: filepath.Join(t.TempDir(), "none")}, path, status.NeverStarted, []string{"controller_stopped: "}},
 	} {
 		code, out, errs := tc.at.asks(t, "--check", "--config", tc.path)
 		have, right := strings.SplitAfter(out, "\n"), true
+		d := tc.at.tells(t, "--config", tc.path)
 		for i, line := range tc.lines {
-			right = right && i < len(have) && strings.HasPrefix(have[i], line)
+			right = right && i < len(have) && strings.HasPrefix(have[i], line) && i < len(d.Attention) && strings.HasPrefix(line, d.Attention[i].Code+": ")
 		}
 		if !right || len(have) != len(tc.lines)+1 || (code != 0) != (len(tc.lines) > 0) || errs != "" {
 			t.Errorf("%s: it ends with %d and says %q %q; want %q", name, code, out, errs, tc.lines)
 		}
+		if d.Controller != tc.is || len(d.Attention) != len(tc.lines) || (len(d.Loops) == 5) != (tc.is != status.NeverStarted) {
+			t.Errorf("%s: the document gives %+v; want the controller %s and %q", name, d, tc.is, tc.lines)
+		}
 	}
+}
+
+// tells gives the document, which comes whatever is wrong.
+func (at looked) tells(t *testing.T, words ...string) (d status.Document) {
+	t.Helper()
+	code, out, errs := at.asks(t, append(words, "--json")...)
+	if err := json.Unmarshal([]byte(out), &d); err != nil || code != 0 || errs != "" {
+		t.Fatalf("it ends with %d and says %q %q: %v", code, out, errs, err)
+	}
+	return d
+}
+
+// TestTheDocumentHasWhatRan: the runners of now with their jobs, those that are over, and what they left.
+func TestTheDocumentHasWhatRan(t *testing.T) {
+	onMachine(t, func(m *machine) {
+		store, err := state.Open(m.Context(), m.folder)
+		m.must(err)
+		m.must(store.Update(m.Context(), func(tx *state.Tx) error {
+			return errors.Join(tx.RecordJobCompleted(1, "over-1", state.Job{RunID: 5, Result: "failed"}), tx.RecordEngine(state.Engine{ID: "one", Name: "docker", Version: "24.0.9", Architecture: "amd64", Capacity: state.Resources{NanoCPUs: 4e9, MemoryBytes: 8 << 30}}))
+		}))
+		m.must(store.Close())
+		d := looked{m.folder, machineOf("")}.tells(m.T, "--config", m.config)
+		if h := d.History; h.Total != 1 || len(h.Last) != 1 || h.Last[0].Name != "over-1" || h.Last[0].Job == nil {
+			t.Errorf("of the history it gives %+v", h)
+		}
+		if len(d.Runners) != 2 || d.Runners[1].Job.RunID != 77 || len(d.CacheVolumes) != 1 || d.CacheVolumes[0].Name != m.cache {
+			t.Errorf("it gives the runners %+v and the cache volumes %+v", d.Runners, d.CacheVolumes)
+		}
+		if e := d.Host.Engine; e == nil || e.Supported || e.Floor == "" {
+			t.Errorf("of an engine that is too old it gives %+v", e)
+		}
+	})
 }
 
 // TestWhatCannotBeReadIsNoAnswer: a damaged state would pass for a machine that is well or on which no
@@ -136,10 +175,10 @@ func TestWhatCannotBeReadIsNoAnswer(t *testing.T) {
 			}
 		}
 	}
-	fails(t, folder(state.File, "a note"), state.ErrNotOurs.Error(), "--alive", "--check")
-	fails(t, folder(state.File+"-wal", "a log"), state.ErrOnlyLog.Error(), "--alive", "--check")
+	fails(t, folder(state.File, "a note"), state.ErrNotOurs.Error(), "--alive", "--check", "--json")
+	fails(t, folder(state.File+"-wal", "a log"), state.ErrOnlyLog.Error(), "--alive", "--check", "--json")
 	fails(t, looked{folder: t.TempDir()}, state.ErrNoState.Error(), "--alive")
-	fails(t, looked{stateWith(t, works).folder, fstest.MapFS{}}, "find out whether a controller runs", "--check")
+	fails(t, looked{stateWith(t, works).folder, fstest.MapFS{}}, "find out whether a controller runs", "--check", "--json")
 	damaged := state.File + ": " + state.ErrDamaged.Error()
 	onMachine(t, func(m *machine) {
 		store, err := state.OpenBeside(m.Context(), m.folder)
@@ -147,14 +186,14 @@ func TestWhatCannotBeReadIsNoAnswer(t *testing.T) {
 		m.must(errors.Join(store.Update(m.Context(), works), store.Close()))
 		m.damage("sqlite_autoindex_cache_volumes_1") // It is in the way of no reading.
 		at := looked{m.folder, machineOf("")}
-		fails(m.T, at, damaged, "--check")
+		fails(m.T, at, damaged, "--check", "--json")
 		if code, _, errs := at.asks(m.T, "--alive"); code != 0 {
 			m.Errorf("a controller that works would be ended, and none starts with a damaged state: it ends with %d and says %q", code, errs)
 		}
 	})
 	onMachine(t, func(m *machine) {
 		m.isOfAll()
-		fails(m.T, looked{m.folder, machineOf("")}, state.ErrDamaged.Error(), "--check")
+		fails(m.T, looked{m.folder, machineOf("")}, state.ErrDamaged.Error(), "--check", "--json")
 	})
 	onMachine(t, func(m *machine) {
 		m.damage("loops")

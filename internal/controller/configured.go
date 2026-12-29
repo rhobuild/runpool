@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/rhobuild/runpool/v2/internal/config"
+	"github.com/rhobuild/runpool/v2/internal/labels"
 	"github.com/rhobuild/runpool/v2/internal/runners"
 	"github.com/rhobuild/runpool/v2/internal/state"
 )
@@ -59,6 +60,31 @@ func (c Configured) never(p config.Profile, e state.Engine) string {
 		noSwap = errors.New(e.SwapError)
 	}
 	return runners.Never(sizeOf(p), runners.Resources(e.Capacity), reserved(c.File), noSwap)
+}
+
+// Reserved is what of the machine no job gets, by this configuration. One that is refused does not say.
+func (c Configured) Reserved() (is runners.Resources, known bool) {
+	if c.File == nil {
+		return is, false
+	}
+	return reserved(c.File), true
+}
+
+// FitNow is how many more runners of a profile the machine had room for at a reading. Nobody knows it of
+// a profile that is not in this configuration, or before the engine was seen.
+func (c Configured) FitNow(profile string, s Seen) (more int, known bool) {
+	if c.File == nil || s.Host.Engine.Name == "" {
+		return 0, false
+	}
+	i := slices.IndexFunc(c.File.Profiles, func(p config.Profile) bool { return labels.Fold(p.Name) == labels.Fold(profile) })
+	if i < 0 {
+		return 0, false
+	}
+	p := c.File.Profiles[i]
+	if c.never(p, s.Host.Engine) != "" { // It may be for a swap that nobody could read, and not for want of room.
+		return 0, true
+	}
+	return sizeOf(p).Fit(runners.Free(runners.Resources(s.Host.Engine.Capacity), reserved(c.File), s.runners())), true
 }
 
 // NotStarted is what needs a person where no controller ever began, by why there is no state.

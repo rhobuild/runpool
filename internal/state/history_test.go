@@ -65,6 +65,30 @@ func TestARunnerIsForgottenAtItsAge(t *testing.T) {
 	})
 }
 
+// TestTheHistoryIsTheLastJobs, and of no runner that had none or that is not over. The order is that of
+// their ends, and not that of their starts.
+func TestTheHistoryIsTheLastJobs(t *testing.T) {
+	inBubble(t, func(t bubble) {
+		s := serving(t.T)
+		over := func(id int64) func(*Tx) error { return inOrder(isAbsent(id), removes(id)) }
+		update(t.T, s, inOrder(works("first", 1), works("second", 2), works("third", 3), works("no job", 4), starts(forProbe("a probe")),
+			works("not removed", 6), says(6), finishes(6, End{}), completes("not removed", Job{Name: "build"}),
+			finishes(3, End{}), completes("third", Job{Name: "build"}), over(3)))
+		t.pass(time.Second)
+		update(t.T, s, inOrder(says(1), finishes(1, End{}), uncounts(1, now().Add(time.Second)), over(1), says(2), finishes(2, End{}), completes("second", Job{Name: "test"}), over(2)))
+		t.pass(time.Second)
+		update(t.T, s, inOrder(finishes(4, End{NoJob: true}), over(4), finishes(5, End{}), removes(5)))
+		var last []Runner
+		total := 0
+		if err := s.View(t.Context(), func(v *View) (err error) { last, total, err = v.History(2); return err }); err != nil {
+			t.Fatal(err)
+		}
+		if len(last) != 2 || last[0].Name != "second" || last[0].Job.Name != "test" || last[1].Name != "first" || total != 3 {
+			t.Errorf("of 3 jobs that are over it gives %+v, and says that there are %d", last, total)
+		}
+	})
+}
+
 // TestNoHistoryStillCounts: with an age of zero nothing is kept of a runner that
 // is over, and all of one that is not, however long ago it began.
 func TestNoHistoryStillCounts(t *testing.T) {
