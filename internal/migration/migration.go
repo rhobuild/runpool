@@ -3,7 +3,8 @@
 
 // Package migration tells what Runpool 1.x left on a machine, and gives the
 // steps from it to this version. It looks at names alone, so what it refuses
-// stays as it was: it opens no store and makes no file.
+// stays as it was: it opens no store and makes no file. The package translate, in
+// its folder, writes the configuration of this version from one of 1.x.
 package migration
 
 import (

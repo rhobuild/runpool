@@ -106,6 +106,6 @@ func (s *shelf) against(p Profile) document.Problems {
 		problems = append(problems, p.wrong(fmt.Sprintf("with its files, those of the profiles have more than %d MiB, each counted once: "+
 			"put what is large in the image of the jobs", maxHeld>>20)))
 	}
-	inOrder(problems)
+	problems.Sort()
 	return problems
 }

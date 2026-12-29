@@ -35,7 +35,7 @@ func TestASizeHasOneUnit(t *testing.T) {
 			"4G": errUnit, "4gib": errUnit,
 			"4096": errSize, "4 GiB": errSize, "1.5GiB": errSize, "": errSize,
 			"4Gi\u0412": errNotASCII, "010GiB": errZeroFirst, "-4GiB": errNegative,
-			"1025TiB": errMostSize, "1125899906842625B": errMostSize, huge + "B": errMostSize,
+			"1025TiB": ErrMostSize, "1125899906842625B": ErrMostSize, huge + "B": ErrMostSize,
 		})
 	reads(t, Positive(ParseSize), map[string]int64{"1B": 1}, map[string]error{"0GiB": errZero, "0G": errUnit})
 }

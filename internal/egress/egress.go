@@ -105,3 +105,11 @@ func Covers(ranges []netip.Prefix, one netip.Prefix) netip.Prefix {
 func broader(one, than netip.Prefix) bool {
 	return one.Bits() < than.Bits() && one.Contains(than.Addr())
 }
+
+// Without gives what is left of a range once some others are out of it, in the order of its addresses.
+func Without(one netip.Prefix, others []netip.Prefix) []netip.Prefix {
+	if slices.ContainsFunc(others, func(by netip.Prefix) bool { return broader(by, one) }) {
+		return nil
+	}
+	return without(one, others)
+}

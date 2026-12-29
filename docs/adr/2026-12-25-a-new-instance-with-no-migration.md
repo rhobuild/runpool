@@ -4,7 +4,8 @@
 
 ## Status
 
-Accepted.
+Superseded by
+[A new instance, and a configuration that is translated](2026-12-28-a-new-instance-and-a-configuration-that-is-translated.md).
 
 ## Context
 

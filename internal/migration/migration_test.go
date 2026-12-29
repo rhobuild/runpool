@@ -84,11 +84,12 @@ func TestAllThatIsLeftIsToldAtOnce(t *testing.T) {
 
 // TestNoStepLosesAState, nor a job that runs: the history is saved before it is purged, and the state
 // of version 2 stays. The variables leave once nothing of 1.x runs, which reads them, and before
-// version 2 does.
+// version 2 does. The new configuration goes to a file of its own, since the shell empties the one it
+// writes before that is read, and with no terminal, which would mix into it what is told beside it.
 func TestNoStepLosesAState(t *testing.T) {
 	const stop, runs, save, uninstall = "docker compose stop controller", "role=capsule", "tar -czf - -C /state . > runpool-1.x.tgz", "uninstall --confirm=ID"
 	const clean = "the variables leave"
-	inOrder(t, strings.Join(Steps(false, clean), "\n"), stop, runs, save, uninstall, "docker volume rm VOLUME", clean, "docker compose up -d")
+	inOrder(t, strings.Join(Steps(false, clean), "\n"), stop, runs, save, uninstall, "docker volume rm VOLUME", clean, "run --rm -T runpool migrate > config-2.yaml", "docker compose up -d")
 	beside := strings.Join(Steps(true, clean), "\n")
 	inOrder(t, beside, stop, runs, save, uninstall, "rm -f /state/runpool.db", clean, "docker compose up -d")
 	if strings.Contains(beside, "docker volume rm") || strings.Contains(beside, current) {

@@ -1,0 +1,103 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Rhobuild
+
+# A configuration of 1.x with every field, and none as 1.x has it by itself.
+apiVersion: runpool.rhobuild.com/v1
+kind: RunpoolConfig
+instance:
+  name: office
+host:
+  topology: dedicated-daemon
+  reserve:
+    cpu: "1.5"
+    memory: 3GiB
+    swap: 1GiB
+    freeDisk: 40GiB
+scheduling:
+  parallelism: 3
+  retryBudget: 5
+targets:
+  - id: company
+    url: https://github.com/example-company
+    credential: company-app
+    runnerGroup: builders
+    tiers:
+      - tier: standard
+        scaleSetName: company-standard
+      - tier: large
+  - id: server
+    url: https://github.example.com/tools/build
+    credential: server
+    tiers:
+      - tier: large
+  - id: server-app
+    url: https://github.example.com/tools/site
+    credential: server-app
+    tiers:
+      - tier: large
+  - id: app
+    url: https://github.com/example-person/app
+    credential: person
+    cache:
+      enabled: true
+      generation: second
+    tiers:
+      - tier: standard
+credentials:
+  - id: company-app
+    type: github_app
+    filePermissions: allow-group-read
+    clientID: Iv1.0123456789abcdef
+    installationID: 12345678
+    privateKeyFile: /run/secrets/runpool/company.pem
+  - id: person
+    tokenEnv: PERSON_TOKEN
+  - id: server-app
+    type: github_app
+    clientID: Iv1.fedcba9876543210
+    installationID: 87654321
+    privateKeyEnv: SERVER_KEY
+  - id: server
+    tokenFile: /run/secrets/runpool/server
+tiers:
+  - id: standard
+    parallelism: 2
+    resources:
+      cpu: "3"
+      memory: 6GiB
+      swap: 2GiB
+      pids: 2048
+    jobTimeout: 90m
+  - id: large
+    parallelism: 1
+    resources:
+      cpu: "6"
+      memory: 12GiB
+    capsuleImage: ghcr.io/example-company/capsule@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+cache:
+  storage:
+    mode: volume
+  global:
+    maxManagedBytes: 200GiB
+    highWatermarkPercent: 90
+    lowWatermarkPercent: 70
+    softEmergencyFreeBytes: 30GiB
+    hardEmergencyFreeBytes: 15GiB
+  defaults:
+    repositoryMaxBytes: 25GiB
+    unusedTTL: 240h
+retention:
+  leaseHistory: 720h
+observability:
+  log:
+    format: text
+    level: debug
+  metrics:
+    enabled: false
+network:
+  profile: public-internet-only
+  ipv6: disabled
+  dns:
+    mode: gateway
+  allowPrivateCIDRs: [10.0.8.20/31]
+  denyCIDRs: [10.0.8.0/27]

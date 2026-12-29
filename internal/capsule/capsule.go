@@ -52,6 +52,9 @@ func Least() engine.Limits {
 	}
 }
 
+// Gateway gives what the gateway takes of the room of its job, and the job does not get.
+func Gateway() engine.Limits { return ofGateway }
+
 // Engine is what a capsule needs of the engine.
 type Engine interface {
 	OpenJobNetwork(ctx context.Context, uplink engine.Network, gateway engine.Container) (engine.JobNetwork, error)

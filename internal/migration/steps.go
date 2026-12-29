@@ -62,11 +62,13 @@ const (
    before. It hides the images, containers and volumes that Docker already has.`
 
 	write = `Put compose.yaml of version 2 in place. While config.yaml is still that of 1.x,
-   this says what changes in it:
+   this writes the one of version 2 into another file, and says what to look at in it:
 
-       docker compose run --rm runpool doctor --config-only
+       docker compose run --rm -T runpool migrate > config-2.yaml
 
-   Then write config.yaml for version 2.`
+   Look at that, keep the old file, and put the new one in its place. When 1.x ran by
+   its variables and had no config.yaml, there is nothing to translate: write one for
+   version 2, which says what takes the place of each variable that it still finds.`
 
 	start = `Start version 2. It begins with no history, and does not read the saved one:
 

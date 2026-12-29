@@ -39,11 +39,21 @@ func Load(path, state, architecture string, environ []string) (*File, error) {
 // fromFile reads a file as parse does. A link is followed wherever it leads: whoever
 // starts Runpool names the file, and Kubernetes mounts each one as a link.
 func fromFile(path, architecture string) (f *File, other string, err error) {
-	data, _, err := regularfile.Read(document.MaxBytes, regularfile.Machine{}, path)
+	data, err := Read(path)
 	if err != nil {
-		return nil, "", document.Problems{{Place: document.Place{File: path}, What: whyNotRead(err, path)}}
+		return nil, "", err
 	}
 	return parse(path, data, architecture)
+}
+
+// Read gives the text of the configuration that path names, whatever it says, or what keeps it from
+// being read and what to do.
+func Read(path string) ([]byte, error) {
+	data, _, err := regularfile.Read(document.MaxBytes, regularfile.Machine{}, path)
+	if err != nil {
+		return nil, document.Problems{{Place: document.Place{File: path}, What: whyNotRead(err, path)}}
+	}
+	return data, nil
 }
 
 // whyNotRead says what keeps the configuration from being read, and what to do.
