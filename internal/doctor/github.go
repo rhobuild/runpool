@@ -45,9 +45,15 @@ func (l *look) github(ctx context.Context) {
 	}
 	plan := scalesets.Compare(wanted, l.sets)
 	for i, e := range a.there.Entries {
+		refused := false
 		for _, w := range at[i] {
-			if w.Unread.Code == "" {
+			switch first, otherwise := w.First(wanted); {
+			case w.Unread.Code != "":
+			case otherwise || !first.Refused():
 				a.serves(ctx, e, w, wanted, plan)
+			case !refused: // It is of the address, whatever the profile.
+				refused = true
+				a.refuses(first, where(w))
 			}
 		}
 	}
@@ -77,7 +83,8 @@ func (a asked) by(ctx context.Context, e scalesets.Entry) (scalesets.Reader, err
 // read an organization may have no right to its scale sets, so GitHub is asked for one too, by any name.
 func (a asked) opens(ctx context.Context, e scalesets.Entry) []scalesets.Wanted {
 	resolve := func(by scalesets.Reader, err error) ([]scalesets.Wanted, error) {
-		return scalesets.Resolve(ctx, by, err, e.Address, []scalesets.Entry{e}, a.architecture)
+		all, _, err := scalesets.Resolve(ctx, by, err, e.Address, []scalesets.Entry{e}, a.architecture)
+		return all, err
 	}
 	by, err := a.by(ctx, e)
 	wants, err := resolve(by, err)
@@ -107,12 +114,22 @@ func (a asked) opens(ctx context.Context, e scalesets.Entry) []scalesets.Wanted 
 	return wants
 }
 
+// refuses tells of an address where a controller takes no jobs, since anybody could send them.
+func (a asked) refuses(w scalesets.Wanted, at string) {
+	instead := "Make the repository private at GitHub"
+	if w.Target.Scope != address.Repository {
+		instead = "Close that runner group to public repositories at GitHub"
+	}
+	a.says(Bad, "the address "+at, "%s\nA controller takes no jobs there. %s, or accept that with unsafePublicRepositories: true in the entry of that address",
+		w.Refusal().Message, instead)
+}
+
 // serves says by which word a workflow gets a profile at an address, and what a controller does for it.
 func (a asked) serves(ctx context.Context, e scalesets.Entry, w scalesets.Wanted, wanted []scalesets.Wanted, plan scalesets.Plan) {
 	about := "runs-on: " + w.Profile + " at " + where(w)
 	if first, otherwise := w.First(wanted); otherwise {
 		a.says(Warning, about, "that address is of the same %s as %s, which comes before it in the configuration. One scale set serves both as that one asks, "+
-			"and the credential and the cacheVolume of this one change nothing: take one of the two out", w.Target.Scope, first.Target.URL)
+			"and the credential, the cacheVolume and the unsafePublicRepositories of this one change nothing: take one of the two out", w.Target.Scope, first.Target.URL)
 		return
 	} else if first.Target.URL != w.Target.URL {
 		a.says(Good, about, "one scale set serves it and %s, since both are of one %s", first.Target.URL, w.Target.Scope)
@@ -159,6 +176,9 @@ func (a asked) goes(ctx context.Context, r scalesets.Retirement, wanted []scales
 	verdict, why, then := Warning, "the configuration does not ask for it any more", "A controller takes it away"
 	if len(r.After) > 0 {
 		why, then = "the configuration asks for another one in its place", "A controller makes that one, and takes this one away once it serves"
+		if first, _ := r.After[0].First(wanted); first.Refused() {
+			then = "A controller makes that one once jobs are taken at the address " + where(first) + ", and takes this one away then"
+		}
 	}
 	err := a.failing[r.Target.Server]
 	var found scalesets.Found

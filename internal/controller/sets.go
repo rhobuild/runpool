@@ -32,7 +32,7 @@ func (b SetBook) EnsureScaleSet(ctx context.Context, w scalesets.Wanted) (row sc
 	err = b.Store.Update(ctx, func(tx *state.Tx) error {
 		s, err := tx.EnsureScaleSet(state.NewScaleSet{
 			Target:      state.Target(w.Target),
-			RunnerGroup: state.RunnerGroup{GitHubID: w.RunnerGroup.GitHubID, Name: w.RunnerGroup.Name},
+			RunnerGroup: state.RunnerGroup{GitHubID: w.RunnerGroup.GitHubID, Name: w.RunnerGroup.Name, Public: w.RunnerGroup.Public},
 			Profile:     w.Profile, Architecture: w.Architecture, Labels: w.Labels,
 		})
 		row = scaleSetRow(s)
@@ -97,8 +97,8 @@ func (b SetBook) RecordRunnerAbsent(ctx context.Context, runnerID int64) error {
 	return b.Store.Update(ctx, func(tx *state.Tx) error { return tx.RecordRunnerAbsent(runnerID) })
 }
 
-// scaleSetRow gives a set as the store has it. By which credential GitHub is asked about it, and
-// whether its jobs get a cache volume, are of the configuration alone.
+// scaleSetRow gives a set as the store has it. By which credential GitHub is asked about it, whether its
+// jobs get a cache volume, and whether it may have those of public repositories, are of the configuration alone.
 func scaleSetRow(s state.ScaleSet) scalesets.Row {
 	names := make([]string, len(s.Labels))
 	for i, l := range s.Labels {
@@ -108,7 +108,7 @@ func scaleSetRow(s state.ScaleSet) scalesets.Row {
 		ID: s.ID, Name: s.Name, GitHubID: s.GitHubID, State: scalesets.State(s.State), ErrorInfo: scalesets.ErrorInfo(s.ErrorInfo),
 		Wanted: scalesets.Wanted{
 			Target:      scalesets.Target(s.Target),
-			RunnerGroup: scalesets.RunnerGroup{GitHubID: s.RunnerGroup.GitHubID, Name: s.RunnerGroup.Name},
+			RunnerGroup: scalesets.RunnerGroup{GitHubID: s.RunnerGroup.GitHubID, Name: s.RunnerGroup.Name, Public: s.RunnerGroup.Public},
 			Profile:     s.Profile, Architecture: s.Architecture, Labels: names,
 		},
 	}

@@ -104,7 +104,8 @@ func live(t *testing.T, s *Store) {
 		completes("over but at GitHub", Job{Name: "test"}), finishes(1, End{ExitCode: &code, StopReason: "job_timeout"}), removes(1),
 		works("open", 2), isAbsent(2)))
 	var freed, kept string
-	update(t, s, inOrder(adds(ofRepository(71)), takes(3, "one before", &freed), takes(3, "one at work", &kept), finishes(3, End{}), removes(3)))
+	letsIn := but(func(n *NewScaleSet) { n.RunnerGroup = RunnerGroup{GitHubID: 4, Name: "open", Public: true} })
+	update(t, s, inOrder(adds(ofRepository(71)), adds(letsIn), takes(3, "one before", &freed), takes(3, "one at work", &kept), finishes(3, End{}), removes(3)))
 	update(t, s, inOrder(works("over with its job", 5), completes("over with its job", Job{Name: "test"}), finishes(5, End{}), isAbsent(5), removes(5)))
 	update(t, s, inOrder(measures(kept, 5e9), retiresVolume(kept), beats(LoopCount, "the engine does not answer")))
 }

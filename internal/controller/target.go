@@ -61,7 +61,7 @@ func (t target) Groups(ctx context.Context) (all []scalesets.RunnerGroup, err er
 	err = t.ask(ctx, func(c *githubactions.Client) error {
 		groups, err := c.Groups(ctx)
 		for _, g := range groups {
-			all = append(all, scalesets.RunnerGroup{GitHubID: g.ID, Name: g.Name, Default: g.Default})
+			all = append(all, scalesets.RunnerGroup{GitHubID: g.ID, Name: g.Name, Default: g.Default, Public: g.Public})
 		}
 		return err
 	})

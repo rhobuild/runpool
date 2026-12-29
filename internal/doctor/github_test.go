@@ -84,6 +84,8 @@ func TestWhatGitHubAnswersIsJudged(t *testing.T) {
 	const needs = "\nThe address has to be there, and the credential needs write permission for "
 	const makes = "good runs-on: standard at " + app + ": a controller makes its scale set"
 	const goes = "not looked at the scale set gone.x64.ID-1 at " + app + ": the configuration does not ask for it any more. "
+	const strangers = ", so anybody could run what he likes on this machine by a pull request\nA controller takes no jobs there. "
+	const accepts = ", or accept that with unsafePublicRepositories: true in the entry of that address"
 	serving := func(tx *state.Tx, row state.ScaleSet) error { return tx.MarkScaleSetServing(row.ID, int(row.ID)) }
 	many := func(server string) (urls []string) {
 		for i := range 9 {
@@ -107,6 +109,24 @@ func TestWhatGitHubAnswersIsJudged(t *testing.T) {
 			`find scale set "standard": the credential is refused: 403 Forbidden: the test asked for this answer (request ABCD:1234)` + needs + "Self-hosted runners of that organization"}},
 		"a runner group that is not there": {func(w *world) { w.offers("other", simulator.Token, "ci", organization) }, 0, []string{opened,
 			"bad the address " + organization + ` in the runner group ci: there is no runner group "ci"`, makes}},
+		"a repository that is public, and has a set of before": {func(w *world) {
+			w.github.Publish("acme/app", true)
+			w.had(app, w.github.Number("acme/app"), []string{"standard", "jdk17"}, serving)
+		}, 0, []string{opened, "bad the address " + app + ": the repository is public" + strangers + "Make the repository private at GitHub" + accepts,
+			"warning the scale set standard.x64.ID-1 at " + app + ": the configuration asks for another one in its place. GitHub does not have this one, so there is nothing to take away"}},
+		"a public repository that its entry accepts": {func(w *world) {
+			w.github.Publish("acme/app", true)
+			w.file.Targets[0].UnsafePublicRepositories = true
+		}, 0, []string{opened, makes}},
+		"a runner group that lets in public repositories": {func(w *world) {
+			w.file.Targets = nil
+			large := w.file.Profiles[0]
+			large.Name = "large"
+			w.file.Profiles = append(w.file.Profiles, large)
+			w.github.Group("acme", simulator.RunnerGroup{Name: "ci", Public: true})
+			w.offers("other", simulator.Token, "ci", organization)
+		}, 0, []string{"good the address " + organization + " in the runner group ci: ", "bad the address " + organization + ` in the runner group ci: the runner group "ci" lets in public repositories` +
+			strangers + "Close that runner group to public repositories at GitHub" + accepts}},
 		"a server that is silent": {func(w *world) {
 			w.offers("ghes", simulator.Token, "", many(silent)...)
 			slices.Reverse(w.file.Targets) // so that it is asked first

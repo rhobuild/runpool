@@ -28,16 +28,30 @@ type pair struct {
 // visit has GitHub hold what is wanted of a pair. What fails for one set stops no other, unless
 // the others would meet the same. A set that another pair wants too is as Compare gives it for both.
 func (k *Keeper) visit(ctx context.Context, p *pair) error {
-	g, err := k.read(ctx, p)
+	g, groups, err := k.read(ctx, p)
 	k.hears(p.address.Host, p.credential, err)
 	failed := []error{err}
 	rows, err := k.Book.ScaleSets(ctx)
 	if err != nil {
 		return errors.Join(append(failed, unsaid{fmt.Errorf("read the scale sets: %w", err)})...)
 	}
-	plan := Compare(k.wanted(), rows)
+	failed = append(failed, k.sees(ctx, p, groups, rows))
+	wanted := k.wanted()
+	plan := Compare(wanted, rows)
+	// What is known by now holds at once: before the next pass this one may ask about many other addresses.
+	for _, l := range plan.Retire {
+		if l.Credential != "" { // With none nobody wants it, and it goes in that pass.
+			k.serve(l.Row, k.unasked(l, wanted))
+		}
+	}
 	for _, r := range plan.Same {
-		plan.Make = append(plan.Make, r.Wanted)
+		k.serve(r, false)
+		if !r.Refused() {
+			plan.Make = append(plan.Make, r.Wanted)
+		} else if slices.ContainsFunc(p.wanted, r.is) {
+			_, err := k.writes(ctx, r.Wanted) // GitHub is asked nothing about it, and may have another name for its target.
+			failed = append(failed, err)
+		}
 	}
 	for _, w := range plan.Make {
 		if !slices.ContainsFunc(p.wanted, w.same) {
@@ -52,11 +66,11 @@ func (k *Keeper) visit(ctx context.Context, p *pair) error {
 	return errors.Join(failed...)
 }
 
-// read asks for what a pair wants, and gives who was asked.
-func (k *Keeper) read(ctx context.Context, p *pair) (GitHub, error) {
-	g, err := k.ask(ctx, p.credential, p.address.URL)
-	p.wanted, err = Resolve(ctx, g, err, p.address, p.entries, k.Architecture)
-	return g, err
+// read asks for what a pair wants, and gives who was asked and the groups that he read.
+func (k *Keeper) read(ctx context.Context, p *pair) (g GitHub, groups []RunnerGroup, err error) {
+	g, err = k.ask(ctx, p.credential, p.address.URL)
+	p.wanted, groups, err = Resolve(ctx, g, err, p.address, p.entries, k.Architecture)
+	return g, groups, err
 }
 
 // ask gives who asks GitHub about an address by a credential, unless that one rests.

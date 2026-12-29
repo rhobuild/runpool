@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rhobuild/runpool/v2/internal/address"
 	"github.com/rhobuild/runpool/v2/internal/runnerimage"
 	"github.com/rhobuild/runpool/v2/internal/scalesets"
 	"github.com/rhobuild/runpool/v2/internal/state"
@@ -38,7 +39,11 @@ func (j *judgement) addresses() {
 		if one.State == state.ScaleSetRetired || !j.isWrong(one.ErrorInfo, one.Target.URL) {
 			continue
 		}
-		about := whom(one.Code, one.Target.URL, one.RunnerGroup.Name, one.Name)
+		group := one.RunnerGroup.Name
+		if one.Target.Scope == address.Repository { // It has one, which no configuration names.
+			group = ""
+		}
+		about := whom(one.Code, one.Target.URL, group, one.Name)
 		if one.Code == configInvalid { // The reason is the same wherever the profile is served.
 			about = one.Profile
 		}
@@ -64,7 +69,7 @@ func whom(code, url, group, set string) string {
 	switch {
 	case code == scalesets.CredentialRefused || code == scalesets.GitHubFailing:
 		return url
-	case code != scalesets.GroupMissing && set != "":
+	case code != scalesets.GroupMissing && code != scalesets.PublicRepository && set != "":
 		return set + " at " + url
 	case group == "":
 		return url

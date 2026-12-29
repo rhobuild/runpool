@@ -23,17 +23,17 @@ WHERE target_id = @target_id AND github_id = @github_id AND github_id <> 0 AND s
 UPDATE host SET highest_scale_set_id = highest_scale_set_id + 1 WHERE id = 1 RETURNING highest_scale_set_id;
 
 -- name: SaveScaleSet :exec
-INSERT INTO scale_sets (id, name, target_id, runner_group_github_id, runner_group_name,
+INSERT INTO scale_sets (id, name, target_id, runner_group_github_id, runner_group_name, runner_group_public,
     profile, architecture, additional_labels_json, labels_last_requested_at_json, github_id, state, state_changed_at,
     error_code, error_message, error_since, assigned_jobs, assigned_jobs_counted_at, last_contact_at,
     session_error, session_changed_at, consecutive_start_failures, start_failing_since, start_retry_at,
     runner_error, runner_error_since, runner_error_until)
-VALUES (@id, @name, @target_id, @runner_group_github_id, @runner_group_name,
+VALUES (@id, @name, @target_id, @runner_group_github_id, @runner_group_name, @runner_group_public,
     @profile, @architecture, @additional_labels_json, @labels_last_requested_at_json, @github_id, @state, @state_changed_at,
     @error_code, @error_message, @error_since, @assigned_jobs, @assigned_jobs_counted_at, @last_contact_at,
     @session_error, @session_changed_at, @consecutive_start_failures, @start_failing_since, @start_retry_at,
     @runner_error, @runner_error_since, @runner_error_until)
-ON CONFLICT (id) DO UPDATE SET runner_group_name = excluded.runner_group_name,
+ON CONFLICT (id) DO UPDATE SET runner_group_name = excluded.runner_group_name, runner_group_public = excluded.runner_group_public,
     labels_last_requested_at_json = excluded.labels_last_requested_at_json,
     github_id = excluded.github_id, state = excluded.state, state_changed_at = excluded.state_changed_at,
     error_code = excluded.error_code, error_message = excluded.error_message, error_since = excluded.error_since,

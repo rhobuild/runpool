@@ -21,6 +21,7 @@ const (
 	SetRefused        = "scale_set_refused" // GitHub refused to make the set, or made it otherwise than asked
 	SetOrphaned       = "scale_set_orphaned"
 	GitHubFailing     = "github_failing"
+	PublicRepository  = "public_repository" // anybody could send it a job, and no entry accepts that
 )
 
 var (
@@ -48,12 +49,13 @@ func errorInfoOf(err error, other string) ErrorInfo {
 // What another part of the program said stays too, but for a set that is retiring, which is ended
 // by the time of what is said here.
 func (r Row) takes() bool {
-	ours := slices.Contains([]string{"", CredentialRefused, GroupMissing, GitHubFailing, SetOrphaned}, r.ErrorInfo.Code)
+	ours := slices.Contains([]string{"", CredentialRefused, GroupMissing, GitHubFailing, SetOrphaned, PublicRepository}, r.ErrorInfo.Code)
 	return r.State == Retiring || r.State != Failed && ours
 }
 
 // note keeps what is wrong with a set, or that nothing is any more.
 func (k *Keeper) note(ctx context.Context, r Row, info ErrorInfo) (err error) {
+	info = r.says(info)
 	told := r.ErrorInfo.Code == info.Code && r.ErrorInfo.Message == k.Book.Kept(info.Message)
 	switch {
 	case told, !r.takes():
@@ -73,7 +75,7 @@ func (k *Keeper) note(ctx context.Context, r Row, info ErrorInfo) (err error) {
 // until GitHub was asked about every one, so that a restart does not begin their time again. An
 // address with a group has one reason, though two entries may ask for it by two credentials: that
 // of the first of them in the configuration that has one.
-func (k *Keeper) tellUnserved(ctx context.Context, plan Plan) error {
+func (k *Keeper) tellUnserved(ctx context.Context, plan Plan, wanted []Wanted) error {
 	var inRow, unserved []UnservedTarget
 	for _, l := range plan.Retire {
 		if w, is := l.unread(); is && l.takes() {
@@ -83,12 +85,20 @@ func (k *Keeper) tellUnserved(ctx context.Context, plan Plan) error {
 	if slices.ContainsFunc(k.pairs, func(p *pair) bool { return p.asked.IsZero() }) {
 		return nil
 	}
+	refused := plan.refused()
 	for _, e := range k.Entries {
 		for _, w := range k.pairOf(e).wanted {
-			t := UnservedTarget{URL: w.Target.URL, RunnerGroup: w.RunnerGroup.Name, ErrorInfo: w.Unread}
+			t := UnservedTarget{URL: w.Target.URL, RunnerGroup: e.RunnerGroup, ErrorInfo: w.Unread}
 			// What is not read has the group as its entry names it.
-			if w.Unread.Code != "" && strings.EqualFold(t.RunnerGroup, e.RunnerGroup) &&
-				!slices.ContainsFunc(inRow, t.is) && !slices.ContainsFunc(unserved, t.is) {
+			of := strings.EqualFold(w.RunnerGroup.Name, e.RunnerGroup)
+			if first, _ := w.First(wanted); first.Refused() {
+				t.ErrorInfo = first.Refusal()
+				of = e.names(w.RunnerGroup) && !slices.ContainsFunc(refused, func(r Row) bool { return r.takes() && w.reaches(r) })
+			}
+			if i := slices.IndexFunc(k.unserved, t.is); i >= 0 && t.Code == GitHubFailing && k.unserved[i].Code == PublicRepository {
+				t = k.unserved[i] // An answer that does not come opens nothing.
+			}
+			if of && t.Code != "" && !slices.ContainsFunc(inRow, t.is) && !slices.ContainsFunc(unserved, t.is) {
 				unserved = append(unserved, t)
 			}
 		}
@@ -112,7 +122,7 @@ func (k *Keeper) tellDoubles(wanted []Wanted) {
 			// Both are named, since a third one may share a set with each of the two before it.
 			both := w.Target.URL + " and " + of.Target.URL
 			if !k.doubles[both] {
-				k.Log.Warn("two addresses are of one target, and the credential and the cache volume of the second hold for both", "at", both)
+				k.Log.Warn("two addresses are of one target, and what the entry of the second says of the credential, the cache volume and public repositories holds for both", "at", both)
 			}
 			k.doubles[both] = true
 		}

@@ -19,7 +19,9 @@ type Entry struct {
 	RunnerGroup string // the runner group by its name, or empty at a repository
 	Credential  string // the name of the one by which GitHub is asked
 	CacheVolume bool   // each job there gets a cache volume, which a repository alone may ask for
-	Profiles    []Profile
+	// AcceptsPublic says that public repositories may have jobs there, though anybody can send them one.
+	AcceptsPublic bool
+	Profiles      []Profile
 }
 
 // Profile is what of a profile makes a scale set.
@@ -50,8 +52,8 @@ type Parts struct {
 type Book interface {
 	// ScaleSets gives every set that is not retired, the oldest first.
 	ScaleSets(ctx context.Context) ([]Row, error)
-	// EnsureScaleSet gives the set that is wanted, with its URL and the name of its group as they
-	// are now. When there is none it makes one, whose name no other set of this store ever has.
+	// EnsureScaleSet gives the set that is wanted, with its URL and its group as they are now, but for
+	// the ids. When there is none it makes one, whose name no other set of this store ever has.
 	EnsureScaleSet(ctx context.Context, w Wanted) (Row, error)
 	// MarkScaleSetServing keeps the id of a set that GitHub has, which serves by it from then on
 	// until it is retired. No other set of the target has that id meanwhile.
@@ -146,8 +148,9 @@ type Set struct {
 // Pool serves the sets. Neither call waits. Each is told again while it holds, with the set as
 // it is then, so what was told last is what counts.
 type Pool interface {
-	// Serve lets a set take jobs, and says whether it does by now: it has an open session, and
-	// nothing else keeps it closed. Until then the set of before keeps the labels of both.
+	// Serve lets a set take jobs, unless its row says Closed, and says whether it does by now: it has
+	// an open session, and nothing else keeps it closed. Until then the set of before keeps the labels
+	// of both. A set that is closed has its session at zero, and its runners go on to their end.
 	Serve(r Row) (open bool)
 	// Close lets it take none, also one that was never served here: it announces zero, its
 	// runners go on to their end, and then its session is closed. It says whether nothing of

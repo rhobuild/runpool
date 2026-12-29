@@ -32,6 +32,7 @@ type RunnerGroup struct {
 	GitHubID int
 	Name     string // as it was last seen
 	Default  bool   // the one that every address has
+	Public   bool   // it lets in public repositories, or its one repository is public, as it was last seen
 }
 
 // Wanted is a scale set that the configuration asks for. GitHub says the ids of its target
@@ -46,6 +47,8 @@ type Wanted struct {
 	Credential   string    // by which GitHub is asked. Another one makes no other set
 	CacheVolume  bool      // its jobs get a cache volume. It is of Runpool alone, so it makes no other set
 	Unread       ErrorInfo // why an id is missing, once GitHub was asked
+	// AcceptsPublic says that it may have the jobs of public repositories. It makes no other set either.
+	AcceptsPublic bool
 }
 
 // State is how far a set is in its life.
@@ -73,13 +76,14 @@ type Row struct {
 	GitHubID  int    // zero until GitHub gave one
 	State     State
 	ErrorInfo ErrorInfo
+	Closed    bool // it is served with no room for a job, for now. The Keeper alone says so, to the Pool
 }
 
 // Plan is what makes of the sets that there are those that are wanted.
 type Plan struct {
-	Make []Wanted // those that have no row
-	// Same are the rows of the others, with what may change of a set that stays the same: the
-	// address, the name of the group, the credential and whether its jobs get a cache volume.
+	Make []Wanted // those that have no row, but for those that are refused
+	// Same are the rows of the others, with what may change of a set that stays the same: the address,
+	// the name of the group and whether it lets in public repositories, and what the entry says of it.
 	Same   []Row
 	Retire []Retirement // the rows that are not wanted as they are
 }
@@ -124,7 +128,7 @@ func Compare(wanted []Wanted, rows []Row) Plan {
 		}
 		if i := slices.IndexFunc(wanted, r.is); i >= 0 {
 			w := wanted[i]
-			r.Target, r.RunnerGroup, r.Credential, r.CacheVolume = w.Target, w.RunnerGroup, w.Credential, w.CacheVolume
+			r.Target, r.RunnerGroup, r.Credential, r.CacheVolume, r.AcceptsPublic = w.Target, w.RunnerGroup, w.Credential, w.CacheVolume, w.AcceptsPublic
 			p.Same = append(p.Same, r)
 			continue
 		}
@@ -148,11 +152,12 @@ func Compare(wanted []Wanted, rows []Row) Plan {
 				l.Credential, l.Target.URL, l.CacheVolume = some[i].Credential, some[i].Target.URL, some[i].CacheVolume
 			}
 		}
+		l.AcceptsPublic = l.accepts(wanted)
 		p.Retire = append(p.Retire, l)
 	}
 	for _, w := range wanted {
 		same := func(r Row) bool { return r.is(w) }
-		if w.known() && !slices.ContainsFunc(p.Same, same) && !slices.ContainsFunc(p.Make, w.same) {
+		if first, _ := w.First(wanted); w.known() && !first.Refused() && !slices.ContainsFunc(p.Same, same) && !slices.ContainsFunc(p.Make, w.same) {
 			p.Make = append(p.Make, w)
 		}
 	}
@@ -161,13 +166,13 @@ func Compare(wanted []Wanted, rows []Row) Plan {
 
 // First gives which of all that is wanted says what a set has that several addresses of one target ask
 // for, by the rule of Compare. Otherwise is whether this one asks for it by another credential, or not the
-// same of a cache volume, and does not get that.
+// same of a cache volume or of public repositories, and does not get that.
 func (w Wanted) First(all []Wanted) (first Wanted, otherwise bool) {
 	i := slices.IndexFunc(all, w.same)
 	if !w.known() || i < 0 {
 		return w, false
 	}
-	return all[i], all[i].Credential != w.Credential || all[i].CacheVolume != w.CacheVolume
+	return all[i], all[i].Credential != w.Credential || all[i].CacheVolume != w.CacheVolume || all[i].AcceptsPublic != w.AcceptsPublic
 }
 
 // MayGet says whether a job of a target that asks for one label alone may go to the set. GitHub gives a job
