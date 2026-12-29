@@ -8,6 +8,10 @@ The manifests require an explicit image reference: a deployment is supported whe
 its image is of a [release-qualified](product-contract.md#the-vocabulary) version and its host is
 inside the [support matrix](reference/support-matrix.md).
 
+> [!IMPORTANT]
+> Before you install the latest release, read the notice at the top of the
+> [first page](../README.md).
+
 ## Deployment surface
 
 [`deploy/compose/compose.yaml`](../deploy/compose/compose.yaml) is the canonical
