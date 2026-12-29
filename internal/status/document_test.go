@@ -32,7 +32,7 @@ var (
 	size   = state.Resources{NanoCPUs: 1e9, MemoryBytes: 2 << 30}
 	file   = config.File{Reserve: config.Reserve{CPU: 1e9, Memory: 1 << 30}, Warnings: document.Problems{{Place: document.Place{File: "/config.yaml"}, What: "it is old"}},
 		Profiles: []config.Profile{{Name: "linux", CPU: 1e9, Memory: 2 << 30}, {Name: "java", CPU: 1e9, Memory: 1 << 30, Image: "java:21"}}}
-	refused = controller.Configured{Path: "/config.yaml", Refused: errors.Join(&migration.Refusal{Found: "a store of 1.x"},
+	refused = controller.Configured{Path: "/config.yaml", Refused: errors.Join(&migration.RequiredError{Reason: "a store of 1.x"},
 		document.Problems{{Place: document.Place{File: "/config.yaml"}, Field: "isolation", What: "it is wrong"}, {Place: document.Place{File: "/config.yaml"}, What: "and so is this"}})}
 )
 

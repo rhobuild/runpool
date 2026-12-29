@@ -4,7 +4,9 @@
 package document
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -55,4 +57,11 @@ func (p Problems) Error() string {
 		lines = append(lines, fmt.Sprintf("and %d more", left))
 	}
 	return strings.Join(lines, "\n")
+}
+
+// Sort puts them in the order of the file. Those of one place keep theirs.
+func (p Problems) Sort() {
+	slices.SortStableFunc(p, func(a, b Problem) int {
+		return cmp.Or(cmp.Compare(a.Place.Line, b.Place.Line), cmp.Compare(a.Place.Column, b.Place.Column))
+	})
 }

@@ -44,11 +44,13 @@ func enough[N ~int64](least N, read func(string) (N, error)) func(string) (N, er
 	}
 }
 
-// timeOfJob takes the longest life of a job. GitHub ends one that is five days old, and
-// in less than a minute no runner has begun.
+// LongestJob is the longest life that a job may be given. GitHub ends one that is so old.
+const LongestJob = 5 * 24 * time.Hour
+
+// timeOfJob takes the longest life of a job. In less than a minute no runner has begun.
 func timeOfJob(text string) (time.Duration, error) {
 	d, err := scalar.Positive(scalar.ParseDuration)(text)
-	if err == nil && (d < time.Minute || d > 5*24*time.Hour) {
+	if err == nil && (d < time.Minute || d > LongestJob) {
 		return 0, errors.New("it has to be from 1m to 120h, which is when GitHub ends any job")
 	}
 	return d, err

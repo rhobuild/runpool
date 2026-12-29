@@ -30,9 +30,9 @@ type Processors int64
 // The most that each one says, which no machine needs. But for the times, some
 // 8,000 of the largest add up to less than an int64 holds.
 const (
-	mostSize       Size       = 1024 << 40
+	MostSize       Size       = 1024 << 40
 	mostProcessors Processors = 1_000_000 * 1_000_000_000
-	mostTime                  = 10 * 365 * 24 * time.Hour
+	MostTime                  = 10 * 365 * 24 * time.Hour
 	mostWhole                 = 999_999_999_999_999
 )
 
@@ -64,11 +64,13 @@ var (
 	errZeroFirst = errors.New("no number begins with 0 and another digit, since 010 is eight for some: write it without that 0")
 	errNotASCII  = errors.New("it has a character that is not ASCII, and may look like one that is: type it again")
 
-	errMostSize       = fmt.Errorf("it is over %dTiB, the largest size that is read", mostSize>>40)
 	errMostProcessors = fmt.Errorf("it is over %d, the most processors that are read", mostProcessors/1_000_000_000)
-	errMostTime       = fmt.Errorf("it is over %dh, the longest time that is read", mostTime/time.Hour)
+	errMostTime       = fmt.Errorf("it is over %dh, the longest time that is read", MostTime/time.Hour)
 	errMostWhole      = fmt.Errorf("it is over %d, the largest number that is read", int64(mostWhole))
 )
+
+// ErrMostSize is the refusal of a size over MostSize.
+var ErrMostSize = fmt.Errorf("it is over %dTiB, the largest size that is read", MostSize>>40)
 
 // String writes a size as ParseSize reads it, by the largest unit that needs no
 // fraction.
@@ -98,8 +100,8 @@ func ParseSize(text string) (Size, error) {
 		return 0, errUnit
 	}
 	n, err := strconv.ParseInt(m[1], 10, 64)
-	if err != nil || n > int64(mostSize/unit) {
-		return 0, errMostSize
+	if err != nil || n > int64(MostSize/unit) {
+		return 0, ErrMostSize
 	}
 	return Size(n) * unit, nil
 }
@@ -125,7 +127,7 @@ func ParseDuration(text string) (time.Duration, error) {
 		return 0, refusal(text, errTime)
 	}
 	d, err := time.ParseDuration(text) // with this form, its one error is a time that it cannot hold
-	if err != nil || d > mostTime {
+	if err != nil || d > MostTime {
 		return 0, errMostTime
 	}
 	return d, nil

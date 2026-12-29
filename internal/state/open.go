@@ -126,7 +126,7 @@ func OpenThrough(ctx context.Context, dir string, between seam.Between, on Machi
 }
 
 func open(ctx context.Context, dir string, by door, forms []string) (*Store, error) {
-	if err := migration.Volume(dir); err != nil {
+	if err := migration.CheckVolume(dir); err != nil {
 		return nil, err
 	}
 	path := filepath.Join(dir, File)

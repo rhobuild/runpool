@@ -98,8 +98,8 @@ func failure(message string, since time.Time) *Failure {
 
 func configOf(c controller.Configured) Config {
 	d := Config{Path: c.Path, Valid: c.Refused == nil, Errors: []string{}, Warnings: []string{}}
-	if left, is := errors.AsType[*migration.Refusal](c.Refused); is {
-		d.Errors = append(d.Errors, left.Error())
+	if required, is := errors.AsType[*migration.RequiredError](c.Refused); is {
+		d.Errors = append(d.Errors, required.Error())
 	}
 	if wrong, is := errors.AsType[document.Problems](c.Refused); is {
 		d.Errors = append(d.Errors, strings.Split(wrong.Error(), "\n")...)

@@ -19,31 +19,41 @@ const Path = "/etc/runpool/config.yaml"
 
 // Load reads the configuration that path names, for a machine of this architecture. Its
 // error has at once all that keeps Runpool from starting: first what 1.x left, which is a
-// *migration.Refusal, and then what is wrong with the file, which is document.Problems. A
+// *migration.RequiredError, and then what is wrong with the file, which is document.Problems. A
 // file of 1.x has other fields, so none of them is judged.
 //
 // State is the folder of the state volume, and environ has the form of os.Environ. Of
 // both only names are looked at, and no variable says anything of the configuration.
 func Load(path, state, architecture string, environ []string) (*File, error) {
 	f, other, err := fromFile(path, architecture)
-	left := migration.Left(other, state, environ)
+	required := migration.Check(other, state, environ)
 	switch {
-	case left == nil:
+	case required == nil:
 		return f, err
-	case err == nil, other == migration.APIVersion:
-		return nil, left
+	case err == nil, other == migration.APIVersionV1:
+		return nil, required
 	}
-	return nil, fmt.Errorf("%w\n\n%w", left, err)
+	return nil, fmt.Errorf("%w\n\n%w", required, err)
 }
 
 // fromFile reads a file as parse does. A link is followed wherever it leads: whoever
 // starts Runpool names the file, and Kubernetes mounts each one as a link.
 func fromFile(path, architecture string) (f *File, other string, err error) {
-	data, _, err := regularfile.Read(document.MaxBytes, regularfile.Machine{}, path)
+	data, err := Read(path)
 	if err != nil {
-		return nil, "", document.Problems{{Place: document.Place{File: path}, What: whyNotRead(err, path)}}
+		return nil, "", err
 	}
 	return parse(path, data, architecture)
+}
+
+// Read gives the text of the configuration that path names, whatever it says, or what keeps it from
+// being read and what to do.
+func Read(path string) ([]byte, error) {
+	data, _, err := regularfile.Read(document.MaxBytes, regularfile.Machine{}, path)
+	if err != nil {
+		return nil, document.Problems{{Place: document.Place{File: path}, What: whyNotRead(err, path)}}
+	}
+	return data, nil
 }
 
 // whyNotRead says what keeps the configuration from being read, and what to do.

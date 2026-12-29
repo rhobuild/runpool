@@ -4,7 +4,6 @@
 package config
 
 import (
-	"cmp"
 	"errors"
 	"slices"
 	"strings"
@@ -41,8 +40,8 @@ func parse(name string, data []byte, architecture string) (f *File, other string
 	f = new(File)
 	r.mapping(top, f.fields())
 	judge{File: f, reading: &r, architecture: architecture}.all()
-	inOrder(r.problems)
-	inOrder(f.Warnings)
+	r.problems.Sort()
+	f.Warnings.Sort()
 	if len(r.problems) > 0 {
 		return nil, "", r.problems
 	}
@@ -62,12 +61,6 @@ func locate(files []Placed, names []document.Value) {
 	for i, v := range names {
 		files[i].Where = Where{v.Place, v.Field}
 	}
-}
-
-func inOrder(all document.Problems) {
-	slices.SortStableFunc(all, func(a, b document.Problem) int {
-		return cmp.Or(cmp.Compare(a.Place.Line, b.Place.Line), cmp.Compare(a.Place.Column, b.Place.Column))
-	})
 }
 
 // otherVersion refuses a file that says it is of another version, with what it says,
