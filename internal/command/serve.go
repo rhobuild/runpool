@@ -37,7 +37,10 @@ func (c Command) serve(with served) *cobra.Command {
 The first SIGTERM or SIGINT stops it in order, which takes up to %s: whoever stops
 its container has to give it more, since Docker by itself gives it ten seconds.
 A second one ends it at once. The jobs that run go on after both, and the next
-controller takes them up.`, leaves),
+controller takes them up.
+
+It ends with 0 after a stop in order, with 1 when it cannot start, cannot go on or cannot
+stop in that time, and after a second signal with 128 and the number of that signal.`, leaves),
 	}
 	path := configured(command)
 	command.RunE = does(func(ctx context.Context) int { return c.control(ctx, *path, with) })

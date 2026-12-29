@@ -26,23 +26,38 @@ func judgeSQL(ctx context.Context, t *tree, _ asked) verdict {
 		func(folder string) (output, error) { return t.start(ctx, folder, offline, program, "generate") })
 }
 
-// judgeReference writes the pages of the commands again and compares them.
+// judgeReference writes the pages of the commands again and compares them: the one of version 2, and those of
+// version 1 while cmd/runpool is its program.
 func judgeReference(ctx context.Context, t *tree, _ asked) verdict {
+	v := verdict{unit: "files"}
+	for _, one := range []struct {
+		generator, remedy string
+		by                written
+	}{
+		{"./tools/reference", "go run ./tools/reference", written{suffix: "docs/cli.md"}},
+		{"./internal/legacy/command/gen", "go generate ./internal/legacy/command/...", written{folder: "docs/reference/cli", suffix: ".md"}},
+	} {
+		v.join(one.generator, t.described(ctx, one.generator, one.by, one.remedy))
+	}
+	return v
+}
+
+// described builds a generator that reads nothing of the tree but its own code, and compares what it writes.
+func (t *tree) described(ctx context.Context, generator string, by written, remedy string) verdict {
 	folder, err := os.MkdirTemp("", "runpool-check-")
 	if err != nil {
 		return verdict{err: err}
 	}
 	defer func() { _ = os.RemoveAll(folder) }() // what stays is in the temporary folder
 	program := filepath.Join(folder, "gen.exe")
-	if v := t.lint(ctx, nil, "go", "build", "-o", program, "./internal/legacy/command/gen"); v.code() != partial || len(v.left) > 0 {
+	if v := t.lint(ctx, nil, "go", "build", "-o", program, generator); v.code() != partial || len(v.left) > 0 {
 		for i := range v.problems {
 			v.problems[i].compile = true
 		}
-		v.unit = "files"
 		return v
 	}
-	// The generator takes the folder of go.mod for the root of the tree.
-	return t.regenerated([]string{"go.mod"}, written{folder: "docs/reference/cli", suffix: ".md"}, "go generate ./internal/legacy/command/...",
+	// The generator of version 1 takes the folder of go.mod for the root of the tree.
+	return t.regenerated([]string{"go.mod"}, by, remedy,
 		func(folder string) (output, error) { return t.start(ctx, folder, offline, program) })
 }
 

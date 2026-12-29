@@ -23,6 +23,8 @@ func TestEachCheckHearsItsProgram(t *testing.T) {
 			"\t\tfmt.Fprintln(os.Stderr, said)\n\t\tos.Exit(1)\n\t}\n\tfor i := 2; i < len(os.Args); i += 2 {\n\t\tfmt.Println(\"dist/\" + os.Args[i])\n\t}\n}\n"
 		generator = "package main\n\nimport \"os\"\n\nfunc main() {\n\t_ = os.MkdirAll(\"docs/reference/cli\", 0o700)\n" +
 			"\t_ = os.WriteFile(\"docs/reference/cli/a.md\", []byte(\"new\\n\"), 0o600)\n}\n"
+		page = "package main\n\nimport \"os\"\n\nfunc main() {\n\t_ = os.Mkdir(\"docs\", 0o700)\n" +
+			"\t_ = os.WriteFile(\"docs/cli.md\", []byte(\"new\\n\"), 0o600)\n}\n"
 		// GO-1 is told once, GO-2 is in a package that nothing calls, and GO-3 is reached from elsewhere.
 		vulnerable = `{"config":{"scan_level":"symbol"}}
 {"finding":{"osv":"GO-1","fixed_version":"v1.2.0","trace":[{"module":"m.test/a","version":"v1.1.0"}]}}
@@ -40,8 +42,8 @@ func TestEachCheckHearsItsProgram(t *testing.T) {
 	unrefused = append(unrefused, rules+": "+silent)
 	files := map[string]string{
 		"go.mod": goMod, "a.go": "package a\n", "a.sh": "", "sqlc.yaml": "",
-		".github/workflows/a.yml": "", "internal/legacy/store/query/a.sql": "", "docs/reference/cli/a.md": "old\n",
-		"tools/build/main.go": builder, "internal/legacy/command/gen/main.go": generator, "bin/shellcheck/main.go": standIn, "dead/dead.go": "//go:build nowhere\n\npackage dead\n",
+		".github/workflows/a.yml": "", "internal/legacy/store/query/a.sql": "", "docs/reference/cli/a.md": "old\n", "docs/cli.md": "old\n",
+		"tools/build/main.go": builder, "tools/reference/main.go": page, "internal/legacy/command/gen/main.go": generator, "bin/shellcheck/main.go": standIn, "dead/dead.go": "//go:build nowhere\n\npackage dead\n",
 		"fake/golangci-lint/main.go": standIn, "tools/golangci/go.mod": goMod + "\ntool example.test/a/fake/golangci-lint\n",
 	}
 	for _, name := range []string{"actionlint", "govulncheck", "sqlc"} {
@@ -73,7 +75,8 @@ func TestEachCheckHearsItsProgram(t *testing.T) {
 		{"govulncheck", "vulnerabilities", vulnerable, "0", []string{
 			"a.go:9: GO-1: m.test/a v1.1.0 has a known fault that this tree reaches, and v1.2.0 corrects it",
 			"go.mod: GO-3: stdlib v1.27.5 has a known fault that this tree reaches, and no version corrects it yet"}},
-		{"the generator of the reference", "reference", "", "", []string{
+		{"the generators of the reference", "reference", "", "", []string{
+			"docs/cli.md:1: it is not what its generator writes: run go run ./tools/reference",
 			"docs/reference/cli/a.md:1: it is not what its generator writes: run go generate ./internal/legacy/command/..."}},
 		{"the build", "programs", "a.go:1:1: undefined: x", "1", []string{"a.go:1: undefined: x"}},
 		{"the program that reads the examples", "programs", "", "1", []string{

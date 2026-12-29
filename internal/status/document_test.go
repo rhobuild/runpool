@@ -140,7 +140,7 @@ func closes(t *testing.T, in any) {
 
 // TestTheAnswerHoldsToItsSchema, which is all that a program that reads it can know of it.
 func TestTheAnswerHoldsToItsSchema(t *testing.T) {
-	text, err := os.ReadFile("../../docs/reference/status-v3.schema.json")
+	text, err := os.ReadFile("../../docs/status-v3.schema.json")
 	if err != nil {
 		t.Fatal(err)
 	}

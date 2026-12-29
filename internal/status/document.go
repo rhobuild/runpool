@@ -18,7 +18,7 @@ import (
 )
 
 // Version is that of the document. It is another one once a field leaves, a meaning changes or a state is
-// new, and not for a field or a code more. docs/reference/status-v3.schema.json says what each field is.
+// new, and not for a field or a code more. docs/status-v3.schema.json says what each field is.
 const Version = 3
 
 // Document is how an instance is. What is a pointer is null when it is not known or is not there, and a

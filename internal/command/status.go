@@ -60,7 +60,7 @@ prints nothing.
 --json is for a program that shows how the machine is, or keeps it: one document with
 all that is known, also of what needs a person, and of the cache volumes and the loops of
 the controller, which the page leaves out. It ends with 0 whatever that says. Its fields
-are in docs/reference/status-v3.schema.json of the source of this version.
+are in docs/status-v3.schema.json of the source of this version.
 
 All but --alive have to run on the network of the machine, as the controller does, or
 they take that one for stopped. Each ends with 1 when it cannot read the state, and says
