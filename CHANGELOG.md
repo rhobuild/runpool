@@ -9,7 +9,69 @@ a version speaks for are listed in
 
 A release is proved on six machines that GitHub hosts, with two exact versions
 of Docker Engine, on amd64 and arm64. A script that reads `version --json`, or
-the files of a release, finds two changes.
+the files of a release, finds changes, and so does whoever builds Runpool.
+
+### Breaking changes
+
+- **The Go module is `github.com/rhobuild/runpool/v2`,** so `go install` asks for
+  `github.com/rhobuild/runpool/v2/cmd/runpool`. Building from source needs Go
+  1.27.5 or newer, where it needed 1.26.0.
+- **`version --json` gives the date of the commit as `commit_time`,** in place of
+  `built`, and `version --check-release` takes the tag to compare with.
+
+### Security
+
+- **The documentation says that a job has the authority of root on its host.**
+- **The log of the controller has no output of a runner that failed.**
+- **Runpool builds with Go 1.27.5 and OpenTelemetry 1.48.0.**
+
+### GitHub
+
+- **An error of GitHub says in one line what failed.** `runpool status` and the
+  log give what was tried, what kind of failure it is, the status and the first
+  words of the answer, and the log adds GitHub's id of the call. A limit, a
+  credential that is refused, a runner group that is not there and an answer
+  that never came read as different things. An answer has a limit of 8 MiB.
+- **A GitHub that does not answer is an error in a known time.** Each call ends
+  in 30 seconds with its repetitions, and a poll in 140, so `runpool status`
+  shows a silent GitHub within three minutes. A job that gets no runner in about
+  five minutes of that silence is held for a person, as with a GitHub that
+  refuses. A scale set and a session are asked for once.
+- **A connection to GitHub that died in silence is replaced.** Over HTTP/2 it is
+  noticed 40 seconds after the last byte. Over HTTP/1.1, as behind a proxy that
+  opens TLS, the limit of the call ends it.
+- **A session of GitHub that lacks its id, its address, its token or its
+  statistics is refused.** The error says what it lacks, and the session is
+  closed so that the next one can open.
+- **The calls for one target do not wait for each other,** except while its token
+  is renewed.
+- **GitHub receives the version of the program,** in place of the name of the
+  installation.
+
+### Configuration and operation
+
+- **An address that does not hold to its form is refused when the configuration is
+  read.** Its host is an IP address, or a name in letters from a to z, digits, `-`,
+  `_` and single dots. One with other letters is written in its `xn--` form. An
+  address under `/orgs/` or `/enterprises/` ends in the name of the organization or
+  of the enterprise. The name of an enterprise and the owner of a repository may
+  have an underscore.
+- **A private key that is none stops the controller when it starts,** and the
+  error names the target.
+- **A credential file that the controller cannot open is told with the commands
+  that correct it.** The error names its owner and its mode, or the folder on the
+  way that is closed.
+- **A stop ends what its running jobs wait on before the state closes.** It takes
+  up to 135 seconds, where it took 120. A compose file of your own gives
+  `stop_grace_period` more than that. The reference one has 150 seconds.
+- **`uninstall` refuses a wrong confirmation for what it is,** also when Docker does
+  not answer.
+- **`doctor` tells a rootless daemon by its option alone.**
+- **The Docker engine inside a capsule is the one that GitHub ships in its runner
+  image,** in `/usr/bin`. A package with `dockerd`, `containerd` or `runc` in an
+  image derived from the capsule replaces it.
+- **The program in the image states its commit,** and is the same file as the
+  standalone download.
 
 ### Release proof
 
