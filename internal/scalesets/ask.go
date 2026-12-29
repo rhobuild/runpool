@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/address"
-	"github.com/rhobuild/runpool/v2/internal/labels"
 )
 
 // pair is one address with one credential, and the entries that have both.
@@ -53,70 +52,28 @@ func (k *Keeper) visit(ctx context.Context, p *pair) error {
 	return errors.Join(failed...)
 }
 
-// read asks for the ids of a target and of its groups, once for all the entries of a pair, and
-// gives who was asked.
+// read asks for what a pair wants, and gives who was asked.
 func (k *Keeper) read(ctx context.Context, p *pair) (GitHub, error) {
-	target := targetOf(p.address)
-	var groups []RunnerGroup
 	g, err := k.ask(ctx, p.credential, p.address.URL)
-	if err == nil && !target.known() {
-		if target.GitHubID, err = g.TargetGitHubID(ctx); err == nil && !target.known() {
-			err = errors.New("GitHub gave the address no id")
-		}
-	}
-	if err == nil {
-		groups, err = g.Groups(ctx)
-	}
-	failed := []error{err}
-	p.wanted = nil
-	for _, e := range p.entries {
-		group, unread := RunnerGroup{Name: e.RunnerGroup}, errorInfoOf(err, GitHubFailing)
-		if i := slices.IndexFunc(groups, e.names); i >= 0 {
-			group = groups[i]
-		} else if err == nil {
-			unread = ErrorInfo{Code: GroupMissing, Message: fmt.Sprintf("there is no runner group %q", e.RunnerGroup)}
-			failed = append(failed, errors.New(unread.Message))
-		}
-		p.wanted = append(p.wanted, k.wants(e, target, group, unread)...)
-	}
-	return g, errors.Join(failed...)
-}
-
-// targetOf is the target of an address, with no id. That of an enterprise is known by its slug.
-func targetOf(a address.Address) Target {
-	t := Target{Server: a.Host, Scope: a.Scope, URL: a.URL}
-	if a.Scope == address.Enterprise {
-		t.EnterpriseSlug = a.Owner
-	}
-	return t
-}
-
-// names says whether a runner group is that of an entry.
-func (e Entry) names(g RunnerGroup) bool {
-	if e.RunnerGroup == "" {
-		return g.Default
-	}
-	return labels.Fold(g.Name) == labels.Fold(e.RunnerGroup)
-}
-
-func (k *Keeper) wants(e Entry, target Target, group RunnerGroup, unread ErrorInfo) (all []Wanted) {
-	for _, p := range e.Profiles {
-		all = append(all, Wanted{Target: target, RunnerGroup: group, Profile: p.Name, Architecture: k.Architecture,
-			Labels: append([]string{p.Name}, p.Labels...), Credential: e.Credential, CacheVolume: e.CacheVolume, Unread: unread})
-	}
-	return all
+	p.wanted, err = Resolve(ctx, g, err, p.address, p.entries, k.Architecture)
+	return g, err
 }
 
 // ask gives who asks GitHub about an address by a credential, unless that one rests.
-func (k *Keeper) ask(ctx context.Context, credential, url string) (GitHub, error) {
-	if time.Until(k.Hold(credential).Until()) > 0 {
+func (p Parts) ask(ctx context.Context, credential, url string) (GitHub, error) {
+	if time.Until(p.Hold(credential).Until()) > 0 {
 		return nil, errResting
 	}
-	g, err := k.GitHub(ctx, credential, url)
+	g, err := p.GitHub(ctx, credential, url)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errUnusable, err)
 	}
 	return g, nil
+}
+
+// Reader gives who reads there as a Keeper of these parts would ask, for whoever keeps nothing.
+func (p Parts) Reader(ctx context.Context, credential, url string) (Reader, error) {
+	return p.ask(ctx, credential, url)
 }
 
 // hears reads in an error what holds for more than the call that it is of, and says whether to

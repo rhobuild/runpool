@@ -36,13 +36,13 @@ func (k *Keeper) ensure(ctx context.Context, g GitHub, w Wanted, rows []Row) err
 		before := slices.ContainsFunc(rows, func(b Row) bool { return b.ID == r.ID })
 		other, same := differs(set, r), set.GitHubID == r.GitHubID
 		switch {
+		case r.has(set):
+			return k.serves(ctx, r, set)
 		case r.State == Serving && !same:
 			// GitHub does not have it any more, and its runners may go on with their jobs. They stay with
 			// this row: held against the number of another set, they would keep its jobs from a runner.
 		case !found:
 			return k.create(ctx, g, r)
-		case other == nil:
-			return k.serves(ctx, r, set)
 		case r.State == Failed && same:
 			return k.drop(ctx, g, r) // It could not be deleted when it was made.
 		case before && !same && madeFor(set, r):
@@ -67,9 +67,22 @@ func (k *Keeper) ensure(ctx context.Context, g GitHub, w Wanted, rows []Row) err
 	return unsaid{fmt.Errorf("GitHub has another scale set by each of %d names for %s", tries, w.Profile)}
 }
 
+// has says whether what GitHub has is the set of a row, as that one asks for it. One that serves is known
+// by its id too, since its runners are of that one.
+func (r Row) has(set Set) bool {
+	return differs(set, r) == nil && (r.State != Serving || set.GitHubID == r.GitHubID)
+}
+
+// Has says whether GitHub has the set of a row as that one asks for it. A Keeper goes on with it then,
+// and makes one otherwise.
+func Has(ctx context.Context, by Reader, r Row) (bool, error) {
+	set, _, err := find(ctx, by, r)
+	return err == nil && r.has(set), err
+}
+
 // find looks for the set of a row, by its id and then by its name: one that was made again may
 // have another id than the row.
-func find(ctx context.Context, g GitHub, r Row) (Set, bool, error) {
+func find(ctx context.Context, g Reader, r Row) (Set, bool, error) {
 	if r.GitHubID != 0 {
 		if set, found, err := g.SetByID(ctx, r.GitHubID); err != nil || found {
 			return set, found, err

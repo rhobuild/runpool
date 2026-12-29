@@ -154,3 +154,25 @@ func TestCompareKeepsWhatIsNew(t *testing.T) {
 		t.Errorf("by an address that only may be its own the set is %+v", p.Retire)
 	}
 }
+
+// TestWhoMayGetAJob of a repository that asks for one label. A name that only begins as that of its owner is of
+// another one.
+func TestWhoMayGetAJob(t *testing.T) {
+	of := Target{Server: "github.com", Scope: address.Repository, GitHubID: 101, URL: org + "/one"}
+	for name, tc := range map[string]struct {
+		set  Wanted
+		gets bool
+	}{
+		"of the repository by another name": {large(func(w *Wanted) { w.Target = of; w.Target.URL = org + "/two" }), true},
+		"of another repository":             {large(func(w *Wanted) { w.Target = of; w.Target.GitHubID = 102 }), false},
+		"of its organization":               {large(at(201, "https://github.com/Octo-Org")), true},
+		"of another organization":           {large(at(202, "https://github.com/octo")), false},
+		"of an enterprise":                  {large(inEnterprise("octo")), true},
+		"of an enterprise elsewhere":        {large(inEnterprise("octo"), func(w *Wanted) { w.Target.Server = "ghes.example.com" }), false},
+		"with other labels":                 {large(with("large", "java")), false},
+	} {
+		if tc.set.MayGet("linux", of) != tc.gets {
+			t.Errorf("a set %s gets it: %t", name, !tc.gets)
+		}
+	}
+}
