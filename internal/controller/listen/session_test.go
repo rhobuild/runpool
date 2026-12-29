@@ -220,8 +220,8 @@ func TestAnotherRoomIsAnnouncedAtOnce(t *testing.T) {
 		}
 		w.changes(1)
 		beats := w.told().beats
-		if beats[0].Pass != (Pass{Open: true, Heard: true}) {
-			w.Errorf("the opening says %+v; want a session, by an answer", beats[0])
+		if beats[0].Pass != (Pass{Open: true}) {
+			w.Errorf("the opening says %+v; want no more than a session", beats[0])
 		}
 		if n, ended := w.number(), beats[min(1, len(beats)-1)]; n != 1 || !w.has(run) || ended.Pass != (Pass{Open: true}) {
 			w.Errorf("the set has %d jobs, and the poll that was ended says %+v; want 1, and no more than its session", n, ended)

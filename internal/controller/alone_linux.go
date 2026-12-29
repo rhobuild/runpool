@@ -17,11 +17,10 @@ import (
 // one program of a network: nothing has to be written, so a full disk does not refuse it,
 // and nothing is left over. Nobody is answered there.
 //
-// Neither the name nor the kind of the socket ever changes, or two versions would each
-// have a name of their own.
+// The kind of the socket never changes, as its name does not: a stream and a datagram may have
+// the same one.
 func take(ctx context.Context, instance string) (io.Closer, error) {
-	name := "@runpool-controller-" + instance // the first sign says that it has no file
-	socket, err := new(net.ListenConfig).Listen(ctx, "unix", name)
+	socket, err := new(net.ListenConfig).Listen(ctx, "unix", nameOf(instance))
 	switch {
 	case errors.Is(err, syscall.EADDRINUSE):
 		return nil, fmt.Errorf("%w (%w)", ErrNotAlone, err)

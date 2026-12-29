@@ -26,6 +26,7 @@ type led struct {
 	// Each of these has one writer, and is read once that one is over.
 	started    bool      // the machine started it, and asked for its credential
 	asked      bool      // GitHub was asked for it
+	vain       *Vain     // why it got no credential, when something went wrong
 	scaledDown bool      // it was, unless it turns out to have a job
 	freed      time.Time // when GitHub was last asked to let it go
 
@@ -118,10 +119,7 @@ func (one *led) hadJob() bool {
 func (one *led) stops() (at time.Time, reason string) {
 	one.mu.Lock()
 	defer one.mu.Unlock()
-	if at = one.completedAt.Add(outlives); !one.completedAt.IsZero() && at.Before(one.StopDueAt) {
-		return at, JobCompleted
-	}
-	return one.StopDueAt, JobTimeout
+	return one.Runner.stops(one.completedAt)
 }
 
 // end is how a runner finished. One that this controller did not hear from its start on may

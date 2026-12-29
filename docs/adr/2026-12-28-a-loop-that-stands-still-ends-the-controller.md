@@ -4,7 +4,8 @@
 
 ## Status
 
-Accepted.
+Superseded by
+[Each loop gives a sign, and one that stands still ends the controller](2026-12-28-each-loop-gives-a-sign-and-one-that-stands-still-ends-the-controller.md).
 
 ## Context
 

@@ -48,7 +48,7 @@ type servings struct {
 	end    context.CancelCauseFunc
 	many   sync.WaitGroup
 
-	contacts trouble // to write down when GitHub answered
+	contacts trouble // to write down how the sessions go
 	refused  trouble // to write down which profiles take no job here
 
 	// mu is held over no call to GitHub nor to the store, and over no line of the log, so a set that

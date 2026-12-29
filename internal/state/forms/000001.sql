@@ -21,6 +21,14 @@ CREATE TABLE host (
     id                       INTEGER PRIMARY KEY CONSTRAINT host_id CHECK (id = 1),
     instance                 TEXT NOT NULL CONSTRAINT host_instance CHECK (instance <> ''),
 
+    -- Since when the controller that has the instance, or the last one that had it, writes here
+    -- with no gap: its start, or its first word after some minutes with none, as when the machine
+    -- slept. What is older here may have ended since, and nobody wrote it.
+    controller_heard_since   INTEGER NOT NULL DEFAULT 0,
+    -- The start of the first controller, of those that came one after the other and ended within
+    -- minutes, and did not get to say whether the machine takes jobs. Whoever says it ends it.
+    starting_since           INTEGER NOT NULL DEFAULT 0,
+
     -- Each file system that Runpool uses, with what it holds and how many bytes are free. A
     -- measure that fails says why, and leaves the last good one with its moment.
     disks_json               TEXT NOT NULL DEFAULT '[]',
@@ -137,22 +145,36 @@ CREATE TABLE scale_sets (
     assigned_jobs                  INTEGER NOT NULL DEFAULT 0,
     assigned_jobs_counted_at       INTEGER NOT NULL DEFAULT 0,
     last_contact_at                INTEGER NOT NULL DEFAULT 0, -- when GitHub last answered in its session
+    -- What is wrong with that session, and when that began, whatever failed since. With nothing
+    -- wrong it is when that ended.
+    session_error                  TEXT NOT NULL DEFAULT '',
+    session_changed_at             INTEGER NOT NULL DEFAULT 0,
 
     -- The starts of its runners. One that works ends the three, and so does the end of the set.
     consecutive_start_failures     INTEGER NOT NULL DEFAULT 0,
     start_failing_since            INTEGER NOT NULL DEFAULT 0,
     start_retry_at                 INTEGER NOT NULL DEFAULT 0, -- no other start before it
 
+    -- Why the last of them that started took no job, as when GitHub gave it no credential. One
+    -- that has a job ends the three, or that is let go for want of one, and so does the end of the
+    -- set. They say something until the last moment: with no other runner by then, no job waits.
+    runner_error                   TEXT NOT NULL DEFAULT '',
+    runner_error_since             INTEGER NOT NULL DEFAULT 0,
+    runner_error_until             INTEGER NOT NULL DEFAULT 0,
+
     CONSTRAINT scale_sets_identity CHECK (name <> '' AND profile <> '' AND architecture <> ''),
     CONSTRAINT scale_sets_json CHECK (json_valid(additional_labels_json) AND json_type(additional_labels_json) = 'array'
         AND json_valid(labels_last_requested_at_json) AND json_type(labels_last_requested_at_json) = 'object'),
     CONSTRAINT scale_sets_github_id CHECK (github_id >= 0 AND (state <> 'serving' OR github_id <> 0)),
     CONSTRAINT scale_sets_failed CHECK (state <> 'failed' OR error_code <> ''),
-    CONSTRAINT scale_sets_retired CHECK (state <> 'retired' OR error_code = '' AND consecutive_start_failures = 0),
+    CONSTRAINT scale_sets_retired CHECK (state <> 'retired' OR error_code = '' AND consecutive_start_failures = 0
+        AND session_error = '' AND runner_error = ''),
     CONSTRAINT scale_sets_error CHECK ((error_code = '') = (error_since = 0) AND (error_code <> '' OR error_message = '')),
     CONSTRAINT scale_sets_assigned_jobs CHECK (assigned_jobs >= 0 AND (assigned_jobs = 0 OR assigned_jobs_counted_at <> 0)),
     CONSTRAINT scale_sets_start_failures CHECK (consecutive_start_failures >= 0
-        AND (consecutive_start_failures = 0) = (start_failing_since = 0) AND (consecutive_start_failures <> 0 OR start_retry_at = 0))
+        AND (consecutive_start_failures = 0) = (start_failing_since = 0) AND (consecutive_start_failures <> 0 OR start_retry_at = 0)),
+    CONSTRAINT scale_sets_session_error CHECK (session_error = '' OR session_changed_at <> 0),
+    CONSTRAINT scale_sets_runner_error CHECK ((runner_error = '') = (runner_error_since = 0) AND (runner_error = '') = (runner_error_until = 0))
 ) STRICT;
 
 CREATE UNIQUE INDEX scale_sets_wanted

@@ -92,6 +92,24 @@ func TestAProfileThatWasCorrected(t *testing.T) {
 	})
 }
 
+// TestAProfileThatFitsNowhere is what is wrong with an image when it has no other one that could try it.
+func TestAProfileThatFitsNowhere(t *testing.T) {
+	for code, err := range map[string]error{"profile_invalid": ErrProfile, "image_unchecked": errors.New("no network could be made")} {
+		play(t, func(w *world) {
+			w.publish(java, "first")
+			w.checkingAs(func(_ context.Context, profile, _ string) (string, error) {
+				if profile == "big" {
+					return "", ErrProfile
+				}
+				return "", err
+			})
+			w.serve(Profile{Name: "big", Image: java}, Profile{Name: "small", Image: java})
+			w.wait(time.Minute)
+			w.has("first candidate " + code)
+		})
+	}
+}
+
 // TestACheckThatFailsForTheMachine says nothing of the image, which is checked again. Each one
 // takes the room of a job, so they come less often as they go on failing.
 func TestACheckThatFailsForTheMachine(t *testing.T) {

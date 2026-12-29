@@ -45,8 +45,9 @@ func (s *servings) hear(one *serving, h *hearing) {
 		Taken: func(assigned int, opening bool) { s.Pool.Heard(id, assigned, opening) },
 		Keep:  func(ctx context.Context, u githubactions.Update) error { return messages.Keep(ctx, id, u) },
 		Beat: func(ctx context.Context, p listen.Pass) {
-			if err := messages.Beat(ctx, id, p); p.Heard {
-				s.tells(&s.contacts, "when GitHub last answered", err)
+			err := messages.Beat(ctx, id, p)
+			if p.Heard || p.Failed != nil {
+				s.tells(&s.contacts, "how the sessions go", err)
 			}
 			s.Pool.Session(id, p.Open)
 			s.mu.Lock()
@@ -55,7 +56,7 @@ func (s *servings) hear(one *serving, h *hearing) {
 				h.open = p.Open
 			}
 			s.adjust(one)
-			pulse.passed(p.Failed)
+			pulse.passed(err) // What fails in his session is in the row of the set.
 		},
 		Log: s.Log.With("scaleSet", h.name),
 	}

@@ -33,6 +33,7 @@ type Keeper struct {
 	silent   map[string]bool   // the servers that did not answer in this pass
 	ways     map[int64]*way    // to the sets that are retiring, by their rows
 	told     map[string]string // what was last logged of each thing that fails
+	unsaid   map[string]error  // what no row says of it
 	doubles  map[string]bool   // each two names of one target that were logged
 	unserved []UnservedTarget  // as the book has them, once wrote says so
 	wrote    bool
@@ -40,7 +41,7 @@ type Keeper struct {
 
 // New prepares to keep the sets. What it was given stays the same for as long as it lives.
 func New(p Parts) *Keeper {
-	k := &Keeper{Parts: p, woken: make(chan struct{}, 1), silent: map[string]bool{}, ways: map[int64]*way{}, told: map[string]string{}, doubles: map[string]bool{}}
+	k := &Keeper{Parts: p, woken: make(chan struct{}, 1), silent: map[string]bool{}, ways: map[int64]*way{}, told: map[string]string{}, unsaid: map[string]error{}, doubles: map[string]bool{}}
 	for _, e := range p.Entries {
 		of := k.pairOf(e)
 		if of == nil {
@@ -72,6 +73,9 @@ func (k *Keeper) Keep(ctx context.Context) {
 	for ctx.Err() == nil {
 		clear(k.silent)
 		err := k.settle(ctx)
+		if err != nil {
+			err = unsaid{err}
+		}
 		if ctx.Err() == nil {
 			k.tell("rows", err)
 		}
@@ -101,12 +105,12 @@ func (k *Keeper) Wake() {
 	}
 }
 
-// goesOn says that the work does, with what fails by now as it was logged. A pass may ask GitHub and
-// the book hundreds of things and wait long for each answer, and still nothing hangs.
+// goesOn says that the work does, with what fails by now and no row says. A pass may ask GitHub and the
+// book hundreds of things and wait long for each answer, and still nothing hangs.
 func (k *Keeper) goesOn() {
 	var failed []error
-	for _, about := range slices.Sorted(maps.Keys(k.told)) {
-		failed = append(failed, fmt.Errorf("%s: %s", about, k.told[about]))
+	for _, about := range slices.Sorted(maps.Keys(k.unsaid)) {
+		failed = append(failed, fmt.Errorf("%s: %w", about, k.unsaid[about]))
 	}
 	k.Passed(errors.Join(failed...))
 }
@@ -116,7 +120,11 @@ func (k *Keeper) goesOn() {
 // comes at once, so they hold up those of another server for no longer than one of them does.
 func (k *Keeper) look(ctx context.Context) {
 	for _, p := range k.pairs {
-		if k.silent[p.address.Host] || time.Now().Before(p.next) {
+		// A rest that GitHub asked for keeps the runners of each set of the credential from starting, whoever
+		// was told. Its sets say so, by a look that asks GitHub for nothing, and the next one comes after it.
+		rests := k.Hold(p.credential).Until()
+		news := time.Until(rests) > each && !p.rested.Equal(rests)
+		if k.silent[p.address.Host] || time.Now().Before(p.next) && !news {
 			continue
 		}
 		err := k.visit(ctx, p)
@@ -129,8 +137,8 @@ func (k *Keeper) look(ctx context.Context) {
 		} else {
 			p.failures++
 			p.next = p.asked.Add(runners.Wait(p.failures))
-			if rests := k.Hold(p.credential).Until(); rests.After(p.next) {
-				p.next = rests
+			if p.rested = k.Hold(p.credential).Until(); p.rested.After(p.next) {
+				p.next = p.rested
 			}
 		}
 		k.tell(p.address.URL+" by the credential "+p.credential, err)

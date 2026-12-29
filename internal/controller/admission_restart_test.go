@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rhobuild/runpool/v2/internal/state"
 	"github.com/rhobuild/runpool/v2/internal/state/statetest"
 )
 
@@ -96,6 +97,39 @@ func TestAStartThatEndedEarlyLeavesNoReason(t *testing.T) {
 		}
 		if j.logged("level=WARN") != 0 {
 			j.Errorf("a start with nothing wrong warns: %s", j.said.String())
+		}
+	})
+}
+
+// TestOnlyWhoLooksJudgesTheMachine: a controller that shows what the last one said has not got as far as
+// to look, and one that finds the same has. Else one that ends again and again is never told, or one that
+// works is.
+func TestOnlyWhoLooksJudgesTheMachine(t *testing.T) {
+	t.Parallel()
+	judge(t, func(j *judged) {
+		starts := func() {
+			if err := j.store.Update(j.Context(), (*state.Tx).RecordControllerStarted); err != nil {
+				j.Fatal(err)
+			}
+		}
+		starts()
+		j.No(causeDisk, diskLow, "9 MiB")
+		j.is("a no", diskLow)
+		first := time.Now()
+		for range 2 {
+			j = j.restart()
+			starts()
+			j.Yes(causeNetworks, always)
+			j.is("a start after it", diskLow)
+			if since := j.row().StartingSince; !since.Equal(first) {
+				j.Errorf("nobody looked since %s, and the store has %s", first, since)
+			}
+			passes(time.Minute)
+		}
+		j.No(causeDisk, diskLow, "9 MiB")
+		j.is("the same no", diskLow)
+		if since := j.row().StartingSince; !since.IsZero() {
+			j.Errorf("this start looked, and the store has none since %s", since)
 		}
 	})
 }

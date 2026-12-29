@@ -179,26 +179,42 @@ func TestWhatTheStoreRefusesOfAMessageIsTold(t *testing.T) {
 	})
 }
 
-// TestOnlyAnAnswerOfGitHubIsAContact, whatever failed after it: an operator reads there since when
-// a set is not heard.
-func TestOnlyAnAnswerOfGitHubIsAContact(t *testing.T) {
+// TestAPassSaysHowItsSessionGoes: only an answer is a contact, whatever failed after it, and only
+// one with nothing wrong ends what is.
+func TestAPassSaysHowItsSessionGoes(t *testing.T) {
 	t.Parallel()
 	play(t, nil, func(s *stand) {
 		of, messages, broken := s.set("linux"), Messages{s.store.Store}, errors.New("the disk fails")
-		s.must(messages.Beat(s.Context(), of.id, listen.Pass{Open: true, Heard: true, Failed: broken}))
-		before := s.knows(of)
-		if at := before.Set.LastContactAt; !at.Equal(time.Now().UTC().Truncate(time.Millisecond)) {
-			s.Errorf("the last contact was at %s; want now", at)
+		start := time.Now()
+		for i, step := range []struct {
+			pass    listen.Pass
+			contact int // these two are the minute of one of the steps
+			why     string
+			changed int
+		}{
+			{listen.Pass{Open: true, Heard: true, Failed: broken}, 0, "the disk fails", 0},
+			{listen.Pass{Open: true, Failed: githubactions.ErrNoAnswer}, 0, githubactions.ErrNoAnswer.Error(), 0},
+			{listen.Pass{Open: true}, 0, githubactions.ErrNoAnswer.Error(), 0},
+			{listen.Pass{}, 0, githubactions.ErrNoAnswer.Error(), 0},
+			{listen.Pass{Open: true, Heard: true}, 4, "", 4},
+			{listen.Pass{Open: true, Heard: true}, 5, "", 4},
+		} {
+			s.must(messages.Beat(s.Context(), of.id, step.pass))
+			at := func(minute int) time.Time {
+				return start.Add(time.Duration(minute) * time.Minute).UTC().Truncate(time.Millisecond)
+			}
+			have := s.knows(of).Set
+			if !have.LastContactAt.Equal(at(step.contact)) || have.SessionError != step.why || !have.SessionChangedAt.Equal(at(step.changed)) {
+				s.Errorf("after pass %d, %+v, the last contact is of %s and it says %q since %s; want %s, %q and %s",
+					i, step.pass, have.LastContactAt, have.SessionError, have.SessionChangedAt, at(step.contact), step.why, at(step.changed))
+			}
+			s.pass(time.Minute)
 		}
-		s.pass(time.Minute)
-		s.must(messages.Beat(s.Context(), of.id, listen.Pass{Open: true, Failed: githubactions.ErrNoAnswer}))
-		s.must(messages.Beat(s.Context(), of.id, listen.Pass{}))
-		if now := s.knows(of); !reflect.DeepEqual(now, before) {
-			s.Errorf("with no answer the store has %+v; want %+v", now, before)
-		}
-		s.store.Break(statetest.Writes, statetest.Times(1, broken))
-		if err := messages.Beat(s.Context(), of.id, listen.Pass{Heard: true}); !errors.Is(err, broken) {
-			s.Errorf("a contact that is not kept says %v; want %v", err, broken)
+		for _, p := range []listen.Pass{{Heard: true}, {Failed: githubactions.ErrNoAnswer}} {
+			s.store.Break(statetest.Writes, statetest.Times(1, broken))
+			if err := messages.Beat(s.Context(), of.id, p); !errors.Is(err, broken) {
+				s.Errorf("%+v, which is not kept, says %v; want %v", p, err, broken)
+			}
 		}
 	})
 }
@@ -218,7 +234,7 @@ func (s *stand) listens(of set) (leave func()) {
 		},
 		Beat: func(ctx context.Context, p listen.Pass) {
 			if err := messages.Beat(ctx, of.id, p); err != nil {
-				s.log.Warn("the last contact is not written down", "error", err)
+				s.log.Warn("how the session goes is not written down", "error", err)
 			}
 		},
 		Log: s.log,

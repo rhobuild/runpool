@@ -5,23 +5,30 @@ package scalesets
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/rhobuild/runpool/v2/internal/state"
 )
 
-// TestASignSaysWhatIsWrong for as long as it is, also while nothing is asked about it, and nothing
-// once all is well.
+// TestASignSaysWhatIsWrong and no row says, for as long as it is so: the book refuses a set of one
+// address, and does not say which runners there are. What GitHub refuses of the other one is in a row alone.
 func TestASignSaysWhatIsWrong(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newWorld(t, entry(one, "", small), entry(org, "ci", small))
 		began := time.Now()
 		mended := began.Add(100 * time.Minute)
 		w.fails = func(c call) error {
-			if c.url == org && time.Now().Before(mended) {
+			switch {
+			case !time.Now().Before(mended):
+			case c.what == "ensure" || c.what == "runners":
+				return errors.New("the book refuses")
+			case c.url == org:
 				return status(403)
 			}
 			return nil
@@ -32,7 +39,7 @@ func TestASignSaysWhatIsWrong(t *testing.T) {
 			text := fmt.Sprint(sign.failed)
 			switch after := sign.at.Sub(mended); {
 			case sign.at.After(began) && after < 0:
-				if wrong++; !strings.Contains(text, org) || !strings.Contains(text, "403") {
+				if wrong++; !strings.Contains(text, one) || !strings.Contains(text, "read the runners: the book refuses") || strings.Contains(text, "403") {
 					t.Errorf("%s before it is mended it says %q", -after, text)
 				}
 			case after > holds+each && sign.failed != nil: // It was asked again by then.
@@ -46,7 +53,7 @@ func TestASignSaysWhatIsWrong(t *testing.T) {
 }
 
 // TestASignForgetsWhatIsOver, though the set that it was of has a job to wait for: GitHub failed only as
-// the controller began.
+// the controller began, and the book did not take that.
 func TestASignForgetsWhatIsOver(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newWorld(t, entry(one, "", small), entry(one, "", big))
@@ -55,7 +62,7 @@ func TestASignForgetsWhatIsOver(t *testing.T) {
 		w.book.runners = []Runner{{ID: 1, ScaleSetID: w.book.rows[0].ID}}
 		mended := time.Now().Add(3 * time.Minute)
 		w.fails = func(c call) error {
-			if c.what == "target id" && time.Now().Before(mended) {
+			if time.Now().Before(mended) && (c.what == "target id" || c.what == "error") {
 				return status(502)
 			}
 			return nil
@@ -63,7 +70,7 @@ func TestASignForgetsWhatIsOver(t *testing.T) {
 		w.run(time.Hour)
 		told := slices.ContainsFunc(w.signed, func(s signed) bool { return s.failed != nil })
 		if last := w.signed[len(w.signed)-1].failed; !told || last != nil {
-			t.Errorf("a sign says that GitHub fails: %t, and long after that one says %v", told, last)
+			t.Errorf("a sign says that the book fails: %t, and long after that one says %v", told, last)
 		}
 	})
 }
@@ -111,7 +118,7 @@ func TestALongPassIsNoSilence(t *testing.T) {
 			for _, sign := range append(w.signed, signed{at: time.Now()}) {
 				last, most = sign.at, max(most, sign.at.Sub(last))
 			}
-			if len(w.sets) != turn.sets || most >= 4*time.Minute { // One as old is of a loop that has stopped.
+			if len(w.sets) != turn.sets || most >= state.Silence {
 				t.Errorf("GitHub has %d sets of %d addresses, and two signs are %s apart", len(w.sets), len(turn.entries), most)
 			}
 		}

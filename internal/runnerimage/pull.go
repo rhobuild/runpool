@@ -75,14 +75,14 @@ func (k *Keeper) askDigest(f *followed) {
 	})
 }
 
-// unanswered is the code of a question to a registry that has no answer.
+// unanswered is the code of what a registry did not say or give.
 func (k *Keeper) unanswered(f *followed) string {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if _, serves := k.serving[f.reference]; serves {
-		return registryFailing
+		return RegistryFailing
 	}
-	return imageMissing
+	return ImageMissing
 }
 
 // pull brings an image that the machine does not have.
@@ -92,10 +92,10 @@ func (k *Keeper) pull(f *followed, r *Row) {
 		return
 	}
 	if k.low {
-		k.warn(id, &a.pull, diskLow, errLow)
+		k.warn(id, &a.pull, DiskLow, errLow)
 		return
 	}
-	if !k.reaches(f, id, &a.pull, imageMissing) {
+	if !k.reaches(f, id, &a.pull, k.unanswered(f)) {
 		return
 	}
 	if a.pull.failures == 0 {
@@ -113,9 +113,9 @@ func (k *Keeper) pull(f *followed, r *Row) {
 				a.pull.again()
 				a.verdict = &verdict{unfit: err}
 			case errors.Is(err, errLow):
-				k.tell(id, &a.pull, diskLow, a.cut())
+				k.tell(id, &a.pull, DiskLow, a.cut())
 			default:
-				k.putOff(f, id, &a.pull, imageMissing, err)
+				k.putOff(f, id, &a.pull, k.unanswered(f), err)
 			}
 		}
 	})

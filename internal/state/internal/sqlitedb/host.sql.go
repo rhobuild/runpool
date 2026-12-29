@@ -22,7 +22,7 @@ func (q *Queries) AddHost(ctx context.Context, instance string) error {
 }
 
 const host = `-- name: Host :one
-SELECT id, instance, disks_json, disks_measured_at, disks_error, disks_error_since, host_cidrs_json, host_cidrs_applied_at, engine_json, checked_isolation_mode, isolation_checked_at, isolation_unheard_json, isolation_failures_json, isolation_failing_since, admission_state, admission_code, admission_message, admission_changed_at, unserved_targets_json, highest_scale_set_id, highest_runner_id FROM host WHERE id = 1
+SELECT id, instance, controller_heard_since, starting_since, disks_json, disks_measured_at, disks_error, disks_error_since, host_cidrs_json, host_cidrs_applied_at, engine_json, checked_isolation_mode, isolation_checked_at, isolation_unheard_json, isolation_failures_json, isolation_failing_since, admission_state, admission_code, admission_message, admission_changed_at, unserved_targets_json, highest_scale_set_id, highest_runner_id FROM host WHERE id = 1
 `
 
 func (q *Queries) Host(ctx context.Context) (Host, error) {
@@ -31,6 +31,8 @@ func (q *Queries) Host(ctx context.Context) (Host, error) {
 	err := row.Scan(
 		&i.ID,
 		&i.Instance,
+		&i.ControllerHeardSince,
+		&i.StartingSince,
 		&i.DisksJSON,
 		&i.DisksMeasuredAt,
 		&i.DisksError,
@@ -85,6 +87,20 @@ func (q *Queries) SetAdmission(ctx context.Context, arg SetAdmissionParams) erro
 		arg.AdmissionMessage,
 		arg.AdmissionChangedAt,
 	)
+	return err
+}
+
+const setControllerHeard = `-- name: SetControllerHeard :exec
+UPDATE host SET controller_heard_since = ?1, starting_since = ?2 WHERE id = 1
+`
+
+type SetControllerHeardParams struct {
+	ControllerHeardSince int64
+	StartingSince        int64
+}
+
+func (q *Queries) SetControllerHeard(ctx context.Context, arg SetControllerHeardParams) error {
+	_, err := q.db.ExecContext(ctx, setControllerHeard, arg.ControllerHeardSince, arg.StartingSince)
 	return err
 }
 

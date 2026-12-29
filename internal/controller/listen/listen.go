@@ -65,8 +65,9 @@ type Pass struct {
 	// is kept, so a short outage takes from the set neither its session nor its place. One is
 	// not kept over a rest that GitHub asks for and that is longer than it keeps a silent one.
 	Open bool
-	// Heard says that GitHub answered. A poll that was ended because there is another room
-	// says nothing of it, and is no failure either.
+	// Heard says that GitHub answered a poll. An opening does not say so: a session that opens
+	// and takes no poll serves nobody. A poll that was ended because there is another room says
+	// nothing of it, and is no failure either.
 	Heard bool
 	// Failed is all that went wrong, or nil.
 	Failed error

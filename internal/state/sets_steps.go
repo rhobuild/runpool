@@ -100,6 +100,10 @@ func endStartFailures(row *sqlitedb.ScaleSet) {
 	row.ConsecutiveStartFailures, row.StartFailingSince, row.StartRetryAt = 0, 0, 0
 }
 
+func endRunnerError(row *sqlitedb.ScaleSet) {
+	row.RunnerError, row.RunnerErrorSince, row.RunnerErrorUntil = "", 0, 0
+}
+
 // RetireScaleSet is of a set that nobody wants any more, or that GitHub lost, so why
 // it failed, or what was wrong with it or with its starts, is told no more. When it is
 // wanted EnsureScaleSet makes another one beside it.
@@ -108,6 +112,7 @@ func (tx *Tx) RetireScaleSet(id int64) error {
 		tx.setScaleSetState(row, ScaleSetRetiring)
 		putScaleSetError(row, ErrorInfo{})
 		endStartFailures(row)
+		endRunnerError(row)
 		return nil
 	}, ScaleSetCreating, ScaleSetServing, ScaleSetFailed)
 }
@@ -133,6 +138,8 @@ func (tx *Tx) MarkScaleSetRetired(id int64) error {
 		tx.setScaleSetState(row, ScaleSetRetired)
 		putScaleSetError(row, ErrorInfo{})
 		endStartFailures(row)
+		endRunnerError(row)
+		row.SessionError = ""
 		return nil
 	}, ScaleSetRetiring)
 }
@@ -141,6 +148,28 @@ func (tx *Tx) MarkScaleSetRetired(id int64) error {
 func (tx *Tx) RecordContact(id int64) error {
 	found, err := tx.q.SetLastContact(tx.ctx, sqlitedb.SetLastContactParams{Now: stamp(tx.now), ID: id})
 	return scaleSetError(id, found, err)
+}
+
+// SetSessionError says what is wrong with the session of a set. The moment is that of the
+// first failure, whatever fails after it, until ClearSessionError.
+func (tx *Tx) SetSessionError(id int64, why string) error {
+	if why == "" {
+		return errors.New("a session that fails gives no reason, so nobody could tell it from a good one")
+	}
+	row, err := tx.scaleSet(id)
+	if err != nil || row.SessionError == cut(why) { // It may fail each second for hours.
+		return err
+	}
+	if row.SessionError == "" {
+		row.SessionChangedAt = stamp(tx.now)
+	}
+	row.SessionError = cut(why)
+	return tx.saveScaleSet(row)
+}
+
+// ClearSessionError ends what SetSessionError said, and keeps when.
+func (tx *Tx) ClearSessionError(id int64) error {
+	return tx.q.EndSessionError(tx.ctx, sqlitedb.EndSessionErrorParams{Now: stamp(tx.now), ID: id})
 }
 
 // RecordAssignedJobs keeps how many jobs a set had when they were counted. The later
@@ -184,3 +213,22 @@ func (tx *Tx) RecordStart(id int64) error {
 		return nil
 	})
 }
+
+// SetRunnerError says why a runner of a set that started took no job, and for how long that
+// says something: with no other runner by then, no job waits for one. The moment is that of the
+// first in a row.
+func (tx *Tx) SetRunnerError(id int64, why string, holds time.Duration) error {
+	if why == "" {
+		return errors.New("a runner that took no job gives no reason, so nobody could tell it from a good one")
+	}
+	return tx.changeScaleSet(id, func(row *sqlitedb.ScaleSet) error {
+		if row.RunnerErrorUntil < stamp(tx.now) {
+			endRunnerError(row)
+		}
+		row.RunnerError, row.RunnerErrorSince, row.RunnerErrorUntil = cut(why), tx.since(row.RunnerErrorSince), stamp(tx.now.Add(holds))
+		return nil
+	})
+}
+
+// ClearRunnerError ends what SetRunnerError said, once a runner of the set works.
+func (tx *Tx) ClearRunnerError(id int64) error { return tx.q.EndRunnerError(tx.ctx, id) }

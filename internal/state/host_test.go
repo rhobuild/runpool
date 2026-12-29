@@ -55,6 +55,7 @@ func TestWhatIsKnownIsGivenBack(t *testing.T) {
 		began := now()
 		update(t.T, s, func(tx *Tx) error {
 			for _, write := range []func() error{
+				tx.RecordControllerStarted,
 				func() error { return tx.RecordDisks(disks) },
 				func() error { return tx.RecordHostCIDRs(hostCIDRs) },
 				func() error { return tx.RecordEngine(engine) },
@@ -71,6 +72,7 @@ func TestWhatIsKnownIsGivenBack(t *testing.T) {
 		})
 		closed(t.T, s)
 		same(t.T, "the store", machine(t.T, enter(t.T, OpenReadOnly, dir)), Host{
+			ControllerHeardSince: began, StartingSince: began,
 			Disks: disks, DisksMeasuredAt: began,
 			HostCIDRs: hostCIDRs, HostCIDRsAppliedAt: began,
 			Engine:               engine,
@@ -162,6 +164,48 @@ func TestAdmissionSaysSinceWhen(t *testing.T) {
 		same(t.T, "the message", machine(t.T, s).Admission.Message, "9 GiB are free")
 	})
 }
+
+// TestSinceWhenAControllerIsHeard with no gap, and since when none of those that came one after the other
+// judged the machine. A silence begins both anew, and so does a clock that somebody set: what the store
+// says of before may have ended.
+func TestSinceWhenAControllerIsHeard(t *testing.T) {
+	inBubble(t, func(t bubble) {
+		s := enter(t.T, Open, t.TempDir())
+		start, starts, judges := now(), (*Tx).RecordControllerStarted, (*Tx).RecordStarted
+		set := func(by time.Duration) func(*Tx) error {
+			return func(tx *Tx) error { tx.now = tx.now.Add(by); return tx.RecordHeartbeat(LoopCount, "") }
+		}
+		for _, step := range []struct {
+			at              int // the minute, as those that follow
+			do              func(*Tx) error
+			heard, starting int // or none
+		}{
+			{1, starts, 1, 1}, {4, beats(LoopDisk, ""), 1, 1}, {7, starts, 7, 1}, {8, judges, 7, none},
+			{10, beats(LoopCount, ""), 7, none}, {13, beats(LoopDisk, "it fails"), 7, none}, {17, starts, 17, 17},
+			{21, starts, 21, 21}, {25, beats(LoopDisk, ""), 25, 25}, {26, judges, 25, none}, {30, beats(LoopDisk, ""), 30, none},
+			{31, set(-6 * time.Minute), 25, none}, {32, set(2 * time.Hour), 152, none}, {33, beats(LoopDisk, ""), 33, none},
+			// One that lasted ten minutes is of no series, and one that lasted nine is.
+			{34, starts, 34, 34}, {37, beats(LoopDisk, ""), 34, 34}, {40, beats(LoopDisk, ""), 34, 34}, {43, beats(LoopDisk, ""), 34, 34},
+			{44, beats(LoopDisk, ""), 34, 34}, {45, starts, 45, 45}, {48, beats(LoopDisk, ""), 45, 45}, {51, beats(LoopDisk, ""), 45, 45},
+			{54, beats(LoopDisk, ""), 45, 45}, {55, starts, 55, 45},
+		} {
+			minute := func(n int) (at time.Time) {
+				if n != none {
+					at = start.Add(time.Duration(n) * time.Minute)
+				}
+				return at
+			}
+			t.pass(time.Until(minute(step.at)))
+			update(t.T, s, step.do)
+			if h := machine(t.T, s); !h.ControllerHeardSince.Equal(minute(step.heard)) || !h.StartingSince.Equal(minute(step.starting)) {
+				t.Errorf("at the minute %d a controller is heard since %s, and none judges since %s; want the minutes %d and %d",
+					step.at, h.ControllerHeardSince, h.StartingSince, step.heard, step.starting)
+			}
+		}
+	})
+}
+
+const none = -1
 
 func closes(code, message string) func(*Tx) error {
 	return func(tx *Tx) error { return tx.CloseAdmission(code, message) }

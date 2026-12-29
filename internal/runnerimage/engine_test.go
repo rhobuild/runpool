@@ -31,15 +31,28 @@ func TestAnImageThatTheEngineCannotRead(t *testing.T) {
 		w.restart(ofJava)
 		w.wait(time.Minute)
 		w.gives("java", "first")
-		if r := w.row("second"); r.Code != "image_missing" || !strings.Contains(r.Message, "configuration") {
+		if r := w.row("second"); r.Code != "image_unchecked" || !strings.Contains(r.Message, "configuration") {
 			w.Errorf("its row says %+v", r.ErrorInfo)
 		}
-		if all := w.passed(); all[len(all)-1] == nil {
-			w.Error("the pass does not tell of it")
+		if all := w.passed(); all[len(all)-1] != nil {
+			w.Errorf("the pass tells of it too: %v", all[len(all)-1])
 		}
 		w.publish(java, "third")
 		w.wait(2 * time.Hour)
 		w.gives("java", "third")
+	})
+}
+
+// TestANewImageThatTheEngineCannotRead has no row yet, so the pass tells of it.
+func TestANewImageThatTheEngineCannotRead(t *testing.T) {
+	play(t, func(w *world) {
+		w.first()
+		w.asking(unread(w.publish(java, "second")))
+		w.wait(time.Hour)
+		w.has("first current")
+		if all := w.passed(); all[len(all)-1] == nil {
+			w.Error("nothing tells of it")
+		}
 	})
 }
 
@@ -61,7 +74,7 @@ func TestAnImageInForceThatTheEngineCannotRead(t *testing.T) {
 		w.asking(unread(second))
 		w.wait(time.Hour)
 		w.gives("java", "second")
-		w.has("first previous", "second current image_missing")
+		w.has("first previous", "second current image_unchecked")
 		if n := w.engine.Calls(enginetest.Pull); n != 2 {
 			w.Errorf("it was pulled %d times", n)
 		}

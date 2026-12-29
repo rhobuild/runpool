@@ -10,6 +10,9 @@ SELECT instance FROM host WHERE id = 1;
 -- name: Host :one
 SELECT * FROM host WHERE id = 1;
 
+-- name: SetControllerHeard :exec
+UPDATE host SET controller_heard_since = @controller_heard_since, starting_since = @starting_since WHERE id = 1;
+
 -- name: SetDisks :exec
 UPDATE host SET disks_json = @disks_json, disks_measured_at = @disks_measured_at,
     disks_error = @disks_error, disks_error_since = @disks_error_since

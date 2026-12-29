@@ -85,7 +85,7 @@ func (on *listener) open(ctx context.Context) (p Pass, pause time.Duration) {
 	}
 	on.session, on.why, on.absent = s, nil, 0
 	on.last, on.silent, on.useless = 0, time.Time{}, 0
-	p = Pass{Open: true, Heard: true}
+	p = Pass{Open: true}
 	assigned := s.Assigned()
 	on.Taken(assigned, true)
 	if assigned > 0 { // GitHub may say none of a set with jobs, and then the last number holds.

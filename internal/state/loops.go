@@ -13,11 +13,15 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/state/internal/sqlitedb"
 )
 
+// Silence is how old the last heartbeat of a loop is once the loop has stopped. Two of a listener
+// may be three minutes and three quarters apart.
+const Silence = 4 * time.Minute
+
 // Loop is the last heartbeat of one loop of the controller.
 type Loop struct {
 	Name            LoopName
 	LastHeartbeatAt time.Time // when its last pass ended, or zero when none ever did
-	Error           string    // what failed in that pass, or nothing when it was good
+	Error           string    // what failed in that pass and no other row says, or nothing
 	ErrorSince      time.Time // when the first of those that failed in a row ended
 }
 
@@ -53,9 +57,9 @@ func (v *View) Loops() ([]Loop, error) {
 	return all, nil
 }
 
-// RecordHeartbeat keeps that a pass of a loop ended now, and what failed in it, or
-// nothing. A pass that failed is a heartbeat too. The moment of the first failure
-// stays until a pass is good, also when another thing fails.
+// RecordHeartbeat keeps that a pass of a loop ended now, and what failed in it that no
+// other row says, or nothing. A pass that failed is a heartbeat too. The moment of the first
+// failure stays until a pass is good, also when another thing fails.
 func (tx *Tx) RecordHeartbeat(loop LoopName, failed string) error {
 	return tx.RecordLoop(Loop{Name: loop, LastHeartbeatAt: tx.now, Error: failed, ErrorSince: tx.now})
 }
@@ -78,6 +82,9 @@ func (tx *Tx) RecordLoop(last Loop) error {
 		if row.ErrorSince != 0 {
 			since = min(since, row.ErrorSince)
 		}
+	}
+	if err := tx.hear(); err != nil {
+		return err
 	}
 	return tx.q.SaveLoop(tx.ctx, sqlitedb.SaveLoopParams{
 		Name: string(last.Name), LastHeartbeatAt: stamp(last.LastHeartbeatAt), Error: cut(last.Error), ErrorSince: since})

@@ -153,6 +153,33 @@ func TestTheLoginThatServesIsFound(t *testing.T) {
 	})
 }
 
+// TestARegistryThatFailsIsSaidOnce, by the row of an image that it has. A new one has none, so it is said
+// of the pass when no other image says it.
+func TestARegistryThatFailsIsSaidOnce(t *testing.T) {
+	for image, says := range map[string]bool{"registry.test/new:1": false, node: true, "a.test/tools:1": false} {
+		play(t, func(w *world) {
+			w.publish(java, "java")
+			w.publish("a.test/tools:1", "tools")
+			w.checking(func(_ context.Context, image string) (string, error) {
+				if image == "tools" { // So it has a row, and never serves.
+					return "", errNoDocker
+				}
+				return version, nil
+			})
+			w.serve(Profile{Name: "java", Image: java}, Profile{Name: "tools", Image: "a.test/tools:1"})
+			w.engine.Break(enginetest.Digest, enginetest.Always(errors.New("503 from the registry")))
+			w.restart(Profile{Name: "java", Image: java}, Profile{Name: "new", Image: image})
+			w.wait(5 * time.Minute)
+			if r := w.row("java"); r.Code != "registry_failing" {
+				w.Errorf("the image in force says %+v", r)
+			}
+			if all := w.passed(); (all[len(all)-1] != nil) != says {
+				w.Errorf("beside a new image %s the last pass says %v", image, all[len(all)-1])
+			}
+		})
+	}
+}
+
 // TestARegistryThatHasATagNoMore leaves the image in force where it is, and is told once with its code
 // however often it says so. When that comes back it is told again, and the row has the last reason.
 func TestARegistryThatHasATagNoMore(t *testing.T) {
@@ -172,7 +199,7 @@ func TestARegistryThatHasATagNoMore(t *testing.T) {
 		mend()
 		mend = w.engine.Break(enginetest.Pull, enginetest.Always(engine.ErrNotFound))
 		w.wait(time.Hour)
-		w.has("first current", "second candidate image_missing")
+		w.has("first current", "second candidate registry_failing")
 		w.gives("java", "first")
 		mend()
 		w.wait(time.Hour)
@@ -184,8 +211,8 @@ func TestARegistryThatHasATagNoMore(t *testing.T) {
 				w.Errorf("the row says %q, and the last reason is %q", r.Message, reason)
 			}
 		}
-		if n := w.logged("registry_failing"); n != 3 {
-			w.Errorf("with those that came later it was told %d times", n)
+		if n := w.logged("registry_failing"); n != 4 {
+			w.Errorf("with the pull and the two that came later it was told %d times", n)
 		}
 	})
 }

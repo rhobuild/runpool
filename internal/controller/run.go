@@ -190,6 +190,11 @@ func (c *controller) prepare(ctx context.Context) error {
 	if c.Check == nil {
 		return errors.New("nothing checks that this machine keeps a job in")
 	}
+	// From here on the state tells what is of this controller from what the last one left there. One that
+	// was refused the instance, as on a copy of the folder, says nothing.
+	if err := c.store.Update(ctx, (*state.Tx).RecordControllerStarted); err != nil {
+		return fmt.Errorf("write down that this controller began: %w", err)
+	}
 	self, whole, noSwap, err := c.meet(ctx)
 	if err != nil {
 		return err

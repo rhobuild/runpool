@@ -77,7 +77,7 @@ func (k *Keeper) judge(ctx context.Context, f *followed, has rows, _ sights) (ch
 			// It passed before, so what its pull brought now is another one. With no reason it is in
 			// force already, though the book gave an error.
 			if a.verdict = nil; v.unfit != nil {
-				k.tell(r.ID, &a.pull, imageMissing, v.unfit)
+				k.tell(r.ID, &a.pull, ImageMissing, v.unfit)
 			}
 			continue
 		case v.unfit != nil:
@@ -108,11 +108,11 @@ func (k *Keeper) goBack(ctx context.Context, f *followed, has rows, seen sights)
 	}
 	f.aim(has.current.Digest).rest(rests) // the book may take it, and its answer be lost
 	why := fmt.Sprintf("%d runners in a row did not start in it, so the image before it serves", has.current.StartFailures)
-	if err := k.Book.ReturnToPreviousImage(ctx, has.current.ID, ErrorInfo{startFailing, why}); err != nil {
+	if err := k.Book.ReturnToPreviousImage(ctx, has.current.ID, ErrorInfo{StartFailing, why}); err != nil {
 		return false, fmt.Errorf("go back to the image before: %w", err)
 	}
 	k.Log.Warn("an image that was in force is left for the one before it", "image", has.current.Reference,
-		"digest", has.current.Digest, "code", startFailing, "error", why, "before", has.previous.Digest)
+		"digest", has.current.Digest, "code", StartFailing, "error", why, "before", has.previous.Digest)
 	return true, nil
 }
 

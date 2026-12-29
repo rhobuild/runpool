@@ -25,6 +25,9 @@ type Trial struct {
 	Run func(ctx context.Context, r Runner) error
 }
 
+// ErrNever is of a trial for which this machine has no room, however long it waits.
+var ErrNever = errors.New("it can never run on this machine")
+
 // ErrStopped is of a trial that had not ended, or not begun, when the pool did.
 var ErrStopped = errors.New("the controller stops")
 
@@ -54,7 +57,7 @@ func (p *Pool) Probe(ctx context.Context, t Trial) error {
 		return fmt.Errorf("a probe needs a profile and a time, and has %q and %s", t.Profile, t.Lasts)
 	}
 	if why := Never(t.Size, p.Whole, p.Reserve, p.Swap); why != "" {
-		return fmt.Errorf("a probe of the profile %s can never run on this machine: %s", t.Profile, why)
+		return fmt.Errorf("a probe of the profile %s: %w: %s", t.Profile, ErrNever, why)
 	}
 	one := &trial{Trial: t, said: make(chan error, 1)}
 	one.Run = func(led context.Context, r Runner) error { return t.run(led, ctx, r) }

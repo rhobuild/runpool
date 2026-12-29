@@ -34,6 +34,8 @@ var plans = map[string]string{
 	"SaveScaleSet":          "",
 	"SetLastContact":        "SEARCH scale_sets rowid",
 	"SetAssignedJobs":       "SEARCH scale_sets rowid",
+	"EndSessionError":       "SEARCH scale_sets rowid",
+	"EndRunnerError":        "SEARCH scale_sets rowid",
 	// The second search is that of the key, as each set goes.
 	"DeleteOldScaleSets":  "SCAN scale_sets, SEARCH runners runners_of_scale_set, SEARCH runners runners_of_scale_set",
 	"DeleteUnusedTargets": "SCAN targets, SCAN scale_sets, SCAN cache_volumes, SCAN cache_volumes, SCAN scale_sets",

@@ -13,9 +13,6 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/state/statetest"
 )
 
-// stopsAt is how old a sign is when a reader takes its loop for one that has stopped.
-const stopsAt = 4 * time.Minute
-
 // lives has the signs of life of a controller written, and gives what ends it, if anything does.
 func (s *stand) lives() (b *beats, ends <-chan error) {
 	b, said := newBeats(s.store.Store, s.log), make(chan error, 1)
@@ -133,7 +130,7 @@ func TestASignIsNeverOldWhileItsLoopPasses(t *testing.T) {
 				seldom.passed(nil)
 			}
 			s.pass(time.Second)
-			if age := time.Since(s.sign(state.LoopSessions).LastHeartbeatAt); second > 5 && age >= stopsAt {
+			if age := time.Since(s.sign(state.LoopSessions).LastHeartbeatAt); second > 5 && age >= state.Silence {
 				s.Fatalf("the sign of the listener is %s old", age)
 			}
 		}

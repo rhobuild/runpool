@@ -101,8 +101,10 @@ func TestAnIdleRunnerIsScaledDown(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			play(t, nil, func(s *stand) {
 				s.stays = want.stays
-				c := s.control(s.set("linux"), new(runners.Hold), day)
+				of := s.set("linux")
+				c := s.control(of, new(runners.Hold), day)
 				c.isRefused(30 * time.Second)
+				s.vain(of)
 				s.pass(30 * time.Second)
 				id := c.start(runners.Job)
 				s.pass(aged)
@@ -114,6 +116,9 @@ func TestAnIdleRunnerIsScaledDown(t *testing.T) {
 				s.pass(2 * time.Second)
 				if end := s.end(id); end.ExitCode == nil || *end.ExitCode != want.code || end.StopReason != "scaled_down" || !end.NoJob {
 					s.Errorf("it finished with %+v", end)
+				}
+				if why := s.knows(of).Set.RunnerError; why != "" { // It was ready for a job.
+					s.Errorf("the set still says of its runners: %s", why)
 				}
 				if _, at := c.Next(); time.Until(at) > 0 {
 					s.Errorf("the next start waits until %s", at)
@@ -182,6 +187,11 @@ func TestARunnerStaysWhenGitHubDoesNotLetItGo(t *testing.T) {
 	}
 }
 
+// vain is of a set whose last runner took no job.
+func (s *stand) vain(of set) {
+	s.must(s.store.Update(s.Context(), func(tx *state.Tx) error { return tx.SetRunnerError(of.id, "GitHub answers 500", time.Hour) }))
+}
+
 // TestARunnerThatIsNotRegisteredIsScaledDownUnasked: it has no job to lose, and GitHub does not
 // know of it.
 func TestARunnerThatIsNotRegisteredIsScaledDownUnasked(t *testing.T) {
@@ -191,10 +201,14 @@ func TestARunnerThatIsNotRegisteredIsScaledDownUnasked(t *testing.T) {
 		c := s.control(of, new(runners.Hold), day)
 		before := len(s.github.Calls())
 		s.slow = 10 * time.Second
+		s.vain(of)
 		id := c.start(runners.Job)
 		s.pass(time.Second)
 		c.ScaleDown(id)
 		s.pass(time.Minute)
+		if s.knows(of).Set.RunnerError == "" {
+			s.Error("it showed nothing, and why the last one took no job is gone")
+		}
 		if asked := s.github.Calls()[before:]; len(asked) != 0 || s.engine.Calls(enginetest.Input) != 1 {
 			s.Errorf("GitHub was asked %v, and %d lines were given", asked, s.engine.Calls(enginetest.Input))
 		}

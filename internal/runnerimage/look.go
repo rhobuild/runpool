@@ -52,15 +52,21 @@ func (s sights) somebodys(digest string) bool {
 	return errors.Is(s[digest].err, engine.ErrOtherArchitecture)
 }
 
-// trouble is what the engine did not say.
-func (s sights) trouble() error {
-	var failed []error
+// trouble is what the engine did not say, and apart what the rows say of it once a pass got as far as to
+// note it there.
+func (s sights) trouble(has rows) (said, unsaid error) {
 	for _, digest := range slices.Sorted(maps.Keys(s)) {
-		if !s.here(digest) && !s.gone(digest) {
-			failed = append(failed, fmt.Errorf("look for %s: %w", digest, s[digest].err))
+		if s.here(digest) || s.gone(digest) {
+			continue
+		}
+		err := fmt.Errorf("look for %s: %w", digest, s[digest].err)
+		if slices.ContainsFunc([]*Row{has.current, has.previous, has.candidate}, func(r *Row) bool { return r != nil && r.Digest == digest }) {
+			said = errors.Join(said, err)
+		} else {
+			unsaid = errors.Join(unsaid, err)
 		}
 	}
-	return errors.Join(failed...)
+	return said, unsaid
 }
 
 // see looks for an image, once in a pass. It gives an error when no other one is to be asked

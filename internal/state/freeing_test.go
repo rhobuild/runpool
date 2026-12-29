@@ -149,10 +149,11 @@ func TestAStoreThatStaysClosedWithRoomSaysWhy(t *testing.T) {
 }
 
 // misread damages a rule in the definition of a table, which SQLite reads only in a store
-// that it may write.
+// that it may write. A page may still have the text that moved away from it, so each copy is
+// damaged.
 func misread(t *testing.T, sound string) string {
 	t.Helper()
-	bad := strings.Replace(sound, "CHECK (instance <> '')", "CHECK (instancf <> '')", 1)
+	bad := strings.ReplaceAll(sound, "CHECK (instance <> '')", "CHECK (instancf <> '')")
 	if bad == sound {
 		t.Fatal("no table has such a rule")
 	}

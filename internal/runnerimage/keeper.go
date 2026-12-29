@@ -130,10 +130,11 @@ func (k *Keeper) pass(ctx context.Context) {
 	}
 	whole, cancel := within(ctx, each)
 	defer cancel()
-	err := k.settle(whole)
+	said, unsaid := k.settle(whole)
 	if ctx.Err() != nil {
 		return // what was cut by the end of the program is no trouble
 	}
+	err := errors.Join(said, unsaid)
 	if err == nil {
 		k.told = nil
 	} else {
@@ -142,24 +143,44 @@ func (k *Keeper) pass(ctx context.Context) {
 			k.Log.Warn("the images cannot be kept as the configuration asks", "error", err)
 		}
 	}
-	k.Passed(err)
+	k.Passed(errors.Join(unsaid, k.unwritten()))
+}
+
+// unwritten says why some references have no row yet, when something is in their way: their registries
+// say of no digest that the tag has it. A registry that fails another reference is in the row of that one.
+func (k *Keeper) unwritten() (all error) {
+	told := map[string]bool{}
+	for _, f := range k.followed {
+		told[f.registry] = told[f.registry] || f.written && f.ask.wrong.Code == RegistryFailing
+	}
+	for _, f := range k.followed {
+		if why := f.ask.wrong; !f.written && why.Code != "" && !told[f.registry] {
+			all = errors.Join(all, errors.New(why.Message))
+		}
+	}
+	return all
 }
 
 // settle goes over what no profile needs, and then over each reference. An engine that does not
-// answer says the same of each, so the rest waits for the next pass, which begins with them.
-func (k *Keeper) settle(ctx context.Context) error {
+// answer says the same of each, so the rest waits for the next pass, which begins with them. What the
+// rows say of it is apart.
+func (k *Keeper) settle(ctx context.Context) (said, unsaid error) {
 	all, err := k.Book.Images(ctx)
 	if err != nil {
 		err = fmt.Errorf("read the images: %w", err)
 		k.blame(err, k.followed...)
-		return err
+		return nil, err
 	}
 	failed := []error{k.leave(ctx, all)}
 	for range k.followed {
 		f := k.followed[k.turn]
 		k.turn = (k.turn + 1) % len(k.followed)
-		err := cmp.Or(k.advance(ctx, f, all), context.Cause(ctx))
-		if err == nil {
+		shown, err := k.advance(ctx, f, all)
+		if shown != nil {
+			said = errors.Join(said, fmt.Errorf("the image %s: %w", f.reference, shown))
+			k.blame(shown, f)
+		}
+		if err = cmp.Or(err, context.Cause(ctx)); err == nil {
 			continue
 		}
 		failed = append(failed, fmt.Errorf("the image %s: %w", f.reference, err))
@@ -169,22 +190,27 @@ func (k *Keeper) settle(ctx context.Context) error {
 		}
 		k.blame(err, f)
 	}
-	return errors.Join(failed...)
+	return said, errors.Join(failed...)
 }
 
 // advance takes the steps of one reference that wait for nothing.
-func (k *Keeper) advance(ctx context.Context, f *followed, all []Row) error {
+func (k *Keeper) advance(ctx context.Context, f *followed, all []Row) (said, unsaid error) {
 	seen := sights{}
 	for range changes {
-		changed, err := k.step(ctx, f, rowsOf(all, f.reference), seen)
-		if err != nil || !changed {
-			return errors.Join(err, seen.trouble())
+		has := rowsOf(all, f.reference)
+		changed, err := k.step(ctx, f, has, seen)
+		if err != nil {
+			said, unsaid = seen.trouble(rows{}) // no row may have it yet
+			return said, errors.Join(err, unsaid)
+		}
+		if !changed {
+			return seen.trouble(has)
 		}
 		if all, err = k.Book.Images(ctx); err != nil {
-			return fmt.Errorf("read the images again: %w", err)
+			return nil, fmt.Errorf("read the images again: %w", err)
 		}
 	}
-	return seen.trouble()
+	return seen.trouble(rows{})
 }
 
 // due says whether a moment has come. When it has not, the loop passes again by then.

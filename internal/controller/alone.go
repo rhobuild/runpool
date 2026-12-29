@@ -5,6 +5,11 @@ package controller
 
 import "errors"
 
+// nameOf gives the name that the controller of an instance has on its machine, as Go and the kernel
+// write it, whose first sign says that it has no file. It is the same in every version, or two of
+// them would each have a name of their own.
+func nameOf(instance string) string { return "@runpool-controller-" + instance }
+
 // ErrNotAlone is of an instance whose name another program of this machine has. Two
 // controllers have one instance when a state folder was copied. The lock of each folder
 // lets its own in, and each would take the containers of the other for ones that nobody

@@ -4,9 +4,15 @@
 package controller
 
 import (
+	"time"
+
 	"github.com/rhobuild/runpool/v2/internal/runners"
 	"github.com/rhobuild/runpool/v2/internal/state"
 )
+
+// shows is how long a runner has to show how it goes once its scale set may start it: some minutes
+// to begin, and what GitHub takes to answer. When none did, no job waits for one.
+const shows = 5 * time.Minute
 
 // provision writes that a runner is provisioned, and that its start went well. As with finish, what
 // a step says of the scale set and of the image is in the change of the step: they are never told of
@@ -31,17 +37,40 @@ func finish(tx *state.Tx, id int64, end runners.End) error {
 	if err := tx.MarkRunnerFinished(id, state.End{At: end.At, ExitCode: end.ExitCode, StopReason: end.StopReason, NoJob: end.NoJob}); err != nil {
 		return err
 	}
-	switch {
-	case before.State == state.RunnerFinished:
+	if before.State == state.RunnerFinished {
 		return nil
-	case end.Failed != nil:
+	}
+	if end.Failed != nil {
 		return startFailed(tx, before, *end.Failed)
-	case end.Started && before.State == state.RunnerCreating: // The store refused to have it as provisioned.
-		return startedWell(tx, before)
+	}
+	if end.Started && before.State == state.RunnerCreating { // The store refused to have it as provisioned.
+		if err := startedWell(tx, before); err != nil {
+			return err
+		}
+	}
+	switch {
+	case end.Vain != nil && end.Vain.Wait >= tries:
+		return nil // GitHub asks to wait, by the credential, and whoever keeps the scale sets says so.
+	case end.Vain != nil:
+		return tx.SetRunnerError(before.ScaleSetID, end.Vain.Why, end.Vain.Wait+shows)
+	case end.StopReason == runners.ScaledDown && before.State == state.RunnerRegistered:
+		return tx.ClearRunnerError(before.ScaleSetID)
 	case !before.FirstBusyAt.IsZero() && end.StopReason == "" && end.ExitCode != nil && *end.ExitCode == 0:
 		return tx.RecordImageJobFinished(before.ImageReference, before.ImageDigest)
 	}
 	return nil
+}
+
+// busy writes that a runner has a job, so those of its scale set work.
+func busy(tx *state.Tx, id int64, at time.Time) error {
+	if err := tx.RecordRunnerBusy(id, at); err != nil {
+		return err
+	}
+	r, err := tx.Runner(id)
+	if err != nil {
+		return err
+	}
+	return tx.ClearRunnerError(r.ScaleSetID)
 }
 
 func startedWell(tx *state.Tx, r state.Runner) error {

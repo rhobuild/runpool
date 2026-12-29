@@ -23,6 +23,7 @@ type pair struct {
 	failures   int      // in a row
 	asked      time.Time
 	next       time.Time // when it is asked again
+	rested     time.Time // until when its credential rests, as its sets say
 }
 
 // visit has GitHub hold what is wanted of a pair. What fails for one set stops no other, unless
@@ -33,7 +34,7 @@ func (k *Keeper) visit(ctx context.Context, p *pair) error {
 	failed := []error{err}
 	rows, err := k.Book.ScaleSets(ctx)
 	if err != nil {
-		return errors.Join(append(failed, fmt.Errorf("read the scale sets: %w", err))...)
+		return errors.Join(append(failed, unsaid{fmt.Errorf("read the scale sets: %w", err)})...)
 	}
 	plan := Compare(k.wanted(), rows)
 	for _, r := range plan.Same {
@@ -69,11 +70,11 @@ func (k *Keeper) read(ctx context.Context, p *pair) (GitHub, error) {
 	failed := []error{err}
 	p.wanted = nil
 	for _, e := range p.entries {
-		group, unread := RunnerGroup{Name: e.RunnerGroup}, errorInfoOf(err, githubFailing)
+		group, unread := RunnerGroup{Name: e.RunnerGroup}, errorInfoOf(err, GitHubFailing)
 		if i := slices.IndexFunc(groups, e.names); i >= 0 {
 			group = groups[i]
 		} else if err == nil {
-			unread = ErrorInfo{Code: groupMissing, Message: fmt.Sprintf("there is no runner group %q", e.RunnerGroup)}
+			unread = ErrorInfo{Code: GroupMissing, Message: fmt.Sprintf("there is no runner group %q", e.RunnerGroup)}
 			failed = append(failed, errors.New(unread.Message))
 		}
 		p.wanted = append(p.wanted, k.wants(e, target, group, unread)...)

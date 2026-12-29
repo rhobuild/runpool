@@ -21,6 +21,8 @@ type CacheVolume struct {
 type Host struct {
 	ID                    int64
 	Instance              string
+	ControllerHeardSince  int64
+	StartingSince         int64
 	DisksJSON             string
 	DisksMeasuredAt       int64
 	DisksError            string
@@ -116,9 +118,14 @@ type ScaleSet struct {
 	AssignedJobs              int64
 	AssignedJobsCountedAt     int64
 	LastContactAt             int64
+	SessionError              string
+	SessionChangedAt          int64
 	ConsecutiveStartFailures  int64
 	StartFailingSince         int64
 	StartRetryAt              int64
+	RunnerError               string
+	RunnerErrorSince          int64
+	RunnerErrorUntil          int64
 }
 
 type Target struct {

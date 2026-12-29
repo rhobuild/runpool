@@ -54,9 +54,14 @@ func TestAWrongImageStopsNoOther(t *testing.T) {
 		if n := len(w.passed()); n < 3*60 {
 			w.Errorf("there were %d passes in three hours", n)
 		}
-		for _, err := range w.passed() {
+		for i, err := range w.passed() { // Two references have no row, and nothing else is said.
+			var said []string
 			if err != nil {
-				w.Fatalf("a pass failed on this machine: %v", err)
+				said = strings.Split(err.Error(), "\n")
+			}
+			of := func(reference string) int { return strings.Count(strings.Join(said, "\n"), "did not give "+reference) }
+			if none, silent := of("registry.test/none:1"), of("registry.test/silent:1"); none+silent != len(said) || i == 2*60 && none*silent != 1 {
+				w.Fatalf("the pass %d says %v", i, err)
 			}
 		}
 	})

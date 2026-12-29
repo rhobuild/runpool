@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/rhobuild/runpool/v2/internal/runnerimage"
 	"github.com/rhobuild/runpool/v2/internal/state"
 )
 
@@ -38,7 +39,7 @@ const (
 // Why no job starts, for a program that reads the state.
 const (
 	diskUnmeasured     = "disk_unmeasured"
-	diskLow            = "disk_low"
+	diskLow            = runnerimage.DiskLow
 	networksUnread     = "networks_unread"
 	isolationUnchecked = "isolation_unchecked"
 	isolationFailed    = "isolation_failed"
@@ -47,6 +48,12 @@ const (
 	starting = "starting"
 	stopping = "stopping"
 )
+
+// judges says whether a code, or none, is what somebody found of the machine. While it is one of the
+// others nobody knows whether it takes jobs.
+func judges(code string) bool {
+	return code != starting && code != stopping && code != isolationUnchecked
+}
 
 var everyCause = [...]struct {
 	codes  []string // of its noes, and the first is also that of a yes whose time is over
@@ -85,6 +92,7 @@ type admission struct {
 	// These are of Run alone.
 	recalled bool
 	kept     state.Admission // what it wrote last, with no moment
+	judged   bool            // it wrote that this controller knows whether the machine takes jobs
 	told     []string        // the codes that it logged since the machine last took jobs
 	refused  trouble
 }
@@ -205,8 +213,14 @@ func (a *admission) keep(ctx context.Context) error {
 	if len(against) > 0 {
 		now = state.Admission{State: state.AdmissionClosed, Code: against[0].code, Message: against[0].text}
 	}
-	if a.kept != now {
+	judged := judges(now.Code) && (len(against) == 0 || !against[0].former)
+	if a.kept != now || judged && !a.judged {
 		if err := a.store.Update(ctx, func(tx *state.Tx) error {
+			if judged {
+				if err := tx.RecordStarted(); err != nil {
+					return err
+				}
+			}
 			if len(against) == 0 {
 				return tx.OpenAdmission()
 			}
@@ -214,7 +228,7 @@ func (a *admission) keep(ctx context.Context) error {
 		}); err != nil {
 			return err
 		}
-		a.kept = now
+		a.kept, a.judged = now, a.judged || judged
 	}
 	if len(against) == 0 && a.opens() {
 		a.told = nil

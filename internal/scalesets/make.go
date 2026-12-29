@@ -25,7 +25,7 @@ func (k *Keeper) ensure(ctx context.Context, g GitHub, w Wanted, rows []Row) err
 	for range tries {
 		r, err := k.Book.EnsureScaleSet(ctx, w)
 		if err != nil {
-			return fmt.Errorf("write down a scale set of %s: %w", w.Profile, err)
+			return unsaid{fmt.Errorf("write down a scale set of %s: %w", w.Profile, err)}
 		}
 		r.Credential, r.CacheVolume = w.Credential, w.CacheVolume
 		set, found, err := find(ctx, g, r)
@@ -52,7 +52,7 @@ func (k *Keeper) ensure(ctx context.Context, g GitHub, w Wanted, rows []Row) err
 		// back to a copy of the store, whose names begin again: that one is left as it is, since nothing
 		// here says who has it.
 		if err := k.Book.RetireScaleSet(ctx, r.ID); err != nil {
-			return fmt.Errorf("retire the scale set %s: %w", r.Name, err)
+			return unsaid{fmt.Errorf("retire the scale set %s: %w", r.Name, err)}
 		}
 		if before {
 			continue
@@ -61,10 +61,10 @@ func (k *Keeper) ensure(ctx context.Context, g GitHub, w Wanted, rows []Row) err
 		// as one that was made for it.
 		k.unknown(r, other)
 		if err := k.Book.MarkScaleSetRetired(ctx, r.ID); err != nil {
-			return fmt.Errorf("write down that the scale set %s is retired: %w", r.Name, err)
+			return unsaid{fmt.Errorf("write down that the scale set %s is retired: %w", r.Name, err)}
 		}
 	}
-	return fmt.Errorf("GitHub has another scale set by each of %d names for %s", tries, w.Profile)
+	return unsaid{fmt.Errorf("GitHub has another scale set by each of %d names for %s", tries, w.Profile)}
 }
 
 // find looks for the set of a row, by its id and then by its name: one that was made again may
@@ -122,11 +122,11 @@ func (k *Keeper) create(ctx context.Context, g GitHub, r Row) error {
 		case failed && failure.Status == 404:
 			// GitHub has just looked for the set by this credential, so what is not there is the
 			// group. The groups are read again before the next try.
-			return errors.Join(err, k.note(ctx, r, ErrorInfo{Code: groupMissing, Message: err.Error()}))
+			return errors.Join(err, k.note(ctx, r, ErrorInfo{Code: GroupMissing, Message: err.Error()}))
 		case failed && failure.Status >= 400 && failure.Status < 500:
 			info := errorInfoOf(err, setRefused)
 			if err := k.Book.FailScaleSet(ctx, r.ID, info.Code, info.Message); err != nil {
-				return fmt.Errorf("write down that the scale set %s failed: %w", r.Name, err)
+				return unsaid{fmt.Errorf("write down that the scale set %s failed: %w", r.Name, err)}
 			}
 			return err
 		}
@@ -154,7 +154,7 @@ func (k *Keeper) create(ctx context.Context, g GitHub, r Row) error {
 func (k *Keeper) undo(ctx context.Context, g GitHub, r Row, set Set, why error) error {
 	err := fmt.Errorf("the scale set %s was made otherwise than asked: %w", r.Name, why)
 	if err := k.Book.FailScaleSetMadeOtherwise(ctx, r.ID, set.GitHubID, setRefused, err.Error()); err != nil {
-		return fmt.Errorf("write down that GitHub has the scale set %s: %w", r.Name, err)
+		return unsaid{fmt.Errorf("write down that GitHub has the scale set %s: %w", r.Name, err)}
 	}
 	r.GitHubID = set.GitHubID
 	k.tell(r.Name, err)
@@ -165,7 +165,7 @@ func (k *Keeper) undo(ctx context.Context, g GitHub, r Row, set Set, why error) 
 func (k *Keeper) serves(ctx context.Context, r Row, set Set) error {
 	if r.State != Serving {
 		if err := k.Book.MarkScaleSetServing(ctx, r.ID, set.GitHubID); err != nil {
-			return fmt.Errorf("write down that GitHub has the scale set %s: %w", r.Name, err)
+			return unsaid{fmt.Errorf("write down that GitHub has the scale set %s: %w", r.Name, err)}
 		}
 		r.State, r.GitHubID = Serving, set.GitHubID
 	}
@@ -184,5 +184,5 @@ func (k *Keeper) drop(ctx context.Context, g GitHub, r Row) error {
 
 // fails keeps why GitHub does not have a set as it is wanted, or did not say it.
 func (k *Keeper) fails(ctx context.Context, r Row, err error) error {
-	return errors.Join(err, k.note(ctx, r, errorInfoOf(err, githubFailing)))
+	return errors.Join(err, k.note(ctx, r, errorInfoOf(err, GitHubFailing)))
 }

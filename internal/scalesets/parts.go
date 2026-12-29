@@ -39,7 +39,7 @@ type Parts struct {
 	Hold func(credential string) *runners.Hold
 	Book Book
 	Pool Pool
-	// Passed is told that the work goes on, and all that is wrong by now, or nothing: once each pass
+	// Passed is told that the work goes on, and what fails that no row says, or nothing: once each pass
 	// has ended, and after each part of one that waits for GitHub or for the book. It may not wait.
 	Passed func(failed error)
 	Log    *slog.Logger
