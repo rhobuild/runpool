@@ -8,12 +8,14 @@ import (
 	"strings"
 	"text/template"
 	"time"
+
+	"github.com/rhobuild/runpool/v2/internal/config"
 )
 
-// layout writes a configuration, each thing with what the old file could not say of it.
-var layout = template.Must(template.New("").Funcs(template.FuncMap{"text": text, "spell": spell}).Parse(
+// fileTemplate writes a configuration, each thing with what the old file could not say of it.
+var fileTemplate = template.Must(template.New("").Funcs(template.FuncMap{"quote": quote, "duration": formatDuration}).Parse(
 	`# Translated from a configuration of Runpool 1.x by runpool migrate.
-apiVersion: runpool.rhobuild.com/v2
+apiVersion: ` + config.APIVersion + `
 
 # The wall between a job and this machine. "none" is the only value so far, and
 # with it a job is as strong as root here.
@@ -45,18 +47,18 @@ everyProfile:
 # have them too.
 profiles:
 {{- range .Profiles}}
-  - name: {{text .Name}}
+  - name: {{quote .Name}}
 {{- with .Labels}}
     labels:
 {{- range .}}
-      - {{text .}}
+      - {{quote .}}
 {{- end}}
 {{- end}}
     cpu: {{.CPU}}
     memory: {{.Memory}}
     swap: {{.Swap}}
     pids: {{.PIDs}}
-    jobTimeout: {{spell .JobTimeout}}
+    jobTimeout: {{duration .JobTimeout}}
 {{- end}}
 
 # Who may ask, and for which profiles. "unsafePublicRepositories: true" lets the
@@ -65,15 +67,15 @@ targets:
 {{- range .Targets}}
   - urls:
 {{- range .URLs}}
-      - {{text .URL}}
+      - {{quote .URL}}
 {{- end}}
 {{- with .RunnerGroup}}
-    runnerGroup: {{text .}}
+    runnerGroup: {{quote .}}
 {{- end}}
-    credential: {{text .Credential}}
+    credential: {{quote .Credential}}
     profiles:
 {{- range .Profiles}}
-      - {{text .}}
+      - {{quote .}}
 {{- end}}
     cacheVolume: {{.CacheVolume}}
     unsafePublicRepositories: {{.UnsafePublicRepositories}}
@@ -83,14 +85,14 @@ targets:
 # one that other accounts of this machine can read or change.
 credentials:
 {{- range .Credentials}}
-  - name: {{text .Name}}
+  - name: {{quote .Name}}
 {{- with .GitHubTokenFile}}
-    githubTokenFile: {{text .}}
+    githubTokenFile: {{quote .}}
 {{- else}}
     githubApp:
-      clientID: {{text .GitHubApp.ClientID}}
+      clientID: {{quote .GitHubApp.ClientID}}
       installationID: {{.GitHubApp.InstallationID}}
-      privateKeyFile: {{text .GitHubApp.PrivateKeyFile}}
+      privateKeyFile: {{quote .GitHubApp.PrivateKeyFile}}
 {{- end}}
     unsafeFilePermissions: {{.UnsafeFilePermissions}}
 {{- end}}
@@ -99,11 +101,11 @@ credentials:
 cacheVolumes:
   maxSize: {{.CacheVolumes.MaxSize}}
   maxSizePerRepository: {{.CacheVolumes.MaxSizePerRepository}}
-  unusedFor: {{spell .CacheVolumes.UnusedFor}}
+  unusedFor: {{duration .CacheVolumes.UnusedFor}}
 
 # How long the record of a job that ended is kept. A zero keeps none.
 history:
-  maxAge: {{spell .History.MaxAge}}
+  maxAge: {{duration .History.MaxAge}}
 
 log:
   level: {{.Log.Level}}
@@ -122,26 +124,26 @@ network:
   unsafePrivateNetworks: {{.Network.UnsafePrivateNetworks}}
 `))
 
-// plain is a text that YAML takes as it is, and no other text begins or ends one.
-var plain = regexp.MustCompile(`^[A-Za-z0-9/]([A-Za-z0-9/._:-]*[A-Za-z0-9/._-])?$`)
+// plainPattern is of a text that YAML takes as it is, with no quotes.
+var plainPattern = regexp.MustCompile(`^[A-Za-z0-9/]([A-Za-z0-9/._:-]*[A-Za-z0-9/._-])?$`)
 
-// text writes a text in quotes when YAML could take it for something else.
-func text(one string) string {
-	if plain.MatchString(one) && !strings.EqualFold(one, "null") {
-		return one
+// quote writes a text in quotes when YAML could take it for something else.
+func quote(text string) string {
+	if plainPattern.MatchString(text) && !strings.EqualFold(text, "null") {
+		return text
 	}
-	return "'" + strings.ReplaceAll(one, "'", "''") + "'"
+	return "'" + strings.ReplaceAll(text, "'", "''") + "'"
 }
 
-// spell writes a time as version 2 reads it, which has whole seconds. A part of one is a whole one more,
-// so nothing ends before it did.
-func spell(d time.Duration) string {
-	one := (d + time.Second - 1).Truncate(time.Second).String()
-	if strings.HasSuffix(one, "m0s") {
-		one = strings.TrimSuffix(one, "0s")
+// formatDuration writes a time as version 2 reads it, which has whole seconds. A part of one is a whole one
+// more, so nothing ends before it did.
+func formatDuration(d time.Duration) string {
+	text := (d + time.Second - 1).Truncate(time.Second).String()
+	if strings.HasSuffix(text, "m0s") {
+		text = strings.TrimSuffix(text, "0s")
 	}
-	if strings.HasSuffix(one, "h0m") {
-		one = strings.TrimSuffix(one, "0m")
+	if strings.HasSuffix(text, "h0m") {
+		text = strings.TrimSuffix(text, "0m")
 	}
-	return one
+	return text
 }

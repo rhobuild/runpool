@@ -41,28 +41,28 @@ func (c Command) translate(path string) int {
 	if err != nil {
 		return c.fails(err, nil)
 	}
-	of, err := translate.Config(path, data, runtime.GOARCH)
+	result, err := translate.Config(path, data, runtime.GOARCH)
 	if err != nil {
 		return c.fails(fmt.Errorf("nothing is translated, since not all of the file is read for certain. "+
 			"Correct this, also in a copy that --config names, and ask again:\n%w", err), nil)
 	}
 	// The file of 1.x was refused if it had a character that a terminal obeys.
-	if _, err := c.Out.Write(of.File); err != nil {
+	if _, err := c.Out.Write(result.File); err != nil {
 		return c.fails(fmt.Errorf("the new file is not whole: %w", err), nil)
 	}
 	told := harmless{c.Err}
 	fmt.Fprintf(told, "Look at this, by the lines of the old file:\n\n")
-	for _, one := range of.Look {
-		fmt.Fprintln(told, one)
+	for _, notice := range result.Notices {
+		fmt.Fprintln(told, notice)
 	}
-	if len(of.Gone) > 0 {
+	if len(result.Removed) > 0 {
 		fmt.Fprintf(told, "\nVersion 2 does not have these fields:\n\n")
 	}
-	for _, one := range of.Gone {
-		fmt.Fprintln(told, one)
+	for _, field := range result.Removed {
+		fmt.Fprintln(told, field)
 	}
-	if of.Refused != nil {
-		return c.fails(fmt.Errorf("version 2 does not take the new file yet. Correct this in it:\n%w", of.Refused), nil)
+	if result.ValidationErr != nil {
+		return c.fails(fmt.Errorf("version 2 does not take the new file yet. Correct this in it:\n%w", result.ValidationErr), nil)
 	}
 	return done
 }

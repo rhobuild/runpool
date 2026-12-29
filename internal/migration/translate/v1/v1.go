@@ -19,47 +19,47 @@ import (
 )
 
 // Translate gives the configuration of this version that asks for what a file of 1.x asked for, on a
-// machine of this architecture. Look is what a person has to look at, and gone has one entry for each place
-// of a field that this version does not have, by its path with no number of an item. The error is
-// document.Problems, with all that 1.x does not read in the file or that cannot be read for certain, and
-// then there is no translation of the rest.
-func Translate(top document.Value, architecture string) (file []byte, look, gone document.Problems, err error) {
-	o := open(top)
-	t := &translation{old: o, architecture: architecture}
+// machine of this architecture. The notices are what a person has to look at. Removed has one entry for
+// each place of a field that this version does not have, whose Field has no number of an item. The error
+// is document.Problems, with all that 1.x does not read in the file or that cannot be read for certain,
+// and then there is no translation of the rest.
+func Translate(top document.Value, architecture string) (file []byte, notices, removed document.Problems, err error) {
+	t := &translator{source: newSource(top), architecture: architecture}
 	f := config.File{
 		Isolation: config.None,
 		Reserve:   t.reserve(),
 		CacheVolumes: config.CacheVolumes{
 			MaxSize:              t.size("cache.global.maxManagedBytes", 150<<30),
 			MaxSizePerRepository: t.size("cache.defaults.repositoryMaxBytes", 15<<30),
-			UnusedFor:            t.atMost("cache.defaults.unusedTTL", 720*time.Hour, scalar.MostTime, span),
+			UnusedFor:            t.duration("cache.defaults.unusedTTL", 720*time.Hour, scalar.MostTime, parseDuration),
 		},
-		History: config.History{MaxAge: t.atMost("retention.leaseHistory", 2160*time.Hour, scalar.MostTime, orForever)},
+		History: config.History{MaxAge: t.duration("retention.leaseHistory", 2160*time.Hour, scalar.MostTime, parseRetention)},
 		Log: config.Log{
-			Level:  config.LogLevel(t.word("observability.log.level", "info", "debug", "warn", "error")),
-			Format: config.LogFormat(t.word("observability.log.format", "json", "text")),
+			Level:  config.LogLevel(t.enumValue("observability.log.level", "info", "debug", "warn", "error")),
+			Format: config.LogFormat(t.enumValue("observability.log.format", "json", "text")),
 		},
 	}
 	t.network(&f)
 	t.targets(&f)
-	if wrong := o.refused(); len(wrong) > 0 {
-		return nil, nil, nil, wrong
+	if problems := t.problems(); len(problems) > 0 {
+		return nil, nil, nil, problems
 	}
-	t.look.Sort()
+	t.notices.Sort()
 	var text bytes.Buffer
-	if err := layout.Execute(&text, f); err != nil {
+	if err := fileTemplate.Execute(&text, f); err != nil {
 		return nil, nil, nil, err
 	}
-	return text.Bytes(), t.look, o.gone(), nil
+	return text.Bytes(), t.notices, t.removed(), nil
 }
 
-type translation struct {
-	*old
+// translator has the old file, and what is told of it on the way to the new one.
+type translator struct {
+	*source
 	architecture string
-	look         document.Problems
+	notices      document.Problems
 }
 
-// tell has a person look at a thing of the old file.
-func (t *translation) tell(at document.Value, what string, values ...any) {
-	t.look = append(t.look, document.Problem{Place: at.Place, Field: at.Field, What: fmt.Sprintf(what, values...)})
+// addNotice has a person look at a value of the old file.
+func (t *translator) addNotice(at document.Value, format string, values ...any) {
+	t.notices = append(t.notices, document.Problem{Place: at.Place, Field: at.Field, What: fmt.Sprintf(format, values...)})
 }

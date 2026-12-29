@@ -19,53 +19,53 @@ import (
 	v1 "github.com/rhobuild/runpool/v2/internal/migration/translate/v1"
 )
 
-// Translation is what a configuration of an older version becomes. The places are those of the old file,
-// but for the ones of Refused.
-type Translation struct {
-	File    []byte            // the configuration of this version
-	Look    document.Problems // what a person has to look at
-	Gone    []Gone            // each field that this version does not have
-	Refused error             // what this version does not take in File, by its own lines
+// Result is what a configuration of an older version becomes. The places are those of the old file, but
+// for the ones of ValidationErr.
+type Result struct {
+	File          []byte            // the configuration of this version
+	Notices       document.Problems // what a person has to look at
+	Removed       []RemovedField    // each field that this version does not have
+	ValidationErr error             // what this version does not take in File, by its own lines
 }
 
-// Gone is a field of the old file that this version does not have.
-type Gone struct {
-	Field string
-	Lines []int
-	Why   string
+// RemovedField is a field of the old file that this version does not have.
+type RemovedField struct {
+	Path   string // with no number of an item, as tiers[].parallelism
+	Lines  []int
+	Reason string
 }
 
-func (g Gone) String() string {
-	return g.Field + ", line " + strings.ReplaceAll(strings.Trim(fmt.Sprint(g.Lines), "[]"), " ", ", ") + ": " + g.Why
+func (f RemovedField) String() string {
+	return f.Path + ", line " + strings.ReplaceAll(strings.Trim(fmt.Sprint(f.Lines), "[]"), " ", ", ") + ": " + f.Reason
 }
 
-// New is the name that the lines of a new file have in Refused.
-const New = "the new file"
+// newFileName is what ValidationErr calls the new file, which has no name yet.
+const newFileName = "the new file"
 
 // Config translates a file, whose name is for the places, for a machine of this architecture. Its error
 // is document.Problems, with all that is wrong, and then there is no translation of the rest.
-func Config(name string, data []byte, architecture string) (Translation, error) {
+func Config(name string, data []byte, architecture string) (Result, error) {
 	top, err := document.Read(name, data, v1.FieldNames())
 	if err != nil {
-		return Translation{}, err
+		return Result{}, err
 	}
 	var file []byte
-	var look, gone document.Problems
+	var notices, removed document.Problems
 	switch version, found := apiVersion(top); {
 	case !found:
 		err = document.Problems{{Place: top.Place, Field: "apiVersion", What: "it is not here, and one of 1.x has " + migration.APIVersion}}
 	case version.Text() == migration.APIVersion:
-		file, look, gone, err = v1.Translate(top, architecture)
+		file, notices, removed, err = v1.Translate(top, architecture)
 	case version.Text() == config.APIVersion:
 		err = document.Problems{{Place: version.Place, Field: version.Field, What: "the file is of version 2 already"}}
 	default:
 		err = document.Problems{{Place: version.Place, Field: version.Field, What: "one of 1.x has " + migration.APIVersion}}
 	}
 	if err != nil {
-		return Translation{}, err
+		return Result{}, err
 	}
-	_, refused := config.Parse(New, file, architecture)
-	return Translation{file, look, groupByField(gone), refused}, nil
+	_, invalid := config.Parse(newFileName, file, architecture)
+	return Result{File: file, Notices: notices, Removed: groupByField(removed), ValidationErr: invalid}, nil
 }
 
 // apiVersion gives what a file says of its version. One that is no text says none.
@@ -79,15 +79,15 @@ func apiVersion(top document.Value) (version document.Value, found bool) {
 }
 
 // groupByField has one entry for each field, with all its lines, in the order of the first of them.
-func groupByField(gone document.Problems) (all []Gone) {
-	at := map[string]int{}
-	for _, p := range gone {
-		i, is := at[p.Field]
+func groupByField(removed document.Problems) (fields []RemovedField) {
+	indexes := map[string]int{}
+	for _, p := range removed {
+		i, is := indexes[p.Field]
 		if !is {
-			i = len(all)
-			at[p.Field], all = i, append(all, Gone{Field: p.Field, Why: p.What})
+			i = len(fields)
+			indexes[p.Field], fields = i, append(fields, RemovedField{Path: p.Field, Reason: p.What})
 		}
-		all[i].Lines = append(all[i].Lines, p.Place.Line)
+		fields[i].Lines = append(fields[i].Lines, p.Place.Line)
 	}
-	return all
+	return fields
 }

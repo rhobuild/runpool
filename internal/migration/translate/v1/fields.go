@@ -3,9 +3,7 @@
 
 package v1
 
-import (
-	"strings"
-)
+import "strings"
 
 // fields are those of a configuration of 1.x, by their paths, each with why version 2 has none for
 // it. One with nothing here has a place there, or is told by what looks for it.
@@ -18,7 +16,7 @@ var fields = map[string]string{
 	"host.reserve.memory":                 "",
 	"host.reserve.swap":                   "",
 	"host.reserve.freeDisk":               "",
-	"scheduling.parallelism":              noLimit,
+	"scheduling.parallelism":              reasonParallelism,
 	"scheduling.retryBudget":              "a start that fails is tried again after a wait, and no number ends that",
 	"targets[].id":                        "nothing names an entry of targets",
 	"targets[].url":                       "",
@@ -38,7 +36,7 @@ var fields = map[string]string{
 	"credentials[].privateKeyEnv":         "",
 	"credentials[].privateKeyFile":        "",
 	"tiers[].id":                          "",
-	"tiers[].parallelism":                 noLimit,
+	"tiers[].parallelism":                 reasonParallelism,
 	"tiers[].resources.cpu":               "",
 	"tiers[].resources.memory":            "",
 	"tiers[].resources.swap":              "",
@@ -47,8 +45,8 @@ var fields = map[string]string{
 	"tiers[].capsuleImage":                "",
 	"cache.storage.mode":                  "a cache is always a volume",
 	"cache.global.maxManagedBytes":        "",
-	"cache.global.highWatermarkPercent":   byItself,
-	"cache.global.lowWatermarkPercent":    byItself,
+	"cache.global.highWatermarkPercent":   reasonWatermark,
+	"cache.global.lowWatermarkPercent":    reasonWatermark,
 	"cache.global.softEmergencyFreeBytes": "",
 	"cache.global.hardEmergencyFreeBytes": "reserve.freeDisk is the one limit of the disk",
 	"cache.defaults.repositoryMaxBytes":   "",
@@ -65,11 +63,11 @@ var fields = map[string]string{
 }
 
 const (
-	noLimit  = "only the room beside the reserve says how many jobs run at once"
-	byItself = "cacheVolumes.maxSize is the one size that the volumes have together"
+	reasonParallelism = "only the room beside the reserve says how many jobs run at once"
+	reasonWatermark   = "cacheVolumes.maxSize is the one size that the volumes have together"
 )
 
-// FieldNames are the names of all of them. A path of the file may show these, and no other key.
+// FieldNames are the names of all the fields of 1.x. The path of a problem may show these, and no other key.
 func FieldNames() (names []string) {
 	for path := range fields {
 		names = append(names, strings.Split(strings.ReplaceAll(path, "[]", ""), ".")...)

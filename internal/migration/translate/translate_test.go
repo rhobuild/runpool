@@ -23,10 +23,10 @@ func TestAFileOfNoOlderVersionGivesNothing(t *testing.T) {
 		"a file of nobody":          {"isolation: none\n", 1},
 		"a secret for a version":    {"isolation: none\napiVersion: ghp_madeup\n", 2},
 	} {
-		of, err := Config("config.yaml", []byte(test.text), "amd64")
+		result, err := Config("config.yaml", []byte(test.text), "amd64")
 		problems, is := errors.AsType[document.Problems](err)
-		if !is || len(problems) != 1 || problems[0].Field != "apiVersion" || problems[0].Place.Line != test.line || of.File != nil || strings.Contains(err.Error(), "madeup") {
-			t.Errorf("%s: it gives %d bytes, and says\n%v", name, len(of.File), err)
+		if !is || len(problems) != 1 || problems[0].Field != "apiVersion" || problems[0].Place.Line != test.line || result.File != nil || strings.Contains(err.Error(), "madeup") {
+			t.Errorf("%s: it gives %d bytes, and says\n%v", name, len(result.File), err)
 		}
 	}
 }
