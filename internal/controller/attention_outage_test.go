@@ -19,6 +19,7 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/disk"
 	"github.com/rhobuild/runpool/v2/internal/engine/enginetest"
 	"github.com/rhobuild/runpool/v2/internal/githubactions/simulator"
+	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 	"github.com/rhobuild/runpool/v2/internal/hostnet"
 	"github.com/rhobuild/runpool/v2/internal/isolation"
 	"github.com/rhobuild/runpool/v2/internal/state"
@@ -107,6 +108,19 @@ func atRestart(is breaking) breaking {
 	}
 }
 
+// spoilt is a profile of which a variable keeps the jobs from working by now, as an update may have it.
+func spoilt(s *stand, p *Parts) func() func() {
+	spoils := new(atomic.Bool)
+	p.File.Profiles[0].Env = mistake
+	s.tries = func(o protocol.Order) (w protocol.Word) {
+		if spoils.Load() {
+			w = mistaken(o)
+		}
+		return w
+	}
+	return func() func() { spoils.Store(true); return func() { spoils.Store(false) } }
+}
+
 // crowded is a machine whose room is all of one job, for an hour.
 func crowded(s *stand, p *Parts) func() func() {
 	s.guided()
@@ -115,21 +129,28 @@ func crowded(s *stand, p *Parts) func() func() {
 	return func() func() { s.runs(time.Hour, "linux"); s.pass(10 * time.Second); return func() {} }
 }
 
-// nothingOutside is a network with no way out: neither GitHub nor the registry answers, nor what the check
-// of the machine has to reach.
-func nothingOutside(s *stand, p *Parts) func() func() {
-	return func() func() {
-		var away atomic.Bool
-		away.Store(true)
+// unseen has the check of the machine fail too for as long as something is out of order, and say why.
+func unseen(why string, by ...breaking) breaking {
+	return func(s *stand, p *Parts) func() func() {
+		var broken atomic.Bool
 		p.Check = func(context.Context, capsule.Maker, isolation.Asked) (v isolation.Verdict, err error) {
-			if away.Load() {
-				err = errors.New("nothing answers")
+			if broken.Load() {
+				err = errors.New(why)
 			}
 			return v, err
 		}
-		github := s.github.Break(simulator.Everything, simulator.Never())
-		registry := s.engine.Break(enginetest.Digest, enginetest.Always(errors.New("no route")))
-		return func() { away.Store(false); github(); registry() }
+		return func() func() {
+			broken.Store(true)
+			mends := []func(){func() { broken.Store(false) }}
+			for _, one := range by {
+				mends = append(mends, one(s, p)())
+			}
+			return func() {
+				for _, mend := range mends {
+					mend()
+				}
+			}
+		}
 	}
 }
 
@@ -162,8 +183,10 @@ func TestAnOutageHasOneName(t *testing.T) {
 		"each runner ends by itself": {false, func(s *stand, _ *Parts) func() func() {
 			return func() func() { s.broken = true; return func() { s.broken = false } }
 		}, "runner_failing linux.x64.", "its code is", 15 * minute, 10 * minute},
-		"no runner can be made":      {false, ofEngine(enginetest.Create, enginetest.Always(errors.New("no space"))), "start_failing linux.x64.", "", 4 * minute, 10 * minute},
-		"nor to check an image":      {true, ofEngine(enginetest.Create, enginetest.Always(errors.New("no space"))), "image_unchecked " + java, "no space", 10 * minute, 50 * minute},
+		"no runner can be made": {false, ofEngine(enginetest.Create, enginetest.Always(errors.New("no space"))), "start_failing linux.x64.", "", 4 * minute, 10 * minute},
+		"nor to check an image": {true, ofEngine(enginetest.Create, enginetest.Always(errors.New("no space"))), "image_unchecked " + java, "no space", 10 * minute, 50 * minute},
+		"nor to check it again": {true, atRestart(unseen("no space", ofEngine(enginetest.Create, enginetest.Always(errors.New("no space"))))),
+			"isolation_unchecked", "no space", 10 * minute, 10 * minute},
 		"what it has is not known":   {false, ofEngine(enginetest.Owned, enginetest.Always(errors.New("500"))), "runner_stuck", "", 10 * minute, 2 * minute},
 		"it shows no image":          {false, ofEngine(enginetest.Image, enginetest.Always(errors.New("500"))), "start_failing linux.x64.", "", 4 * minute, 10 * minute},
 		"the registry gives none":    {true, ofEngine(enginetest.Pull, enginetest.Always(errors.New("503"))), "image_missing " + java, "503", 10 * minute, 50 * minute},
@@ -181,10 +204,12 @@ func TestAnOutageHasOneName(t *testing.T) {
 			leaks(p, broken.Load)
 			return func() func() { broken.Store(true); return func() { broken.Store(false) } }
 		}, "isolation_failed", "reached", 0, 10 * minute},
-		"nothing outside answers": {true, atRestart(nothingOutside), "isolation_unchecked", "github.com:443: nothing answers", 10 * minute, 10 * minute},
-		"a job has all the room":  {true, atRestart(crowded), "", "", 0, 0},
-		"a profile never fits":    {true, stays(func(p *Parts) { p.File.Reserve.CPU = 7e9 }), "config_invalid linux", "", 0, always},
-		"it lacks a file":         {true, stays(func(p *Parts) { p.Files[0].Err = errors.New("no such file") }), "config_invalid linux", "no such file", 0, always},
+		"nothing outside answers": {true, atRestart(unseen("nothing answers", ofGitHub(simulator.Everything, simulator.Never()),
+			ofEngine(enginetest.Digest, enginetest.Always(errors.New("no route"))))), "isolation_unchecked", "github.com:443: nothing answers", 10 * minute, 10 * minute},
+		"a job has all the room": {true, atRestart(crowded), "", "", 0, 0},
+		"a profile never fits":   {true, stays(func(p *Parts) { p.File.Reserve.CPU = 7e9 }), "config_invalid linux", "", 0, always},
+		"it spoils its jobs":     {true, atRestart(spoilt), "config_invalid linux", "without its env and its files", 0, 50 * minute},
+		"it lacks a file":        {true, stays(func(p *Parts) { p.Files[0].Err = errors.New("no such file") }), "config_invalid linux", "no such file", 0, always},
 		"the state takes nothing": {false, func(s *stand, _ *Parts) func() func() {
 			return func() func() { return s.store.Break(statetest.Writes, statetest.Always(errors.New("full"))) }
 		}, "store_failing", "", 3 * minute, minute},

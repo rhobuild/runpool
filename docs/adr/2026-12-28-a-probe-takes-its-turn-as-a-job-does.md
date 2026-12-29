@@ -4,7 +4,8 @@
 
 ## Status
 
-Accepted.
+Superseded by
+[A probe takes its turn as a job does, or only room to spare](2026-12-28-a-probe-takes-its-turn-or-room-to-spare.md).
 
 ## Context
 

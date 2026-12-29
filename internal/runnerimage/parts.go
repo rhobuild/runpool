@@ -7,8 +7,9 @@
 // An image is followed by its reference, the name that the configuration gives it, so
 // profiles with one reference share one image. A tag is asked for each hour, and a digest
 // never moves. What the reference has now is pulled and checked while the image in force
-// serves on, and no runner of a job begins in one that did not pass on this machine. The
-// rows of the images say how far each one came, and the next controller goes on from there.
+// serves on. No runner of a job begins in one that did not pass as its profile since this
+// program began. The rows of the images say how far each one came, and the next controller
+// goes on from there.
 package runnerimage
 
 import (
@@ -33,7 +34,7 @@ type Image struct{ Reference, Digest, RunnerVersion string }
 // Parts is what the images of one machine are kept with.
 type Parts struct {
 	// Profiles are those of the configuration, which is read once. The ones that name the same
-	// image are tried in this order, for a login that opens it and for a check that it passes.
+	// image are tried in this order, for a login that opens it and for a check.
 	Profiles []Profile
 	// Default is the image of each profile that names none, by its digest: the one that this
 	// release was tested with.
@@ -61,15 +62,17 @@ type Parts struct {
 // version that the runner says it has. The image is the one of a row that is there, by the
 // reference and the digest in of, and found is how the machine has it. A check may wait for
 // room behind the jobs of the machine, and ends when its context does. It gives ErrUnfit when
-// no runner of the profile can begin in the image, and ErrProfile when none can in any. After
-// each error but the first of these it is asked again, since it says nothing of the image.
+// no runner of the profile can begin in the image, and ErrProfile when that is for what the
+// profile itself asks or gives. Any other error says nothing of either. It is asked again after
+// each of them, once some time went by.
 type Check func(ctx context.Context, profile string, of Image, found engine.Image) (runnerVersion string, err error)
 
-// ErrProfile is of a profile of which no runner begins on this machine, in whichever image.
-var ErrProfile = errors.New("the profile takes no job on this machine")
-
-// ErrUnfit is of an image in which no runner of a profile can begin, whichever machine tries.
-var ErrUnfit = errors.New("the image does not serve")
+var (
+	// ErrUnfit is of an image in which no runner of a profile can begin, whichever machine tries.
+	ErrUnfit = errors.New("the image does not serve")
+	// ErrProfile is of a profile that spoils its own jobs, in an image that may serve others.
+	ErrProfile = errors.New("keeps its jobs from working")
+)
 
 // Engine is what is asked of the one that has the images.
 type Engine interface {
@@ -93,8 +96,6 @@ type Book interface {
 	ClaimImage(ctx context.Context, id ID) error
 	// PassImage keeps that an image passed its check, and makes it the current one.
 	PassImage(ctx context.Context, id ID, runnerVersion string) error
-	// MakeImageCurrent is of an image that had passed already.
-	MakeImageCurrent(ctx context.Context, id ID) error
 	// FailImage keeps why a candidate does not serve, or why one that had failed still does not.
 	FailImage(ctx context.Context, id ID, why ErrorInfo) error
 	// ReturnToPreviousImage fails the current image, and makes the previous one current.
@@ -119,7 +120,6 @@ type Row struct {
 	State         State
 	ErrorInfo
 	TriedAt       time.Time // of a failed one, when it last failed
-	Passed        bool      // its last check on this machine, since when it did not fail
 	StartFailures int       // of its last starts, as many as failed in a row
 	Preexisting   bool      // the machine had it before Runpool did, so Runpool never removes it
 	InUse         bool      // the machine may still have a runner that began in it

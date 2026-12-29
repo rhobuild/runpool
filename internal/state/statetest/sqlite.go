@@ -7,6 +7,8 @@ import (
 	"context"
 	"database/sql/driver"
 	"errors"
+	"slices"
+	"strings"
 )
 
 // connector makes connections of SQLite that fail as the plan says.
@@ -40,8 +42,9 @@ type connection interface {
 
 type conn struct {
 	connection
-	plan *plan
-	tx   driver.Tx // the last that began
+	plan   *plan
+	tx     driver.Tx // the last that began
+	writes []string  // the names of its statements that write, each once in a row
 }
 
 func (c *conn) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, error) {
@@ -57,19 +60,19 @@ func (c *conn) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, e
 	if err != nil {
 		return nil, err
 	}
-	c.tx = began
+	c.tx, c.writes = began, nil
 	return &tx{Tx: began, conn: c, ctx: ctx, writes: call == Writes, late: fault}, nil
 }
 
 func (c *conn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
-	if err := c.fail(ctx, Statements); err != nil {
+	if err := c.asks(ctx, query); err != nil {
 		return nil, err
 	}
 	return c.connection.ExecContext(ctx, query, args)
 }
 
 func (c *conn) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
-	if err := c.fail(ctx, Statements); err != nil {
+	if err := c.asks(ctx, query); err != nil {
 		return nil, err
 	}
 	read, err := c.connection.QueryContext(ctx, query, args)
@@ -77,6 +80,17 @@ func (c *conn) QueryContext(ctx context.Context, query string, args []driver.Nam
 		return nil, err
 	}
 	return &rows{Rows: read, conn: c, ctx: ctx}, nil
+}
+
+// asks is of a statement, whose name sqlc writes in a line before it. The first one of a file has an
+// empty line between the two.
+func (c *conn) asks(ctx context.Context, query string) error {
+	line, statement, _ := strings.Cut(query, "\n")
+	if named, is := strings.CutPrefix(line, "-- name: "); is && !strings.HasPrefix(strings.TrimSpace(statement), "SELECT") {
+		name, _, _ := strings.Cut(named, " ")
+		c.writes = slices.Compact(append(c.writes, name))
+	}
+	return c.fail(ctx, Statements)
 }
 
 // fail is the error of a statement or of a row, if it has one. SQLite has then
@@ -103,7 +117,7 @@ type tx struct {
 func (t *tx) Commit() error {
 	fault := t.late
 	if t.writes {
-		if own := t.conn.plan.came(Commits); own != nil {
+		if own := t.conn.plan.came(Commits, t.conn.writes...); own != nil {
 			fault = own
 		}
 	}

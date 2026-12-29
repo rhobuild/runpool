@@ -309,10 +309,13 @@ func (m Maker) capsule(life, soon, both context.Context, j Job, network engine.J
 	}
 	said = m.listen(life, id, theCapsule, false, tell)
 	word, err := said.ready(both)
-	if err != nil {
-		return voice{}, "", fmt.Errorf("%s: %w", theCapsule, err)
+	switch {
+	case err == nil:
+		return said, word.Runner, nil
+	case word.Word != "":
+		return voice{}, "", fmt.Errorf("%w: %w", ErrUnready, err)
 	}
-	return said, word.Runner, nil
+	return voice{}, "", fmt.Errorf("%s: %w", theCapsule, err)
 }
 
 // fill copies into a container what it is given before it starts. The programs are never

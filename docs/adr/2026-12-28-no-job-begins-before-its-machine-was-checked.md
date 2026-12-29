@@ -4,7 +4,8 @@
 
 ## Status
 
-Accepted.
+Superseded by
+[A machine is checked as soon as an image is in force](2026-12-28-a-machine-is-checked-as-soon-as-an-image-is-in-force.md).
 
 ## Context
 

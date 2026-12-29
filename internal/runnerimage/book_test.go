@@ -44,10 +44,6 @@ func (b *book) PassImage(ctx context.Context, id ID, runnerVersion string) error
 	return b.w.take(ctx, func(ctx context.Context) error { return b.real().PassImage(ctx, id, runnerVersion) })
 }
 
-func (b *book) MakeImageCurrent(ctx context.Context, id ID) error {
-	return b.w.take(ctx, func(ctx context.Context) error { return b.real().MakeImageCurrent(ctx, id) })
-}
-
 func (b *book) FailImage(ctx context.Context, id ID, why ErrorInfo) error {
 	return b.w.take(ctx, func(ctx context.Context) error { return b.real().FailImage(ctx, id, why) })
 }

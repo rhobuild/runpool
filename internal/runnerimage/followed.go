@@ -22,13 +22,14 @@ type followed struct {
 
 // aim is to have one image here and checked.
 type aim struct {
-	pull, check try
-	cuts        int                  // of its pulls in a row, by a disk that got low
-	room        int64                // the most that was free as one of those pulls began
-	verdict     *verdict             // until the book has it
-	refused     map[string]ErrorInfo // the profiles that it does not serve, though it passed as another one
-	until       time.Time            // the rest of one that failed, once this program knows it
-	noted       ErrorInfo            // what the book was last given of it
+	pull   try
+	cuts   int                 // of its pulls in a row, by a disk that got low
+	room   int64               // the most that was free as one of those pulls began
+	unfit  error               // why what its pull brought can serve nobody, until the book has it
+	checks map[string]*checked // as each profile
+	runner string              // its version, as a check of these said it
+	until  time.Time           // the rest of one that failed, once this program knows it
+	noted  ErrorInfo           // what the book was last given of it
 }
 
 // rest leaves an image that failed for some time, by the clock of this program: that of the
@@ -40,33 +41,35 @@ func (f *followed) id(digest string) ID { return ID{f.reference, digest} }
 func (f *followed) aim(digest string) *aim {
 	a := f.aims[digest]
 	if a == nil {
-		a = new(aim)
+		a = &aim{checks: map[string]*checked{}}
 		f.aims[digest] = a
 	}
 	return a
 }
 
-// forget leaves what was tried with images that the reference has no more, by the rows that it has.
+// forget leaves what was tried with images that the reference has no more, by the rows that it has, and
+// what was known of one that failed: its checks may have passed before.
 func (f *followed) forget(has rows) {
 	f.written = has.current != nil || has.previous != nil || has.candidate != nil || has.failed != nil
 	for digest, a := range f.aims {
-		if has.of(digest) == nil {
+		switch r := has.of(digest); {
+		case r == nil:
 			a.pull.leave()
-			a.check.leave()
+			a.unknown()
 			delete(f.aims, digest)
+		case r == has.failed && time.Now().Before(a.until):
+			a.unknown()
 		}
 	}
 }
 
-// follow gives each reference that the profiles name, and which one is of each profile.
-func (p *Parts) follow() (all []*followed, references map[string]string) {
-	references = map[string]string{}
+// follow gives each reference that the profiles name.
+func (p *Parts) follow() (all []*followed) {
 	for _, one := range p.Profiles {
 		n := nameOf(one.Image)
 		if one.Image == "" {
 			n = ofRelease(p.Default)
 		}
-		references[one.Name] = n.reference
 		i := slices.IndexFunc(all, func(f *followed) bool { return f.reference == n.reference })
 		if i < 0 {
 			i = len(all)
@@ -78,24 +81,20 @@ func (p *Parts) follow() (all []*followed, references map[string]string) {
 			f.credentials = append(f.credentials, one.Credential)
 		}
 	}
-	return all, references
+	return all
 }
 
 // rows are those of one reference, but for what is retiring.
 type rows struct {
 	current, previous, candidate, failed *Row
-	elsewhere                            map[string]string // the runner of each digest that passed by another reference
-	ours                                 map[string]bool   // the digests that Runpool pulled by the same name for another reference
+	ours                                 map[string]bool // the digests that Runpool pulled by the same name for another reference
 }
 
 func rowsOf(all []Row, reference string) (has rows) {
-	has.elsewhere, has.ours = map[string]string{}, map[string]bool{}
+	has.ours = map[string]bool{}
 	for i := range all {
 		r := &all[i]
 		if r.Reference != reference {
-			if r.Passed {
-				has.elsewhere[r.Digest] = r.RunnerVersion
-			}
 			if !r.Preexisting && r.name() == (ID{reference, r.Digest}).name() {
 				has.ours[r.Digest] = true
 			}

@@ -18,8 +18,7 @@ import (
 )
 
 // TestEachStepMayBeCut: the controller is stopped in it, or it gives an error, and in both cases
-// it was done or it was not. The end is the same, and no image is checked again that the rows
-// say has passed.
+// it was done or it was not. The end is the same, and each controller checks once what it serves with.
 func TestEachStepMayBeCut(t *testing.T) {
 	for _, how := range []cut{{"stopped before it", false, true}, {"stopped after it", true, true}, {"refused", false, false}, {"done, with its answer lost", true, false}} {
 		t.Run(how.name, func(t *testing.T) {
@@ -34,7 +33,7 @@ func TestEachStepMayBeCut(t *testing.T) {
 					w.has("second current", "third failed start_failing")
 					w.gives("java", "second")
 					w.machine("second", "third")
-					for one, times := range map[string]int{"first for java": 1, "second for java": 1, "third for java": 2} {
+					for one, times := range map[string]int{"first for java": 2, "second for java": 5, "third for java": 2} {
 						if checks := w.checkedTimes(one); checks < times || checks > times+1 || n == 0 && checks > times {
 							w.Errorf("it was checked %d times: %s", checks, one)
 						}
@@ -111,19 +110,27 @@ func (c cut) at(w *world, n int) (came func() int) {
 	return func() int { return int(count.Load()) }
 }
 
-// TestACandidateIsCheckedAfterARestart, also while the registry says nothing to the next controller.
-func TestACandidateIsCheckedAfterARestart(t *testing.T) {
+// TestNoJobBeginsBeforeAnImageIsCheckedAgain by each controller: what its profiles give to a job, and what
+// tries it, may be others since. It pulls nothing again, also not a candidate that waits for its check while
+// the registry says nothing.
+func TestNoJobBeginsBeforeAnImageIsCheckedAgain(t *testing.T) {
 	play(t, func(w *world) {
 		w.first()
-		w.publish(java, "second")
 		w.checking(lasting(time.Hour))
+		w.restart(ofJava)
+		w.wait(59 * time.Minute)
+		w.gives("java", "")
+		w.wait(2 * time.Minute)
+		w.gives("java", "first")
+		w.publish(java, "second")
 		w.wait(90 * time.Minute)
 		w.engine.Break(enginetest.Digest, enginetest.Always(engine.ErrNotFound))
 		w.restart(ofJava)
-		w.gives("java", "first")
 		w.wait(61 * time.Minute)
+		w.gives("java", "first")
+		w.wait(time.Hour)
 		w.gives("java", "second")
-		w.checkedWere("first for java", "second for java", "second for java")
+		w.checkedWere("first for java", "first for java", "second for java", "first for java", "second for java")
 		if n := w.engine.Calls(enginetest.Pull); n != 2 {
 			w.Errorf("it pulled %d times", n)
 		}

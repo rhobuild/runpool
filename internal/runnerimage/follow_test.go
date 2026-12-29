@@ -55,7 +55,8 @@ func TestATagIsAskedEachHour(t *testing.T) {
 	})
 }
 
-// TestAReleaseServesWithTheImageBefore until the one that it brings passed.
+// TestAReleaseServesWithTheImageBefore until the one that it brings passed. That one is checked last,
+// since no job begins before the first one was.
 func TestAReleaseServesWithTheImageBefore(t *testing.T) {
 	play(t, func(w *world) {
 		w.parts.Default = w.publish("runners.test/runner:1", "first")
@@ -65,25 +66,11 @@ func TestAReleaseServesWithTheImageBefore(t *testing.T) {
 		w.parts.Default = w.publish("runners.test/runner:2", "second")
 		w.checking(lasting(time.Hour))
 		w.restart(Profile{Name: "small"})
+		w.wait(61 * time.Minute)
 		w.gives("small", "first")
 		w.has("first current", "second candidate")
 		w.wait(time.Hour)
 		w.gives("small", "second")
-	})
-}
-
-// TestADigestThatPassedServesByEachName: the file pins the image that its tag has already. The
-// bytes are the same, so nothing is to be checked again, and the profile has no moment with none.
-func TestADigestThatPassedServesByEachName(t *testing.T) {
-	play(t, func(w *world) {
-		pinned := w.first()
-		w.checking(lasting(5 * time.Hour))
-		w.restart(Profile{Name: "java", Image: java + "@" + digestOf(pinned)})
-		w.gives("java", "first")
-		if got, _ := w.keeper.Of("java"); got.RunnerVersion != version {
-			w.Errorf("its runner is %q", got.RunnerVersion)
-		}
-		w.checkedWere("first for java")
 	})
 }
 

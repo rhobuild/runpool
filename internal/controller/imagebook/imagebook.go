@@ -39,7 +39,7 @@ func (b Book) Images(ctx context.Context) (rows []runnerimage.Row, err error) {
 			id := runnerimage.ID{Reference: i.Reference, Digest: i.Digest}
 			rows = append(rows, runnerimage.Row{
 				ID: id, RunnerVersion: i.RunnerVersion, State: runnerimage.State(i.State), ErrorInfo: runnerimage.ErrorInfo{Code: i.Code, Message: i.Message},
-				TriedAt: tried, Passed: !i.CheckPassedAt.IsZero(), StartFailures: i.ConsecutiveStartFailures,
+				TriedAt: tried, StartFailures: i.ConsecutiveStartFailures,
 				Preexisting: i.Preexisting, InUse: used[id],
 			})
 		}
@@ -62,10 +62,6 @@ func (b Book) PassImage(ctx context.Context, id runnerimage.ID, runnerVersion st
 	return b.Store.Update(ctx, func(tx *state.Tx) error {
 		return errors.Join(tx.RecordImageCheckPassed(id.Reference, id.Digest, runnerVersion), tx.MakeImageCurrent(id.Reference, id.Digest))
 	})
-}
-
-func (b Book) MakeImageCurrent(ctx context.Context, id runnerimage.ID) error {
-	return b.Store.Update(ctx, func(tx *state.Tx) error { return tx.MakeImageCurrent(id.Reference, id.Digest) })
 }
 
 func (b Book) FailImage(ctx context.Context, id runnerimage.ID, why runnerimage.ErrorInfo) error {

@@ -28,9 +28,12 @@ var errUnleft = errors.New("its session was not closed in the time of the stop")
 type servingParts struct {
 	// Book is the one of the pool. By its Image a profile, by its name in the configuration, has an image
 	// in which its next runner begins, or none.
-	Book     Book
-	Pool     *runners.Pool
-	Jobs     *jobs // of the machine of that pool
+	Book Book
+	Pool *runners.Pool
+	Jobs *jobs // of the machine of that pool
+	// Unfit says why no job works with what a profile gives to it, by its name in the configuration, or
+	// that this is not known yet.
+	Unfit    func(profile string) (known bool, why error)
 	Accounts *account.Accounts
 	Profiles []config.Profile
 	Beats    *beats // each listener is in it for as long as he listens
@@ -120,7 +123,7 @@ func sizeOf(p config.Profile) runners.Resources {
 
 // Serve lets a set take jobs, and has it heard. A set whose profile has no image stays closed until a
 // call that finds one, and its session announces zero meanwhile. So does one whose profile has a wrong
-// file, until a controller reads that one right.
+// file, until a controller reads that one right, or one with which no job works.
 //
 // It says whether the set takes jobs now. One that has a session and can start no runner does not take
 // the place of the set of before, which goes on with the jobs of the labels that both have.
@@ -146,11 +149,17 @@ func (s *servings) serve(r scalesets.Row, image bool) (open bool, news error) {
 	one := s.of(r)
 	s.Jobs.Cache(r.ID, r.CacheVolume)
 	wrong := s.Jobs.Wrong(r.Profile)
-	never := s.Pool.Serve(s.served(r.ID, r.Profile, !image || wrong != nil))
-	unfit := errors.Join(never, wrong)
+	now := s.served(r.ID, r.Profile, !image || wrong != nil)
+	known, unfit := true, errors.Join(s.Pool.Serve(now), wrong)
+	if unfit == nil {
+		known, unfit = s.Unfit(now.Profile)
+	}
 	one.over = false
 	s.adjust(one)
-	return one.heard() && image && unfit == nil, s.judge(one, unfit)
+	if open = one.heard() && image && unfit == nil; known {
+		news = s.judge(one, unfit)
+	}
+	return open, news
 }
 
 // Close lets a set take no more jobs, and says whether nothing of it is left here. Its session stays

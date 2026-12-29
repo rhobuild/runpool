@@ -57,9 +57,11 @@ func (s *stand) helper(ctx context.Context, p enginetest.Process) int {
 	if err != nil {
 		s.Error(err)
 	}
-	if order.Try && s.cannot != "" {
-		say(failed(s.cannot))
-		return protocol.NoRunner
+	if order.Try && s.tries != nil {
+		if w := s.tries(order); w.Word != "" {
+			say(w)
+			return protocol.NoRunner
+		}
 	}
 	say(protocol.Word{Word: protocol.Ready, Runner: "2.339.1"})
 	line, err := bufio.NewReader(p.In).ReadString('\n')
@@ -74,6 +76,7 @@ func (s *stand) helper(ctx context.Context, p enginetest.Process) int {
 		s.states = append(s.states, r.State)
 		s.mu.Unlock()
 	}
+	s.given.Add(1)
 	runner, err := s.github.StartRunner(strings.TrimSpace(line))
 	if err != nil || s.broken {
 		return protocol.NoRunner

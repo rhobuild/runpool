@@ -338,7 +338,10 @@ func TestWhatAReadingTells(t *testing.T) {
 			is:   changes{imageIs("acme/java:rc", state.ImageFailed, "image_refused", 0), imageIs("acme/java:RC", state.ImageFailed, "image_refused", 0)},
 			told: "image_refused acme/java:rc; image_refused acme/java:RC",
 		},
-		"one leaves": {is: changes{imageIs(java, state.ImageRetiring, "image_missing", 0)}},
+		"no job works in a new one": {is: changes{imageIs(java, state.ImageCandidate, "profile_invalid", 0)}, told: "profile_invalid " + java, says: "another image of this name goes on"},
+		"nor in the one in force":   {is: changes{func(s *Seen) { s.Images[0].ErrorInfo = errorOf("profile_invalid", 0) }, imageIs(java, state.ImagePrevious, "", 0)}},
+		"its tag went back to one":  {is: changes{imageIs(java, state.ImagePrevious, "profile_invalid", 0)}, told: "profile_invalid " + java},
+		"one leaves":                {is: changes{imageIs(java, state.ImageRetiring, "image_missing", 0)}},
 		"a registry fails": {
 			is: changes{imageIs(java, state.ImageCurrent, "registry_failing", time.Hour), imageIs(java, state.ImageCandidate, "registry_failing", 0),
 				imageIs(java, state.ImageCandidate, "registry_failing", 11*minute), imageIs(toolsImage, state.ImageCandidate, "registry_failing", 0)},

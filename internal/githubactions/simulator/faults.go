@@ -27,6 +27,8 @@ type Fault struct {
 	lacks []string
 	// wait is how long the answer asks to wait, or empty.
 	wait string
+	// of says which calls it reaches, or is nil for each.
+	of func(Route) bool
 }
 
 // form is how much of an answer arrives.
@@ -75,6 +77,13 @@ func Cut(n int) Fault { return Fault{times: n, does: true, form: half} }
 // Without does what the next n calls ask, and answers with no such fields.
 func Without(n int, fields ...string) Fault { return Fault{times: n, does: true, lacks: fields} }
 
+// Of has the fault reach the calls of which the test says so. It is asked as each one comes, and
+// may end whoever calls. It may not call the simulator.
+func (f Fault) Of(which func(Route) bool) Fault {
+	f.of = which
+	return f
+}
+
 type broken struct {
 	Fault
 	left int
@@ -99,7 +108,7 @@ func (g *GitHub) Break(route Route, fault Fault) (mend func()) {
 func (g *GitHub) faultOf(route Route) *Fault {
 	for _, at := range []Route{route, Everything} {
 		b := g.faults[at]
-		if b == nil {
+		if b == nil || b.of != nil && !b.of(route) {
 			continue
 		}
 		if b.times > 0 {
