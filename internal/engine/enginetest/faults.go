@@ -11,6 +11,7 @@ type Fault struct {
 	times int // how many it reaches then, or zero for all until it is mended
 	err   error
 	form  form
+	of    func(Call) bool // which calls it reaches, or nil for each
 }
 
 type form int
@@ -47,6 +48,13 @@ func (f Fault) After(n int) Fault {
 	return f
 }
 
+// Of has the fault reach the calls of which the test says so. It is asked as each one comes, and
+// may end whoever calls. It may not call the engine.
+func (f Fault) Of(which func(Call) bool) Fault {
+	f.of = which
+	return f
+}
+
 type broken struct {
 	Fault
 	came int
@@ -72,7 +80,7 @@ func (e *Engine) Break(call Call, fault Fault) (mend func()) {
 func (e *Engine) faultOf(call Call) *Fault {
 	for _, at := range []Call{call, Everything} {
 		b := e.faults[at]
-		if b == nil {
+		if b == nil || b.of != nil && !b.of(call) {
 			continue
 		}
 		if b.came++; b.came <= b.skip {

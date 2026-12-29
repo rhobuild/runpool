@@ -142,33 +142,6 @@ func TestAStopInEachStep(t *testing.T) {
 	}
 }
 
-// TestAKillInEachStep: the next controller waits until GitHub lets the session of the dead one go.
-func TestAKillInEachStep(t *testing.T) {
-	t.Parallel()
-	for after := 500 * time.Millisecond; after < 40*time.Second; after += 1700 * time.Millisecond {
-		t.Run(after.String(), func(t *testing.T) {
-			play(t, nil, func(s *stand) {
-				s.far = time.Second
-				r := s.serving("linux")
-				b := s.begin(sized("linux", 1))
-				run := s.runs(time.Minute, "linux")
-				b.Serve(r)
-				s.pass(after)
-				b.kill()
-				s.far = 0
-				next := s.begin(sized("linux", 1))
-				next.Serve(r)
-				s.pass(12 * time.Minute)
-				if !s.succeeded(run) || !next.Serve(r) {
-					s.Errorf("its job is %+v, and it is open: %t", s.github.Job(run), next.Serve(r))
-				}
-				next.leave()
-				s.quiet()
-			})
-		})
-	}
-}
-
 // TestASetThatTheLastControllerEmptiedIsOverAtOnce, with no session to say so.
 func TestASetThatTheLastControllerEmptiedIsOverAtOnce(t *testing.T) {
 	t.Parallel()

@@ -6,6 +6,7 @@ package statetest
 import (
 	"bytes"
 	"context"
+	"strings"
 	"sync"
 )
 
@@ -35,6 +36,7 @@ type Fault struct {
 	times int // how many it reaches then, or zero for all until it is mended
 	err   error
 	form  form
+	of    func(change string) bool // which commits it reaches, or nil for each
 
 	goesOn chan struct{} // closed when a disk that hangs does
 }
@@ -80,6 +82,14 @@ func (f Fault) After(n int) Fault {
 	return f
 }
 
+// Of has a fault of Commits reach those of which the test says so. It is asked as each one comes, by
+// the names that sqlc gives to the statements that write in the change, and may end whoever makes
+// it. It may not call the store.
+func (f Fault) Of(which func(change string) bool) Fault {
+	f.of = which
+	return f
+}
+
 // answer is the error of a call that goes wrong, when it comes.
 func (f *Fault) answer(ctx context.Context) error {
 	if f.form == never {
@@ -108,7 +118,8 @@ type plan struct {
 // what it would learn is of no store.
 func (s *Store) Break(call Call, fault Fault) (mend func()) {
 	s.t.Helper()
-	if fault.form == done && (call == Statements || call == Rows) || fault.form == never && call == Commits || fault.form == hangs && call != Commits {
+	if fault.form == done && (call == Statements || call == Rows) || fault.form == never && call == Commits ||
+		(fault.form == hangs || fault.of != nil) && call != Commits {
 		s.t.Fatalf("SQLite has no such fault of its %s", call)
 	}
 	p, b := s.plan, &broken{Fault: fault}
@@ -135,8 +146,9 @@ func (s *Store) Calls(call Call) int {
 	return s.plan.calls[call]
 }
 
-// came counts a call, and gives the fault that reaches it, which it spends.
-func (p *plan) came(call Call) *Fault {
+// came counts a call, and gives the fault that reaches it, which it spends. A commit has the names
+// of the statements that write in it.
+func (p *plan) came(call Call, change ...string) *Fault {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	names := []Call{call}
@@ -148,7 +160,7 @@ func (p *plan) came(call Call) *Fault {
 	}
 	for _, name := range names {
 		b := p.faults[name]
-		if b == nil {
+		if b == nil || b.of != nil && !b.of(strings.Join(change, " ")) {
 			continue
 		}
 		if b.came++; b.came <= b.skip {
