@@ -4,6 +4,7 @@
 package capsule
 
 import (
+	"cmp"
 	"context"
 	"testing"
 	"testing/synctest"
@@ -47,12 +48,12 @@ func fails(ctx context.Context, p enginetest.Process) int {
 type drowsy struct{ Engine }
 
 func (e drowsy) Output(ctx context.Context, id string, since time.Time, b engine.Bound, each func(line []byte)) (int64, error) {
-	after := silence - time.Second
+	after := Silence - time.Second
 	return e.Engine.Output(ctx, id, since, b, func(line []byte) {
 		if pause(ctx, after) == nil {
 			each(line)
 		}
-		after = 2 * time.Second
+		after = 10 * time.Second
 	})
 }
 
@@ -63,17 +64,19 @@ func TestWhoeverIsNotHeardMayHaveAJob(t *testing.T) {
 		inside        enginetest.Program
 		breaks        func(t *testing.T, s *stage)
 		busy, unknown bool
+		silence       time.Duration // or Silence
 	}{
-		"it has one":                               {inside: takes(0, long), busy: true},
-		"it takes one meanwhile":                   {inside: takes(4*time.Minute, long), busy: true},
-		"it has none":                              {inside: takes(long, 0)},
-		"it ends meanwhile":                        {inside: takes(4*time.Minute, 0)},
-		"it fails meanwhile":                       {inside: fails},
-		"it is taken away meanwhile":               {inside: takes(long, 0), breaks: func(t *testing.T, s *stage) { time.AfterFunc(time.Minute, func() { s.clean(t) }) }},
-		"it is not ready":                          {inside: waits, unknown: true},
-		"the engine gives nothing of what it says": {inside: takes(long, 0), breaks: func(t *testing.T, s *stage) { s.Break(enginetest.Output, enginetest.Never()) }, unknown: true},
-		"the engine is lost and comes back":        {inside: takes(long, 0), breaks: func(t *testing.T, s *stage) { go away(s, time.Second, time.Second) }, unknown: true},
-		"the engine is late with what it says":     {inside: takes(0, long), breaks: func(_ *testing.T, s *stage) { s.maker.Engine = drowsy{s.maker.Engine} }, busy: true},
+		"it has one":                                     {inside: takes(0, long), busy: true},
+		"it takes one meanwhile":                         {inside: takes(4*time.Minute, long), busy: true},
+		"it has none":                                    {inside: takes(long, 0)},
+		"it ends meanwhile":                              {inside: takes(4*time.Minute, 0)},
+		"it fails meanwhile":                             {inside: fails},
+		"it is taken away meanwhile":                     {inside: takes(long, 0), breaks: func(t *testing.T, s *stage) { time.AfterFunc(time.Minute, func() { s.clean(t) }) }},
+		"it is not ready":                                {inside: waits, unknown: true},
+		"the engine gives nothing of what it says":       {inside: takes(long, 0), breaks: func(t *testing.T, s *stage) { s.Break(enginetest.Output, enginetest.Never()) }, unknown: true},
+		"the engine is lost and comes back":              {inside: takes(long, 0), breaks: func(t *testing.T, s *stage) { go away(s, time.Second, time.Second) }, unknown: true},
+		"the engine is late with what it says":           {inside: takes(0, long), breaks: func(_ *testing.T, s *stage) { s.maker.Engine = drowsy{s.maker.Engine} }, busy: true},
+		"the engine is late with it for a short silence": {inside: takes(0, long), breaks: func(_ *testing.T, s *stage) { s.maker.Engine = drowsy{s.maker.Engine} }, busy: true, silence: 5 * time.Second},
 		"the engine goes silent": {inside: takes(long, 0), breaks: func(t *testing.T, s *stage) {
 			time.AfterFunc(time.Second, func() { s.Break(enginetest.State, enginetest.Never()) })
 		}, unknown: true},
@@ -89,7 +92,7 @@ func TestWhoeverIsNotHeardMayHaveAJob(t *testing.T) {
 					tc.breaks(t, s)
 				}
 				began := time.Now()
-				busy, err := s.maker.Busy(t.Context(), id)
+				busy, err := s.maker.Busy(t.Context(), id, cmp.Or(tc.silence, Silence))
 				if busy != tc.busy || (err != nil) != tc.unknown || time.Since(began) > 2*time.Minute {
 					t.Errorf("after %s it says %t, %v", time.Since(began), busy, err)
 				}

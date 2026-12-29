@@ -100,7 +100,7 @@ func TestWhoWaitsForAJobAsItsSetCloses(t *testing.T) {
 	}{
 		"its runner is being made":  {boot / 2, false, boot + jobs},
 		"it went, and another came": {boot + 30*time.Second, true, jobs + time.Minute},
-		"it went, and none came":    {boot + 30*time.Second, false, idleLimit - 30*time.Second + listens + tick},
+		"it went, and none came":    {boot + 30*time.Second, false, idleLimit - 30*time.Second + Listens + tick},
 	} {
 		t.Run(name, func(t *testing.T) {
 			play(t, 2, func(b *bench) {

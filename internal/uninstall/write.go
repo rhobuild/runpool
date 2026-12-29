@@ -34,7 +34,10 @@ func (i Inventory) Write(to io.Writer) error {
 	section(t, "Images", i.Images, image)
 	section(t, "Containers, networks and other volumes", slices.DeleteFunc(slices.Clone(i.Objects), i.lists), func(o engine.Object) string {
 		line := fmt.Sprintf("%s\t%s", o.Kind, o.Name)
-		if o.Owner.Runner != "" {
+		switch {
+		case o.Owner.Part == "":
+			line += "\tstays, since only its label is of this instance"
+		case o.Owner.Runner != "":
 			line += "\tof the runner " + o.Owner.Runner
 		}
 		return line

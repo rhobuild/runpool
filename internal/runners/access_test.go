@@ -107,7 +107,7 @@ func TestTheAccessThatIsToldLastCounts(t *testing.T) {
 	play(t, 1, func(b *bench) {
 		of := b.set(1, 1)
 		b.run()
-		of.hold.Heard(&Limited{For: time.Hour, Err: errWorks})
+		of.hold.Heard(&Limited{For: time.Hour, Err: ErrWorks})
 		s := b.served(of)
 		s.GitHub = func() (GitHub, *Hold) { return of, new(Hold) }
 		if err := b.Serve(s); err != nil {
@@ -155,7 +155,7 @@ func TestWhoAsksIsThatOfAfterTheBook(t *testing.T) {
 		b.run()
 		b.queue(of, time.Minute)
 		b.pass(boot + time.Second)
-		of.hold.Heard(&Limited{For: 30 * time.Minute, Err: errWorks})
+		of.hold.Heard(&Limited{For: 30 * time.Minute, Err: ErrWorks})
 		b.pass(2 * time.Minute)
 		b.hub.is(func() {
 			if of.last != 0 {
@@ -179,7 +179,7 @@ func (c changing) asks(call string) error {
 		return nil
 	}
 	c.is(func() { c.hold = c.to })
-	return &Limited{For: c.limit, Err: errWorks}
+	return &Limited{For: c.limit, Err: ErrWorks}
 }
 
 func (c changing) NewRunner(ctx context.Context, name string) (int64, secret.Text, error) {
@@ -250,7 +250,7 @@ func TestAWaitForGitHubIsThatOfTheCredentialOfNow(t *testing.T) {
 		b.run()
 		b.queue(of, time.Minute)
 		b.pass(30 * time.Second)
-		of.hold.Heard(&Limited{For: time.Hour, Err: errWorks})
+		of.hold.Heard(&Limited{For: time.Hour, Err: ErrWorks})
 		b.Close(1)
 		b.pass(10 * time.Minute)
 		if b.Close(1) {
