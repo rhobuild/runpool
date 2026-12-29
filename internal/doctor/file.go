@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 
+	"github.com/rhobuild/runpool/v2/internal/address"
 	"github.com/rhobuild/runpool/v2/internal/config"
 	"github.com/rhobuild/runpool/v2/internal/controller/account"
 )
@@ -49,6 +51,15 @@ func (f File) Look(ctx context.Context, tell func(Finding)) (read *config.File, 
 	if read.Network.UnsafePrivateNetworks {
 		tell(Finding{Warning, "the networks", "with network.unsafePrivateNetworks: true the jobs of every profile reach the private networks and those that " +
 			"this machine is on, though not the machine itself: name in network.denyCIDRs each network that they have to stay out of"})
+	}
+	var hosts []string
+	for _, t := range read.Targets {
+		for _, a := range t.URLs {
+			if !address.GitHubRuns(a.Host) && !slices.Contains(hosts, a.Host) {
+				hosts = append(hosts, a.Host)
+				tell(Finding{Warning, "the server " + a.Host, "GitHub does not run it, and the credentials of its addresses go there: make sure that it is the GitHub Enterprise Server that you mean"})
+			}
+		}
 	}
 	words(read, f.Architecture, tell)
 	files, err = fromDisk(ctx, func(context.Context) ([]config.Files, error) { return read.ReadFiles(f.Path), nil })

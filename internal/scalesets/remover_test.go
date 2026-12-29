@@ -33,7 +33,7 @@ func TestASilentServerIsAskedForOneSetAlone(t *testing.T) {
 		}, func(string) *runners.Hold { return &hold })
 		for _, r := range w.book.rows {
 			f, err := by.Find(t.Context(), r)
-			if there := r.Target.URL == mine; f.There != there || (err == nil) != there || unreachable(err) {
+			if there := r.Target.URL == mine; f.There != there || (err == nil) != there || Unreachable(err) {
 				t.Errorf("of the set at %s it says %t, %v", r.Target.URL, f.There, err)
 			}
 		}

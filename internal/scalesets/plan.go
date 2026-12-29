@@ -84,6 +84,15 @@ type Plan struct {
 	Retire []Retirement // the rows that are not wanted as they are
 }
 
+// Row gives the row of a set that is wanted, or none when it has none yet.
+func (p Plan) Row(w Wanted) (Row, bool) {
+	i := slices.IndexFunc(p.Same, func(r Row) bool { return r.is(w) })
+	if i < 0 {
+		return Row{}, false
+	}
+	return p.Same[i], true
+}
+
 // Retirement is of a set that goes once those after it serve, so that no label is ever without a
 // set. One that is not known holds it whatever its state: it may turn out to be this very set.
 // The one of the same group is alone there, and otherwise all those of the target that have the
@@ -148,6 +157,26 @@ func Compare(wanted []Wanted, rows []Row) Plan {
 		}
 	}
 	return p
+}
+
+// First gives which of all that is wanted says what a set has that several addresses of one target ask
+// for, by the rule of Compare. Otherwise is whether this one asks for it by another credential, or not the
+// same of a cache volume, and does not get that.
+func (w Wanted) First(all []Wanted) (first Wanted, otherwise bool) {
+	i := slices.IndexFunc(all, w.same)
+	if !w.known() || i < 0 {
+		return w, false
+	}
+	return all[i], all[i].Credential != w.Credential || all[i].CacheVolume != w.CacheVolume
+}
+
+// MayGet says whether a job of a target that asks for one label alone may go to the set. GitHub gives a job
+// to the sets of its own repository, and to those of the organization or the enterprise that this one is in,
+// where the runner group says which repositories it lets in. Of which enterprise one is nobody knows here.
+func (w Wanted) MayGet(label string, of Target) bool {
+	around := w.Target.Server == of.Server && w.Target.Scope != of.Scope &&
+		(w.Target.Scope == address.Enterprise || strings.HasPrefix(strings.ToLower(of.URL), strings.ToLower(w.Target.URL)+"/"))
+	return (around || w.at(of)) && labels.Set{Labels: w.Labels}.Holds([]string{label})
 }
 
 // known says whether it is known which set this is: GitHub gave both ids, or the one of the
