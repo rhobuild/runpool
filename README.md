@@ -8,6 +8,11 @@
 [![License](https://img.shields.io/github/license/rhobuild/runpool)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/rhobuild/runpool)](https://github.com/rhobuild/runpool/releases)
 
+> [!IMPORTANT]
+> Version 2 is being built on this branch, and is not released yet. Since
+> 25 December 2026, GitHub gives no jobs to the runner in the image of 1.3.0,
+> the latest release.
+
 Runpool runs self-hosted GitHub Actions runners on a single Docker host,
 without Kubernetes. Every job gets a fresh, ephemeral runner in a capsule, a
 container of its own, and the number of runners scales with the jobs that
