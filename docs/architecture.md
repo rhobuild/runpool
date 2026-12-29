@@ -1,113 +1,85 @@
 # Architecture
 
-This document describes the implemented system and its enforced package
-boundaries. Architectural decisions and the measurements behind them are
-retained separately as [ADRs](adr/README.md).
+This page says what the programs of Runpool are made of. The decisions behind it, with
+their reasons, are in the [records](adr/README.md).
 
 ## The shape
 
 ```text
-cmd/runpool
-    -> internal/legacy/command         the CLI tree (Cobra), argument and exit-code contracts
-    -> internal/legacy/app             composition, process lifecycle, the controller loops
-        -> internal/assignment         deliveries, attempts, lifecycle vocabulary
-        -> internal/legacy/allocator   admission credits
-        -> internal/legacy/capsule     prepare, start, inspect one execution capsule
-        -> internal/legacy/lease       the lease machine, the cleanup saga, disposition
-        -> internal/legacy/egress      pure egress policy: deny sets and decisions
-        -> internal/legacy/netsandbox  the egress policy lifecycle: discovery, snapshot, fan-out
-        -> internal/legacy/cache       cache lanes and their garbage collection
-        -> internal/legacy/disk        the disk-pressure state machine
-        -> internal/legacy/doctor      host preflight
-        -> internal/credential         what a credential is, and the file of its secret
-        -> internal/legacy/credential
-                                       what a configuration of version 1 says of them
-        -> internal/regularfile        opens what a person put on the machine, and says what closes it
-        -> internal/secret             a text that is shown by nothing that prints it
-        -> internal/legacy/store       all durable state: schema, migrations, queries
-        -> internal/legacy/config      configuration, defaults, validation
-        -> internal/address            the address of a target, read in one place
+cmd/runpool                            the controller and the commands of an operator
+    -> internal/command                one tree of commands, with their options and exit codes
+        -> internal/config             the configuration, which is read whole or refused
+        -> internal/migration          what an older version left, and the way from it
+        -> internal/controller         joins the parts of the program that serves
+            -> internal/runners        how many runners there are, and the life of each one
+            -> internal/scalesets      the scale sets that GitHub has to hold
+            -> internal/runnerimage    the image in which the next runner of a profile begins
+            -> internal/capsule        the network, the gateway and the container of one job
+            -> internal/isolation      the check that the machine keeps a job in
+            -> internal/disk           how much is free where jobs write
+            -> internal/hostnet        the networks, addresses and links of a machine
+            -> internal/state          what stays from one start to the next, in SQLite
+            -> internal/githubactions  the calls to GitHub
+            -> internal/engine         the port of the container engine
+                -> internal/engine/docker
+                                       its one adapter
+        -> internal/doctor             what would keep a controller from serving
+        -> internal/status             the document of an instance, and its page
+        -> internal/uninstall          takes away what an instance made
+    -> internal/version                the version and the commit of the program
 
-cmd/runpool-helper                     pid 1 beside a job of version 2, for Linux
-                                       alone: nothing starts it yet
+cmd/runpool-helper                     pid 1 in the container of a job and in its gateway,
+                                       for Linux alone
     -> internal/helper                 the life of a capsule, from its order to its end
         -> internal/helper/protocol    what the controller and the helper say to each other
-            -> internal/secret         a text that is shown by nothing that prints it
     -> internal/gateway                the one neighbour of a capsule: its rules and its names
         -> internal/egress             what a job may reach
     -> internal/isolation/probe        tries from inside what a job must not reach
         -> internal/isolation/witness  which numbers reached a machine, and who sends them
-        -> internal/hostnet            the networks, addresses and links of a machine
+        -> internal/hostnet
     -> internal/netroute               by which way a container sends, and whom it asks for names
-
-internal/githubactions                 the provider adapter
-internal/engine                        the container engine Runpool asks for
-internal/engine/docker                 the Moby adapter
 ```
 
-`internal/legacy` has the product of version 1 with its tests, and the first
-program is that product. What version 1 uses outside it is shared with
-version 2, but for `internal/assignment`, which stands there because the
-adapters still take its types. Version 2 imports nothing of `internal/legacy`
-but in tests that ask version 1 itself. The folder leaves whole when version 2
-takes its place.
+The small packages that several of these share are not in the tree. The comment of each
+package says what it is for.
 
-`internal/legacy/gateway` is the egress relay of version 1: its server, proxy, DNS
-and firewall. The relay runs inside the gateway container, and
-`internal/legacy/app` does not import it: the controller's part is computing the
-policy and handing it over. No program of this tree starts it.
+`internal/controller` is the one place that joins what decides to what acts.
+`internal/runners` and `internal/scalesets` decide over the runners and the scale sets, and
+know neither SQLite, nor Docker, nor the client of GitHub: the arrow never points from them
+to one of those. Of the product, `internal/githubactions` alone imports the client of
+GitHub, and `internal/engine/docker` alone that of Docker.
 
-`internal/engine` has two vocabularies. The controller speaks the one of
-`engine.go`. The interface `Engine`, with the types in the files beside it, is
-everything that Runpool may ask of an engine, by its property and never by the
-name of a driver. The packages of version 2 ask through it, each for what it
-needs, and no program runs them yet.
+`internal/engine` has two vocabularies. The interface `Engine`, with the types in the files
+beside it, is everything that version 2 may ask of an engine, by its property and never by
+the name of a driver. The one of `engine.go` is of version 1, but for the errors, the kinds of an
+object and the short form of an id, which both use.
 
-The tree above is what hangs off the two binaries. Six more things under
-`internal/` hang off none, and are not meant to. Two run through `go run`:
-`internal/legacy/command/gen` and `internal/legacy/store/schema/gen`, which
-write generated files. They live beside the packages whose types they drive.
-Tests alone import four more:
-`internal/githubactions/simulator`, which answers over HTTP as GitHub does,
-`internal/engine/enginetest`, which is an engine in memory,
+Tests alone import four packages: `internal/githubactions/simulator`, which answers over
+HTTP as GitHub does, `internal/engine/enginetest`, which is an engine in memory,
 `internal/gateway/gatewaytest`, which has the gateways of that engine, and
-`internal/state/statetest`, whose store is a real one that fails when a test
-asks for it.
+`internal/state/statetest`, whose store is a real one that fails when a test asks for it.
+They stay out of the product: a server that accepts a known token, or a store that loses
+what it was told, has no place in a release.
 
 The programs of the repository itself are in `tools/`, each in a folder: those
 that check and build it, the one that writes `docs/cli.md`, and the pins of the
 programs of other authors. Of the product they use `internal/atomicfile` and
 the words of `internal/helper/protocol` alone, but for `tools/reference`, which
 asks `internal/command` for the texts of that page. `Dockerfile`, at the root, is
-the recipe of the image of version 2. `tools/check` and `tools/retry` are tools of
+the recipe of the image. `tools/check` and `tools/retry` are tools of
 `go.mod`, since `go tool` keeps the code that a program ends with and the signals
 that it gets. `tools/cell/install` is compiled before it runs, as root, and the
 others run through `go run`.
 
-What version 2 is made of also stands under `internal/` before a program calls
-it. The comment of each package says what it is for, and its place in the tree
-comes with the change that connects it.
+## The code of version 1
 
-The four that tests alone import stay out of the product: a server that accepts
-a known token, or a store that loses what it was told, has no place in a release.
+`internal/legacy` has the product of version 1 with its tests. No program of this tree
+starts it, and version 2 imports nothing of it but in tests that ask version 1 itself.
+`internal/assignment` stands outside it because the adapters still take its types.
 
-The arrow never points from lifecycle or state domains to a provider: core
-packages may not depend on `internal/githubactions` or on the provider SDK,
-directly or transitively. `internal/legacy/app` is deliberately exempt because
-injecting the adapter is its job -- which is why the egress policy lifecycle
-lives in `internal/legacy/netsandbox` rather than beside it: a security
-decision belongs under the rules, not in the one package that is outside them.
-That exemption is for the adapter alone. Two packages import the provider SDK:
-the adapter, and the live contracts of the provider, which ask GitHub what the
-SDK does. The configuration schema names GitHub scale-set settings because
-GitHub Actions is the only supported provider; it does not claim a generic
-provider API that does not exist.
-
-`internal/legacy/app` is the composition boundary. It owns process lifecycle and
-provider-facing control loops; durable state transitions and resource
-lifecycle rules remain in the packages it composes. The reconciler stays at
-this boundary because adoption needs both provider bindings and neutral lease
-state, and that provider dependency may not move into a core package.
+The sections below, up to *Further reading*, describe that code. What version 2 does
+instead is in the [records](adr/README.md), and what it keeps a job from is in the
+[threat model](threat-model.md).
 
 ## One job, one capsule, one budget
 
@@ -116,7 +88,7 @@ GitHub Actions runner, and the job's own Docker daemon, with every
 container the job launches inside it. One container means one aggregate
 cgroup, so what a job starts through its Docker daemon stays in its tier.
 The capsule is privileged, which gives a job the authority of root on the
-host: the [threat model](security/threat-model.md) says what follows.
+host: the [threat model](threat-model.md) says what follows.
 
 The long-lived provider credential remains in the controller and never enters a
 capsule. A per-runner JIT bundle travels over `exec` stdin onto a 0600 tmpfs;
@@ -282,6 +254,6 @@ the whole life of its job, and no later pass would revisit it.
 
 ## Further reading
 
-- [Threat model](security/threat-model.md) — what is defended and what is accepted
-- [ADRs](adr/README.md) — each decision that limits the code, with its reason
-- [Runbook](runbook.md) — every operational procedure
+- [Threat model](threat-model.md): what is protected, from whom, and what nothing stops.
+- [Records](adr/README.md): each decision that limits the code, with its reason.
+- [Operations](operations.md): every procedure of an operator.

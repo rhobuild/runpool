@@ -79,7 +79,6 @@ func newController(ctx context.Context, t *testing.T, k *clock, at *gitHub) *con
 	c.must(ctx, t, errors.Join(os.WriteFile(filepath.Join(c.folder, "compose.yaml"), delivered, 0o644),
 		os.Mkdir(secrets, 0o755), os.WriteFile(key, []byte(at.app.Key.Reveal()), 0o600)))
 	c.run(ctx, t, "sudo -n chown root:root "+key)
-	c.replace(ctx, t)
 	return c
 }
 

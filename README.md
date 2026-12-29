@@ -3,7 +3,7 @@
 [![CI](https://github.com/rhobuild/runpool/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rhobuild/runpool/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/rhobuild/runpool/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/rhobuild/runpool/actions/workflows/codeql.yml)
 [![Go](https://img.shields.io/github/go-mod/go-version/rhobuild/runpool?logo=go&logoColor=white&color=00ADD8)](go.mod)
-[![Docker Engine](https://img.shields.io/badge/Docker_Engine-%E2%89%A528.0-2496ED?logo=docker&logoColor=white)](docs/reference/support-matrix.md)
+[![Docker Engine](https://img.shields.io/badge/Docker_Engine-%E2%89%A529.10.1-2496ED?logo=docker&logoColor=white)](docs/install.md#what-the-machine-needs)
 [![SQLite](https://img.shields.io/badge/SQLite-durable_state-003B57?logo=sqlite&logoColor=white)](docs/architecture.md)
 [![License](https://img.shields.io/github/license/rhobuild/runpool)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/rhobuild/runpool)](https://github.com/rhobuild/runpool/releases)
@@ -13,116 +13,81 @@
 > 25 December 2026, GitHub gives no jobs to the runner in the image of 1.3.0,
 > the latest release.
 
-Runpool runs self-hosted GitHub Actions runners on a single Docker host,
-without Kubernetes. Every job gets a fresh, ephemeral runner in a capsule, a
-container of its own, and the number of runners scales with the jobs that
-wait, up to the limit that you set for the host. A restart of Runpool loses
-no job that it accepted, and a repository can keep a cache between its jobs.
+Runpool runs self-hosted runners of GitHub Actions on one Linux machine with
+Docker, and without Kubernetes. Each job gets a runner of its own, in a container
+that has its own Docker and is removed after it. As many jobs run at once as fit
+in the machine by the size that you give them, and the others wait at GitHub.
 
-## Architecture
+## How it works
 
 ```mermaid
 flowchart LR
-    provider["GitHub Actions scale sets"] -->|"durable deliveries"| controller["Runpool controller"]
-    controller -->|"Moby API"| host["Docker Engine 28+"]
-    host --> capsule["Per-job capsule"]
-    host --> gateway["Per-job egress gateway"]
-    capsule -->|"DNS and HTTP proxy"| gateway
-    capsule --> runtime["Runner + dockerd + job containers"]
-    state[("SQLite state")] --- controller
-    cache[("Repository cache lane")] -. "optional" .- capsule
+    github["GitHub Actions"] <-->|"jobs that wait, new runners"| controller["Controller"]
+    controller -->|"makes and removes"| job["Container of one job:<br/>runner and its own Docker"]
+    controller -->|"makes and removes"| gateway["Gateway of that job"]
+    job -->|"all that it sends"| gateway
+    gateway -->|"public addresses alone"| internet["Internet"]
+    state[("State")] --- controller
+    cache[("Cache volume")] -. "optional" .- job
 ```
 
-The controller has no inbound service dependency. It maintains outbound
-provider sessions, reconciles durable state with Docker, and admits work only
-while scheduling and disk budgets are healthy. See the
-[architecture guide](docs/architecture.md) for package boundaries, identity,
-recovery, and capacity semantics.
+The controller is one container, which Docker Compose starts. It calls GitHub and
+Docker, and needs no domain and no open port. One file says which repositories it
+serves and which machines a job can ask for.
 
-## Why Runpool
+## What it promises
 
-- **Clean execution:** every workload gets a fresh runner, workspace, Docker
-  daemon data root, and control filesystem.
-- **Bounded capacity:** runner, inner daemon, child containers, and egress
-  gateway share an aggregate cgroup budget.
-- **Durable delivery:** assignments are persisted before broker
-  acknowledgement; redelivery is idempotent and ambiguous execution is held
-  for operator review.
-- **Restricted egress:** the default profile provides kernel-enforced
-  no-route isolation plus a policy-enforcing DNS and HTTP relay.
-- **Safe ownership:** cleanup acts only on resources carrying the expected
-  instance labels; Runpool never performs daemon-wide pruning.
-- **Provider-neutral lifecycle core:** delivery, attempt, lease, cache, and
-  cleanup state use opaque provider keys. GitHub-specific configuration and
-  metadata remain at the composition and adapter boundary; GitHub Actions is
-  the only implemented provider.
+- **Each job begins clean:** a new runner, a new Docker and a new workspace.
+  Nothing stays for the next job but the cache volume of a repository that asks for
+  one.
+- **A job keeps to its size.** The kernel holds the job and its gateway together to
+  the processors, the memory and the processes of its profile, and what you reserve
+  for the machine is never given out.
+- **A job reaches the internet, and not your networks.** Its gateway refuses private
+  addresses and the machine, unless the configuration opens them. No job reaches
+  another one.
+- **A restart or an update of Runpool ends no job that runs.** The new controller
+  goes on with it.
+- **Runpool removes only what it made,** which has the labels of its instance.
+- **It says what needs a person,** by `runpool status`, with a code for each thing.
 
-## Security boundary
-
-Runpool is a resource-management, environment-hygiene, and network-policy
-boundary for CI workloads approved by the operator.
+## Where it ends
 
 > [!WARNING]
-> **Runpool is not a hostile code sandbox.** It bounds and cleans up what an
-> approved workload does; it does not contain code you would not have run.
+> **A job is as strong as root on the machine that runs it,** and what stands above
+> holds for a job that does not use that strength. Give Runpool a machine of its own,
+> and only repositories whose authors you would let log in there as root.
 
-Where that boundary ends:
+- **It does not contain hostile code.** Keep public repositories out, since a stranger
+  may open a pull request in them. One gets no jobs until its entry of the
+  configuration accepts it.
+- **No limit holds the disk of one job.** New jobs wait while little is free, and those
+  that run go on.
+- **One controller serves one machine,** with Linux on amd64 or arm64 and Docker Engine
+  29.10.1 or newer, as root. [Support](SUPPORT.md) says what is tried and what is not
+  supported.
 
-- the controller holds the Docker socket, which is host-root authority;
-- capsules are privileged, so **a job has the authority of root on its host**
-  and needs no fault to use it: run only workflows you would trust with that,
-  on a machine of its own;
-- GitHub's required `--jitconfig` interface makes the one-run JIT bundle
-  observable to the assigned workload, although it is kept out of controller
-  persistence, Docker metadata, logs, and later capsules;
-- `shared-daemon` puts the platform and its services within that same reach;
-  `dedicated-daemon`, on a machine of its own, leaves only the CI there, and
-  contains a job no better;
-- public fork pull requests are outside the supported model.
+Read the [threat model](docs/threat-model.md) before you choose a machine for it.
 
-Under `public-internet-only`, direct egress is denied. Proxy-aware HTTP
-clients can use absolute-form requests or CONNECT to allowed addresses on
-ports 80 and 443. CONNECT is an opaque tunnel; Runpool applies destination
-and port policy, not application-layer inspection. `git+ssh`, direct TCP,
-non-DNS UDP, IPv6, and other ports fail closed. Read the complete
-[threat model](docs/security/threat-model.md) before deployment.
+## Documentation
 
-## Deployment
+These pages are of version 2. Those of 1.x are
+[at the tag of 1.3.0](https://github.com/rhobuild/runpool/tree/v1.3.0/docs).
 
-Runpool provides a canonical Docker Compose manifest for its headless
-controller: no domain, reverse-proxy route, or public port is required.
-
-> [!IMPORTANT]
-> A version is [release-qualified](docs/product-contract.md#the-vocabulary) only
-> after its own images passed the complete release workflow. The pages at its tag
-> list the gates and the evidence each one leaves, as
-> [those of v1.3.0](https://github.com/rhobuild/runpool/blob/v1.3.0/docs/release-readiness.md) do.
-
-| Platform | Entry point |
+| Page | What it has |
 | --- | --- |
-| Docker Compose | [`deploy/compose/compose.yaml`](https://github.com/rhobuild/runpool/blob/v1.3.0/deploy/compose/compose.yaml) |
-| A Compose platform | Deploy the canonical Compose file; a platform catalog entry, where the platform has one, derives its template from that same contract |
+| [Installation](docs/install.md) | From a machine with Docker to a finished job |
+| [Configuration](docs/configuration.md) | Each field, its default and when it takes effect |
+| [Workflows](docs/workflows.md) | How a workflow asks for a machine, and what its job finds there |
+| [Operations](docs/operations.md) | Update, watch, copy, restore and remove an instance |
+| [Commands](docs/cli.md) | Each command, with its options and its exit codes |
+| [Status document](docs/status-api.md) | Each field and code of `status --json` |
+| [Threat model](docs/threat-model.md) | What is protected, from whom, and what nothing stops |
+| [Upgrade from 1.x](docs/upgrade-from-1.x.md) | The whole move, and the way back |
+| [Architecture](docs/architecture.md) and [decisions](docs/adr/README.md) | How it is built, and why |
 
-Read the [deployment guide](docs/deployment.md) before installing. The
-Compose contract reads an operator-managed
-[configuration file](https://github.com/rhobuild/runpool/blob/v1.3.0/deploy/compose/config.example.yaml); the example selects
-`shared-daemon` for a host shared with a platform, and illustrates an explicit reserve for
-colocated services. Measure that reserve before deployment. Choose
-`dedicated-daemon` only on an exclusive CI host.
-
-## Project documentation
-
-| Guide | Purpose |
-| --- | --- |
-| [Deployment](docs/deployment.md) | Compose, platforms, credentials, and lifecycle |
-| [Product contract](docs/product-contract.md) | Guarantees, exclusions, and compatibility surfaces |
-| [Architecture](docs/architecture.md) | Components, dependency direction, state, and recovery |
-| [Configuration](docs/reference/configuration.md) | Supported settings and validation rules |
-| [CLI reference](docs/reference/cli.md) | Generated commands, flags, and exit-code behaviour |
-| [Support matrix](docs/reference/support-matrix.md) | Engine compatibility, the machines that prove a release, and provider scope |
-| [Runbook](docs/runbook.md) | Operations, recovery, backup, GC, and uninstall |
-| [Threat model](docs/security/threat-model.md) | Trust boundary, defences, one known weakness, and accepted exposure |
-| [ADRs](docs/adr/README.md) | Architectural decisions and measured constraints |
+[What a version number promises](docs/operations.md#what-a-version-number-promises)
+says which changes break an installation.
 
 ## Contributing and security
 

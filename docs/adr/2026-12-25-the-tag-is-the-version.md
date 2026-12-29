@@ -4,7 +4,8 @@
 
 ## Status
 
-Accepted.
+Superseded by
+[A program states the tag of its commit, which Go writes into it](2026-12-29-a-program-states-the-tag-of-its-commit.md).
 
 ## Context
 

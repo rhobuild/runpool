@@ -26,7 +26,7 @@ This is the whole document of a machine with one profile, one job that runs and 
 
 ```json
 {
-  "schemaVersion": 3, "version": "2.0.0", "instance": "b7f3c1d2",
+  "schemaVersion": 3, "version": "v2.0.0", "instance": "b7f3c1d2",
   "takenAt": "2026-12-29T09:30:00.286741Z",
   "controller": "running",
   "config": {"path": "/etc/runpool/config.yaml", "valid": true, "errors": [], "warnings": []},

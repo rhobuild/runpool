@@ -5,7 +5,6 @@ package main
 
 import (
 	"debug/buildinfo"
-	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -36,37 +35,26 @@ func TestAProgramStatesTheTagThatItWasBuiltFrom(t *testing.T) {
 	if testing.Short() {
 		t.Skip("it compiles the programs twice")
 	}
-	type version struct {
-		Version, Commit string
-		Dirty           bool
-	}
 	root, here := cloneAt(t), runtime.GOOS+"/"+runtime.GOARCH
 	program := filepath.Join(root, "dist", runtime.GOOS, runtime.GOARCH, "runpool")
-	says := func() (says version) {
+	is := func(version string) {
+		t.Helper()
 		if err := build(t.Context(), root, here); err != nil {
 			t.Fatal(err)
 		}
-		out, err := exec.Command(program, "version", "--json").Output()
-		if err := errors.Join(err, json.Unmarshal(out, &says)); err != nil {
-			t.Fatalf("%v in %s", err, out)
+		out, err := exec.Command(program, "--version").Output()
+		if want := "runpool " + version + ", commit " + git(t, root, "rev-parse", "HEAD") + ", " + here + "\n"; err != nil || string(out) != want {
+			t.Errorf("the program says %q, %v; want %q", out, err, want)
 		}
-		return says
 	}
-	if got, want := says(), (version{tag, git(t, root, "rev-parse", "HEAD"), false}); got != want {
-		t.Errorf("the program is %+v; want %+v", got, want)
-	}
+	is(tag)
 
 	// A file that git does not know is enough: it may be a source that the program was
 	// compiled with.
 	if err := os.WriteFile(filepath.Join(root, "stray.txt"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := says(); !got.Dirty {
-		t.Errorf("a program of a changed tree does not say so: %+v", got)
-	}
-	if out, err := exec.Command(program, "version", "--check-release="+tag).CombinedOutput(); err == nil {
-		t.Errorf("a program of a changed tree passes for the release: %s", out)
-	}
+	is(tag + "+dirty")
 
 	// Left to itself, Go leaves the history out where git is missing.
 	goroot, err := exec.Command("go", "env", "GOROOT").Output()

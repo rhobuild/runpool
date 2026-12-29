@@ -71,7 +71,7 @@ jobs:
           programs=$!
           go tool -n check &
           check=$!
-          CGO_ENABLED=0 go test -vet=off -run='^$' ./test/e2e/jobs/... &
+          CGO_ENABLED=0 go test -vet=off -run='^$' ./test/e2e/jobs &
           tests=$!
           wait "$iptables"
           wait "$programs"

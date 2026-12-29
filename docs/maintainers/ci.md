@@ -14,7 +14,7 @@ that is what decides which machine can run it.
 | `CI` | `dependency-review` | No dependency change brings a known-vulnerable or unreviewed module | Hosted, pull requests only |
 | `CI` | `test` | `go tool check test`: the shuffled suite with the race detector | Hosted |
 | `CI` | `lint` | `go tool check lint`: the rules of the Go code and its form, and the workflows with the shell of their steps | Hosted |
-| `CI` | `build` | `go tool check build`: the programs built for each platform, a configuration that the one of 1.x reads, tidy modules, and the generated persistence layer and CLI reference | Hosted |
+| `CI` | `build` | `go tool check build`: the programs built for each platform, tidy modules, and the generated persistence layer and page of the commands | Hosted |
 | `CI` | `test-macos (test)`, `test-macos (lint)`, `test-macos (build)` | `go tool check`, as a contributor runs it there, one part on each machine | Hosted, macOS |
 | `CI` | `vulnerabilities` | `go tool check vulnerabilities`: no package in the build has a known vulnerability | Hosted |
 | `CI` | `workflow-safety` | `go tool check workflow-safety`: no workflow gives a permission, a credential or a script to somebody who should not have it, as [The safety of the workflows](#the-safety-of-the-workflows) tells | Hosted |
@@ -156,13 +156,19 @@ where it keeps its images, what isolates a container, the Ubuntu and the archite
 The program then asks the engine what it is, and fails the job when a word of the name
 is not true. It ends with 1 for that, and with 2 when it could not tell.
 
-[The support matrix](../reference/support-matrix.md#where-a-release-is-proved) has the
-table of these machines.
+| Docker Engine | Image store | System | Architectures |
+| --- | --- | --- | --- |
+| 29.10.2 | containerd | Ubuntu 26.04 | amd64, arm64 |
+| 29.10.2 | overlay2 | Ubuntu 24.04 | amd64, arm64 |
+| 29.10.1 | overlay2 | Ubuntu 24.04 | amd64, arm64 |
+
+None of them has another distribution, its kernel or its own package of Docker, the driver
+`cgroupfs`, or Docker's firewall by nftables.
 
 - **`tools/cell` has the names.** The oldest engine there is the oldest one that
   Runpool supports, and a test holds it.
 - **To move an engine,** change its version there, in the matrices of `ci.yml` and
-  `image.yml`, and in the table of the support matrix. Nothing tells when a matrix lacks
+  `image.yml`, and in the table above. Nothing tells when a matrix lacks
   a machine of `tools/cell`, so whoever reviews the change compares them. The version of
   `containerd.io` is in `tools/cell/install`, and it moves with the newest engine. The
   store of images and the folder of the data are settings that the program writes whole,

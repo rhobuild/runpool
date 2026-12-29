@@ -237,7 +237,8 @@ the check again. `doctor` makes the same check while no controller runs.
    [the permission that Runpool needs](install.md#2-let-runpool-into-github) and no other. A login of a registry
    only has to read.
 5. **Guard the files.** [The secrets](configuration.md#credentials) are for root alone. Nobody but an administrator
-   may change the configuration, or use Docker's socket and the volume of the state.
+   may change the configuration, or use Docker's socket and the volume of the state. Encrypt the swap of the
+   machine, or give it none: what a job or the controller has in memory may be written there.
 6. **Put no secret in `env`, `files` or an image.** Every job of the profile can read them.
 7. **Name the networks that the machine does not,** in [`network.denyCIDRs`](configuration.md#network), and
    open the narrowest range that serves.

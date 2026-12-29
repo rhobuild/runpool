@@ -28,7 +28,7 @@ body:
     id: version
     attributes:
       label: Runpool version
-      description: What `runpool version` prints.
+      description: What `runpool --version` prints.
     validations:
       required: true
   - type: textarea

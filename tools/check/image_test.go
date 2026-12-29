@@ -22,8 +22,8 @@ func TestTheImageStartsEachOfItsPrograms(t *testing.T) {
 		code code
 	}{
 		"all of them": {code: holds},
-		"the controller is of another commit": {but: map[string]string{controller: `0 {"commit": "2222"}`},
-			want: []string{`Dockerfile: /runpool of the image ended with 0 and did not say "\"` + thisCommit + `\""`}, code: broken},
+		"the controller is of another commit": {but: map[string]string{controller: "0 runpool v2.0.0, commit 2222, linux/arm64"},
+			want: []string{`Dockerfile: /runpool of the image ended with 0 and did not say ", commit ` + thisCommit + `, linux/arm64"`}, code: broken},
 		"Docker starts no container": {but: map[string]string{controller: "125 no space left on device"}, code: stopped},
 		"a clean checkout gives another one": {but: map[string]string{"dist/other": "to come"},
 			want: []string{"Dockerfile: the image is ONE, and a clean checkout of its commit gives OTHER"}, code: broken},
@@ -34,7 +34,7 @@ func TestTheImageStartsEachOfItsPrograms(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			files := map[string]string{
-				controller: `0 {"commit": "` + thisCommit + `"}`, helper: "79 usage: runpool-helper capsule",
+				controller: "0 runpool v2.0.0, commit " + thisCommit + ", linux/arm64", helper: "79 usage: runpool-helper capsule",
 				host + "starts/runpool-tools/iptables": "0 iptables v1.8.13 (nf_tables)", built: "to come",
 				"dist/linux/amd64/runpool-tools/iptables": "", "dist/linux/arm64/runpool-tools/iptables": "",
 			}

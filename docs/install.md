@@ -221,7 +221,7 @@ Nothing needs a person.
 
 Controller: running
   Instance    b7f3c1d2
-  Version     2.0.0, that of this command
+  Version     v2.0.0, that of this command
   Seen alive  10 seconds ago
   New jobs    begin here since 2026-12-29 09:26 UTC (4 minutes ago)
 ```
