@@ -22,7 +22,8 @@ const (
 	// Run comes before the words of a command, which gets a container of its own. So it also works while no
 	// controller runs.
 	Run = "docker compose run --rm " + service
-	// RunToFile is Run for a command whose output goes to a file: a terminal would mix into it what is told
-	// beside it.
-	RunToFile = "docker compose run --rm -T " + service
+	// Migrate writes the configuration of version 2 into a file of its own. It does nothing when that file has
+	// something already, such as what somebody corrected in it. It has no terminal, which would mix into the
+	// file what is told beside it.
+	Migrate = "test ! -s config-2.yaml && docker compose run --rm -T " + service + " migrate > config-2.yaml"
 )
