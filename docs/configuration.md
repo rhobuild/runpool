@@ -246,7 +246,7 @@ Each entry offers profiles to addresses of GitHub.
 | `credential` | name of a credential | required | It has `githubTokenFile` or `githubApp` |
 | `profiles` | list of names, one or more | required | The profiles that these addresses may ask for, each name as its profile writes it |
 | `cacheVolume` | boolean | `false` | Gives each repository [volumes that stay between its jobs](#cachevolumes). For repositories alone |
-| `unsafePublicRepositories` | boolean | `false` | Says that public repositories may ask. Refused with `cacheVolume: true` |
+| `unsafePublicRepositories` | boolean | `false` | Accepts each public repository of `urls`, or a runner group that lets them in. Without it that address gets no jobs. Refused with `cacheVolume: true` |
 
 An address is `https://HOST/OWNER/REPOSITORY`, `https://HOST/ORGANIZATION` or
 `https://HOST/enterprises/NAME`. `HOST` is `github.com`, a host of ghe.com or a GitHub Enterprise Server.
@@ -265,9 +265,12 @@ An older one drops the words of a profile, which then gets no job there: `status
 The runner group of an organization decides, at GitHub, which of its repositories may ask. A label does
 not: whoever may write a workflow in such a repository may ask for any profile of the entry.
 
-**Keep public repositories out yourself.** Runpool does not ask GitHub yet whether a repository is
-public, so `unsafePublicRepositories: false` closes nothing. The pull request of a stranger could run
-on this machine: name no public repository, and leave public repositories closed in the runner group.
+**A public repository gets no jobs,** since anybody may open a pull request there and have his code run on
+this machine. The same goes for a runner group that lets public repositories in. `status` says
+`public_repository`, and the other addresses of the entry go on. `unsafePublicRepositories: true` accepts it
+for all of them, so give a public repository an entry of its own. Runpool asks GitHub as it starts and each
+hour, and ends no job that runs. **Take the address out before you make a repository public:** until Runpool
+asks again it takes the jobs.
 
 ### `credentials`
 

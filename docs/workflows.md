@@ -165,7 +165,7 @@ of the operator, and [Commands](operations.md#commands) says how to type them:
 | The machine has no room, and the job starts when others end | `runpool status` |
 | The controller does not run, or has just started and still tries the images and checks the machine | `runpool status`, beside *New jobs* |
 | The profile is larger than the machine without its reserve, or a file or a variable of it is wrong. Its jobs wait until that is corrected and the controller is restarted | `runpool status`, which names what needs a person |
-| The check of the machine failed, the disk is low, the image cannot be used, or GitHub refuses the credential or does not answer | `runpool status`, which names what needs a person |
+| The check of the machine failed, the disk is low, the image cannot be used, the repository is public or its runner group lets public ones in, or GitHub refuses the credential or does not answer | `runpool status`, which names what needs a person |
 
 Two tools help to find a wrong word before a job waits for it:
 
