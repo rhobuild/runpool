@@ -301,7 +301,7 @@ func TestAChangeThatWasCutIsLeftToServe(t *testing.T) {
 		before := m.files()
 		for _, words := range [][]string{nil, {"--confirm", m.instance, "--scale-sets", "keep"}} {
 			code, out, errs := m.types(words...)
-			if code != 1 || out != "" || !strings.Contains(errs, "`runpool serve` undoes it when it starts") {
+			if code != 1 || out != "" || !strings.Contains(errs, "the controller undoes it when it starts, with `docker compose up -d`") {
 				t.Errorf("with %q it ends with %d, and says %q and %q", words, code, out, errs)
 			}
 		}

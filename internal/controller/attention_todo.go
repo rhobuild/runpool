@@ -4,6 +4,7 @@
 package controller
 
 import (
+	"github.com/rhobuild/runpool/v2/internal/compose"
 	"github.com/rhobuild/runpool/v2/internal/runnerimage"
 	"github.com/rhobuild/runpool/v2/internal/scalesets"
 )
@@ -13,16 +14,16 @@ import (
 func ToDo(code string) string {
 	const (
 		reaches = "see whether this machine reaches GitHub, and whether GitHub tells of a trouble of its own. The controller goes on trying"
-		restart = " Then start the controller again: the jobs that run go on."
+		restart = " Then start the controller again with `" + compose.Up + " --force-recreate`: the jobs that run go on."
 		reads   = " The controller reads the configuration when it starts."
 	)
 	return map[string]string{
-		controllerStopped: "start the controller, and see in its log why when it ends again. If it does run, use this command inside its container.",
-		storeFailing:      "make room on the disk of the state, and see in the log of the controller what the state refuses.",
-		loopStopped:       "start the controller again, and see in its log why. The jobs that run go on.",
+		controllerStopped: "start the controller with `" + compose.Up + "`, and see in its log why when it ends again. If it does run, type this command as `" + compose.Run + " status`, which is on the network of the machine.",
+		storeFailing:      "make room on the disk of the state, and see in the log of the controller what the state refuses. If that is not it, wait for the `uninstall` that is at work, or stop the controller that has a copy of this state.",
+		loopStopped:       "start the controller again with `" + compose.Restart + "`, and see in its log why. The jobs that run go on.",
 		loopFailing:       "mend what the message says. The controller goes on trying.",
 		starting:          "see in the log of the controller what it waits for.",
-		configInvalid:     "correct it, and see with `runpool doctor` whether it holds on this machine." + restart,
+		configInvalid:     "correct it, and see with `" + compose.Run + " doctor` whether it holds on this machine." + restart,
 
 		diskLow:        "make room on that disk. `docker system df` says what the container engine keeps there.",
 		diskUnmeasured: "mend the disk or the folder that the message names. The controller goes on measuring.",

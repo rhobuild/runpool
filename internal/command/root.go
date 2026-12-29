@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/rhobuild/runpool/v2/internal/compose"
 	"github.com/rhobuild/runpool/v2/internal/controller"
 	"github.com/rhobuild/runpool/v2/internal/doctor"
 )
@@ -45,6 +47,8 @@ typed wrongly.`,
 	}
 	root.SetHelpCommand(&cobra.Command{Hidden: true}) // It has no name, so no word calls it.
 	root.SetFlagErrorFunc(wrongOption)
+	// Cobra tells whoever reads the help to type the name of the program, which starts nothing on his machine.
+	root.SetUsageTemplate(strings.Replace(root.UsageTemplate(), "{{.CommandPath}} [command] --help", compose.Run+" [command] --help", 1))
 	root.SetOut(c.Out)
 	root.SetErr(c.Err)
 	asked := root.Flags().Bool("version", false, "print the version, the commit and the platform of this program")

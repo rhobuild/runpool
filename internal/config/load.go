@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 
+	"github.com/rhobuild/runpool/v2/internal/compose"
 	"github.com/rhobuild/runpool/v2/internal/config/document"
 	"github.com/rhobuild/runpool/v2/internal/migration"
 	"github.com/rhobuild/runpool/v2/internal/regularfile"
@@ -62,7 +63,7 @@ func whyNotRead(err error, path string) string {
 	switch {
 	case isOther && other.Mode.IsDir():
 		return "it is a folder. Docker makes one when the file that it has to mount is not on the machine: remove the folder there, " +
-			"put the file in its place, and make the container again with docker compose up -d --force-recreate"
+			"put the file in its place, and make the container again with " + compose.Up + " --force-recreate"
 	case isOther:
 		return "it is a pipe, a socket or a device, and the configuration has to be a regular file"
 	case errors.Is(err, regularfile.ErrChanged):

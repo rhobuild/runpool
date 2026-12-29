@@ -42,9 +42,9 @@ func TestWhatIsTypedWronglyEndsWithTwo(t *testing.T) {
 		}
 	}
 	for _, words := range typed {
-		usage := "\nrun 'runpool --help' for its usage\n"
+		usage := "\nrun 'docker compose run --rm runpool --help' for its usage\n"
 		if slices.Contains(of[1:], words[0]) {
-			usage = "\nrun 'runpool " + words[0] + " --help' for its usage\n"
+			usage = "\nrun 'docker compose run --rm runpool " + words[0] + " --help' for its usage\n"
 		}
 		var out, errs bytes.Buffer
 		c := Command{Out: &out, Err: &errs}

@@ -49,22 +49,26 @@ func TestTheShownCommandsRun(t *testing.T) {
 			if code != 0 || errs != "" || m.hasSet() != stays || strings.Contains(out, "still at GitHub") != stays {
 				m.Errorf("%q ends with %d, GitHub has the set: %t, and it says %q and\n%s", words, code, m.hasSet(), errs, out)
 			}
+			if !strings.HasSuffix(out, "\n  docker compose down --volumes\n") {
+				m.Errorf("a stopped controller may start again, and make a new instance:\n%s", out)
+			}
 			m.removed(nil)
 		})
 	}
 }
 
-// shown gives the words of each command that the look prints, as many as it should.
+// shown gives the words of each command that the look prints, as many as it should. What comes before them
+// starts the program from the machine.
 func (m *machine) shown(many int) (all [][]string) {
 	m.Helper()
 	_, out, _ := m.types()
 	for line := range strings.Lines(out) {
-		if words := strings.Fields(line); len(words) > 1 && words[0] == "runpool" {
-			all = append(all, words[2:])
+		if words, is := strings.CutPrefix(line, "  docker compose run --rm runpool uninstall "); is {
+			all = append(all, strings.Fields(words))
 		}
 	}
-	if len(all) != many {
-		m.Fatalf("it prints %q", all)
+	if len(all) != many || strings.Contains(out, "--volumes") { // which takes the state before what it knows of
+		m.Fatalf("it prints\n%s", out)
 	}
 	return all
 }
@@ -83,7 +87,7 @@ func TestNothingIsTouchedBeforeAllIsKnown(t *testing.T) {
 			m.take = func(context.Context, string, string, controller.Engine) (*state.Store, error) {
 				return nil, state.ErrDiskFull
 			}
-		}, "run `runpool serve`"},
+		}, "start it with `docker compose up -d`"},
 		"another instance":                   {func(m *machine) { m.instance += "0" }, controller.ErrOtherInstance.Error()},
 		"a state that is damaged":            {func(m *machine) { m.damage("runners") }, "--scale-sets keep"},
 		"no configuration":                   {func(m *machine) { m.config += "0" }, "--scale-sets keep"},

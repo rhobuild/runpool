@@ -26,7 +26,7 @@ Flags:
   -h, --help      help for runpool
       --version   print the version, the commit and the platform of this program
 
-Use "runpool [command] --help" for more information about a command.
+Use "docker compose run --rm runpool [command] --help" for more information about a command.
 ```
 
 ## doctor

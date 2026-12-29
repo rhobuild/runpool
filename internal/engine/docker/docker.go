@@ -1,11 +1,11 @@
-// Package docker is the daemon mechanics layer: create, await and remove
-// owned containers, networks and volumes, run short-lived tasks, exec
-// into a container, resolve missing images, and list what this instance
-// owns by label. Scheduling policy and capsule orchestration live above
-// it.
+// Package docker reaches the Docker of this machine. Engine is Docker
+// behind the port of package engine.
 //
-// The controller works with Client. Engine answers the port of package
-// engine, and no program asks through it yet.
+// Client is the daemon mechanics layer of internal/legacy: create, await
+// and remove owned containers, networks and volumes, run short-lived
+// tasks, exec into a container, resolve missing images, and list what an
+// instance owns by label. Scheduling policy and capsule orchestration live
+// above it.
 package docker
 
 import (
