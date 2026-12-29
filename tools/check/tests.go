@@ -59,6 +59,7 @@ var waiting = map[string]string{
 
 // where is what the tests of a call run with.
 type where struct {
+	module      string            // the folder of the one that has them; empty for that of the product
 	flags       []string          // that a package is compiled with
 	environment []string          // over the one of the call, in the build too
 	waiting     map[string]string // the folders whose tests may skip, with what they need
@@ -81,9 +82,58 @@ type suite struct {
 	tests  map[string]place
 }
 
-// judgeTests runs what needs no more than a computer.
+// judgeTests runs what needs no more than a computer, one module after the other. A
+// pattern is for all of them, so that none of its tests is in one of them is no matter.
 func judgeTests(ctx context.Context, t *tree, ask asked) verdict {
-	return t.tested(ctx, ask, anywhere)
+	v := verdict{unit: "tests"}
+	packages, err := t.byModule(ask.packages)
+	if err != nil {
+		v.err = err
+		return v
+	}
+	for _, module := range slices.Sorted(maps.Keys(packages)) {
+		with := anywhere
+		with.module = module
+		part := t.tested(ctx, asked{pattern: ask.pattern, packages: packages[module]}, with)
+		v.read += part.read
+		v.add(part.problems...)
+		v.left = append(v.left, part.left...)
+		v.waits = append(v.waits, part.waits...)
+		v.err = errors.Join(v.err, part.err)
+	}
+	return v
+}
+
+// byModule gives the packages of a call by the folder of their module. With none named
+// it is all of each, and one that has only its import path is of the product.
+func (t *tree) byModule(patterns []string) (map[string][]string, error) {
+	modules, found := t.modules(), map[string][]string{}
+	if len(patterns) == 0 {
+		for _, module := range modules {
+			found[module] = []string{"./..."}
+		}
+	}
+	for _, pattern := range patterns {
+		if strings.HasPrefix(pattern, ".") { // it is from the folder of the call
+			whole, err := filepath.Abs(pattern)
+			if err != nil {
+				return nil, err
+			}
+			pattern = whole
+		}
+		home := "."
+		if inside, ok := t.relative(pattern); ok && filepath.IsAbs(pattern) {
+			home = t.home(inside)
+			below, all := strings.CutSuffix(inside, "...")
+			for _, module := range modules[1:] {
+				if all && module != home && strings.HasPrefix(module+"/", below) { // the go command stops at it
+					found[module] = append(found[module], "./...")
+				}
+			}
+		}
+		found[home] = append(found[home], pattern)
+	}
+	return found, nil
 }
 
 // tested runs the tests once and shuffled, and reads what go test says of each.
@@ -107,7 +157,7 @@ func (t *tree) tested(ctx context.Context, ask asked, w where) verdict {
 	if w.live && t.tells != nil {
 		runs.beside = &live{tells: t.tells}
 	}
-	o, err := runs.start(ctx, t.root, slices.Concat(offline, w.environment), "go", args...)
+	o, err := runs.start(ctx, t.path(w.module), slices.Concat(offline, w.environment), "go", args...)
 	s, readError := readStream(o.stdout)
 	v = s.judge(t, suites, w.waiting, ask.pattern, err != nil)
 	v.err = errors.Join(err, readError)
@@ -131,21 +181,11 @@ func (t *tree) tested(ctx context.Context, ask asked, w where) verdict {
 // flags it takes that one alone, since go test says better what -race lacks.
 func (t *tree) suites(ctx context.Context, patterns []string, w where) (map[string]suite, error) {
 	args := slices.DeleteFunc(slices.Clone(w.flags), func(flag string) bool { return !strings.HasPrefix(flag, "-tags=") })
-	args = append(args, "--")
-	for _, pattern := range patterns {
-		if strings.HasPrefix(pattern, ".") { // it is from the folder of the call
-			whole, err := filepath.Abs(pattern)
-			if err != nil {
-				return nil, err
-			}
-			pattern = whole
-		}
-		args = append(args, pattern)
-	}
+	args = slices.Concat(args, []string{"--"}, patterns)
 	if len(patterns) == 0 {
 		args = append(args, "./...")
 	}
-	list, err := t.packages(ctx, w.environment, args...)
+	list, err := t.packages(ctx, w.module, w.environment, args...)
 	if err != nil {
 		return nil, err
 	}

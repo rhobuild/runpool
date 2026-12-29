@@ -69,7 +69,7 @@ func TestALinterIsReadByWhatItSays(t *testing.T) {
 	}
 }
 
-// The builds read each file once: the whole tree for Linux, and of the others
+// The builds read each file once: each module whole for Linux, and of the others
 // the packages that have a file of their own.
 func TestTheBuildsReadEveryFile(t *testing.T) {
 	planted := plant(t, map[string]string{
@@ -80,6 +80,9 @@ func TestTheBuildsReadEveryFile(t *testing.T) {
 		"b/tag.go":       "//go:build " + tags + "\n\npackage b\n",
 		"c/c_windows.go": "package c\n",
 		"d/dead.go":      "//go:build nowhere\n\npackage d\n",
+		"e/go.mod":       "module example.test/e\n\ngo 1.25\n",
+		"e/f/f.go":       "package f\n",
+		"g/go.mod":       "module example.test/g\n\ngo 1.25\n",
 	})
 	builds, unread, err := planted.builds(t.Context())
 	if err != nil {
@@ -87,9 +90,9 @@ func TestTheBuildsReadEveryFile(t *testing.T) {
 	}
 	var got []string
 	for _, b := range builds {
-		got = append(got, fmt.Sprint(b.env[0], " ", b.folders, " ", b.files))
+		got = append(got, fmt.Sprint(b.env[0], " ", b.module, " ", b.folders, " ", b.files))
 	}
-	same(t, got, "GOOS=linux [./. ./b] 3", "GOOS=darwin [./.] 1", "GOOS=windows [./c] 1")
+	same(t, got, "GOOS=linux . [./. ./b] 3", "GOOS=linux e [./f] 1", "GOOS=darwin . [./.] 1", "GOOS=windows . [./c] 1")
 	same(t, unread, "d/dead.go")
 }
 

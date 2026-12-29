@@ -67,7 +67,7 @@ func run(ctx context.Context, args []string, out io.Writer) code {
 	}
 	t.tells = r.tell
 	start := time.Now()
-	if v := t.download(ctx, ask.modules()); v.code() != holds {
+	if v := t.download(ctx, ask.modules(t)); v.code() != holds {
 		r.add("download", v, time.Since(start))
 		return r.close()
 	}
@@ -101,11 +101,14 @@ func (a asked) limit() (longest time.Duration) {
 }
 
 // modules are the folders of the modules that the call reads: that of the
-// product, and those of the programs that its checks run.
-func (a asked) modules() []string {
+// product, and those that its checks name.
+func (a asked) modules(t *tree) []string {
 	found := []string{"."}
 	for _, c := range a.checks {
 		found = append(found, c.tools...)
+	}
+	if at := slices.Index(found, withCode); at >= 0 {
+		found = slices.Concat(slices.DeleteFunc(found, func(name string) bool { return name == withCode }), t.modules())
 	}
 	slices.Sort(found)
 	return slices.Compact(found)

@@ -17,12 +17,13 @@ const tags = "github_observation"
 
 // build is one system to analyze the tree for, with what only it has.
 type build struct {
+	module  string // its folder
 	env     []string
-	folders []string // of the packages, as ./FOLDER
+	folders []string // of the packages, as ./FOLDER from the module
 	files   int
 }
 
-// builds gives the analyses that together read every Go file: the whole tree
+// builds gives the analyses that together read every Go file: each module whole
 // for Linux, where Runpool runs, and then for another system the packages with
 // a file that none before it reads. What no build reads comes back too.
 func (t *tree) builds(ctx context.Context) ([]build, []string, error) {
@@ -32,26 +33,31 @@ func (t *tree) builds(ctx context.Context) ([]build, []string, error) {
 	}
 	var found []build
 	for _, system := range []string{"linux", "darwin", "windows"} {
-		b := build{env: []string{"GOOS=" + system, "GOARCH=amd64", "CGO_ENABLED=0"}}
-		list, err := t.packages(ctx, b.env, "-tags="+tags, "./...")
-		if err != nil {
-			return nil, nil, err
-		}
-		for _, p := range list {
-			before := b.files
-			for _, file := range p.files() {
-				if name, ok := t.relative(filepath.Join(p.Dir, file)); ok && unread[name] {
-					delete(unread, name)
-					b.files++
+		for _, module := range t.modules() {
+			b := build{module: module, env: []string{"GOOS=" + system, "GOARCH=amd64", "CGO_ENABLED=0"}}
+			list, err := t.packages(ctx, module, b.env, "-tags="+tags, "./...")
+			if err != nil {
+				return nil, nil, err
+			}
+			for _, p := range list {
+				before := b.files
+				for _, file := range p.files() {
+					if name, ok := t.relative(filepath.Join(p.Dir, file)); ok && unread[name] {
+						delete(unread, name)
+						b.files++
+					}
+				}
+				if b.files > before {
+					folder, err := filepath.Rel(t.path(module), p.Dir)
+					if err != nil {
+						return nil, nil, err
+					}
+					b.folders = append(b.folders, "./"+filepath.ToSlash(folder))
 				}
 			}
-			if b.files > before {
-				folder, _ := t.relative(p.Dir) // it has a file of the tree
-				b.folders = append(b.folders, "./"+folder)
+			if len(b.folders) > 0 {
+				found = append(found, b)
 			}
-		}
-		if len(b.folders) > 0 {
-			found = append(found, b)
 		}
 	}
 	var left []string

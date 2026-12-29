@@ -70,6 +70,7 @@ jobs:
           # its own. docs/maintainers/ci.md says why.
           cache-dependency-path: &key-of-test |
             go.sum
+            tools/publish/go.sum
             tools/check/tests.go
       - name: Test the Go tree
         run: go tool check test
@@ -87,6 +88,7 @@ jobs:
             go.sum
             tools/actionlint/go.sum
             tools/golangci/go.sum
+            tools/publish/go.sum
             tools/check/lint.go
       - name: Lint the tree
         run: go tool check lint
@@ -146,6 +148,7 @@ jobs:
           cache-dependency-path: |
             go.sum
             tools/govulncheck/go.sum
+            tools/publish/go.sum
             tools/check/vulnerabilities.go
       - name: Scan for known vulnerabilities
         run: go tool check vulnerabilities

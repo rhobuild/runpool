@@ -27,3 +27,12 @@ func TestARunOfTheLinterThatJudgedNothing(t *testing.T) {
 		}
 	}
 }
+
+// The go command names a file from the module where it runs.
+func TestWhatDoesNotCompileIsToldAtItsLine(t *testing.T) {
+	planted := plant(t, map[string]string{"a.go": "", "b/go.mod": "", "b/a.go": "", "b/c.go": ""})
+	said := issue{FromLinter: "typecheck", Text: ": # example.test/b\n./c.go:3:2: undefined: x"}
+	said.Pos.Filename, said.Pos.Line = "b/a.go", 1
+	found, _ := planted.refusals([]linted{{Issues: []issue{said}}})
+	same(t, shown(found), "b/c.go:3: undefined: x")
+}

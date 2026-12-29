@@ -55,6 +55,9 @@ Raise the setting as soon as the maintainer team gains a second member.
 Protect `v*` tags from update and deletion and restrict tag creation to release
 maintainers. A release is only as trustworthy as its tag.
 
+Keep immutable releases on. GitHub then lets nobody change the files or the tag of a
+release that is published, which is why `tools/publish` publishes it last.
+
 ## Actions and environments
 
 - Set the default workflow token to read-only and disable workflows creating
