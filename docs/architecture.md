@@ -80,13 +80,15 @@ asks for it. The last is `internal/legacy/test`, the live suites and the drills
 of version 1, with the program that seeds the state of a drill.
 
 The programs of the repository itself are in `tools/`, each in a folder: those
-that check and build it, and the pins of the programs of other authors. Of the
-product they use `internal/atomicfile` and the words of
-`internal/helper/protocol` alone. `build/` has the recipes of the two images of
-version 1, and `Dockerfile`, at the root, is the one of version 2. `tools/check`
-and `tools/retry` are tools of `go.mod`, since `go tool` keeps the code that a
-program ends with and the signals that it gets. `tools/cell/install` is compiled
-before it runs, as root, and the others run through `go run`.
+that check and build it, the one that writes `docs/cli.md`, and the pins of the
+programs of other authors. Of the product they use `internal/atomicfile` and
+the words of `internal/helper/protocol` alone, but for `tools/reference`, which
+asks `internal/command` for the texts of that page. `build/` has the recipes of
+the two images of version 1, and `Dockerfile`, at the root, is the one of
+version 2. `tools/check` and `tools/retry` are tools of `go.mod`, since
+`go tool` keeps the code that a program ends with and the signals that it gets.
+`tools/cell/install` is compiled before it runs, as root, and the others run
+through `go run`.
 
 What version 2 is made of also stands under `internal/` before a program calls
 it. The comment of each package says what it is for, and its place in the tree

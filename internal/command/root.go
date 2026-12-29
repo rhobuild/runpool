@@ -26,6 +26,9 @@ func (c Command) commands() []*cobra.Command {
 	}
 }
 
+// Tree gives the program with all of its commands, for whoever writes a page of them.
+func (c Command) Tree() *cobra.Command { return c.root(c.commands()...) }
+
 // root is the program with these commands and no other: Cobra adds one for help and one for the completions
 // of a shell, unless it is told not to.
 func (c Command) root(commands ...*cobra.Command) *cobra.Command {

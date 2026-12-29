@@ -24,6 +24,8 @@ Documentation is organized by the question it answers.
 - [Configuration reference](reference/configuration.md): settings, defaults,
   and validation.
 - [CLI reference](reference/cli.md): generated command and flag reference.
+- [Command reference of version 2](cli.md): each command with its exit codes
+  and its options, as its help says them.
 - [Status API](reference/status-api.md): structured status contract.
 - [Support matrix](reference/support-matrix.md): runtime compatibility, the
   machines that prove a release, and provider scope.

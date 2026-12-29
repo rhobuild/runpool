@@ -19,7 +19,7 @@ and GitHub do not. How long jobs wait and run, and how they end, GitHub has of a
 ## Decision
 
 - **`runpool status --json` prints one document, and there is no port, no socket and no file of metrics.**
-- **Its schema is published,** in [`docs/reference/status-v3.schema.json`](../reference/status-v3.schema.json), with what
+- **Its schema is published,** in [`docs/status-v3.schema.json`](../status-v3.schema.json), with what
   each field means, and a test holds the answer to it.
 - **It says its version, which is 3.** A field more keeps it, and so does a new word where the schema does not
   list them all: a code, why a runner was stopped, a mode of isolation, the name of a loop. A field that
