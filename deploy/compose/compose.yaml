@@ -1,83 +1,93 @@
-# Reference deployment. The platform manages exactly one service — the
-# controller — and Runpool creates every job capsule through the Docker
-# API. Runner, dind, capsule networks and capsule volumes are never
-# declared here: they exist only while a job runs.
-#
-# WARNING: the controller holds the host's Docker socket and job capsules
-# are privileged, so both have the authority of root on this host.
-# Runpool is a resource and hygiene boundary for CI you trust, not a
-# sandbox for hostile code. Do not point it at repositories whose
-# workflows you would not run on this host yourself.
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Rhobuild
+
+# Runpool on one machine. Its one service is the controller, which starts each job by the Docker of this
+# machine. The controller and the jobs are as strong as root here, so serve only repositories that you
+# trust with the machine.
 name: runpool
 
 services:
-  controller:
-    # Supply the complete digest-qualified reference published in the
-    # release, for example ghcr.io/rhobuild/runpool@sha256:.... A mutable
-    # tag such as latest cannot identify the bytes being deployed.
-    image: ${RUNPOOL_IMAGE:?set the digest-qualified released controller image}
-    restart: unless-stopped
-    init: true
+  runpool:
+    # The image of a release by its digest, as ghcr.io/rhobuild/runpool@sha256:..., since a tag may get
+    # another content. The file of a release has its own here, and does not read RUNPOOL_IMAGE.
+    image: ${RUNPOOL_IMAGE:?set it to the image of a release of Runpool, by its digest}
+
+    # By this label the controller knows its own container, and it does not start without it.
+    labels:
+      io.runpool.controller: "true"
+
+    # With `unless-stopped` Docker leaves the controller stopped after Docker itself was killed. With this
+    # one each start of Docker starts it, also when it was stopped by hand, so `docker compose down` puts it
+    # out for good.
+    restart: always
+
+    # The controller needs up to 42 seconds to leave in order. Docker kills it after these.
+    stop_grace_period: 45s
+
+    # It is root to open the socket of Docker and its secrets, and needs no other right of root.
     read_only: true
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
-    tmpfs:
-      - /tmp:size=64m,mode=1777
-    environment:
-      # File mode supports any number of targets without copying credentials
-      # into the Compose model or the container environment.
-      RUNPOOL_CONFIG_FILE: /etc/runpool/config.yaml
+
+    # It reads which networks the machine is on, to keep the jobs out of them, and does not start on
+    # another one. It needs no domain and no port.
+    network_mode: host
+
+    # A Docker that remaps the users of its containers would make it nobody, who opens neither the socket
+    # nor the secrets. No controller starts there with this either, since the volume of the state is not
+    # root's, but `docker compose run --rm runpool doctor` does, and says why. Elsewhere it does nothing.
+    userns_mode: host
+
     volumes:
-      # Dokploy persists ../files across repository refreshes. Other Compose
-      # operators may override these two source paths explicitly.
+      # Docker refuses to start the service when this file or the folder of the secrets is not there.
       - type: bind
-        source: ${RUNPOOL_CONFIG_PATH:-../files/runpool/config.yaml}
+        source: ${RUNPOOL_CONFIG_PATH:-./config.yaml}
         target: /etc/runpool/config.yaml
         read_only: true
         bind:
           create_host_path: false
+
+      # The files that `credentials` names. Each belongs to root, with the mode 0600.
       - type: bind
-        source: ${RUNPOOL_CREDENTIALS_PATH:-../files/runpool/credentials}
+        source: ${RUNPOOL_CREDENTIALS_PATH:-./secrets}
         target: /run/secrets/runpool
         read_only: true
         bind:
           create_host_path: false
-      # Read-only on the mount prevents replacing the socket file; it does
-      # not restrict the Docker API, which is the authority that matters.
+
+      # The files that `files` gives to jobs. Docker makes the folder when it is not there.
+      - type: bind
+        source: ${RUNPOOL_FILES_PATH:-./files}
+        target: /etc/runpool/files
+        read_only: true
+        bind:
+          create_host_path: true
+
+      # Whoever has this socket is root on the machine: `read_only` guards the file, and not what is asked by it.
       - type: bind
         source: /var/run/docker.sock
         target: /var/run/docker.sock
         read_only: true
+        bind:
+          create_host_path: false
+
       - type: volume
         source: runpool-state
         target: /var/lib/runpool/state
+
+    # Whether the controller gives signs of life. The first ones may take four minutes after a start. This
+    # is for whoever watches the machine: Docker starts no unhealthy container again, and a controller that
+    # stands still ends by itself.
     healthcheck:
-      test: ["CMD", "/usr/local/bin/runpool", "healthcheck", "--mode=liveness"]
+      test: ["CMD", "/runpool", "status", "--alive"]
       interval: 30s
-      timeout: 5s
+      timeout: 15s
       retries: 3
-      start_period: 30s
-    # Must exceed the controller's ShutdownBudget, which is the whole of
-    # what a stop needs: stopping the loops, draining the capsules, ending
-    # the waits of those left running, and closing the message sessions.
-    # Sizing against the drain alone leaves a period that ends
-    # mid-shutdown, and the platform kills the container with sessions
-    # still open — which the next start waits out as a conflict, one per
-    # binding. Anything still running when the process goes is adopted on
-    # the next start.
-    stop_grace_period: 150s
+      start_period: 5m
 
 volumes:
-  # State holds the lease and ownership records: back this up. Cache
-  # lanes are NOT declared here — the controller creates them as its own
-  # named volumes (runpool-cache-<lane>), labeled and garbage-collected;
-  # they are warm build state, disposable by design, and belong outside
-  # any backup.
-  #
-  # Deliberately unlabeled: the io.runpool.* vocabulary belongs to the
-  # objects the controller creates and may collect, and this volume is
-  # the one thing it must never collect. A managed label here would be a
-  # false claim on exactly the object whose loss is unrecoverable.
+  # What Runpool has at GitHub and on this machine, and the history. The command `uninstall` needs it to
+  # remove the first two, so it comes before `docker compose down --volumes`.
   runpool-state: {}

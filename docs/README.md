@@ -17,7 +17,7 @@ Documentation is organized by the question it answers.
 
 - [Deployment](deployment.md): the Compose contract, what a platform has to
   provide, credentials, upgrades, and removal.
-- [Compose configuration example](../deploy/compose/config.example.yaml):
+- [Compose configuration example](https://github.com/rhobuild/runpool/blob/v1.3.0/deploy/compose/config.example.yaml):
   multi-target file-mode deployment without embedded credentials.
 - [Runbook](runbook.md): startup, pressure response, backup, restore, upgrade,
   rollback, cleanup, and uninstall.

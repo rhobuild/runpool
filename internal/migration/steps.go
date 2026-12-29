@@ -65,10 +65,21 @@ const (
 
        docker run --rm -v VOLUME:/state busybox rm -f /state/runpool.db /state/runpool.db-wal /state/runpool.db-shm`
 
-	stepTranslate = `Put compose.yaml of version 2 in place. While config.yaml is still that of 1.x,
-   this writes the one of version 2 into another file, and says what to look at in it.
-   It does nothing when that file has something already, such as your corrections. To
-   have it written anew, delete it first:
+	// oldPaths is the part of stepTranslate for whoever left the paths of 1.x as they were by default. Docker
+	// refuses each command of the new compose.yaml while a file that it mounts is not there, so this comes first.
+	oldPaths = ` By default it looks for config.yaml
+   and the folder secrets beside itself, and that of 1.x looked for config.yaml and the
+   folder credentials in ../files/runpool. When these two were not set, move both beside
+   it, the folder as secrets, or set them where RUNPOOL_IMAGE is set:
+
+       RUNPOOL_CONFIG_PATH=../files/runpool/config.yaml
+       RUNPOOL_CREDENTIALS_PATH=../files/runpool/credentials
+`
+
+	stepTranslate = `Put compose.yaml of version 2 in place.` + oldPaths + `
+   While config.yaml is still that of 1.x, this writes the one of version 2 into another
+   file, and says what to look at in it. It does nothing when that file has something
+   already, such as your corrections. To have it written anew, delete it first:
 
        ` + compose.Migrate + `
 

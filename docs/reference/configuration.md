@@ -302,7 +302,7 @@ jobs:
 
 `runs-on: [self-hosted, linux, x64]` does not reach one. `runpool doctor`
 prints the name for every tier a deployment serves. The complete example
-is [`deploy/workflows/example.yml`](../../deploy/workflows/example.yml).
+is [`deploy/workflows/example.yml`](https://github.com/rhobuild/runpool/blob/v1.3.0/deploy/workflows/example.yml).
 
 ### credentials
 

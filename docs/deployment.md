@@ -14,7 +14,7 @@ inside the [support matrix](reference/support-matrix.md).
 
 ## Deployment surface
 
-[`deploy/compose/compose.yaml`](../deploy/compose/compose.yaml) is the canonical
+[`deploy/compose/compose.yaml`](https://github.com/rhobuild/runpool/blob/v1.3.0/deploy/compose/compose.yaml) is the canonical
 operator-managed deployment, and it is the whole of what Runpool asks a host
 for. Platform catalogs derive their template from this contract; they are not
 duplicated here because an unreviewed second copy would drift.
@@ -143,7 +143,7 @@ The controller runs in file mode. Compose mounts one configuration document at
 `/etc/runpool/config.yaml` and one credential directory at
 `/run/secrets/runpool`; neither credential values nor target-specific settings
 enter the Compose model or the container environment. Start from
-[`deploy/compose/config.example.yaml`](../deploy/compose/config.example.yaml).
+[`deploy/compose/config.example.yaml`](https://github.com/rhobuild/runpool/blob/v1.3.0/deploy/compose/config.example.yaml).
 
 Each `credentials[].tokenFile` names a file below the mounted credential
 directory. Give each source file a distinct name, make root its owner and
@@ -218,7 +218,7 @@ built yet — see
 for what they promise and what is measured. `runpool doctor` prints the name for every tier a
 deployment serves, so the string in configuration and the string in a
 workflow can be compared without reading either. A complete example
-workflow is in [`deploy/workflows/example.yml`](../deploy/workflows/example.yml).
+workflow is in [`deploy/workflows/example.yml`](https://github.com/rhobuild/runpool/blob/v1.3.0/deploy/workflows/example.yml).
 
 Before a job can run, the GitHub side has to be true:
 
@@ -347,7 +347,7 @@ the same seven steps; the words in brackets are Dokploy's names for them.
 1. Create a project and a Compose service named `runpool` [project,
    environment, Docker Compose service].
 2. Use the canonical
-   [`deploy/compose/compose.yaml`](../deploy/compose/compose.yaml) as the
+   [`deploy/compose/compose.yaml`](https://github.com/rhobuild/runpool/blob/v1.3.0/deploy/compose/compose.yaml) as the
    Compose definition. It creates only the `controller` service.
 3. Create the configuration and credential files in whatever directory the
    platform preserves across deployments [Advanced → Mounts, under `../files`]:

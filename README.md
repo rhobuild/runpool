@@ -100,12 +100,12 @@ controller: no domain, reverse-proxy route, or public port is required.
 
 | Platform | Entry point |
 | --- | --- |
-| Docker Compose | [`deploy/compose/compose.yaml`](deploy/compose/compose.yaml) |
+| Docker Compose | [`deploy/compose/compose.yaml`](https://github.com/rhobuild/runpool/blob/v1.3.0/deploy/compose/compose.yaml) |
 | A Compose platform | Deploy the canonical Compose file; a platform catalog entry, where the platform has one, derives its template from that same contract |
 
 Read the [deployment guide](docs/deployment.md) before installing. The
 Compose contract reads an operator-managed
-[configuration file](deploy/compose/config.example.yaml); the example selects
+[configuration file](https://github.com/rhobuild/runpool/blob/v1.3.0/deploy/compose/config.example.yaml); the example selects
 `shared-daemon` for a host shared with a platform, and illustrates an explicit reserve for
 colocated services. Measure that reserve before deployment. Choose
 `dedicated-daemon` only on an exclusive CI host.

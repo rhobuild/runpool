@@ -7,8 +7,8 @@ a version speaks for are listed in
 
 ## Unreleased
 
-A script that reads `version --json` finds changes, and so does whoever builds
-Runpool.
+A script that reads `version --json` finds changes, and so does whoever deploys
+or builds Runpool.
 
 ### Breaking changes
 
@@ -21,6 +21,14 @@ Runpool.
   program cannot say what proved it, since the proof comes after the build.
 - **This tree has no recipe for the images `runpool` and `runpool/capsule` of a
   published version.** Each is made from the tag of its version.
+- **The Compose file starts version 2, and no image of 1.x.** Its service is
+  `runpool`, where it was `controller`. It is on the network of the machine, Docker
+  always starts it again, and a stop has 45 seconds, which are enough for version 2
+  alone. The project and the volume keep their names.
+- **The Compose file looks for `config.yaml`, `secrets` and `files` beside itself,**
+  where it looked in `../files/runpool`. `RUNPOOL_CONFIG_PATH`,
+  `RUNPOOL_CREDENTIALS_PATH` and `RUNPOOL_FILES_PATH` name other places. Docker does
+  not start the service while the first two are not where it looks.
 
 ### Security
 
@@ -66,7 +74,7 @@ Runpool.
   way that is closed.
 - **A stop ends what its running jobs wait on before the state closes.** It takes
   up to 135 seconds, where it took 120. A compose file of your own gives
-  `stop_grace_period` more than that. The reference one has 150 seconds.
+  `stop_grace_period` more than that.
 - **`uninstall` refuses a wrong confirmation for what it is,** also when Docker does
   not answer.
 - **`doctor` tells a rootless daemon by its option alone.**

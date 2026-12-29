@@ -1,10 +1,8 @@
 # Every job of this repository runs on a machine that GitHub hosts, so it has no
 # runner of its own to declare.
 #
-# `runpool-standard` is the label a workflow uses to reach a Runpool tier — the
-# default scale set name for a tier called `standard` — and it appears in the
-# example workflow under deploy/workflows, which is the one place a reader can
-# copy it from. Declaring it here lets the linter distinguish it from a typo.
+# `runpool-standard` is the profile of deploy/compose/config.yaml that the example
+# of deploy/workflows asks for. Here the linter learns that it is no typo.
 self-hosted-runner:
   labels:
     - runpool-standard
