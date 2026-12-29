@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/capsule"
@@ -62,6 +63,8 @@ type networks struct {
 	admission *admission
 	log       *slog.Logger
 	news      chan struct{} // there is something to read
+	left      atomic.Bool   // the engine ended its news, as when it goes away, and no look that began since has found it
+	begun     func()        // is told once one has
 	words     chan struct{} // there is something to write
 	running   sync.WaitGroup
 
@@ -89,6 +92,7 @@ func newNetworks(e networked, maker capsule.Maker, c config.Network, profiles []
 		maker:     maker,
 		clock:     time.Now,
 		passed:    func(error) {},
+		begun:     func() {},
 		denied:    c.DenyCIDRs,
 		allowed:   map[string][]netip.Prefix{},
 		open:      c.UnsafePrivateNetworks,
@@ -168,7 +172,12 @@ func (n *networks) Run(ctx context.Context) {
 	defer n.running.Wait()
 	defer n.tended(nobody) // Reach may still be called, and nobody would wait for what it began.
 	n.running.Go(func() { n.hear(ctx, "the machine", n.heard) })
-	n.running.Go(func() { n.hear(ctx, "its container engine", n.engine.Changes) })
+	n.running.Go(func() {
+		n.hear(ctx, "its container engine", func(ctx context.Context, changed func()) error {
+			defer n.left.Store(true)
+			return n.engine.Changes(ctx, changed)
+		})
+	})
 	n.running.Go(func() { n.write(ctx) })
 	for {
 		next := time.After(rereads)
@@ -238,17 +247,24 @@ func poke(who chan<- struct{}) {
 // look reads the networks once, and says whether it could. It waits for nobody but the engine and
 // the machine, which have a time to answer.
 func (n *networks) look(ctx context.Context) bool {
+	left := n.left.Swap(false) // One that goes away from here on is not back yet, whatever this look finds.
 	found := n.read(ctx)
 	if ctx.Err() != nil {
 		return false // The stop cut it, and that says nothing of the networks.
 	}
 	if found.err != nil {
+		if left {
+			n.left.Store(true)
+		}
 		n.admission.No(causeNetworks, found.asked, networksUnread, oneLine(found.err))
 		n.put(found)
 		return false
 	}
 	n.put(found)
 	n.admission.Yes(causeNetworks, found.asked, aging) // Whoever starts by it finds the list there.
+	if left {
+		n.begun() // One that was away for a few seconds had closed nothing.
+	}
 	if came, went := missing(found.others, n.others), missing(n.others, found.others); n.others != nil && len(came)+len(went) > 0 {
 		n.log.Info("the networks of the machine changed", "came", few(came), "went", few(went))
 	}

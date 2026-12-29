@@ -32,7 +32,7 @@ type pause struct {
 
 // reaches says whether a registry may be asked now for what a try wants of it.
 func (k *Keeper) reaches(f *followed, id ID, t *try, code string) bool {
-	if !k.due(t.at) {
+	if !k.ready(t) {
 		return false
 	}
 	p := k.paused[f.registry]
@@ -44,29 +44,43 @@ func (k *Keeper) reaches(f *followed, id ID, t *try, code string) bool {
 }
 
 // putOff has a registry asked again later.
-func (k *Keeper) putOff(f *followed, id ID, t *try, code string, err error) {
+func (k *Keeper) putOff(f *followed, id ID, t *try, code string, err error, ofMachine bool) {
 	if errors.Is(err, engine.ErrLimited) {
 		k.paused[f.registry] = pause{time.Now().Add(pauses), err}
 	}
 	t.again()
+	t.ofMachine, t.byEngine = ofMachine, true
 	k.tell(id, t, code, err)
+}
+
+// ofMachine says whether a question that the engine took to a registry failed by the engine: it went
+// away, or it does not even say what the machine has. All else is taken for a fault of the registry.
+func (k *Keeper) ofMachine(ctx context.Context, f *followed, err error) bool {
+	if err == nil || errors.Is(err, engine.ErrUnavailable) {
+		return err != nil
+	}
+	ctx, cancel := within(ctx, looks)
+	defer cancel()
+	_, err = k.Engine.Image(ctx, f.reference)
+	return err != nil && !errors.Is(err, engine.ErrNotFound)
 }
 
 // askDigest asks the registry of a tag which digest it has now.
 func (k *Keeper) askDigest(f *followed) {
 	k.begin(&f.ask, func(ctx context.Context) func() {
-		ctx, cancel := within(ctx, answers)
+		asked, cancel := within(ctx, answers)
 		defer cancel()
 		var digest string
-		err := k.by(ctx, f, func(login *engine.Login) (err error) {
-			if digest, err = k.Engine.Digest(ctx, f.reference, login); err == nil && !engine.Pinned(digest) {
+		err := k.by(asked, f, func(login *engine.Login) (err error) {
+			if digest, err = k.Engine.Digest(asked, f.reference, login); err == nil && !engine.Pinned(digest) {
 				err = fmt.Errorf("it says that the digest is %q", digest)
 			}
 			return err
 		})
+		ofMachine := k.ofMachine(ctx, f, err)
 		return func() {
 			if err != nil {
-				k.putOff(f, f.id(f.now), &f.ask, k.unanswered(f), err)
+				k.putOff(f, f.id(f.now), &f.ask, k.unanswered(f), err, ofMachine)
 				return
 			}
 			f.ask.well()
@@ -91,20 +105,25 @@ func (k *Keeper) pull(f *followed, r *Row) {
 	if a.pull.work != nil {
 		return
 	}
-	if k.low {
+	if k.free == 0 {
 		k.warn(id, &a.pull, DiskLow, errLow)
 		return
+	}
+	if a.pull.wrong.Code == DiskLow && k.free >= a.room+a.room/10 { // It may fit now.
+		a.pull.at = time.Time{}
 	}
 	if !k.reaches(f, id, &a.pull, k.unanswered(f)) {
 		return
 	}
+	free := k.free
 	if a.pull.failures == 0 {
 		k.Log.Info("an image is being pulled", "image", id.Reference, "digest", id.Digest)
 	}
 	k.begin(&a.pull, func(ctx context.Context) func() {
-		ctx, cancel := within(ctx, pulls)
+		pulled, cancel := within(ctx, pulls)
 		defer cancel()
-		err := k.obtain(ctx, f, id)
+		err := k.obtain(pulled, f, id)
+		ofMachine := k.ofMachine(ctx, f, err)
 		return func() {
 			switch {
 			case err == nil:
@@ -113,9 +132,9 @@ func (k *Keeper) pull(f *followed, r *Row) {
 				a.pull.again()
 				a.verdict = &verdict{unfit: err}
 			case errors.Is(err, errLow):
-				k.tell(id, &a.pull, DiskLow, a.cut())
+				k.tell(id, &a.pull, DiskLow, a.cut(free))
 			default:
-				k.putOff(f, id, &a.pull, k.unanswered(f), err)
+				k.putOff(f, id, &a.pull, k.unanswered(f), err, ofMachine)
 			}
 		}
 	})
@@ -124,16 +143,18 @@ func (k *Keeper) pull(f *followed, r *Row) {
 // had ends what was wrong with having an image here, whoever brought it.
 func (a *aim) had() {
 	a.pull.well()
-	a.cuts = 0
+	a.cuts, a.room = 0, 0
 }
 
 // cut has a pull that a low disk ended wait for longer each time, up to a day. It takes the same
-// room again, and the disk may get low by that alone.
-func (a *aim) cut() error {
+// room again, and the disk may get low by that alone. After the first one nobody knows that yet, so
+// the next comes once the disk has room. Those after it do once there is a tenth more than any had.
+func (a *aim) cut(free int64) error {
 	long := min(time.Hour<<min(a.cuts, 5), rests)
-	a.cuts++
-	a.pull.at = time.Now().Add(long)
-	return fmt.Errorf("the disks of the machine got low while it was pulled, so the next pull comes after %s", long)
+	a.pull.rest(long)
+	a.pull.ofMachine = a.cuts == 0
+	a.cuts, a.room = a.cuts+1, max(a.room, free)
+	return fmt.Errorf("the disk of the images got low while it was pulled, so the next pull comes after %s, or once there is more room", long)
 }
 
 // endPulls ends each pull that goes on, since each one takes more of a disk that is low.

@@ -344,7 +344,9 @@ func TestWhatAReadingTells(t *testing.T) {
 				imageIs(java, state.ImageCandidate, "registry_failing", 11*minute), imageIs(toolsImage, state.ImageCandidate, "registry_failing", 0)},
 			told: "registry_failing ghcr.io", says: "(the image " + java + ")",
 		},
-		"six images wait for the disk": {is: changes{shut(diskLow, 0), waitForDisk(6)}, told: diskLow},
+		"six images wait for the disk":  {is: changes{shut(diskLow, 0), waitForDisk(6)}, told: diskLow},
+		"one has filled its disk again": {is: changes{imageIs(java, state.ImageCandidate, "disk_low", 10*minute)}, told: "disk_low " + java},
+		"it has just done so":           {is: changes{imageIs(java, state.ImageCandidate, "disk_low", 9*minute)}},
 		"what was wrong before a sleep": {
 			is: changes{heard(9 * minute), imageIs("new", state.ImageFailed, "image_refused", time.Hour), imageIs("newer", state.ImageCandidate, "image_unchecked", time.Hour),
 				imageIs("newest", state.ImageCandidate, "", time.Hour), inVain(minute), setSilent(1, "503", time.Hour), setFails(2, "github_failing", time.Hour),

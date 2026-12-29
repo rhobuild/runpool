@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"testing/synctest"
@@ -197,27 +196,39 @@ func TestASetServesOnceItsImageIsHere(t *testing.T) {
 	})
 }
 
-// TestADiskThatGetsLowEndsAPull, which would fill it, and the state says so.
+// TestADiskThatGetsLowEndsAPull, which would fill it, and the state says so. So does one that gives no
+// measure. That of the volumes ends none.
 func TestADiskThatGetsLowEndsAPull(t *testing.T) {
 	t.Parallel()
-	play(t, nil, func(s *stand) {
-		s.engine.Break(enginetest.Pull, enginetest.Never())
-		parts, free := s.parts(s.asked()), new(atomic.Int64)
-		free.Store(50 * gib)
-		parts.Disks = func(context.Context) ([]disk.Space, error) {
-			return []disk.Space{space(free.Load(), root, inDir)}, nil
-		}
-		p := s.run(parts)
-		s.pass(time.Minute)
-		free.Store(10 * gib)
-		s.pass(2 * time.Minute)
-		rows, err := imagebook.Book{Store: s.store.Store}.Images(s.Context())
-		s.must(err)
-		if !slices.ContainsFunc(rows, func(r runnerimage.Row) bool { return r.Reference == java && r.Code == "disk_low" }) {
-			s.Errorf("the images are %+v", rows)
-		}
-		p.leaves()
-	})
+	images, volumes := space(50*gib, root), space(50*gib, inDir)
+	for name, c := range map[string]struct {
+		all  []disk.Space
+		err  error
+		code string
+	}{
+		"that of the images gets low":         {[]disk.Space{space(10*gib, root), volumes}, nil, "disk_low"},
+		"that of the images gives no measure": {[]disk.Space{volumes}, errUnread, "disk_low"},
+		"that of the volumes gets low":        {[]disk.Space{images, space(10*gib, inDir)}, nil, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			play(t, nil, func(s *stand) {
+				s.engine.Break(enginetest.Pull, enginetest.Never())
+				parts := s.parts(s.asked())
+				parts.Disks = gives(nil, images, volumes)
+				begin := answersOf(disksOf, c.all, c.err)(s, &parts)
+				p := s.run(parts)
+				s.pass(time.Minute)
+				begin()
+				s.pass(3 * time.Minute)
+				rows, err := imagebook.Book{Store: s.store.Store}.Images(s.Context())
+				s.must(err)
+				if !slices.ContainsFunc(rows, func(r runnerimage.Row) bool { return r.Reference == java && r.Code == c.code }) {
+					s.Errorf("the images are %+v, want the code %q", rows, c.code)
+				}
+				p.leaves()
+			})
+		})
+	}
 }
 
 // TestAnImageThatDoesNotServeGetsNoJob, and the state says that it is the fault of the image.

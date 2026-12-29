@@ -80,8 +80,11 @@ type word struct {
 type admission struct {
 	store *state.Store
 	admit func(open bool) // that of the pool, which begins closed
-	log   *slog.Logger
-	news  chan struct{} // Run has something to look at
+	// mended is told each time that one thing less keeps jobs away. It does not wait for all of them: a
+	// machine takes no job before it was checked, and that check needs an image.
+	mended func()
+	log    *slog.Logger
+	news   chan struct{} // Run has something to look at
 
 	mu   sync.Mutex
 	said [len(everyCause)]*word       // nil for one that has not spoken
@@ -98,7 +101,7 @@ type admission struct {
 }
 
 func newAdmission(store *state.Store, admit func(open bool), log *slog.Logger) *admission {
-	a := &admission{store: store, admit: admit, log: log, news: make(chan struct{}, 1)}
+	a := &admission{store: store, admit: admit, mended: func() {}, log: log, news: make(chan struct{}, 1)}
 	for c := range a.ends {
 		a.ends[c] = time.AfterFunc(always, func() { a.change(func() {}) })
 	}
@@ -124,9 +127,13 @@ func (a *admission) say(c cause, one word) {
 		if last := a.said[c]; last != nil && one.asked.Before(last.asked) {
 			return
 		}
+		before := len(a.against())
 		a.said[c] = &one
 		if one.code == "" {
 			a.ends[c].Reset(time.Until(one.until))
+		}
+		if len(a.against()) < before {
+			a.mended()
 		}
 	})
 }

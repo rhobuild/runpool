@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -43,7 +44,7 @@ type disks struct {
 	reserve   floor                                           // in bytes
 	low       map[string]time.Time                            // when what is low was last under its floor, by its name
 	blind     bool                                            // the last look failed
-	room      atomic.Bool                                     // the last look that could tell found nothing low
+	free      atomic.Int64                                    // on the disk of the images, or none when that is low, or was not measured as two looks in a row failed
 	passed    func(failed error)                              // is told of each look, with what failed in it
 	store     *state.Store
 	admission *admission
@@ -111,16 +112,26 @@ func (d *disks) look(ctx context.Context) error {
 		failed = "in the controller: " + oneLine(unread)
 	}
 	// One disk may be low while another does not answer, and the first is what to tell.
-	low := d.short(spaces)
+	var low []string
+	free, measured := int64(0), false
+	for _, s := range spaces {
+		short := d.short(s)
+		low = append(low, short...)
+		if slices.Contains(s.Paths, root) { // An image takes room of no other disk.
+			if measured = true; len(short) == 0 {
+				free = s.FreeBytes
+			}
+		}
+	}
+	if measured || d.blind {
+		d.free.Store(free)
+	}
 	switch {
 	case len(low) > 0:
-		d.room.Store(false)
 		d.admission.No(causeDisk, asked, diskLow, strings.Join(low, "; "))
 	case failed == "":
-		d.room.Store(true)
 		d.admission.Yes(causeDisk, asked, old)
 	case d.blind:
-		d.room.Store(false)
 		d.admission.No(causeDisk, asked, diskUnmeasured, failed)
 	default: // One failure alone says nothing: what the look before found is not old yet.
 	}
@@ -137,21 +148,19 @@ func (d *disks) look(ctx context.Context) error {
 	return errors.Join(unread, refused)
 }
 
-// short says of each thing that is low how much is free, and when jobs start again.
-func (d *disks) short(spaces []disk.Space) (all []string) {
-	for _, s := range spaces {
-		name := fmt.Sprintf("the disk of the %s (%s in the controller)", strings.Join(d.on(s), " and the "), strings.Join(s.Paths, " and "))
-		if f := d.reserve; d.under(name+", bytes", s.FreeBytes, f) {
-			all = append(all, fmt.Sprintf("%s has %s free of %s: no job starts under %s, which is reserve.freeDisk, and jobs start again with %s, or after %d minutes over %[4]s",
-				name, size(s.FreeBytes), size(s.TotalBytes), scalar.Size(f.stop), enough(f.start), settles/time.Minute))
-		}
-		if s.Inodes == nil {
-			continue // It counts none, so nothing but its bytes keeps a file from being made.
-		}
-		if f := inodes(s.Inodes.Total); d.under(name+", inodes", s.Inodes.Free, f) {
-			all = append(all, fmt.Sprintf("%s has %d inodes free of %d: no job starts under %d, and jobs start again with %d, or after %d minutes over %[4]d",
-				name, s.Inodes.Free, s.Inodes.Total, f.stop, f.start, settles/time.Minute))
-		}
+// short says of each thing that is low on a disk how much is free, and when jobs start again.
+func (d *disks) short(s disk.Space) (all []string) {
+	name := fmt.Sprintf("the disk of the %s (%s in the controller)", strings.Join(d.on(s), " and the "), strings.Join(s.Paths, " and "))
+	if f := d.reserve; d.under(name+", bytes", s.FreeBytes, f) {
+		all = append(all, fmt.Sprintf("%s has %s free of %s: no job starts under %s, which is reserve.freeDisk, and jobs start again with %s, or after %d minutes over %[4]s",
+			name, size(s.FreeBytes), size(s.TotalBytes), scalar.Size(f.stop), enough(f.start), settles/time.Minute))
+	}
+	if s.Inodes == nil {
+		return all // It counts none, so nothing but its bytes keeps a file from being made.
+	}
+	if f := inodes(s.Inodes.Total); d.under(name+", inodes", s.Inodes.Free, f) {
+		all = append(all, fmt.Sprintf("%s has %d inodes free of %d: no job starts under %d, and jobs start again with %d, or after %d minutes over %[4]d",
+			name, s.Inodes.Free, s.Inodes.Total, f.stop, f.start, settles/time.Minute))
 	}
 	return all
 }

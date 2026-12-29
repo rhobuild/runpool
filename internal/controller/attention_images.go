@@ -68,13 +68,16 @@ func (j *judgement) fails(info state.ErrorInfo) bool {
 
 // imageError tells what is wrong with an image, or with what it shares with others: the registry that
 // gives none of them, or the disks. These keep the jobs away too, and who measures them has said why.
-// Once he says no more of them the image is pulled within a minute.
+// Once he says no more of them the image is pulled at once, but for one whose own pulls made the disk
+// low again and again. That one waits for hours, with room on the disk, and is told by itself.
 func (j *judgement) imageError(one state.Image) {
 	what := part{"image", one.Reference}
 	switch one.Code {
 	case runnerimage.DiskLow:
 		if i := slices.IndexFunc(j.all, func(t thing) bool { return t.Code == diskLow || t.Code == diskUnmeasured }); i >= 0 {
 			j.tell(j.all[i].Attention, what)
+		} else if j.stands(one.Since, patience) {
+			j.tell(Attention{one.Code, one.Reference, one.Message + " (" + one.Digest + ")", one.Since})
 		}
 	case runnerimage.ImageUnchecked:
 		// One that served goes on, and what the engine does not show keeps runners from starting too.
