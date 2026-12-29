@@ -36,7 +36,7 @@ func failed(why string) protocol.Word { return protocol.Word{Word: protocol.Fail
 // helper is the one of a capsule, whose runner is a program of the simulated GitHub.
 func (s *stand) helper(ctx context.Context, p enginetest.Process) int {
 	say := func(w protocol.Word) {
-		if err := protocol.Say(p.Out, w); err != nil {
+		if err := protocol.Say(p.Out, w); err != nil && ctx.Err() == nil { // Nobody hears one that was killed.
 			s.Error(err)
 		}
 	}
