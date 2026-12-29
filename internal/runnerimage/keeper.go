@@ -87,6 +87,24 @@ func (k *Keeper) Expected(profile string) (Image, bool) {
 	return one.Image, is
 }
 
+// Recall has Expected and Find answer by the rows of a book and by what the machine has, as Run does when it
+// begins. It pulls, checks and writes nothing: it is for whoever judges a machine on which no Keeper runs.
+func (k *Keeper) Recall(ctx context.Context, all []Row) error {
+	for _, f := range k.followed {
+		has, seen := rowsOf(all, f.reference), sights{}
+		for _, r := range []*Row{has.current, has.previous} {
+			if r == nil {
+				continue
+			}
+			if err := k.see(ctx, r.ID, seen); err != nil {
+				return fmt.Errorf("look for %s: %w", r.name(), err)
+			}
+		}
+		k.publish(f, has, seen)
+	}
+	return nil
+}
+
 // Missing says why a profile has no image, when it has none. It is empty while one is pulled or
 // checked and nothing failed yet.
 func (k *Keeper) Missing(profile string) ErrorInfo {

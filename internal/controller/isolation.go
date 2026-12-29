@@ -17,6 +17,7 @@ import (
 
 	"github.com/rhobuild/runpool/v2/internal/address"
 	"github.com/rhobuild/runpool/v2/internal/capsule"
+	"github.com/rhobuild/runpool/v2/internal/config"
 	"github.com/rhobuild/runpool/v2/internal/engine"
 	"github.com/rhobuild/runpool/v2/internal/helper/protocol"
 	"github.com/rhobuild/runpool/v2/internal/isolation"
@@ -122,17 +123,11 @@ func (c *controller) check(ctx context.Context, as place) (verdict isolation.Ver
 			if err != nil {
 				return err
 			}
-			verdict, err = c.Check(ctx, c.machine.Maker, isolation.Asked{Outside: as.outside, Job: capsule.Job{
-				Instance: c.machine.Instance, Runner: r.Name, Wall: engine.Wall(c.File.Isolation),
-				Uplink: by.uplink, Reach: by.reach, Limits: engine.Limits{Parent: c.jobs.parent()},
-			}})
+			verdict, err = c.Check(ctx, c.machine.Maker, as.asks(c.jobs, r.Name, by))
 			return err
 		},
 	})
-	if err != nil {
-		err = fmt.Errorf("the check stands for a job of the profile %s, which has to reach %s: %w", as.profile, as.outside, err)
-	}
-	return verdict, err
+	return verdict, as.wrong(err)
 }
 
 // place is that of the job in whose stead the machine is checked.
@@ -142,12 +137,47 @@ type place struct {
 	outside string // what the job has to reach before it can do anything, with its port
 }
 
+func (p place) String() string {
+	return fmt.Sprintf("a job of the profile %s, which has to reach %s", p.profile, p.outside)
+}
+
+// wrong gives why the machine could not be checked in this place, or nothing with no error.
+func (p place) wrong(err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("the check stands for %s: %w", p, err)
+}
+
+// asks is the check of the machine in this place, by whoever has the instance of these jobs.
+func (p place) asks(of *jobs, runner string, by rules) isolation.Asked {
+	return isolation.Asked{Outside: p.outside, Job: capsule.Job{
+		Instance: of.Instance, Runner: runner, Wall: engine.Wall(of.Isolation),
+		Uplink: by.uplink, Reach: by.reach, Limits: engine.Limits{Parent: of.parent()},
+	}}
+}
+
+// chooser gives that place, by what is known of the images and of the networks.
+type chooser struct {
+	File  *config.File
+	jobs  *jobs
+	never func(of config.Profile) string             // why no job of it can begin on this machine, or nothing
+	image func(profile string) (runners.Image, bool) // that is in force, though nobody may know yet whether its jobs work there
+	find  func(ctx context.Context, of runners.Image) (engine.Image, error)
+	rules func(profile string) (rules, error)
+}
+
 // choose waits for the place of a job that reaches its server, and gives none once ctx has ended. It looks
 // again when a profile gets its image, and each minute, since a name or a network may change.
 func (c *controller) choose(ctx context.Context) (place, bool) {
+	expected := func(profile string) (runners.Image, bool) {
+		of, is := c.images.Expected(profile)
+		return runners.Image(of), is
+	}
+	never := func(of config.Profile) string { return c.Never(c.facts, of) }
 	for {
 		asked := time.Now()
-		as, err := c.reaches(ctx)
+		as, err := chooser{File: c.File, jobs: c.jobs, never: never, image: expected, find: c.find, rules: c.networks.Rules}.reaches(ctx)
 		switch {
 		case ctx.Err() != nil:
 			return as, false
@@ -167,8 +197,9 @@ func (c *controller) choose(ctx context.Context) (place, bool) {
 // reaches gives the place of a job at the first server of the file that some job reaches: that of the
 // smallest profile that goes there by itself or, with none, of the smallest that goes by a proxy. When no
 // job reaches its server, the error says why of each profile that has an image. While none has one no job
-// could begin either, and it gives nothing.
-func (c *controller) reaches(ctx context.Context) (place, error) {
+// could begin either, and it gives nothing. A profile whose files are wrong, or that is too large for the
+// machine, counts as one with no image also before the check of that has found it.
+func (c chooser) reaches(ctx context.Context) (place, error) {
 	var hosts []string
 	serves := map[string][]string{}
 	for _, t := range c.File.Targets {
@@ -186,11 +217,10 @@ func (c *controller) reaches(ctx context.Context) (place, error) {
 			server += ":443"
 		}
 		for _, p := range smallest(c.File.Profiles) {
-			of, has := c.images.Expected(p.Name)
-			if !has || !slices.Contains(serves[host], p.Name) {
+			image, has := c.image(p.Name)
+			if !has || !slices.Contains(serves[host], p.Name) || c.jobs.Wrong(p.Name) != nil || c.never(p) != "" {
 				continue
 			}
-			image := runners.Image(of)
 			switch to, err := c.goesTo(ctx, p.Name, image, server); {
 			case err != nil:
 				closed = append(closed, fmt.Errorf("the profile %s: %w", p.Name, err))
@@ -209,7 +239,7 @@ func (c *controller) reaches(ctx context.Context) (place, error) {
 
 // goesTo gives where the jobs of a profile go first on their way to a server: to it, or to a proxy. It is
 // an error when they may not. A server that GitHub runs is on no private network, and is not looked for.
-func (c *controller) goesTo(ctx context.Context, profile string, image runners.Image, server string) (string, error) {
+func (c chooser) goesTo(ctx context.Context, profile string, image runners.Image, server string) (string, error) {
 	made, err := c.find(ctx, image)
 	if err != nil {
 		return "", err
@@ -220,7 +250,7 @@ func (c *controller) goesTo(ctx context.Context, profile string, image runners.I
 	if err != nil || address.GitHubRuns(host) {
 		return to, err
 	}
-	by, err := c.networks.Rules(profile)
+	by, err := c.rules(profile)
 	if err != nil {
 		return "", err
 	}
@@ -308,7 +338,7 @@ func (c *controller) staysTheSame(ctx context.Context) {
 }
 
 // unlike names all in which an engine or its machine is not as it was, in the words of an operator, or
-// nothing. Supported, Floor and Walls come from the others.
+// nothing. Supported, Floor and Walls come from the others, and a controller does nothing by the Folder.
 //
 // A virtual machine may give memory back to its host and take it again at any moment, a page at a time. So
 // its memory counts only once it is a tenth more or less.

@@ -44,7 +44,7 @@ func (e *Engine) facts(ctx context.Context) (engine.Facts, error) {
 		return engine.Facts{}, fmt.Errorf("ask Docker for its version: %w", ofDocker(ctx, err))
 	}
 	facts := engine.Facts{
-		Name: "docker", Version: version.Version, ID: info.ID, Kernel: info.KernelVersion, Architecture: version.Arch,
+		Name: "docker", Version: version.Version, ID: info.ID, Kernel: info.KernelVersion, Architecture: version.Arch, Folder: info.DockerRootDir,
 		Processors: int64(info.NCPU) * engine.Processor, Memory: info.MemTotal,
 		Rootless: hasOption(info.SecurityOptions, "rootless"), Remapped: hasOption(info.SecurityOptions, "userns"),
 		Outlives: info.LiveRestoreEnabled, Supported: Supports(version.Version), Floor: Floor,

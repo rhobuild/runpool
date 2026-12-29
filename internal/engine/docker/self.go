@@ -47,7 +47,7 @@ func (e *Engine) Self(ctx context.Context) (engine.Self, error) {
 	}
 	found := asked.Container
 	if found.Config == nil || found.Config.Labels[labelController] != "true" {
-		return engine.Self{}, fmt.Errorf("the container %s has no label %s=true: it is not a controller, or this program is on its network", id, labelController)
+		return engine.Self{}, fmt.Errorf("the container %s has no label %s=true: give it the label when it is that of this program. When it is another one, this program is on its network, and has to be on that of the machine", id, labelController)
 	}
 	// By its ID, since the name that it was started by may have gone to a later one.
 	image, err := e.imageBy(ctx, found.Image, found.Config.Image)

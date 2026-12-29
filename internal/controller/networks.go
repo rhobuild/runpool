@@ -18,8 +18,6 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/config"
 	"github.com/rhobuild/runpool/v2/internal/egress"
 	"github.com/rhobuild/runpool/v2/internal/engine"
-	"github.com/rhobuild/runpool/v2/internal/hostnet"
-	"github.com/rhobuild/runpool/v2/internal/labels"
 	"github.com/rhobuild/runpool/v2/internal/runners"
 	"github.com/rhobuild/runpool/v2/internal/state"
 )
@@ -48,16 +46,11 @@ type networked interface {
 // live gateway is followed beside it, and what the state is to have is written beside both: neither
 // the loop nor a gateway waits for the store, whose disk may hang.
 type networks struct {
-	engine  networked
-	machine func(ctx context.Context) (hostnet.Networks, error)
-	heard   func(ctx context.Context, changed func()) error // the news of the machine
-	maker   capsule.Maker                                   // of the gateways
-	clock   func() time.Time                                // by which a gateway knows the later of two policies
-	passed  func(failed error)                              // is told that a look ended, whose own sign says how
-
-	denied  []netip.Prefix
-	allowed map[string][]netip.Prefix // by the name of a profile in the form of labels.Fold
-	open    bool                      // private networks are, to the jobs of every profile
+	source
+	heard  func(ctx context.Context, changed func()) error // the news of the machine
+	maker  capsule.Maker                                   // of the gateways
+	clock  func() time.Time                                // by which a gateway knows the later of two policies
+	passed func(failed error)                              // is told that a look ended, whose own sign says how
 
 	store     *state.Store
 	admission *admission
@@ -87,15 +80,12 @@ type networks struct {
 
 // newNetworks takes what the configuration says of the networks, and its profiles.
 func newNetworks(e networked, maker capsule.Maker, c config.Network, profiles []config.Profile, store *state.Store, a *admission, log *slog.Logger) *networks {
-	n := &networks{
-		engine:    e,
+	return &networks{
+		source:    sourceOf(e, store.Instance(), c, profiles),
 		maker:     maker,
 		clock:     time.Now,
 		passed:    func(error) {},
 		begun:     func() {},
-		denied:    c.DenyCIDRs,
-		allowed:   map[string][]netip.Prefix{},
-		open:      c.UnsafePrivateNetworks,
 		store:     store,
 		admission: a,
 		log:       log,
@@ -105,10 +95,6 @@ func newNetworks(e networked, maker capsule.Maker, c config.Network, profiles []
 		noted:     map[int64]lack{},
 		tends:     nobody,
 	}
-	for _, p := range profiles {
-		n.allowed[labels.Fold(p.Name)] = p.AllowPrivateCIDRs
-	}
-	return n
 }
 
 // unknown says why the networks of the machine are not known now, or nothing while they are. It is

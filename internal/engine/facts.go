@@ -13,6 +13,7 @@ type Facts struct {
 	Kernel        string
 	Firewall      string // what the engine writes its own rules with
 	Architecture  string // in the words of Go
+	Folder        string // of the machine, where it keeps the volumes
 	Cgroups       int    // their version, 1 or 2
 	Processors    int64  // in billionths of one
 	Memory        int64
