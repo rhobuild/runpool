@@ -119,7 +119,8 @@ func TestARepositoryThatBecomesPublicCutsNoJob(t *testing.T) {
 		s.pass(10 * time.Minute)
 		s.github.Publish(repository, true)
 		s.pass(time.Hour)
-		next := s.runs(time.Minute, "linux")
+		// Long enough not to end as the token of the queue does: that cuts the renewal, and the next poll comes at once.
+		next := s.runs(5*time.Minute, "linux")
 		s.pass(3 * time.Hour)
 		if job := s.github.Job(next); !s.succeeded(first) || !job.Assigned.IsZero() {
 			s.Errorf("the job that ran is %+v, and the next one %+v", s.github.Job(first), job)
