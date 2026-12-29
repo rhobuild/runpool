@@ -186,10 +186,11 @@ func (c *controller) reaches(ctx context.Context) (place, error) {
 			server += ":443"
 		}
 		for _, p := range smallest(c.File.Profiles) {
-			image, has := c.image(p.Name)
+			of, has := c.images.Expected(p.Name)
 			if !has || !slices.Contains(serves[host], p.Name) {
 				continue
 			}
+			image := runners.Image(of)
 			switch to, err := c.goesTo(ctx, p.Name, image, server); {
 			case err != nil:
 				closed = append(closed, fmt.Errorf("the profile %s: %w", p.Name, err))

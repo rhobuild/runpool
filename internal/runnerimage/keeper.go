@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"sync"
 	"time"
 
@@ -26,15 +27,13 @@ const (
 // book, and what may take long goes on beside it.
 type Keeper struct {
 	Parts
-	references map[string]string // of each profile
-	woken      chan struct{}
-	done       chan func() // what the loop has to keep of each work that ended beside it
-	begin      begin       // while Run goes on
+	woken chan struct{}
+	done  chan func() // what the loop has to keep of each work that ended beside it
+	begin begin       // while Run goes on
 
 	mu      sync.Mutex
-	serving map[string]Image     // of each reference that has one here to begin in
-	missing map[string]ErrorInfo // of each other one, once something is known of it
-	refused map[string]ErrorInfo // of each profile that the image of its reference does not serve
+	serving map[string]offered   // of each profile whose jobs work in an image that is in force, or may
+	missing map[string]ErrorInfo // of each one that has none to begin in, once something is known of it
 	mended  time.Time            // when this machine last got well of something
 	begun   time.Time            // when its engine last began again
 
@@ -48,28 +47,44 @@ type Keeper struct {
 	told     told              // what failed on this machine
 }
 
+// offered is an image in force, as one profile has it.
+type offered struct {
+	Image
+	passed bool // as that profile, since this program began
+}
+
 // New prepares to keep the images. Nothing is asked for until Run.
 func New(p Parts) *Keeper {
 	k := &Keeper{
 		Parts: p, woken: make(chan struct{}, 1), done: make(chan func()),
-		serving: map[string]Image{}, missing: map[string]ErrorInfo{}, refused: map[string]ErrorInfo{},
+		serving: map[string]offered{}, missing: map[string]ErrorInfo{},
 		leaving: map[ID]*departure{}, paused: map[string]pause{},
 	}
-	k.followed, k.references = p.follow()
+	k.followed = p.follow()
 	return k
 }
 
 // Of gives the image in which the next runner of a profile begins: the one in force, or the one
-// before it while the machine does not have that. There is none until one passed its check on
-// this machine, nor for a profile that it does not serve.
+// before it while the machine does not have that or it was not checked as this profile. There is
+// none until one passed as the profile since this program began, nor for a profile whose jobs do not
+// work in the one in force.
 func (k *Keeper) Of(profile string) (Image, bool) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if _, refused := k.refused[profile]; refused {
-		return Image{}, false
+	if one := k.serving[profile]; one.passed {
+		return one.Image, true
 	}
-	image, is := k.serving[k.references[profile]]
-	return image, is
+	return Image{}, false
+}
+
+// Expected is Of, and also gives the image in force while nobody knows whether the jobs of the profile
+// work in it: its check goes on, or failed on this machine. What a machine does with its jobs can be
+// checked meanwhile.
+func (k *Keeper) Expected(profile string) (Image, bool) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	one, is := k.serving[profile]
+	return one.Image, is
 }
 
 // Missing says why a profile has no image, when it has none. It is empty while one is pulled or
@@ -77,7 +92,7 @@ func (k *Keeper) Of(profile string) (Image, bool) {
 func (k *Keeper) Missing(profile string) ErrorInfo {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	return cmp.Or(k.refused[profile], k.missing[k.references[profile]])
+	return k.missing[profile]
 }
 
 // Find gives an image as the machine has it, for a runner that is about to be made from it.
@@ -88,9 +103,7 @@ func (k *Keeper) Find(ctx context.Context, of Image) (engine.Image, error) {
 	if errors.Is(err, engine.ErrNotFound) {
 		k.mu.Lock()
 		defer k.mu.Unlock()
-		if k.serving[of.Reference].Digest == of.Digest {
-			delete(k.serving, of.Reference)
-		}
+		maps.DeleteFunc(k.serving, func(_ string, one offered) bool { return one.Reference == of.Reference && one.Digest == of.Digest })
 		k.wake()
 	}
 	return found, err

@@ -217,7 +217,7 @@ func (c *controller) prepare(ctx context.Context) error {
 		Instance: instance, Passes: c.beats.counts, Log: c.Log,
 	})
 	// It comes before the pool begins, or nobody would lead the runners that the last controller left.
-	c.servings, err = newServings(c.inside.ctx, servingParts{Book: book, Pool: c.pool, Jobs: c.jobs, Accounts: c.accounts, Profiles: f.Profiles, Beats: c.beats, Log: c.Log})
+	c.servings, err = newServings(c.inside.ctx, servingParts{Book: book, Pool: c.pool, Jobs: c.jobs, Unfit: c.unfit, Accounts: c.accounts, Profiles: f.Profiles, Beats: c.beats, Log: c.Log})
 	if err != nil {
 		return err
 	}

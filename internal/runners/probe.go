@@ -20,13 +20,16 @@ type Trial struct {
 	Image   Image // which the book has to have
 	// Lasts is how long Run has. Nobody else has its room meanwhile.
 	Lasts time.Duration
+	// Spare has it take only room that is free beside all that waits here for its turn. With none it ends at
+	// once with ErrNoRoom, so none is kept for it.
+	Spare bool
 	// Run makes on the machine what it needs of the runner, by the name of the runner, and leaves it
 	// there. It has to come back soon after its context ends.
 	Run func(ctx context.Context, r Runner) error
 }
 
-// ErrNever is of a trial for which this machine has no room, however long it waits.
-var ErrNever = errors.New("it can never run on this machine")
+// ErrNoRoom is of a trial that takes only room to spare, when there is none.
+var ErrNoRoom = errors.New("the machine has no room to spare for it")
 
 // ErrStopped is of a trial that had not ended, or not begun, when the pool did.
 var ErrStopped = errors.New("the controller stops")
@@ -49,15 +52,15 @@ type trial struct {
 // what its Run says. It waits for no admission, since the machine may be open to no job before a
 // trial shows that it works, and GitHub is never asked about it.
 //
-// Until there is room it waits, for as long as ctx lasts. What the machine has of the runner is
-// removed after the answer, and what a controller that was killed left of one, by the next. The
-// error has ErrOver in it when the book does not have the image, or retires it.
+// Until there is room it waits, for as long as ctx lasts, but for one of Spare. What the machine has
+// of the runner is removed after the answer, and what a controller that was killed left of one, by
+// the next. The error has ErrOver in it when the book does not have the image, or retires it.
 func (p *Pool) Probe(ctx context.Context, t Trial) error {
 	if t.Profile == "" || t.Lasts <= 0 {
 		return fmt.Errorf("a probe needs a profile and a time, and has %q and %s", t.Profile, t.Lasts)
 	}
 	if why := Never(t.Size, p.Whole, p.Reserve, p.Swap); why != "" {
-		return fmt.Errorf("a probe of the profile %s: %w: %s", t.Profile, ErrNever, why)
+		return fmt.Errorf("a probe of the profile %s can never run on this machine: %s", t.Profile, why)
 	}
 	one := &trial{Trial: t, said: make(chan error, 1)}
 	one.Run = func(led context.Context, r Runner) error { return t.run(led, ctx, r) }
@@ -121,6 +124,18 @@ func (p *Pool) answer(one *trial, err error) {
 		one.said <- err
 		p.wake() // Its turn is over.
 	}
+}
+
+// spared is what is free beside all that waits here for its turn.
+func spared(now time.Time, free Resources, askers []Asker) Resources {
+	for _, a := range askers {
+		if a.Open && !a.Held && a.here(now) {
+			for range a.Needed {
+				free = free.less(a.Size)
+			}
+		}
+	}
+	return free
 }
 
 // end lets go of the trials that wait, and of any that comes later.

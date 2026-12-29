@@ -57,8 +57,8 @@ type stand struct {
 	// a request takes to GitHub.
 	lag, stays, slow, cancels, far time.Duration
 	broken                         bool
-	refuses                        protocol.Word // what the helper says instead of being ready, or nothing
-	cannot                         string        // what it says that a job cannot do, when it is asked to try
+	refuses                        protocol.Word                      // what the helper says instead of being ready, or nothing
+	tries                          func(protocol.Order) protocol.Word // what it says so once it tried what a job does
 
 	files map[string]config.Files // of each profile that has any, by its name
 

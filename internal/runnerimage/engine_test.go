@@ -29,7 +29,7 @@ func TestAnImageThatTheEngineCannotRead(t *testing.T) {
 		w.has("first current", "second candidate")
 		w.asking(unread(second))
 		w.restart(ofJava)
-		w.wait(time.Minute)
+		w.wait(31 * time.Minute)
 		w.gives("java", "first")
 		if r := w.row("second"); r.Code != "image_unchecked" || !strings.Contains(r.Message, "configuration") {
 			w.Errorf("its row says %+v", r.ErrorInfo)
@@ -194,5 +194,20 @@ func TestAStateThatMovedToAnotherMachine(t *testing.T) {
 		w.wait(2 * time.Minute)
 		w.gives("java", "first")
 		w.checkedWere("first for java", "first for java")
+	})
+}
+
+// TestWhatTheEngineDidNotSayIsOverOnceItDoes, also while the check of the image waits for its room.
+func TestWhatTheEngineDidNotSayIsOverOnceItDoes(t *testing.T) {
+	play(t, func(w *world) {
+		w.first()
+		mend := w.engine.Break(enginetest.Image, enginetest.Always(errors.New("500 from the engine")))
+		w.checking(lasting(5 * time.Hour))
+		w.restart(ofJava)
+		w.wait(time.Minute)
+		w.has("first current image_unchecked")
+		mend()
+		w.wait(time.Minute)
+		w.has("first current")
 	})
 }
