@@ -222,7 +222,7 @@ func (s *Store) enter(ctx context.Context, by door, forms []string) error {
 		}
 	}
 	s.form = len(forms)
-	if err := s.View(ctx, func(v *View) (err error) {
+	if err := s.view(ctx, func(v *View) (err error) {
 		s.instance, err = instanceOf(v.ctx, v.q)
 		return err
 	}); err != nil || mode != makes {

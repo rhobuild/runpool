@@ -24,6 +24,27 @@ func (t Targets) At(ctx context.Context, credential, url string) (scalesets.GitH
 	return target{asker{t.Accounts, credential, url}}, nil
 }
 
+// Addresses are those of a configuration, for whoever asks GitHub there as a controller does and may change
+// nothing.
+type Addresses struct {
+	Entries []scalesets.Entry // each with the profiles that it offers
+	// Read gives who reads at one of them, by its credential.
+	Read func(ctx context.Context, at scalesets.Entry) (scalesets.Reader, error)
+	// Find looks for a scale set that is to go, by each credential by which a controller would.
+	Find  func(ctx context.Context, of scalesets.Row) (scalesets.Found, error)
+	Leave func() // closes what the two opened
+}
+
+// Addresses gives those of these parts.
+func (p Parts) Addresses() Addresses {
+	accounts := account.New(p.File.Credentials, "doctor", p.Via, p.Log)
+	at, all := Targets{accounts}.At, entries(p.File)
+	as := scalesets.Parts{GitHub: at, Hold: accounts.Hold}
+	return Addresses{all, func(ctx context.Context, at scalesets.Entry) (scalesets.Reader, error) {
+		return as.Reader(ctx, at.Credential, at.Address.URL)
+	}, scalesets.NewRemover(all, at, accounts.Hold).Find, accounts.Close}
+}
+
 // target is one address, by one credential.
 type target struct{ by asker }
 

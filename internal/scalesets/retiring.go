@@ -86,7 +86,7 @@ func (k *Keeper) end(ctx context.Context, r Row, stays bool, wanted []Wanted) er
 	if ctx.Err() != nil {
 		return nil
 	}
-	untold := unreachable(err)
+	untold := Unreachable(err)
 	if untold && !there && over && r.ErrorInfo.Code == setOrphaned && time.Since(r.ErrorInfo.Since) >= lapses {
 		k.Log.Warn("a scale set is given up, and GitHub may still have it", append(logged(err), "address", r.Target.URL, "name", r.Name)...)
 		err = nil
@@ -146,16 +146,16 @@ func (k *Keeper) reach(ctx context.Context, r Row, wanted []Wanted) (GitHub, Fou
 		if err == nil {
 			return g, found, nil
 		}
-		if unreachable(why) { // One that only failed may reach it later, whatever is said to another one.
+		if Unreachable(why) { // One that only failed may reach it later, whatever is said to another one.
 			why = err
 		}
 	}
 	return nil, Found{Row: r}, why
 }
 
-// unreachable says whether an error is of a target that nobody can ask about by a credential. One
+// Unreachable says whether an error is of a target that nobody can ask about by a credential. One
 // that GitHub only fails to tell of may still be there.
-func unreachable(err error) bool {
+func Unreachable(err error) bool {
 	return errors.Is(err, errUnreached) || errorInfoOf(err, GitHubFailing).Code == CredentialRefused
 }
 

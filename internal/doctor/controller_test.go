@@ -137,9 +137,13 @@ func TestADamagedStateIsTold(t *testing.T) {
 				if err := damages(filepath.Join(w.dir, state.File)); err != nil {
 					w.Fatal(err)
 				}
-				if lines, _ := w.looks(w.Context()); !strings.Contains(lines, "bad the state: "+state.ErrDamaged.Error()) {
-					w.Errorf("it says\n%s", lines)
+				lines, _ := w.looks(w.Context())
+				for line := range strings.Lines(lines) {
+					if strings.HasPrefix(line, "bad the state: ") && strings.Contains(line, state.ErrDamaged.Error()) {
+						return
+					}
 				}
+				w.Errorf("it says\n%s", lines)
 			})
 		})
 	}
