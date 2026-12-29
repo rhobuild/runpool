@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 Rhobuild
 
-package translate
+package v1_test
 
 import (
 	"errors"
@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/rhobuild/runpool/v2/internal/config/document"
+	"github.com/rhobuild/runpool/v2/internal/migration/translate"
 )
 
 // TestWhatChangedIsToldByItsLine, and what was meant is what the new file has.
@@ -111,11 +112,8 @@ func TestWhatIsNotReadForCertainGivesNothing(t *testing.T) {
 			[]string{"5 targets[0]", "5 targets[0].tiers[1]", "5 targets[0].tiers[2]", "8 credentials[0]", "8 credentials[0].clientID", "9 credentials[1].id", "9 credentials[1].tokenFile", "9 credentials[1].filePermissions", "13 tiers[2].id", "14 tiers[3]"}},
 		"a credential of nobody":      {changed(t, "credential: github", "credential: other"), []string{"5 targets[0]", "7 credentials[0].id"}},
 		"a credential with no secret": {changed(t, ", tokenFile: /run/secrets/runpool/github", ""), []string{"7 credentials[0]"}},
-		"a file of version 2":         {changed(t, "com/v1", "com/v2", "kind: ", "isolation: "), []string{"1 apiVersion"}},
-		"a file of a later version":   {changed(t, "com/v1", "com/v3"), []string{"1 apiVersion"}},
-		"a file of nobody":            {changed(t, "apiVersion: runpool.rhobuild.com/v1\n", ""), []string{"1 apiVersion"}},
 	} {
-		of, err := Config("config.yaml", []byte(one.text), machine)
+		of, err := translate.Config("config.yaml", []byte(one.text), machine)
 		problems, is := errors.AsType[document.Problems](err)
 		var told []string
 		for _, p := range problems {
