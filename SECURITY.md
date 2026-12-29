@@ -10,10 +10,13 @@ Include what you did, what happened, and what you expected. A proof of
 concept helps; a full exploit is not required.
 
 You can expect an acknowledgement within a week and an assessment within
-two. Runpool is maintained by a small team, so those are honest targets
-rather than a contractual response time. If a report is confirmed, we
-will agree a disclosure timeline with you and credit you unless you
-prefer otherwise.
+two. A release corrects a confirmed fault within 72 hours when a job or
+the network can reach it, and within 7 days when only the operator can.
+For a fault of Runpool that time runs from the day that we confirm it, and
+for one of a library from the day that a correction of it exists. Runpool
+is maintained by a small team, so those are honest targets rather than a
+contractual response time. If a report is confirmed, we will agree a
+disclosure timeline with you and credit you unless you prefer otherwise.
 
 ## Supported versions
 
@@ -21,56 +24,43 @@ Every fix lands on `main`, and reaches an installation through a release.
 The most recent release is the one that receives them; a fix is not
 backported to an earlier version.
 
+A fix is public before it can be installed. GitHub runs no check in the
+private copy of an advisory, so the fix is proved on `main`, and the
+release follows on the same day.
+
 ## What is in scope
 
-Anything that breaks a defence the project claims, by a fault of Runpool or
-by a job that uses the network and the Docker daemon it is given. Those
-claims, and the evidence behind each, are in
-[the threat model](docs/security/threat-model.md). The most valuable reports
-concern:
+Anything that breaks what [the threat model](docs/threat-model.md) says
+holds, by a fault of Runpool or by a job that does not use its strength as
+root. That page is of version 2, and a release of 1.x has
+[its own](https://github.com/rhobuild/runpool/blob/v1.3.0/docs/security/threat-model.md).
+The most valuable reports concern:
 
-- making Runpool act on a Docker resource it does not own;
-- one repository's job reaching another repository's cache lane;
-- the long-lived provider credential reaching a job, log, state database, or
-  error message; or a per-runner JIT bundle reaching controller persistence,
-  Docker metadata, or logs;
-- a lease releasing while its resources survive, or an admission credit leaking so
-  the host is oversubscribed;
-- any bypass of the egress sandbox under the `public-internet-only`
-  profile: a capsule reaching a host, LAN, metadata or other-Docker
-  address, or reaching anything at all without its gateway.
+- a job that reaches another job, the machine or a network that is closed
+  to it;
+- a secret of the controller in a job, in the log, in the state or in an
+  error;
+- the removal of something that is not Runpool's;
+- jobs that together get more processors or memory than the reserve leaves
+  them.
 
 ## What is out of scope
 
-These are documented properties of the design, not vulnerabilities:
+What the threat model says that nothing stops:
 
-- **The controller holds the host Docker socket**, which confers
-  host-root authority. Controller compromise is host compromise.
-- **A job has the authority of root on its host.** Its capsule is a
-  privileged container, so it needs no fault in the kernel, in Docker or in
-  Runpool to act on the host, and from there on the controller and its
-  credential. Run only workflows you would trust with root on that machine,
-  and give Runpool a machine of its own.
-- **`shared-daemon` puts platform and application services within the same
-  reach.** Its reserve and ownership controls protect normal coexistence,
-  and not from a job that uses that authority or from a compromised
-  controller.
-- **Workflows from fork pull requests on public repositories are
-  unsupported**, per GitHub's guidance for self-hosted runners.
-- **The `unsafe-open-egress` profile filters nothing**, by definition
-  and by its name: a deployment that selects it has chosen host-open
-  egress, and reports against that profile's reachability are reports
-  about the choice, not the code.
-- **The restricted profile is not transparent L3 egress.** Direct traffic,
-  `git+ssh`, non-DNS UDP, other ports, and proxy-unaware clients failing
-  closed is the design. CONNECT to an allowed address on ports 80 or 443 is
-  an opaque tunnel and is evaluated by destination and port, not payload.
-- **The assigned workload can observe its own JIT bootstrap state.** GitHub's
-  supported runner interface requires `--jitconfig`; it is transiently present
-  in the runner's argv, and the job runs under the same Unix identity. The
-  bundle is ephemeral and authorizes only that runner. Runpool protects it from
-  controller persistence, Docker metadata, and later workloads; it does not
-  claim secrecy from the workload it starts.
+- **A job that uses its strength as root.** Its container is privileged, so
+  it needs no fault in the kernel, in Docker or in Runpool to act on the
+  machine, and from there on the controller and its credentials. Run only
+  workflows that you would trust with root on that machine, and give Runpool
+  a machine of its own.
+- **Whoever may use Docker's socket on the machine,** which makes him root
+  there. The controller has it too, so whoever controls it controls the
+  machine.
+- **A job that fills the disk,** which jobs share with no limit for each.
+- **A job that reads the credential of its own runner,** which serves for
+  that runner alone.
+- **The workflows of strangers in a public repository,** such as those of a
+  pull request from a fork. GitHub advises against runners of your own there.
 
 Runpool is a resource and hygiene boundary for CI you already trust. If
 a report's premise is that it should contain hostile workflow code, the
