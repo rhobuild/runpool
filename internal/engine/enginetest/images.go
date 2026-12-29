@@ -189,7 +189,7 @@ func (e *Engine) RemoveImage(ctx context.Context, id string) error {
 		}
 		for _, o := range e.objects {
 			if o.container != nil && o.container.image == found {
-				return none{}, fmt.Errorf("remove the image %s, which the container %q uses", id, o.Name)
+				return none{}, fmt.Errorf("remove the image %s, which the container %q uses: %w", id, o.Name, engine.ErrInUse)
 			}
 		}
 		e.images = slices.DeleteFunc(e.images, func(one *picture) bool { return one == found })

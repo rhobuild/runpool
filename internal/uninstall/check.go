@@ -11,7 +11,9 @@ import (
 	"io"
 	"slices"
 	"sync"
+	"time"
 
+	"github.com/rhobuild/runpool/v2/internal/capsule"
 	"github.com/rhobuild/runpool/v2/internal/engine"
 	"github.com/rhobuild/runpool/v2/internal/scalesets"
 	"github.com/rhobuild/runpool/v2/internal/state"
@@ -22,8 +24,9 @@ import (
 type Check struct {
 	// Find looks for a scale set at GitHub, or is nil when the sets stay there.
 	Find func(ctx context.Context, r scalesets.Row) (scalesets.Found, error)
-	// Busy says whether the runner of a capsule that runs has a job. With an error nobody knows.
-	Busy     func(ctx context.Context, id string) (bool, error)
+	// Busy says whether the runner of a capsule that runs has a job, which it has not when it says nothing
+	// of one for a while. With an error nobody knows.
+	Busy     func(ctx context.Context, id string, silence time.Duration) (bool, error)
 	StopJobs bool // a job that runs may be ended
 }
 
@@ -55,15 +58,20 @@ func (c Check) Know(ctx context.Context, i Inventory) (k Known, err error) {
 	if k.Sets, err = c.sets(ctx, i.Sets); err != nil {
 		return k, err
 	}
-	k.Jobs = c.jobs(ctx, i.Objects)
+	k.Jobs = c.jobs(ctx, i.Objects, capsule.Silence, func(engine.Object) {})
+	return k, c.lets(k.Jobs)
+}
+
+// lets refuses the jobs that nobody said may end.
+func (c Check) lets(jobs []Job) error {
 	if c.StopJobs {
-		return k, nil
+		return nil
 	}
 	var running []error
-	for _, j := range k.Jobs {
+	for _, j := range jobs {
 		running = append(running, errors.New(j.String()))
 	}
-	return k, refused("wait until no runner has a job, or end them with --stop-jobs", running)
+	return refused("wait until no runner has a job, or end them with --stop-jobs", running)
 }
 
 // refused has in one error all that keeps an instance, and what to do. It gives none when nothing does.
@@ -105,27 +113,36 @@ func (c Check) sets(ctx context.Context, rows []scalesets.Row) (all []scalesets.
 	return all, refused("GitHub did not say of each scale set whether it has it. Correct what follows, or leave them all there with --scale-sets keep", unknown)
 }
 
-// jobs asks every capsule that runs, at once: each one may take as long as all of them.
-func (c Check) jobs(ctx context.Context, all []engine.Object) (jobs []Job) {
+// jobs asks every capsule that runs whether its runner has one, and does something with each that has none
+// as soon as that is known.
+func (c Check) jobs(ctx context.Context, all []engine.Object, silence time.Duration, idle func(capsule engine.Object)) (jobs []Job) {
 	var mu sync.Mutex
-	var asked sync.WaitGroup
-	for _, one := range all {
-		if one.Owner.Part != engine.PartCapsule || !one.State.Running {
-			continue
+	running(all, func(one engine.Object) {
+		busy, err := c.Busy(ctx, one.ID, silence)
+		if !busy && err == nil {
+			idle(one)
+			return
 		}
-		asked.Go(func() {
-			busy, err := c.Busy(ctx, one.ID)
-			if busy || err != nil {
-				mu.Lock()
-				defer mu.Unlock()
-				jobs = append(jobs, Job{Runner: one.Owner.Runner, Unsure: err})
-			}
-		})
-	}
-	asked.Wait()
+		mu.Lock()
+		defer mu.Unlock()
+		jobs = append(jobs, Job{Runner: one.Owner.Runner, Unsure: err})
+	})
 	slices.SortFunc(jobs, func(a, b Job) int { return cmp.Compare(a.Runner, b.Runner) })
 	return jobs
 }
+
+// running does something with every capsule that ran, at once: each one may take as long as all of them.
+func running(all []engine.Object, do func(capsule engine.Object)) {
+	var each sync.WaitGroup
+	for _, one := range all {
+		if runs(one) {
+			each.Go(func() { do(one) })
+		}
+	}
+	each.Wait()
+}
+
+func runs(one engine.Object) bool { return one.Owner.Part == engine.PartCapsule && one.State.Running }
 
 // Write shows what of an instance does not go as a person may expect by its inventory.
 func (k Known) Write(to io.Writer) {

@@ -145,7 +145,7 @@ func TestAPlaceThatIsNotTakenIsForTheNext(t *testing.T) {
 		b.pass(time.Second)
 		b.Admit(true)
 		b.pass(boot)
-		b.hub.sets[2].hold.Heard(&Limited{For: time.Hour, Err: errWorks})
+		b.hub.sets[2].hold.Heard(&Limited{For: time.Hour, Err: ErrWorks})
 		b.pass(2*adds - boot)
 		if all := b.open(); len(all) != 2 || all[0].ScaleSetID != 1 || all[1].ScaleSetID != 3 {
 			t.Errorf("the book has %+v", all)

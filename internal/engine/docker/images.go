@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/distribution/reference"
 	"github.com/moby/moby/api/pkg/authconfig"
 	"github.com/moby/moby/api/types/image"
@@ -162,8 +163,12 @@ func (e *Engine) Images(ctx context.Context) ([]engine.Image, error) {
 }
 
 func (e *Engine) RemoveImage(ctx context.Context, id string) error {
-	if _, err := e.cli.ImageRemove(ctx, id, client.ImageRemoveOptions{}); err != nil {
-		return fmt.Errorf("remove the image %s: %w", id, ofObject(ctx, err))
+	_, err := e.cli.ImageRemove(ctx, id, client.ImageRemoveOptions{})
+	if err = ofObject(ctx, err); cerrdefs.IsConflict(err) {
+		err = fmt.Errorf("%w: %w", engine.ErrInUse, err)
+	}
+	if err != nil {
+		return fmt.Errorf("remove the image %s: %w", id, err)
 	}
 	return nil
 }

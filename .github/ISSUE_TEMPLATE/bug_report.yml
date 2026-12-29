@@ -1,0 +1,58 @@
+name: Bug report
+description: Something does not work as the documentation says
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the report. An issue is public: leave out tokens, and names or addresses that you do not want to share.
+        Report a vulnerability [in private](https://github.com/rhobuild/runpool/security/advisories/new), never here.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Configure ...
+        2. Start a job that ...
+        3. See ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Runpool version
+      description: What `runpool version` prints.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `runpool doctor`
+      description: It has the facts of the machine on which most problems depend.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: status
+    attributes:
+      label: Output of `runpool status`
+      description: Give it if the controller has run.
+      render: text
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs of the controller
+      description: The lines around the moment of the problem.
+      render: text
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: The part of the configuration that matters, a link to the job, or what you have tried.

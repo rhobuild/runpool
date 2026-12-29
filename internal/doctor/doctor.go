@@ -3,7 +3,7 @@
 
 // Package doctor says what would keep a controller from serving all that its configuration asks for, and
 // what a person has to know before one does. It judges by the code that the controller goes by, so that the
-// two cannot give different answers. It asks neither GitHub nor a registry.
+// two cannot give different answers. It asks no registry, and changes nothing at GitHub.
 package doctor
 
 import (

@@ -60,15 +60,20 @@ func (k *Keeper) read(ctx context.Context, p *pair) (GitHub, error) {
 }
 
 // ask gives who asks GitHub about an address by a credential, unless that one rests.
-func (k *Keeper) ask(ctx context.Context, credential, url string) (GitHub, error) {
-	if time.Until(k.Hold(credential).Until()) > 0 {
+func (p Parts) ask(ctx context.Context, credential, url string) (GitHub, error) {
+	if time.Until(p.Hold(credential).Until()) > 0 {
 		return nil, errResting
 	}
-	g, err := k.GitHub(ctx, credential, url)
+	g, err := p.GitHub(ctx, credential, url)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errUnusable, err)
 	}
 	return g, nil
+}
+
+// Reader gives who reads there as a Keeper of these parts would ask, for whoever keeps nothing.
+func (p Parts) Reader(ctx context.Context, credential, url string) (Reader, error) {
+	return p.ask(ctx, credential, url)
 }
 
 // hears reads in an error what holds for more than the call that it is of, and says whether to

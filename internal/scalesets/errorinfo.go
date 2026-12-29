@@ -18,8 +18,8 @@ import (
 const (
 	CredentialRefused = "credential_refused"
 	GroupMissing      = "runner_group_missing"
-	setRefused        = "scale_set_refused" // GitHub refused to make the set, or made it otherwise than asked
-	setOrphaned       = "scale_set_orphaned"
+	SetRefused        = "scale_set_refused" // GitHub refused to make the set, or made it otherwise than asked
+	SetOrphaned       = "scale_set_orphaned"
 	GitHubFailing     = "github_failing"
 )
 
@@ -48,7 +48,7 @@ func errorInfoOf(err error, other string) ErrorInfo {
 // What another part of the program said stays too, but for a set that is retiring, which is ended
 // by the time of what is said here.
 func (r Row) takes() bool {
-	ours := slices.Contains([]string{"", CredentialRefused, GroupMissing, GitHubFailing, setOrphaned}, r.ErrorInfo.Code)
+	ours := slices.Contains([]string{"", CredentialRefused, GroupMissing, GitHubFailing, SetOrphaned}, r.ErrorInfo.Code)
 	return r.State == Retiring || r.State != Failed && ours
 }
 
@@ -107,12 +107,8 @@ func (k *Keeper) tellUnserved(ctx context.Context, plan Plan) error {
 // ways, since only the first of them has what it asks for, as Compare says. It is no failure: the set
 // serves.
 func (k *Keeper) tellDoubles(wanted []Wanted) {
-	for i, w := range wanted {
-		first := slices.IndexFunc(wanted[:i], w.same)
-		if !w.known() || first < 0 {
-			continue
-		}
-		if of := wanted[first]; of.Credential != w.Credential || of.CacheVolume != w.CacheVolume {
+	for _, w := range wanted {
+		if of, otherwise := w.First(wanted); otherwise {
 			// Both are named, since a third one may share a set with each of the two before it.
 			both := w.Target.URL + " and " + of.Target.URL
 			if !k.doubles[both] {
@@ -148,14 +144,19 @@ func (k *Keeper) tell(about string, err error) {
 // logged is an error for the log, with GitHub's ids of the calls that it is of. They are not in its
 // text, since the same failure has others each time.
 func logged(err error) []any {
-	var requests []string
-	for _, failure := range causes.All[*Failure](err) {
-		if failure.Request != "" {
-			requests = append(requests, failure.Request)
-		}
-	}
+	requests := Requests(err)
 	if len(requests) == 0 {
 		return []any{"error", err}
 	}
 	return []any{"error", err, "requests", requests}
+}
+
+// Requests gives GitHub's ids of the calls that an error is of, for its support.
+func Requests(err error) (ids []string) {
+	for _, failure := range causes.All[*Failure](err) {
+		if failure.Request != "" {
+			ids = append(ids, failure.Request)
+		}
+	}
+	return ids
 }

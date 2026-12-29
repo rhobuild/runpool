@@ -243,7 +243,8 @@ CREATE TABLE runners (
 
     -- Its indexes: runners_open is of the few that somebody still waits for, which are asked for
     -- all the time beside a long history. runners_closed is of the rest, for whoever forgets the
-    -- oldest. runners_of_scale_set is for the key, or the end of a set would read all the runners.
+    -- oldest, and runners_of_jobs of those among them that had a job, for whoever asks for the last
+    -- and for how many. runners_of_scale_set is for the key, or the end of a set would read all the runners.
     id                               INTEGER PRIMARY KEY,
     name                             TEXT NOT NULL UNIQUE,
     -- A probe only sees whether a runner starts. GitHub never hears of it.
@@ -311,6 +312,9 @@ CREATE TABLE runners (
 CREATE INDEX runners_open ON runners (id) WHERE state <> 'removed' OR absent_from_assigned_jobs_since = 0 OR absent_at_github_since = 0;
 
 CREATE INDEX runners_closed ON runners (removed_at) WHERE state = 'removed' AND absent_from_assigned_jobs_since <> 0 AND absent_at_github_since <> 0;
+
+CREATE INDEX runners_of_jobs ON runners (removed_at) WHERE state = 'removed' AND absent_from_assigned_jobs_since <> 0 AND absent_at_github_since <> 0
+    AND (first_busy_at <> 0 OR job_json <> '{}');
 
 CREATE INDEX runners_of_scale_set ON runners (scale_set_id);
 

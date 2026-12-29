@@ -13,8 +13,13 @@ import (
 	"github.com/rhobuild/runpool/v2/internal/engine"
 )
 
-// removes is how long the engine has to remove an image. Its files may be many.
-const removes = 10 * time.Minute
+const (
+	// removes is how long the engine has to remove an image. Its files may be many.
+	removes = 10 * time.Minute
+	// Comes is how long an engine may go on with a pull that was left. An image that is not there may still
+	// come until then, so whoever wants the machine without it asks once that is over.
+	Comes = time.Minute
+)
 
 // departure is to have the machine without one image.
 type departure struct {
@@ -62,8 +67,7 @@ func (k *Keeper) leave(ctx context.Context, all []Row) error {
 func (k *Keeper) removal(ctx context.Context, r Row, all []Row) error {
 	d := k.leaving[r.ID]
 	if d == nil {
-		// The engine may go on with a pull that was left, so its image may still come.
-		d = &departure{try: try{at: time.Now().Add(each)}}
+		d = &departure{try: try{at: time.Now().Add(Comes)}}
 		k.leaving[r.ID] = d
 	}
 	if d.work != nil || !k.due(d.at) {
@@ -76,7 +80,7 @@ func (k *Keeper) removal(ctx context.Context, r Row, all []Row) error {
 		}
 		serves = serves || other.State != Retiring && other.ID.name() == r.ID.name()
 	}
-	if !d.gone && !r.Preexisting && !serves {
+	if !d.gone && !serves {
 		k.remove(r, d)
 		return nil
 	}
@@ -86,17 +90,12 @@ func (k *Keeper) removal(ctx context.Context, r Row, all []Row) error {
 	return nil
 }
 
-// remove takes an image away by the name that Runpool pulled it by. When one served here and its name
-// has one for another architecture by now, that one is somebody's.
+// remove takes an image away beside the loop.
 func (k *Keeper) remove(r Row, d *departure) {
-	id := r.ID
 	k.begin(&d.try, func(ctx context.Context) func() {
 		ctx, cancel := within(ctx, removes)
 		defer cancel()
-		found, err := k.Engine.Image(ctx, id.name())
-		if err == nil && len(found.Names) == 0 && (r.RunnerVersion == "" || found.Architecture == k.Architecture) {
-			err = why(ctx, k.Engine.RemoveImage(ctx, id.name()))
-		}
+		err := why(ctx, Remove(ctx, k.Engine, k.Architecture, r))
 		return func() {
 			if err == nil || errors.Is(err, engine.ErrNotFound) {
 				d.gone = true
@@ -104,8 +103,23 @@ func (k *Keeper) remove(r Row, d *departure) {
 			}
 			d.again()
 			if d.told.news(err) {
-				k.Log.Warn("an image that no profile needs stays on the machine", "image", id.Reference, "digest", id.Digest, "error", err)
+				k.Log.Warn("an image that no profile needs stays on the machine", "image", r.Reference, "digest", r.Digest, "error", err)
 			}
 		}
 	})
+}
+
+// Remove takes an image that nothing of Runpool needs away from a machine of an architecture, by the name
+// that Runpool pulled it by. One that the machine had before, or that somebody gave a name since, stays,
+// and that is no error. When one served here and its name has one for another architecture by now, that
+// one is somebody's. One that is not there is engine.ErrNotFound, and it may come yet, as Comes says.
+func Remove(ctx context.Context, from Engine, architecture string, r Row) error {
+	if r.Preexisting {
+		return nil
+	}
+	found, err := from.Image(ctx, r.name())
+	if err == nil && len(found.Names) == 0 && (r.RunnerVersion == "" || found.Architecture == architecture) {
+		err = from.RemoveImage(ctx, r.name())
+	}
+	return err
 }

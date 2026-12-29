@@ -81,6 +81,19 @@ func (q *Queries) AddRunner(ctx context.Context, arg AddRunnerParams) (Runner, e
 	return i, err
 }
 
+const countJobs = `-- name: CountJobs :one
+SELECT count(*) FROM runners
+WHERE state = 'removed' AND absent_from_assigned_jobs_since <> 0 AND absent_at_github_since <> 0
+    AND (first_busy_at <> 0 OR job_json <> '{}')
+`
+
+func (q *Queries) CountJobs(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countJobs)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteOldRunners = `-- name: DeleteOldRunners :execrows
 DELETE FROM runners WHERE id IN (
     SELECT old.id FROM runners AS old
@@ -100,6 +113,65 @@ func (q *Queries) DeleteOldRunners(ctx context.Context, arg DeleteOldRunnersPara
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const lastJobs = `-- name: LastJobs :many
+SELECT id, name, purpose, scale_set_id, profile, image_reference, image_digest, runner_version, nano_cpus, memory_bytes, swap_bytes, state, created_at, provisioned_at, registered_at, stop_due_at, first_busy_at, finished_at, removed_at, github_id, absent_from_assigned_jobs_since, absent_at_github_since, exit_code, stop_reason, gateway_error, gateway_error_since, job_json FROM runners
+WHERE state = 'removed' AND absent_from_assigned_jobs_since <> 0 AND absent_at_github_since <> 0
+    AND (first_busy_at <> 0 OR job_json <> '{}')
+ORDER BY removed_at DESC, id DESC LIMIT ?1
+`
+
+// The conditions of the next two are those of the index runners_of_jobs, which is all that the second one reads.
+func (q *Queries) LastJobs(ctx context.Context, most int64) ([]Runner, error) {
+	rows, err := q.db.QueryContext(ctx, lastJobs, most)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Runner{}
+	for rows.Next() {
+		var i Runner
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Purpose,
+			&i.ScaleSetID,
+			&i.Profile,
+			&i.ImageReference,
+			&i.ImageDigest,
+			&i.RunnerVersion,
+			&i.NanoCPUs,
+			&i.MemoryBytes,
+			&i.SwapBytes,
+			&i.State,
+			&i.CreatedAt,
+			&i.ProvisionedAt,
+			&i.RegisteredAt,
+			&i.StopDueAt,
+			&i.FirstBusyAt,
+			&i.FinishedAt,
+			&i.RemovedAt,
+			&i.GitHubID,
+			&i.AbsentFromAssignedJobsSince,
+			&i.AbsentAtGitHubSince,
+			&i.ExitCode,
+			&i.StopReason,
+			&i.GatewayError,
+			&i.GatewayErrorSince,
+			&i.JobJSON,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const nextRunnerID = `-- name: NextRunnerID :one

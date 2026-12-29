@@ -1,0 +1,281 @@
+{
+  "$comment": "SPDX-License-Identifier: Apache-2.0. SPDX-FileCopyrightText: 2026 Rhobuild",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "The status of a Runpool instance, version 3",
+  "description": "What `runpool status --json` prints. It is read from the state and from the configuration, so it says of the container engine and of GitHub what the controller last knew. Version 3 may gain a field, or a word in a text that names a thing by one and of which this schema does not list them all: a code, a `stopReason`, a `mode`, the name of a loop. So a program passes over what it does not know. A field that leaves, a meaning that changes or a new state makes version 4. What is not known, or is not there, is null, and a list is never null. Each moment is in UTC.",
+  "type": "object",
+  "required": ["schemaVersion", "version", "instance", "takenAt", "controller", "config", "attention", "host", "runnerImages", "scaleSets", "unservedTargets", "runners", "history", "cacheVolumes", "loops"],
+  "properties": {
+    "schemaVersion": { "const": 3 },
+    "version": { "type": "string", "description": "The version of the program that made this document." },
+    "instance": { "type": ["string", "null"], "description": "The name of the instance, or null when no controller ever began here." },
+    "takenAt": { "type": "string", "format": "date-time", "description": "When the document was made." },
+    "controller": {
+      "enum": ["never_started", "stopped", "running"],
+      "description": "Whether a controller of the instance runs on this machine. With never_started there is no state yet: `host` is null, and only `config` and `attention` have something to say."
+    },
+    "config": {
+      "type": "object",
+      "description": "The configuration as it is now. A controller reads it when it starts, so one that runs may go on by an older one.",
+      "required": ["path", "valid", "errors", "warnings"],
+      "properties": {
+        "path": { "type": "string" },
+        "valid": { "type": "boolean", "description": "Whether a controller would start with it. A profile with a wrong file, or for which the machine is too small, is in `attention`." },
+        "errors": { "$ref": "#/$defs/texts", "description": "Why no controller would start with it." },
+        "warnings": { "$ref": "#/$defs/texts", "description": "What a person has to know of it, though it is valid." }
+      }
+    },
+    "attention": {
+      "type": "array",
+      "description": "Each thing that needs a person, as `runpool status --check` prints it. It is empty when all is well.",
+      "items": {
+        "type": "object",
+        "required": ["code", "about", "message", "since"],
+        "properties": {
+          "code": { "type": "string", "description": "For a program, and the same for as long as the thing goes on." },
+          "about": { "type": ["string", "null"], "description": "The loop, address, profile, scale set, image, registry, runner or file, or null when it is the whole machine." },
+          "message": { "type": "string", "description": "For a person. Its words may change at any time." },
+          "since": { "$ref": "#/$defs/moment", "description": "Since when it goes on, or null when the state does not say." }
+        }
+      }
+    },
+    "host": {
+      "type": ["object", "null"],
+      "description": "The machine, or null when no controller ever began here.",
+      "required": ["engine", "isolation", "nanoCPUs", "memoryBytes", "swapBytes", "disks", "admission"],
+      "properties": {
+        "engine": {
+          "type": ["object", "null"],
+          "description": "The container engine, or null until a controller has seen it.",
+          "required": ["name", "version", "supported", "floor", "liveRestore"],
+          "properties": {
+            "name": { "type": "string" },
+            "version": { "type": "string" },
+            "supported": { "type": "boolean", "description": "Whether this version is supported." },
+            "floor": { "type": "string", "description": "The oldest version that is supported." },
+            "liveRestore": { "type": "boolean", "description": "Whether the jobs go on when the engine itself starts again." }
+          }
+        },
+        "isolation": {
+          "type": ["object", "null"],
+          "description": "The last check of whether this machine keeps a job in, or null until there was one.",
+          "required": ["mode", "checkedAt", "failures", "unheard"],
+          "properties": {
+            "mode": { "type": "string", "description": "The isolation of the configuration under which it ran." },
+            "checkedAt": { "type": "string", "format": "date-time" },
+            "failures": { "$ref": "#/$defs/texts", "description": "What a job could reach and must not. No job begins while there is any." },
+            "unheard": { "$ref": "#/$defs/texts", "description": "The ways by which the machine heard no container at all, so nothing was proved of them." }
+          }
+        },
+        "nanoCPUs": { "$ref": "#/$defs/amount", "description": "Processors, in billionths of one." },
+        "memoryBytes": { "$ref": "#/$defs/amount" },
+        "swapBytes": { "$ref": "#/$defs/amount" },
+        "disks": {
+          "type": "object",
+          "required": ["measuredAt", "error", "fileSystems"],
+          "properties": {
+            "measuredAt": { "$ref": "#/$defs/moment", "description": "When they were last measured, or null until they were." },
+            "error": { "$ref": "#/$defs/failure", "description": "Why the measures after that one fail." },
+            "fileSystems": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["holds", "freeBytes"],
+                "properties": {
+                  "holds": { "$ref": "#/$defs/texts", "description": "What of Runpool is on it." },
+                  "freeBytes": { "type": "integer" }
+                }
+              }
+            }
+          }
+        },
+        "admission": {
+          "type": "object",
+          "description": "Whether a new runner may start. The jobs that run go on in any case.",
+          "required": ["state", "code", "message", "changedAt"],
+          "properties": {
+            "state": { "enum": ["unknown", "open", "closed"], "description": "With unknown nothing has judged it yet, so none may." },
+            "code": { "type": ["string", "null"], "description": "Why it is closed." },
+            "message": { "type": ["string", "null"] },
+            "changedAt": { "$ref": "#/$defs/moment", "description": "When the state or the code last changed." }
+          }
+        }
+      }
+    },
+    "runnerImages": {
+      "type": "array",
+      "description": "The images that jobs run in, that wait to be it, or that were it.",
+      "items": {
+        "type": "object",
+        "required": ["reference", "digest", "profiles", "state", "error", "runnerVersion", "runnerEOLAt", "runnerEOLSource"],
+        "properties": {
+          "reference": { "type": "string", "description": "The name that the image is asked for by." },
+          "digest": { "type": "string", "description": "What that name had when it was asked." },
+          "profiles": { "$ref": "#/$defs/texts", "description": "Those whose jobs run in it, by the configuration as it is now. None is here while `config.valid` is false." },
+          "state": {
+            "enum": ["candidate", "current", "previous", "failed", "retiring"],
+            "description": "A candidate waits for its check or for its time. New jobs start in the current one. The previous one is the way back until the current one has finished a job. A failed one may be tried again. No job starts any more in one that is retiring."
+          },
+          "error": { "$ref": "#/$defs/error" },
+          "runnerVersion": { "type": ["string", "null"], "description": "The version of the runner of GitHub in it, or null until it is known." },
+          "runnerEOLAt": { "$ref": "#/$defs/moment", "description": "When GitHub gives no more jobs to that version, or null when there is no date." },
+          "runnerEOLSource": { "enum": ["github", "runpool", null], "description": "Who says that date, or that there is none: GitHub, or Runpool, which reckons it from the next version while GitHub does not answer. It is null until somebody was asked." }
+        }
+      }
+    },
+    "scaleSets": {
+      "type": "array",
+      "description": "The scale sets that are not retired: one for each address, runner group and profile, and beside it those that it takes the place of, until GitHub has them no more. The `id` tells them apart.",
+      "items": {
+        "type": "object",
+        "required": ["id", "githubID", "name", "url", "runnerGroup", "profile", "labels", "state", "error", "lastContactAt", "assignedJobs", "runners", "fitsNow"],
+        "properties": {
+          "id": { "type": "integer", "description": "The number that Runpool gives it, which no other one of this instance ever has." },
+          "githubID": { "type": ["integer", "null"], "description": "The number that GitHub gives it, or null until it did." },
+          "name": { "type": "string" },
+          "url": { "type": "string" },
+          "runnerGroup": { "type": ["string", "null"], "description": "The one that it is in, or null when GitHub gives it no name." },
+          "profile": { "type": "string" },
+          "labels": {
+            "type": "array",
+            "description": "The words by which jobs ask for it, the name of the profile first.",
+            "items": {
+              "type": "object",
+              "required": ["name", "lastRequestedAt"],
+              "properties": {
+                "name": { "type": "string" },
+                "lastRequestedAt": { "$ref": "#/$defs/moment", "description": "When a job last asked by it, or null when none is known." }
+              }
+            }
+          },
+          "state": {
+            "enum": ["creating", "serving", "failed", "retiring"],
+            "description": "GitHub may have one that is being created already. One that serves takes jobs. A failed one takes none because of its error, and is tried again. Nobody wants one that is retiring, and GitHub may still have it."
+          },
+          "error": { "$ref": "#/$defs/error" },
+          "lastContactAt": { "$ref": "#/$defs/moment", "description": "When GitHub last answered in its session." },
+          "assignedJobs": { "type": ["integer", "null"], "description": "How many jobs GitHub last said that it has, those that run among them, or null before the first count." },
+          "runners": { "type": "integer", "description": "How many runners of it are on the machine." },
+          "fitsNow": { "type": ["integer", "null"], "description": "For how many more runners the machine has room now, by the configuration as it is now. It is 0 when none can ever start here, or null when that is refused or has no such profile, or when no controller has seen the engine. It says nothing of `host.admission`." }
+        }
+      }
+    },
+    "unservedTargets": {
+      "type": "array",
+      "description": "The addresses of the configuration that have no scale set, and why.",
+      "items": {
+        "type": "object",
+        "required": ["url", "runnerGroup", "error"],
+        "properties": {
+          "url": { "type": "string" },
+          "runnerGroup": { "type": ["string", "null"], "description": "The one that the configuration names there, or null when it names none." },
+          "error": { "$ref": "#/$defs/error" }
+        }
+      }
+    },
+    "runners": {
+      "type": "array",
+      "description": "The runners that are not over: those that are on the machine, and those of which GitHub may still have something.",
+      "items": { "$ref": "#/$defs/runner" }
+    },
+    "history": {
+      "type": "object",
+      "description": "The runners that are over and had a job.",
+      "required": ["total", "last"],
+      "properties": {
+        "total": { "type": "integer", "description": "How many of them the state still has. It forgets each after `history.maxAge` of the configuration." },
+        "last": { "type": "array", "maxItems": 50, "description": "The last 50, the newest first.", "items": { "$ref": "#/$defs/runner" } }
+      }
+    },
+    "cacheVolumes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "url", "runner", "lastUsedAt", "retiring"],
+        "properties": {
+          "name": { "type": "string", "description": "The name of the volume in the container engine." },
+          "url": { "type": "string", "description": "The repository whose jobs have it." },
+          "runner": { "type": ["string", "null"], "description": "The name of the runner that has it, or null while it is free." },
+          "lastUsedAt": { "type": "string", "format": "date-time" },
+          "retiring": { "type": "boolean", "description": "Whether it is given to no runner any more, and waits to be removed." }
+        }
+      }
+    },
+    "loops": {
+      "type": "array",
+      "description": "The parts of the controller that give a sign of life.",
+      "items": {
+        "type": "object",
+        "required": ["name", "lastHeartbeatAt", "error"],
+        "properties": {
+          "name": { "type": "string" },
+          "lastHeartbeatAt": { "$ref": "#/$defs/moment", "description": "When it last gave one, or null when it never did." },
+          "error": { "$ref": "#/$defs/failure", "description": "What failed in its last pass and stands nowhere else here." }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "texts": { "type": "array", "items": { "type": "string" } },
+    "moment": { "type": ["string", "null"], "format": "date-time" },
+    "amount": {
+      "type": "object",
+      "required": ["total", "reserved", "used"],
+      "properties": {
+        "total": { "type": ["integer", "null"], "description": "All that the machine has, or null when no controller could read it yet." },
+        "reserved": { "type": ["integer", "null"], "description": "What no job gets, by the configuration as it is now, or null when that is refused." },
+        "used": { "type": "integer", "description": "What the runners on the machine have." }
+      }
+    },
+    "error": {
+      "type": ["object", "null"],
+      "description": "What is wrong with it, or null when nothing is.",
+      "required": ["code", "message", "since"],
+      "properties": {
+        "code": { "type": "string", "description": "For a program, and the same for as long as the error goes on." },
+        "message": { "type": "string", "description": "For a person. Its words may change at any time." },
+        "since": { "type": "string", "format": "date-time" }
+      }
+    },
+    "failure": {
+      "type": ["object", "null"],
+      "required": ["message", "since"],
+      "properties": {
+        "message": { "type": "string", "description": "For a person. Its words may change at any time." },
+        "since": { "type": "string", "format": "date-time" }
+      }
+    },
+    "runner": {
+      "type": "object",
+      "required": ["name", "purpose", "scaleSetID", "url", "profile", "state", "job", "createdAt", "firstBusyAt", "finishedAt", "exitCode", "stopReason"],
+      "properties": {
+        "name": { "type": "string", "description": "The name that GitHub has it by too." },
+        "purpose": { "enum": ["job", "probe"], "description": "A probe only shows whether a runner starts, and GitHub never hears of it." },
+        "scaleSetID": { "type": ["integer", "null"], "description": "The `id` of its scale set, which may be retired and then is not in `scaleSets`, or null for a probe of none." },
+        "url": { "type": ["string", "null"], "description": "The address of its scale set, or null for a probe of none." },
+        "profile": { "type": "string" },
+        "state": {
+          "enum": ["creating", "provisioned", "registered", "finished", "removed"],
+          "description": "GitHub knows one that is registered, which may take a job or has it. A finished one may still be on the machine, and nothing is there of a removed one."
+        },
+        "job": {
+          "type": ["object", "null"],
+          "description": "Its job, or null until GitHub names one. A runner that has begun one has `firstBusyAt`.",
+          "required": ["repository", "name", "runID", "labels", "result"],
+          "properties": {
+            "repository": { "type": "string", "description": "With its owner." },
+            "name": { "type": "string" },
+            "runID": { "type": "integer" },
+            "labels": { "$ref": "#/$defs/texts", "description": "Those that the job asked for." },
+            "result": { "type": ["string", "null"], "description": "In the words of GitHub, or null until it says one." }
+          }
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "firstBusyAt": { "$ref": "#/$defs/moment", "description": "When it first said that it has a job, or null until then. GitHub may name its `job` before that, or without it." },
+        "finishedAt": { "$ref": "#/$defs/moment" },
+        "exitCode": { "type": ["integer", "null"], "description": "Of the runner and not of its job, or null when it is not known." },
+        "stopReason": { "type": ["string", "null"], "description": "The code of why Runpool stopped it, or null when it did not, or when nobody knows how the runner ended." }
+      }
+    }
+  }
+}

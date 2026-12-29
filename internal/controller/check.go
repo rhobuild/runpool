@@ -74,22 +74,27 @@ func (c clearing) clear(ctx context.Context) error {
 	ctx, enough := context.WithTimeoutCause(ctx, answers, fmt.Errorf("the engine did not end in %s", answers))
 	defer enough()
 	all, err := c.engine.Owned(ctx, engine.Owner{Instance: checker})
-	if err = errors.Join(err, engine.RemoveAll(ctx, c.engine, all)); err != nil {
+	if err = errors.Join(err, engine.RemoveAll(ctx, c.engine, engine.Made(all))); err != nil {
 		return fmt.Errorf("remove what a check of this machine left on it: %w", err)
 	}
 	return nil
 }
 
-// clears removes what a `runpool doctor` left that was killed, or it would stay on a machine where nobody
-// calls another one. One that goes on has the name, and may be killed yet, so this waits until it had the
-// name itself. None that has the state of this controller begins a check after that: it asks first whether
-// this one runs.
+// Sweep removes what a `runpool doctor` left that was killed. While one goes on it gives ErrChecked.
+func (p Parts) Sweep(ctx context.Context) error {
+	place, err := p.checker(ctx)
+	if err != nil {
+		return err
+	}
+	return place.name.Close()
+}
+
+// clears sweeps, or what is there would stay on a machine where nobody calls another doctor. One that goes on
+// has the name, and may be killed yet, so this waits until it had the name itself. None that has the state of
+// this controller begins a check after that: it asks first whether this one runs.
 func (c *controller) clears(ctx context.Context) {
 	for failed := new(trouble); ; {
-		place, err := c.checker(ctx)
-		if err == nil {
-			err = place.name.Close()
-		}
+		err := c.Sweep(ctx)
 		if err == nil || ctx.Err() != nil {
 			return
 		}

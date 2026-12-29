@@ -23,6 +23,7 @@ type Inventory struct {
 	Sets     []scalesets.Row // that are not retired
 	Volumes  []state.Volume
 	Images   []state.Image
+	PulledBy state.Engine    // whose the images are, or none when the state does not say it
 	Objects  []engine.Object // each that has the labels of the instance, whatever the state says of it
 	Unread   []error         // each may hide more of all this, and one has all that is wrong with the state
 }
@@ -47,6 +48,11 @@ func Look(ctx context.Context, store *state.Store, sets func(ctx context.Context
 	asked("its runners", store.View(ctx, func(v *state.View) (err error) { i.Runners, err = v.Runners(); return err }))
 	asked("its cache volumes", store.View(ctx, func(v *state.View) (err error) { i.Volumes, err = v.Volumes(); return err }))
 	asked("its images", store.View(ctx, func(v *state.View) (err error) { i.Images, err = v.Images(); return err }))
+	asked("its container engine", store.View(ctx, func(v *state.View) error {
+		host, err := v.Host()
+		i.PulledBy = host.Engine
+		return err
+	}))
 	i.Sets, err = sets(ctx)
 	asked("its scale sets", err)
 	// The state gives those too whose job GitHub may still count, and nobody has them any more.

@@ -7,13 +7,14 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"path"
 	"strings"
 
 	"github.com/rhobuild/runpool/v2/internal/controller"
 	"github.com/rhobuild/runpool/v2/internal/controller/imagebook"
+	"github.com/rhobuild/runpool/v2/internal/isolation"
 	"github.com/rhobuild/runpool/v2/internal/runnerimage"
+	"github.com/rhobuild/runpool/v2/internal/scalesets"
 	"github.com/rhobuild/runpool/v2/internal/state"
 )
 
@@ -48,6 +49,8 @@ type known struct {
 	seen    controller.Seen   // this is what its controller wrote, or with none
 	images  []runnerimage.Row // these are those of the next one, or
 	unread  error             // why the one of these two was not read
+	sets    []scalesets.Row   // that it has, or
+	untold  error             // why nobody knows them
 }
 
 // state tells how the state is, and finds whether its controller runs.
@@ -75,6 +78,9 @@ func (l *look) state(ctx context.Context) {
 			l.says(Good, theState, "it is that of the instance %s, and is not damaged", store.Instance())
 		}
 	}
+	if err != nil && !none {
+		l.untold = err
+	}
 }
 
 // reads gives what is known of a store that is open, or of a folder that gives none. Whether a controller runs
@@ -85,6 +91,9 @@ func (l *look) reads(ctx context.Context, store *state.Store) (is known) {
 	}
 	defer store.Close()
 	is.damaged = cmp.Or(controller.Named(store.Instance()), store.Intact(ctx))
+	if is.untold = is.damaged; is.untold == nil {
+		is.sets, is.untold = controller.SetBook{Store: store}.ScaleSets(ctx)
+	}
 	if is.runs, _ = controller.Running(l.Proc, store.Instance()); is.runs { //nolint:errcheck // as above
 		is.unread = store.View(ctx, func(v *state.View) (err error) { is.seen, err = controller.See(v); return err })
 	} else {
@@ -124,7 +133,7 @@ func (l *look) last() {
 	if at := h.IsolationCheckedAt.UTC().Format("2006-01-02 15:04 MST"); len(h.IsolationFailures) > 0 {
 		last = "The last one failed, at " + at + ": " + strings.Join(h.IsolationFailures, ", ")
 	} else if !h.IsolationCheckedAt.IsZero() {
-		last = "The last one passed, at " + at + unheard(h.IsolationUnheard)
+		last = "The last one passed, at " + at + isolation.RestsOn(h.IsolationUnheard)
 	}
 	switch {
 	case !checked:
@@ -137,13 +146,4 @@ func (l *look) last() {
 	default:
 		l.says(Good, theMachine, "the controller that runs made it. %s", last)
 	}
-}
-
-// unheard says on what a check rests that heard nothing by some ways, or nothing.
-func unheard(ways []string) string {
-	if len(ways) == 0 {
-		return ""
-	}
-	return fmt.Sprintf(". It rests on the form of the networks alone for %s, by which this machine hears no container, as when its own firewall drops what they send",
-		strings.Join(ways, ", "))
 }

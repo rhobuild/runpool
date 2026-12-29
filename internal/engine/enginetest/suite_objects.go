@@ -333,8 +333,8 @@ func keepsAUsedImage(t *testing.T, h Host) {
 	c := h.proof("speaker", "says")
 	c.Image = h.Untagged
 	h.wait(t, h.start(t, c))
-	if err := h.Engine.RemoveImage(t.Context(), h.Untagged); err == nil {
-		t.Error("the image of a container was removed")
+	if err := h.Engine.RemoveImage(t.Context(), h.Untagged); !errors.Is(err, engine.ErrInUse) {
+		t.Errorf("the image of a container gave %v", err)
 	}
 	all, err := h.Engine.Images(t.Context())
 	if err != nil || !slices.ContainsFunc(all, func(i engine.Image) bool { return i.ID == h.Untagged && i.Digest == "" }) {

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -20,13 +21,13 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/rhobuild/runpool/v2/internal/address"
 	"github.com/rhobuild/runpool/v2/internal/capsule"
 	"github.com/rhobuild/runpool/v2/internal/config"
 	"github.com/rhobuild/runpool/v2/internal/controller"
 	"github.com/rhobuild/runpool/v2/internal/disk"
 	"github.com/rhobuild/runpool/v2/internal/engine"
 	"github.com/rhobuild/runpool/v2/internal/engine/enginetest"
+	"github.com/rhobuild/runpool/v2/internal/githubactions/simulator"
 	"github.com/rhobuild/runpool/v2/internal/hostnet"
 	"github.com/rhobuild/runpool/v2/internal/isolation"
 	"github.com/rhobuild/runpool/v2/internal/state"
@@ -46,6 +47,9 @@ type world struct {
 	from   error                                                // why there are no parts
 	finds  func(ctx context.Context) (isolation.Verdict, error) // what the check does
 	asked  []isolation.Asked
+	github *simulator.GitHub
+	via    http.RoundTripper // to that one, which takes this long for each answer
+	slow   time.Duration
 
 	mu    sync.Mutex
 	names map[string]bool // that programs of the machine have
@@ -58,21 +62,18 @@ func (g given) Close() error { return g() }
 func on(t *testing.T, facts engine.Facts, body func(w *world)) {
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
-		w := &world{T: t, engine: enginetest.New(t, facts), dir: t.TempDir(), names: map[string]bool{}}
+		w := &world{T: t, engine: enginetest.New(t, facts), dir: t.TempDir(), names: map[string]bool{}, github: simulator.New(simulator.Measured())}
+		w.via = w.github.Transport(t)
 		w.self = engine.Self{Container: "ours", OnMachine: true, Folders: map[string]string{filepath.Dir(w.dir): facts.Folder + "/volumes/state/_data"}}
-		at, err := address.Parse("https://github.com/acme/app")
-		if err != nil {
-			t.Fatal(err)
-		}
 		w.file = &config.File{
 			Isolation: config.None, Reserve: config.Reserve{CPU: 1e9, Memory: 2 * gib, FreeDisk: 20 * gib},
 			Profiles: []config.Profile{{Name: "standard", CPU: 2e9, Memory: 4 * gib}},
-			Targets:  []config.Target{{URLs: []address.Address{at}, Profiles: []string{"standard"}}},
 		}
+		w.offers("github", simulator.Token, "", app)
 		w.files = make([]config.Files, 1)
 		w.finds = func(context.Context) (v isolation.Verdict, err error) { return v, nil }
 		w.parts = controller.Parts{
-			Engine: w.engine, Folder: w.dir, Image: w.engine.Add(engine.Image{}, nil), Read: func(ctx context.Context) (*state.Store, error) { return state.OpenReadOnly(ctx, w.dir) }, Log: slog.New(slog.DiscardHandler), Take: w.take,
+			Engine: w.engine, Folder: w.dir, Image: w.engine.Add(engine.Image{}, nil), Read: func(ctx context.Context) (*state.Store, error) { return state.OpenReadOnly(ctx, w.dir) }, Log: slog.New(slog.DiscardHandler), Take: w.take, Via: w,
 			Proc:  fstest.MapFS{"meminfo": {Data: []byte("SwapTotal: 0 kB\n")}, "net/unix": {Data: []byte("Num RefCount Protocol Flags Type St Inode Path\n")}},
 			Disks: func(context.Context) ([]disk.Space, error) { return w.space(50 * gib), nil },
 			Networks: func(context.Context) (hostnet.Networks, error) {
@@ -117,6 +118,19 @@ func (w *world) wrote(runs bool, check func(tx *state.Tx) error) {
 			"0000: 00000002 00000000 00010000 0001 01 1234 @runpool-controller-" + store.Instance() + "\n")
 	}
 	if err := errors.Join(err, store.Close()); err != nil {
+		w.Fatal(err)
+	}
+}
+
+// alters does to the state what no controller does.
+func (w *world) alters(how string) {
+	w.Helper()
+	w.wrote(false, nil)
+	db, err := sql.Open("sqlite", filepath.Join(w.dir, state.File))
+	if err == nil {
+		_, err = db.Exec(how)
+	}
+	if err := errors.Join(err, db.Close()); err != nil {
 		w.Fatal(err)
 	}
 }
@@ -189,16 +203,16 @@ func TestAMachineIsJudged(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(w.dir, state.File), []byte(strings.Repeat("no store ", 1000)), 0o600); err != nil {
 				w.Fatal(err)
 			}
-		}, fails: true, unchecked: true, says: []string{"bad the state: ", "good the disks: ", "not looked at the check of this machine: it is not made beside a controller, and nobody knows whether one runs"}},
+		}, fails: true, unchecked: true, says: []string{"bad the state: ", "good the disks: ", "not looked at the scale sets: ", "not looked at the check of this machine: it is not made beside a controller, and nobody knows whether one runs"}},
 		"a state on a disk that hangs": {change: func(w *world) {
 			w.parts.Read = func(context.Context) (*state.Store, error) { <-w.Context().Done(); return nil, state.ErrNoState }
-		}, fails: true, unchecked: true, says: []string{"not looked at the state: the disk did not answer in 30s for ", "good what Runpool 1.x left: nothing", "not looked at the check of this machine: it is not made beside a controller"}},
+		}, fails: true, unchecked: true, says: []string{"not looked at the state: the disk did not answer in 30s for ", "good what Runpool 1.x left: nothing", "not looked at the scale sets: ", "not looked at the check of this machine: it is not made beside a controller"}},
 		"a state on a disk that is slow": {change: func(w *world) {
 			w.parts.Read = func(ctx context.Context) (*state.Store, error) {
 				<-ctx.Done()
 				return nil, errors.New("interrupted (9)")
 			}
-		}, fails: true, unchecked: true, says: []string{"not looked at the state: the disk did not answer in 30s for ", "not looked at the check of this machine: it is not made beside a controller"}},
+		}, fails: true, unchecked: true, says: []string{"not looked at the state: the disk did not answer in 30s for ", "not looked at the scale sets: ", "not looked at the check of this machine: it is not made beside a controller"}},
 		"a state that may not be written": {change: func(w *world) {
 			if os.Getuid() == 0 {
 				w.Skip("root writes every file")
@@ -243,23 +257,19 @@ func TestAMachineIsJudged(t *testing.T) {
 				return w.take(ctx, instance)
 			}
 		}, fails: true, unchecked: true, says: []string{"good the state: there is none yet", "not looked at the check of this machine: a controller began meanwhile"}},
-		"a state that does not give its images": {change: func(w *world) {
-			w.wrote(false, nil)
-			db, err := sql.Open("sqlite", filepath.Join(w.dir, state.File))
-			if err == nil {
-				_, err = db.Exec("ALTER TABLE runner_images RENAME TO others")
-			}
-			if err := errors.Join(err, db.Close()); err != nil {
-				w.Fatal(err)
-			}
-		}, fails: true, unchecked: true, says: []string{"not looked at the check of this machine: it stands in the place of a job, and the image of that one was not read in the state: "}},
+		"a state that does not give its images": {change: func(w *world) { w.alters("ALTER TABLE runner_images RENAME TO others") }, fails: true, unchecked: true,
+			says: []string{"not looked at the check of this machine: it stands in the place of a job, and the image of that one was not read in the state: "}},
+		"a state that does not give its scale sets": {change: func(w *world) { w.alters("ALTER TABLE scale_sets RENAME TO others") }, fails: true,
+			says: []string{"good the state: ", "not looked at the scale sets: "}},
+		"a state that is damaged": {change: func(w *world) { w.alters("UPDATE host SET instance = '*'") }, fails: true,
+			says: []string{"bad the state: ", "not looked at the scale sets: "}},
 		"a controller that is stopped": {change: func(w *world) {
 			w.wrote(false, func(tx *state.Tx) error { return tx.RecordIsolationCheck("none", nil, []string{"host_hears_no_job"}) })
 		}, says: []string{", and is not damaged", "good the check of this machine: in the place of"}},
 		"no list of who runs": {change: func(w *world) { w.wrote(false, nil); delete(w.parts.Proc.(fstest.MapFS), "net/unix") }, fails: true, unchecked: true,
 			says: []string{"good the state: ", "not looked at the check of this machine: it is not made beside a controller, and nobody knows whether one runs: find out"}},
 		"a refused configuration": {change: func(w *world) { w.file = nil }, fails: true, unchecked: true,
-			says: []string{"good the container engine: ", "not looked at the profiles and the disks: ", "good the state: ", "not looked at the check of this machine: "}},
+			says: []string{"good the container engine: ", "not looked at the profiles and the disks: ", "good the state: ", "not looked at GitHub: ", "not looked at the check of this machine: "}},
 		"files that no disk gave": {change: func(w *world) { w.files = nil }, fails: true, unchecked: true,
 			says: []string{"good the profile standard: ", "not looked at the check of this machine: it stands in the place of a job, and of no profile whose files are wrong"}},
 	} {

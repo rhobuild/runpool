@@ -13,6 +13,16 @@ import (
 // cut at its limit would begin again each time, and none of it would ever end.
 const forgottenAtOnce = 1000
 
+// History gives the last runners that are over and had a job, the newest first and no more than
+// most, and how many of those the state still has. No runner is both here and in Runners.
+func (v *View) History(most int) (last []Runner, total int, err error) {
+	if last, err = runnersOf(v.q.LastJobs(v.ctx, int64(most))); err != nil {
+		return nil, 0, err
+	}
+	all, err := v.q.CountJobs(v.ctx)
+	return last, int(all), err
+}
+
 // ForgetHistory ends the record of the runners that are over and were removed an
 // age ago, or of a part of them, the oldest first. When there may be more it says
 // so, and the next part is for a change of its own. One whose job GitHub may still
