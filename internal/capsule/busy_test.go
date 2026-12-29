@@ -6,6 +6,7 @@ package capsule
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/rhobuild/runpool/v2/internal/engine"
@@ -79,6 +80,7 @@ func TestWhoeverIsNotHeardMayHaveAJob(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			play(t, nil, tc.inside, func(t *testing.T, s *stage) {
+				defer synctest.Wait() // What takes the capsule away may have to end yet.
 				first, stop := context.WithCancel(t.Context())
 				time.AfterFunc(3*time.Minute+30*time.Second, stop)
 				s.maker.Run(first, s.job, s.ask("any"), s.tell()) //nolint:errcheck // the controller is stopped, and that is its error
