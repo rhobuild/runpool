@@ -39,8 +39,8 @@ func seek(ctx context.Context, g GitHub, r Row) (Found, error) {
 	return Found{Row: r, Set: set, There: true}, nil
 }
 
-// Remover finds the scale sets of a machine that no Keeper keeps any more, and deletes them. It asks GitHub
-// as one does, and by the same credentials.
+// Remover finds scale sets that are to go, and deletes those of a machine that no Keeper keeps any more. It
+// asks GitHub as a Keeper does, and by the same credentials.
 type Remover struct{ as *Keeper }
 
 // NewRemover takes the three as Parts has them.
